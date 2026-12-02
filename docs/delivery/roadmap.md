@@ -52,6 +52,7 @@ eight. The dependency graph in [workstreams.md](workstreams.md) remains the auth
 Admin settings, PGP, and debug-only tools
 ([ADR-0064](../decisions/0064-v2-parity-scope.md)).
 
-Release engineering — Developer ID signing, notarization, a DMG, Sparkle updates — is
-deferred until there is something to release, matching the library's own decision. WS-00
-leaves the hooks: hardened runtime on, entitlements minimal, no private API.
+Release engineering — Developer ID signing, notarization, a DMG and Sparkle updates —
+is implemented by `Scripts/release.sh`; see [Releasing](../../README.md#releasing).
+Product milestone names above are not distribution version numbers: the first stable
+distribution is `1.0.0`, following the `0.x` beta releases.

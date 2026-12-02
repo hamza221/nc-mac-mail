@@ -85,6 +85,19 @@ brew install create-dmg
 NOTARY_PROFILE=<notarytool keychain profile> Scripts/release.sh
 ```
 
+For the first stable release, `1.0.0` (build `4`), use the prepared notes:
+
+```sh
+NOTARY_PROFILE=<notarytool keychain profile> \
+  NOTES_FILE=Scripts/release/1.0.0.md Scripts/release.sh
+```
+
+Before publishing, complete the live-server and offline checks in the
+[definition of done](docs/delivery/definition-of-done.md). Release preparation alone
+does not certify those checks. Commit and push the prepared version and notes to
+`main` before running the command; leave `appcast.xml` unchanged until the signed,
+notarized DMG is ready. A stable release is offered to both update channels.
+
 `Scripts/release.sh` does the whole release:
 
 - Builds Release with Developer ID through `Scripts/make-dmg.sh`, which gives the DMG its
