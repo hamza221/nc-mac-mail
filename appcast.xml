@@ -14,6 +14,42 @@ each one carries the EdDSA signature of the exact DMG it points at.
     <language>en</language>
     <!-- items: newest first -->
     <item>
+      <title>1.0.0</title>
+      <pubDate>Wed, 02 Dec 2026 16:32:27 +0000</pubDate>
+      <sparkle:version>4</sparkle:version>
+      <sparkle:shortVersionString>1.0.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown"><![CDATA[<!--
+SPDX-FileCopyrightText: Hamza Mahjoubi
+SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+
+# Nextcloud Mail for macOS 1.0.0
+
+The first stable release of the independent, unofficial Nextcloud Mail and Contacts client for macOS. Requires macOS 26 or later and a Nextcloud server with Mail enabled.
+
+## Highlights
+
+- Keep a local mirror of your subscribed mailboxes: read, search and triage offline, with queued actions syncing when you reconnect.
+- Compose mail with attachments, send later and undo send.
+- Browse contacts and manage accounts, signatures and filters.
+- Receive in-app updates through the Stable or Beta channel.
+
+This release promotes 0.4.1-beta to stable; there are no additional application changes since that beta. It includes its printing, mailto link, split-view and window-restoration fixes.
+
+## Install or upgrade
+
+Download `NextcloudMail-1.0.0.dmg` from this release and drag the app to Applications.
+
+- **0.4.0-beta and 0.4.1-beta:** use App ▸ Check for Updates… once this release is published. Both update channels receive stable releases.
+- **0.3.0-beta and earlier:** replace the app manually; these builds have no updater.
+- Fresh installations default to **Stable**. Existing installations keep their chosen channel; beta testers can switch in Settings ▸ General ▸ Updates.
+
+**Full Changelog:** https://github.com/hamza221/nc-mac-mail/compare/v0.4.1-beta...v1.0.0]]></description>
+      <sparkle:fullReleaseNotesLink>https://github.com/hamza221/nc-mac-mail/releases/tag/v1.0.0</sparkle:fullReleaseNotesLink>
+      <enclosure url="https://github.com/hamza221/nc-mac-mail/releases/download/v1.0.0/NextcloudMail-1.0.0.dmg" type="application/octet-stream" sparkle:edSignature="KoVkq8qj3awG8Y27yFyQbWW8PfihoVo0EQlZD1i3owKYSzHmwBzFt0keRWDR1dj+VAdwoNUYNsmT+GWU+rbrBw==" length="21281984"/>
+    </item>
+    <item>
       <title>0.4.1-beta</title>
       <pubDate>Fri, 06 Nov 2026 11:51:23 +0000</pubDate>
       <sparkle:version>3</sparkle:version>
