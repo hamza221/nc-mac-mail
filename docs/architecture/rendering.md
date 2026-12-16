@@ -246,7 +246,13 @@ not loaded." with **Show images** and **Always show from *address***.
   images at once and offline, and the drainer sends
   `PUT /api/trustedsenders/{email}?type=individual` so the choice matches the web client.
 - The bar is hidden when the message has no blocked content, when the sender is trusted
-  (`messageBody.isSenderTrusted`), or after the user shows images for this message.
+  (`messageBody.isSenderTrusted`), after the user shows images for this message, or while
+  the reader's "Always show images" (`always-show-external-images`, nextcloud/mail#13947)
+  is on for the message's login (`MessageViewModel.offersToShowImages`). The last three are
+  `MessageViewModel.loadsRemoteContent`, which is the policy's `showsRemoteImages`, so the
+  preference lifts the block exactly as
+  **Show images** does, and trusts nobody
+  ([ADR-0114](../decisions/0114-always-show-images-reads-the-messages-login.md)).
 
 Detecting blocked content should be a scan for `data-original-src` in the stored HTML, done
 once at store time and cached as a column — not on every render. **There is no such column
@@ -266,7 +272,8 @@ images** cannot deliver.
 menu's "Print message" prints the expanded one alone. The pane registers a closure that reads
 every message of the thread from the mirror at print time: each one's escaped header block,
 then its body rewritten by its own `MessageHTMLRewriter` pass with its own policy (remote
-images only for a trusted sender, or as the reader left the expanded one), in one light shell
+images only for a trusted sender or under "Always show images", or as the reader left the
+expanded one), in one light shell
 (`MessagePrintDocument.html(forThread:)`). A body not mirrored prints its header and "This
 message has not been downloaded yet."; a PGP message prints its header and the notice. The
 scheme handler is given one `Context` per HTML message in the document

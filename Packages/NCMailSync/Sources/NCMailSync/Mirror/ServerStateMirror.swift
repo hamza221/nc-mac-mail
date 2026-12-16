@@ -73,8 +73,8 @@ public struct ServerStateConfiguration: Sendable {
     public var concurrency: Int
     /// The `GET /api/preferences/{key}` keys mirrored — the ones the web client's page
     /// state carries (`PageController::index`, Mail 5.12, plus `thread-order` from
-    /// nextcloud/mail#12510), minus the instance values that are not user preferences
-    /// (ADR-0078 covers those).
+    /// nextcloud/mail#12510 and `always-show-external-images` from nextcloud/mail#13947),
+    /// minus the instance values that are not user preferences (ADR-0078 covers those).
     public var preferenceKeys: [String]
     public var now: @Sendable () -> Int64
     public var sleep: @Sendable (Duration) async throws -> Void
@@ -84,6 +84,7 @@ public struct ServerStateConfiguration: Sendable {
         "collect-data", "search-priority-body", "start-mailbox-id", "follow-up-reminders",
         "sort-favorites", "compact-mode", "auto-mark-as-read", "internal-addresses",
         "smime-sign-aliases", "account-settings", "index-context-chat", "thread-order",
+        "always-show-external-images",
     ]
 
     public init(

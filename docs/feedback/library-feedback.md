@@ -2017,3 +2017,10 @@ The web wraps the icon in a tertiary `NcChip`; a bare `NCIcon` with `.help` and 
 `.content` label was enough here, put in `NCListItem`'s `leading:` slot beside the avatar.
 The row's `Button` label replaces its children's for VoiceOver, so the mailbox name is
 repeated in the row's own label; that is SwiftUI, not the library.
+
+### Always show images (nextcloud/mail#13947): nothing new
+**Workstream:** parity main #13947 · **Component:** none · **Severity:** —
+**Where:** NextcloudMail/Views/Settings/App/PrivacySettingsView.swift
+The switch is the existing `PreferenceToggle` in a `Form` section with a footer, and the
+trusted-senders section is left out while it is on. The message side changed no view. The
+library made nothing awkward.
