@@ -540,7 +540,7 @@ Where this table disagrees with `plan/API.md`, the table is what the server does
 | `GET /api/filter/{accountId}` (Sieve on) | **bare** array, `[]` with no filters — no envelope | `Endpoint<[MailFilter]>`; fixture `filters-enabled.json` |
 | `PUT /api/filter/{accountId}` (nextcloud/mail#13915) | `operator` is `allof`, `anyof` or `true`; `true` only with `tests: []` (compiled to `if true`). The new `FilterValidator` answers **422** for any invalid filter in the list (unknown operator, empty name, tests under `true`, …) | read from the PR's `FilterValidator.php` and `UpdateModal.vue`, not recorded; `MailFilterDraft.forSaving` sends `tests: []` for `true` |
 | `POST /api/follow-up/check-message-ids` | envelope `{"wasFollowedUp": [ids]}` | a read; retried |
-| quick actions, action steps | envelope around the object; DELETE `data: null` | |
+| quick actions, action steps | envelope around the object; DELETE `data: null` | step `name` may also be `removeTags` on Mail main (nextcloud/mail#13362), with `tagId` and `mailboxId` null; taken from `QuickActionsService::AVAILABLE_ACTION_STEPS` and the PR's unit test, not recorded |
 | `GET /api/textBlocks`, create, update, `…/{id}/shares` | envelope | |
 | `GET /api/textBlockshares` | envelope around **text blocks** shared with the user | plan says "lists all shares"; it lists blocks |
 | `POST`/`DELETE /api/textBlockshares` | `{"status":"success","data":null}` | |

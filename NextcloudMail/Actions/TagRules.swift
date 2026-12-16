@@ -22,8 +22,12 @@ enum TagRules {
 
     static func isDefault(_ tag: TagRecord) -> Bool { defaultLabels.contains(tag.imapLabel) }
 
+    /// The web's `isExposedTag` (`util/tag.js`): a tag the user sees, applies and removes.
+    /// Not Important, not a hidden system label, and not one without a keyword, which no
+    /// message could carry.
     static func isListed(_ tag: TagRecord) -> Bool {
-        tag.imapLabel != importantLabel && !hiddenNames.contains(tag.displayName.lowercased())
+        !tag.imapLabel.isEmpty && tag.imapLabel != importantLabel
+            && !hiddenNames.contains(tag.displayName.lowercased())
     }
 
     static func displayName(of tag: TagRecord) -> String {
