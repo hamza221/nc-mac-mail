@@ -642,7 +642,9 @@ Add tag
 - Order: default tags (`$label2`…`$label5`, i.e. `isDefaultTag`), then tags set on *every*
   envelope, then alphabetical. `$label1` (Important) and the hidden system tags (`forwarded`,
   `hasattachment`, `has_cal`, `has cal`, `hasnoattachment`, `notjunk`, `loadremoteimages`,
-  `unsubscribe newsletter`, matched on lowercased display name) are never listed. `$follow_up`
+  `unsubscribe newsletter`, and `$hasattachment` / `$hasnoattachment` — the names a JMAP
+  account's server gives those keywords — matched on lowercased display name) are never
+  listed, nor shown as chips. `$follow_up`
   shows as "Follow up".
 - A row shows **Unset tag** when every envelope has it, else **Set tag**; one press applies to
   all envelopes and the chips update from the store observation. Undoable: the inverse
@@ -1240,8 +1242,8 @@ Every section reads the store. Writes go one of two ways (ADR-0068):
 | Aliases, Alias certificates, Writing mode, Signature, Default folders, Automatic trash deletion, Folder search, Autoresponder, Classification, Quick actions | always |
 | Calendar | when the server's account payload carries `imipCreate` (Mail on NC ≥ 33) |
 | Filters | always: the list when Sieve is on, otherwise the hint card |
-| Mail server | not delegated; provisioned → locked |
-| Sieve server | provisioned → locked |
+| Mail server | not delegated; provisioned → locked; a JMAP account's shows its JMAP server instead of IMAP and SMTP |
+| Sieve server | provisioned → locked (also for a JMAP account, as on the web: ManageSieve is its own server) |
 | Sieve script | Sieve on |
 | Delegation | not delegated, not provisioned |
 
@@ -1283,8 +1285,8 @@ signature* (queued, no toast) and *Delete* (only when one exists).
 **Default folders (§8.3).** Six `InlineMailboxPicker`s — Drafts, Sent, Deleted (trash),
 Archived, Snoozed, Junk — each saves on change as one `patchAccount` field. Under Sent, the
 switch "Save a copy of sent messages" (`saveSentCopy`, queued, saves on change; web
-nextcloud/mail#13997): shown only when the account payload carries `saveSentCopy`, its
-`protocol` is not `jmap` and the account is not provisioned — the administrator's
+nextcloud/mail#13997): shown only when the account payload carries `saveSentCopy`, the
+account is not JMAP (`account.mailProtocol`) and it is not provisioned — the administrator's
 provisioning sets it there (#14209), and the web hides it too (ADR-0121).
 
 **Automatic trash deletion (§8.3).** "Days after which messages in Trash will automatically
@@ -1366,6 +1368,12 @@ for {name}" / "Could not revoke delegation".
 password (blank keeps the stored one; no password fields on an OAuth account); prefilled from
 the account. *Save* runs `updateMailServer` → "Mail server saved" or "Oh Snap! {message}";
 the command re-reads the account after the PUT, whose answer is partial (server-findings 33).
+A **JMAP account** (`account.mailProtocol == .jmap`) has no IMAP or SMTP group: one "JMAP"
+group with *JMAP Server* (a host or an http(s) URL with optional port and session path,
+written back as `imapHost`/`imapPort`/`imapSslMode` `yes`|`no`/`path`), *JMAP User* and
+*JMAP Password*; the PUT sends `protocol: "jmap"` and no SMTP fields. The web hid the whole
+section for JMAP in nextcloud/mail#14130 and showed this form instead in #14216; the client
+follows the later state.
 *Test connection* runs `testConnection` and shows "Connection successful" / "Could not
 connect" from its `serverResult` row. An OAuth account gets a *Sign-in* section first: the
 expiry line when `oauthNeedsReauth` is set, "This account signs in through its provider.
@@ -1395,13 +1403,28 @@ password becomes optional only when *both* Google and Microsoft OAuth URLs are k
 web client's rule).
 
 **Button label sequence** while running, on the Connect button itself:
-"Looking up configuration" (ISPDB for the address's domain; then MX; then ISPDB for the
-first MX host's last two labels — the known `.co.uk` limitation is kept) → "Checking mail
-host connectivity" (first MX host, ports 993/143/465/587 in parallel; IMAP needs 993,
-SMTP 465 or 587) → "Testing authentication" (`createAccount`) → ["Awaiting user consent"
-for OAuth] → "Loading account" (until the new account's mailboxes are mirrored, at most
-30 s). Every field is disabled and a spinner shows while it runs. Whatever discovery found
-is written into the Manual fields, so switching to Manual after a failure shows it.
+"Looking up configuration" → "Testing authentication" (`createAccount`) → ["Awaiting user
+consent" for OAuth] → "Loading account" (until the new account's mailboxes are mirrored, at
+most 30 s). Every field is disabled and a spinner shows while it runs. Whatever discovery
+found is written into the Manual fields, so switching to Manual after a failure shows it.
+
+"Looking up configuration" is the **unified discovery** (Mail 6.0, `POST /api/discovery`,
+`discover` command): IMAP and JMAP candidates, JMAP preferred. Only usable ones count — IMAP
+with an SMTP server, JMAP that accepts a password. None usable: the first candidate goes
+into the Manual fields, the form switches to Manual and shows "Configuration discovery
+failed. Please use the manual settings". One: it is used. Both: the form is replaced by
+"Setting up your account" with a radio choice — "JMAP" (badge "Recommended", hint "Newer
+protocol with faster synchronization", preselected) and "IMAP" ("Widely supported, sends
+mail through SMTP") — under "Your mail server supports more than one protocol. Choose how
+to connect." and a *Continue* button. The web's per-step progress lines are not shown: the
+stream is read whole into a `serverResult` row (ADR-0125). A refused create of a discovered
+configuration (`connectFailed`) switches to Manual with it filled in.
+
+On a **server before Mail 6.0** the discovery route answers 404 and the same run falls back
+to the old lookups (ADR-0125): ISPDB for the address's domain; then MX; then ISPDB for the
+first MX host's last two labels — the known `.co.uk` limitation is kept — then "Checking
+mail host connectivity" (first MX host, ports 993/143/465/587 in parallel; IMAP needs 993,
+SMTP 465 or 587). A mirrored account payload without `protocol` skips the discovery request.
 
 **Manual mode.** IMAP group (Host, Security None / SSL/TLS / STARTTLS, Port, User,
 Password) and the same for SMTP. Defaults IMAP 993 SSL/TLS, SMTP 587 STARTTLS. Picking a
@@ -1410,6 +1433,16 @@ SSL/TLS → 465. Entering Manual fills empty users with the address and empty pa
 the Auto password. Editing IMAP host, user or password mirrors into SMTP until any SMTP
 field is edited; from then on the two are independent. Save is disabled until every field
 is filled; hosts are trimmed when sent.
+
+Above the groups, a segmented "IMAP/SMTP" / "JMAP" choice ("Mail server protocol", label
+hidden) unless the server is known to predate JMAP creation (ADR-0125); going back to Auto
+resets it to IMAP/SMTP. **JMAP** replaces both groups with "JMAP Settings": *JMAP Server*
+(placeholder "For example mail.example.com or https://mail.example.com/.well-known/jmap"; a
+bare host is HTTPS on 443 and the server's default session path; anything that is not a host
+or an http(s) URL shows "Enter a server name or an http(s) address"), *JMAP User*, *JMAP
+Password*, and the classification switch. The create sends `protocol: "jmap"`, the endpoint
+in the `imap*` fields (`imapSslMode` `yes`/`no`), `path` (omitted when empty), `authMethod`
+`password` and no SMTP fields. Google/Microsoft detection does not apply to JMAP.
 
 **Google / Microsoft.** `imap.gmail.com`/`smtp.gmail.com` and `outlook.office365.com` are
 detected. Without the provider's OAuth URL on the login row a hint shows (Google: app
@@ -1438,9 +1471,10 @@ account in Nextcloud Mail on the web." with *Open in browser*, which opens the w
 setup page; the account it creates mirrors like any other.
 
 **Errors (§1.5)**, one line under the form, cleared by editing any field:
-"IMAP/SMTP username or password is wrong", "IMAP/SMTP server is not reachable",
-"IMAP/SMTP server denied authentication", "IMAP/SMTP authentication error", "IMAP/SMTP
-connection failed", "Configuration discovery failed. Please use the manual settings",
+"IMAP/SMTP/JMAP username or password is wrong", "IMAP/SMTP/JMAP server is not reachable",
+"IMAP/SMTP/JMAP server denied authentication", "IMAP/SMTP authentication error",
+"IMAP/SMTP/JMAP connection failed" (also JMAP's `AUTHENTICATION`),
+"Configuration discovery failed. Please use the manual settings",
 "Configuration discovery temporarily not available. Please try again later." (any 429),
 "Authorization pop-up closed", "Password required", "There was an error while setting up
 your account" (anything else).

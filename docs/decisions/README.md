@@ -132,6 +132,7 @@ old one stays.*
 | [0122](0122-image-alignment-is-a-figure-paragraph.md) | An aligned image is an image alone in its paragraph, serialised as the web's `figure.image`; extends ADR-0073's tag set | Accepted |
 | [0121](0121-the-sent-copy-switch-needs-the-field-and-gates-copy-to-sent.md) | The sent-copy switch is a column, shown only where the server has it, and off means no Copy to Sent | Accepted |
 | [0124](0124-oidc-accounts-are-set-up-in-the-browser-until-mail-exposes-its-providers.md) | OIDC accounts are set up and reconnected in the browser until Mail exposes its provider list; the native OIDC flow is built and tested | Accepted |
+| [0125](0125-unified-discovery-is-gated-on-the-routes-own-404.md) | Unified IMAP/JMAP discovery and JMAP account creation are gated on the discovery route's own 404, not on a version or the payload's `protocol` | Accepted |
 
 ## Which ones matter most
 

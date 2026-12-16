@@ -859,7 +859,8 @@ extension AccountWrite {
             outOfOfficeFollowsSystem: record.outOfOfficeFollowsSystem,
             provisioningId: record.provisioningId,
             isDelegated: record.isDelegated,
-            saveSentCopy: record.saveSentCopy
+            saveSentCopy: record.saveSentCopy,
+            mailProtocol: record.mailProtocol
         )
     }
 

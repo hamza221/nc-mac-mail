@@ -63,7 +63,8 @@ public enum MirrorMapping {
             provisioningId: fields.int("provisioningId").map(Int64.init),
             isDelegated: value.isDelegated,
             // A server before nextcloud/mail#13997 has no such field and always copies.
-            saveSentCopy: fields.bool("saveSentCopy", absent: true)
+            saveSentCopy: fields.bool("saveSentCopy", absent: true),
+            mailProtocol: value.mailProtocol
         )
     }
 

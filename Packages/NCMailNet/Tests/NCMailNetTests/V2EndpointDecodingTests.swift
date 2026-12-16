@@ -125,6 +125,50 @@ struct AccountEndpointReplayTests {
         }
     }
 
+    /// Lines in the shape of `DiscoveryEvent::jsonSerialize` on nextcloud/mail main; the
+    /// route is Mail 6.0 and no fixture server answers it yet.
+    @Test("discovery is newline-delimited JSON: each line one event, unknown types kept as other")
+    func discoveryLines() async throws {
+        let transport = FakeTransport()
+        let stream = [
+            #"{"type":"control","disposition":"start"}"#,
+            #"{"type":"probe","protocol":"jmap","step":"srv","status":"running"}"#,
+            "",
+            #"{"type":"candidate","protocol":"jmap","source":"srv","config":{"jmap":{"endpoint":"#
+                + #"{"username":"u@example.com","host":"jmap.example.com","port":8443,"security":"ssl"},"#
+                + #""path":"/jmap/session","authentication":[]}}}"#,
+            #"{"type":"candidate","protocol":"imap","source":"guess","config":{"imap":{"incoming":"#
+                + #"{"username":"u@example.com","host":"mx.example.com","port":143,"security":"tls"},"#
+                + #""outgoing":{"username":"u@example.com","host":"mx.example.com","port":587,"security":"tls"}}}}"#,
+            #"{"type":"heartbeat"}"#,
+            #"{"type":"complete","protocol":"jmap","found":true}"#,
+            #"{"type":"control","disposition":"end"}"#,
+        ].joined(separator: "\n")
+        await transport.stub(.any, with: .json(stream))
+
+        let events = try await MailClient.testing(transport: transport)
+            .postLines(.discovery, body: DiscoveryRequest(email: "u@example.com"))
+
+        let endpoint = DiscoveryEndpoint(
+            username: "u@example.com", host: "jmap.example.com", port: 8443, security: "ssl")
+        let smtp = DiscoveryEndpoint(username: "u@example.com", host: "mx.example.com", port: 587, security: "tls")
+        let incoming = DiscoveryEndpoint(username: "u@example.com", host: "mx.example.com", port: 143, security: "tls")
+        #expect(
+            events == [
+                .control(disposition: "start"),
+                .probe(protocol: "jmap", step: "srv", status: "running"),
+                .candidate(
+                    .jmap(JmapDiscovery(endpoint: endpoint, path: "/jmap/session", authentication: [])), source: "srv"),
+                .candidate(.imap(ImapDiscovery(incoming: incoming, outgoing: smtp)), source: "guess"),
+                .other,
+                .complete(protocol: "jmap", found: true),
+                .control(disposition: "end"),
+            ])
+        let request = try #require(await transport.requests.first)
+        #expect(request.httpMethod == "POST")
+        #expect(request.url?.path == "/index.php/apps/mail/api/discovery")
+    }
+
     @Test("the OAuth state mint and the OCS account list")
     func oauthAndOCSList() async throws {
         let state = try await replaying("oauth-state.json")

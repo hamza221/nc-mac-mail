@@ -172,6 +172,25 @@ check is a precondition and the route itself is the final word.
   The native OIDC flow is built and tested against a provider list, so a server that
   exposes one needs a `login` column and its reader, no protocol work.
 
+## Server features gated without a flag
+
+### Unified discovery and JMAP account creation (Mail 6.0)
+
+Not a web flag — the web client of a version simply has the feature or not — but the native
+client meets servers of every version.
+
+- **Server:** `POST /api/discovery` (nextcloud/mail#14215) and `protocol: "jmap"` on
+  `POST /api/accounts` (#14216), both first in 6.0.0-beta.1.
+- **API source:** none for the version (ADR-0078). The payload's `protocol` is **not** one:
+  it is in every account payload from 5.11, two minor releases earlier (the fixtures recorded
+  on 2026-10-03 carry it from a server without either route).
+- **Gate:** the route's own answer
+  ([ADR-0125](../decisions/0125-unified-discovery-is-gated-on-the-routes-own-404.md)).
+  Auto setup asks `POST /api/discovery`; a 404 falls back to the ISPDB → MX → port-probe
+  lookups in the same run and hides the JMAP choice for the rest of the sheet. A mirrored
+  account payload *without* `protocol` (before 5.11) skips the request. Without either,
+  Manual offers JMAP (feature on); a 5.x server then answers an IMAP connection error.
+
 ## Refresh
 
 The three discovery reads are cheap — capabilities, `taskprocessing/tasktypes`,

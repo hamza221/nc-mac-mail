@@ -23,7 +23,14 @@ enum ConnectionSecurity: String, CaseIterable, Sendable {
 }
 
 /// The Mail server form (§8): prefilled from the account, saved through `updateMailServer`.
+///
+/// A JMAP account has no IMAP or SMTP server: the form shows its JMAP server, user and
+/// password instead (nextcloud/mail#14216 replaced #14130's hiding of the section with
+/// that), stored in the account's `imap*` fields and `path`.
 struct MailServerDraft: Equatable, Sendable {
+    let mailProtocol: MailProtocol
+    /// The JMAP server as one URL, ``JMAPServerLocation``'s format. Empty for IMAP.
+    var jmapServer: String
     var imapHost: String
     var imapPort: Int
     var imapSecurity: ConnectionSecurity
@@ -40,6 +47,13 @@ struct MailServerDraft: Equatable, Sendable {
 
     init(account: AccountRecord) {
         let facts = AccountFacts(account)
+        mailProtocol = account.mailProtocol
+        jmapServer =
+            account.mailProtocol == .jmap
+            ? JMAPServerLocation(
+                host: facts.imapHost, port: facts.imapPort, usesTLS: facts.imapSslMode == "yes",
+                path: facts.path ?? ""
+            ).formatted : ""
         accountName = account.name
         emailAddress = account.emailAddress
         authMethod = facts.authMethod
@@ -53,8 +67,13 @@ struct MailServerDraft: Equatable, Sendable {
         smtpUser = facts.smtpUser
     }
 
+    var isJMAP: Bool { mailProtocol == .jmap }
+
     var isValid: Bool {
-        ![imapHost, imapUser, smtpHost, smtpUser].contains { $0.trimmingCharacters(in: .whitespaces).isEmpty }
+        if isJMAP {
+            return JMAPServerLocation(jmapServer) != nil && !imapUser.trimmingCharacters(in: .whitespaces).isEmpty
+        }
+        return ![imapHost, imapUser, smtpHost, smtpUser].contains { $0.trimmingCharacters(in: .whitespaces).isEmpty }
             && (1...65_535).contains(imapPort) && (1...65_535).contains(smtpPort)
     }
 
@@ -62,9 +81,25 @@ struct MailServerDraft: Equatable, Sendable {
     /// to change.
     var usesOAuth: Bool { authMethod == "xoauth2" }
 
-    /// A blank password is sent as nil: the server then keeps the one it has.
+    /// A blank password is sent as nil: the server then keeps the one it has. A JMAP account
+    /// sends its endpoint, `protocol` and `path`, and no SMTP fields, as the web form does.
     var request: AccountRequest {
-        AccountRequest(
+        if isJMAP {
+            let location = JMAPServerLocation(jmapServer) ?? .empty
+            return AccountRequest(
+                accountName: accountName,
+                emailAddress: emailAddress,
+                imapHost: location.host,
+                imapPort: location.port,
+                imapSslMode: location.sslMode,
+                imapUser: imapUser,
+                imapPassword: imapPassword.isEmpty ? nil : imapPassword,
+                authMethod: "password",
+                protocol: MailProtocol.jmap.rawValue,
+                path: location.path.isEmpty ? nil : location.path
+            )
+        }
+        return AccountRequest(
             accountName: accountName,
             emailAddress: emailAddress,
             imapHost: imapHost.trimmingCharacters(in: .whitespaces),

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 public import GRDB
+public import NCMailCore
 
 /// A row of `account`, as read.
 ///
@@ -53,6 +54,8 @@ public struct AccountRecord: Codable, FetchableRecord, PersistableRecord, Sendab
     /// Whether the server files a copy of each sent message in Sent (Mail's `saveSentCopy`,
     /// v5). True on a server that predates the setting, which always copies.
     public var saveSentCopy: Bool
+    /// v6: IMAP or JMAP, from the payload's `protocol` (absent before Mail 5.11: IMAP).
+    public var mailProtocol: MailProtocol
 
     /// Where this account's credentials live, and what makes ``remoteId`` mean something.
     public var identity: ServerIdentity {
@@ -91,7 +94,8 @@ public struct AccountRecord: Codable, FetchableRecord, PersistableRecord, Sendab
         outOfOfficeFollowsSystem: Bool = false,
         provisioningId: Int64? = nil,
         isDelegated: Bool = false,
-        saveSentCopy: Bool = true
+        saveSentCopy: Bool = true,
+        mailProtocol: MailProtocol = .imap
     ) {
         self.id = id
         serverURL = identity.serverURL
@@ -126,6 +130,7 @@ public struct AccountRecord: Codable, FetchableRecord, PersistableRecord, Sendab
         self.provisioningId = provisioningId
         self.isDelegated = isDelegated
         self.saveSentCopy = saveSentCopy
+        self.mailProtocol = mailProtocol
     }
 }
 
@@ -172,6 +177,8 @@ public struct AccountWrite: Codable, PersistableRecord, Sendable, Equatable {
     public var provisioningId: Int64?
     public var isDelegated: Bool
     public var saveSentCopy: Bool
+    /// v6: IMAP or JMAP, from the payload's `protocol` (absent before Mail 5.11: IMAP).
+    public var mailProtocol: MailProtocol
 
     public init(
         identity: ServerIdentity,
@@ -201,7 +208,8 @@ public struct AccountWrite: Codable, PersistableRecord, Sendable, Equatable {
         outOfOfficeFollowsSystem: Bool = false,
         provisioningId: Int64? = nil,
         isDelegated: Bool = false,
-        saveSentCopy: Bool = true
+        saveSentCopy: Bool = true,
+        mailProtocol: MailProtocol = .imap
     ) {
         serverURL = identity.serverURL
         loginName = identity.loginName
@@ -232,5 +240,6 @@ public struct AccountWrite: Codable, PersistableRecord, Sendable, Equatable {
         self.provisioningId = provisioningId
         self.isDelegated = isDelegated
         self.saveSentCopy = saveSentCopy
+        self.mailProtocol = mailProtocol
     }
 }

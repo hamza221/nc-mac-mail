@@ -14,10 +14,13 @@ enum TagRules {
     /// The server's default tags besides Important: Work, Personal, To Do, Later.
     static let defaultLabels: Set<String> = ["$label2", "$label3", "$label4", "$label5"]
 
-    /// `components/tags.js`'s `hiddenTags`, matched against the lowercased display name.
+    /// `components/tags.js`'s `hiddenTags`, matched against the lowercased display name. A
+    /// JMAP account's server names a keyword's tag after the keyword itself, so its
+    /// attachment keywords arrive as `$hasattachment` and `$hasnoattachment`
+    /// (nextcloud/mail#14213).
     static let hiddenNames: Set<String> = [
         "forwarded", "hasattachment", "has_cal", "has cal", "hasnoattachment", "notjunk",
-        "loadremoteimages", "unsubscribe newsletter",
+        "loadremoteimages", "unsubscribe newsletter", "$hasattachment", "$hasnoattachment",
     ]
 
     static func isDefault(_ tag: TagRecord) -> Bool { defaultLabels.contains(tag.imapLabel) }

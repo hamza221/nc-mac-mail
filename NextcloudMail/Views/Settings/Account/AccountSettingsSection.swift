@@ -156,7 +156,8 @@ enum AccountSettingsGroup: String, CaseIterable, Identifiable, Sendable {
 }
 
 /// The fields of the server's account payload the mirror keeps only in `rawJSON`: the
-/// IMAP/SMTP connection, and whether the server knows the calendar and sent-copy settings.
+/// IMAP/SMTP connection (a JMAP account's endpoint and session `path`), and whether the
+/// server knows the calendar and sent-copy settings.
 struct AccountFacts: Equatable, Sendable {
     var imapHost = ""
     var imapPort = 993
@@ -170,6 +171,7 @@ struct AccountFacts: Equatable, Sendable {
     /// The server could not renew the OAuth token and the user has to sign in at the
     /// provider again (`oauthNeedsReauth`, nextcloud/mail#13317).
     var oauthNeedsReauth = false
+    var path: String?
     var offersImipCreate = false
     /// Default folders' "Save a copy of sent messages" switch. The web shows it to every
     /// IMAP account that is not provisioned (the administrator's provisioning sets it,
@@ -189,10 +191,10 @@ struct AccountFacts: Equatable, Sendable {
         smtpUser = fields["smtpUser"]?.stringValue ?? ""
         authMethod = fields["authMethod"]?.stringValue
         oauthNeedsReauth = fields["oauthNeedsReauth"] == .bool(true)
+        path = fields["path"]?.stringValue
         offersImipCreate = fields["imipCreate"] != nil
         offersSaveSentCopy =
-            fields["saveSentCopy"] != nil && fields["protocol"]?.stringValue != "jmap"
-            && account.provisioningId == nil
+            fields["saveSentCopy"] != nil && account.mailProtocol != .jmap && account.provisioningId == nil
     }
 
     /// An OAuth account (Google, Microsoft, OIDC) signs in with a token; it has no password.
