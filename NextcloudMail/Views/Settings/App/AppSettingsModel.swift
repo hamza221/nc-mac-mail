@@ -280,6 +280,20 @@ final class AppSettingsModel {
             failure: String(localized: "Could not save text block"))
     }
 
+    /// The block waiting on "Delete text block?" (nextcloud/mail#13981): the trash button
+    /// only asks, so a stray click cannot lose a block.
+    var pendingTextBlockDeletion: TextBlockRecord?
+
+    func requestTextBlockDeletion(_ block: TextBlockRecord) { pendingTextBlockDeletion = block }
+
+    func cancelTextBlockDeletion() { pendingTextBlockDeletion = nil }
+
+    func confirmTextBlockDeletion() async {
+        guard let block = pendingTextBlockDeletion else { return }
+        pendingTextBlockDeletion = nil
+        await deleteTextBlock(block)
+    }
+
     func deleteTextBlock(_ block: TextBlockRecord) async {
         await perform(
             .deleteTextBlock(textBlockRemoteId: block.remoteId),
@@ -361,6 +375,20 @@ final class AppSettingsModel {
         }
         let outcome = await services.run(login, .importSMIME(pem: certificate, privateKey: privateKey))
         return SmimeImportResult(outcome, hadPrivateKey: privateKey != nil)
+    }
+
+    /// The certificate waiting on "Delete certificate" (nextcloud/mail#13983).
+    var pendingCertificateDeletion: SmimeCertificateRow?
+
+    func requestCertificateDeletion(_ row: SmimeCertificateRow) { pendingCertificateDeletion = row }
+
+    func cancelCertificateDeletion() { pendingCertificateDeletion = nil }
+
+    /// Nil on success or when nothing was pending, else the message to show.
+    func confirmCertificateDeletion() async -> String? {
+        guard let row = pendingCertificateDeletion else { return nil }
+        pendingCertificateDeletion = nil
+        return await deleteCertificate(row)
     }
 
     /// Nil on success, else the message to show.
