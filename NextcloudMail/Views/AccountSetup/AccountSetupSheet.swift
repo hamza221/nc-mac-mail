@@ -77,6 +77,7 @@ struct AccountSetupFormView: View {
     let onCancel: () -> Void
 
     @Environment(\.ncTheme) private var theme
+    @Environment(\.openURL) private var openURL
     @FocusState private var nameFocused: Bool
 
     var body: some View {
@@ -103,6 +104,7 @@ struct AccountSetupFormView: View {
                         serverSection(imap: false)
                     }
                     providerHint
+                    webSetupHandoff
                     feedbackSection
                 }
                 .formStyle(.grouped)
@@ -134,7 +136,10 @@ struct AccountSetupFormView: View {
 
     private var autoSection: some View {
         Section {
-            SecureField(String(localized: "Password"), text: $model.form.password)
+            // An OIDC account signs in at its identity provider; it has no password here.
+            if !model.form.isOidcAccount {
+                SecureField(String(localized: "Password"), text: $model.form.password)
+            }
             Toggle(
                 String(localized: "Enable mark as important classification"), isOn: $model.form.classificationEnabled)
         }
@@ -172,19 +177,48 @@ struct AccountSetupFormView: View {
 
     @ViewBuilder
     private var providerHint: some View {
-        if !model.form.usesOAuth, let provider = model.form.provider {
+        switch model.form.provider {
+        case .oidc:
             Section {
                 NCNoteCard(.info) {
-                    switch provider {
-                    case .google:
-                        Text(
-                            "Google requires OAuth authentication. If your Nextcloud admin has not configured Google OAuth, you can use a Google App Password instead."
-                        )
-                    case .microsoft:
-                        Text(
-                            "Microsoft requires OAuth authentication. Ask your Nextcloud admin to configure Microsoft OAuth in the admin settings."
-                        )
-                    }
+                    Text(
+                        "This email domain uses single sign-on. You will be redirected to your identity provider to grant access to your mail account."
+                    )
+                }
+            }
+        case .google where !model.form.usesOAuth:
+            Section {
+                NCNoteCard(.info) {
+                    Text(
+                        "Google requires OAuth authentication. If your Nextcloud admin has not configured Google OAuth, you can use a Google App Password instead."
+                    )
+                }
+            }
+        case .microsoft where !model.form.usesOAuth:
+            Section {
+                NCNoteCard(.info) {
+                    Text(
+                        "Microsoft requires OAuth authentication. Ask your Nextcloud admin to configure Microsoft OAuth in the admin settings."
+                    )
+                }
+            }
+        default:
+            EmptyView()
+        }
+    }
+
+    /// The admin's OIDC providers reach only the web page (ADR-0124), so an address that
+    /// signs in through one is added there; the new account then mirrors here like any other.
+    @ViewBuilder
+    private var webSetupHandoff: some View {
+        if model.form.offersWebSetupForSingleSignOn, let url = model.webSetupURL {
+            Section {
+                HStack(alignment: .firstTextBaseline, spacing: theme.metrics.spacing.standard) {
+                    Text("Does your email domain use single sign-on? Add the account in Nextcloud Mail on the web.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button(String(localized: "Open in browser")) { openURL(url) }
                 }
             }
         }

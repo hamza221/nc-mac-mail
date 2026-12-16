@@ -802,8 +802,9 @@ Version: 5.12.0-rc.1.
 `lib/Controller/PageController.php::index` provides the web client, as initial state,
 values a native client has no other way to read: `allow-new-accounts`,
 `disable-scheduled-send`, `disable-snooze`, `importance_classification_default`,
-`google-oauth-url`, `microsoft-oauth-url`, and the `preferences` blob with
-`attachment-size-limit`. Capabilities carry no `mail` section, `GET /api/preferences/{key}`
+`google-oauth-url`, `microsoft-oauth-url`, the `preferences` blob with
+`attachment-size-limit`, and (since #13317) `oidc_providers`, whose CRUD route is
+admin-only. Capabilities carry no `mail` section, `GET /api/preferences/{key}`
 reads user preferences only, and the provisioning API exposes three of the app-config keys,
 to admins only. A native client has to assume every feature is on and learn otherwise from
 an error. Six consequences, found building a native macOS client:

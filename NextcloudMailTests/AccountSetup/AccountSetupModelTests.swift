@@ -334,6 +334,81 @@ struct AccountSetupModelTests {
         #expect(!rig.model.isRunning)
     }
 
+    // MARK: - OIDC (nextcloud/mail#13317)
+
+    private static let corp = AccountSetupFormTests.oidc(domain: "example.com")
+
+    @Test func anOIDCAddressSkipsDiscoveryAndSignsInThroughTheProvider() async throws {
+        let rig = try Rig(consent: .granted) {
+            $0.password = ""
+            $0.oidcProviders = [Self.corp]
+        }
+        #expect(rig.model.buttonLabel == "Connect to Corp SSO")
+        rig.acceptCreate()
+        rig.transport.on("POST", { $0.hasSuffix("/oauth/state") }, fixture: "oauth-state.json")
+        rig.transport.on("GET", { $0.hasSuffix("/accounts/1/test") }, fixture: "account-test.json")
+
+        await rig.run()
+
+        // The admin's servers are the configuration: no ISPDB, MX or probe.
+        #expect(rig.model.steps == [.testingAuthentication, .awaitingConsent, .loadingAccount])
+        #expect(!rig.transport.paths("GET").contains { $0.contains("/autoconfig/") })
+        let authorize = "https://cloud.example.com/index.php/apps/mail/integration/oidc-auth/start"
+        #expect(rig.consent.urls.map(\.absoluteString) == ["\(authorize)?providerId=3&state=REDACTED"])
+        #expect(rig.consent.connectedWhenAsked == true)
+        #expect(rig.model.createdAccountId != nil)
+        #expect(rig.model.feedback == nil)
+        let body = try #require(
+            rig.transport.requests.first { $0.url?.path.hasSuffix("/api/accounts") == true }?.httpBody)
+        let sent = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+        #expect(sent["authMethod"] as? String == "xoauth2")
+        #expect(sent["imapHost"] as? String == "imap.corp.example")
+        #expect(sent["imapUser"] as? String == "user@example.com")
+        #expect(sent["smtpPort"] as? Int == 465)
+        #expect(sent["imapPassword"] == nil && sent["smtpPassword"] == nil)
+    }
+
+    @Test func closingTheProvidersWindowDeletesTheTemporaryOIDCAccount() async throws {
+        let rig = try Rig(consent: .aborted) {
+            $0.password = ""
+            $0.oidcProviders = [Self.corp]
+        }
+        rig.acceptCreate()
+        rig.transport.on("POST", { $0.hasSuffix("/oauth/state") }, fixture: "oauth-state.json")
+        rig.transport.on("DELETE", { $0.hasSuffix("/api/accounts/1") }) { Data("[]".utf8) }
+
+        await rig.run()
+
+        #expect(rig.model.steps == [.testingAuthentication, .awaitingConsent])
+        #expect(rig.model.feedback == .consentAborted)
+        #expect(rig.transport.paths("DELETE") == ["/index.php/apps/mail/api/accounts/1"])
+        #expect(try await rig.store.accounts().isEmpty)
+        #expect(rig.model.createdAccountId == nil)
+    }
+
+    @Test func anAddressNoProviderClaimsIsDiscoveredAndNeedsItsPassword() async throws {
+        let rig = try Rig {
+            $0.oidcProviders = [AccountSetupFormTests.oidc(domain: "corp.example")]
+        }
+        rig.transport.on("GET", Self.ispdb, fixture: "autoconfig-ispdb.json")
+        rig.acceptCreate()
+
+        await rig.run()
+
+        #expect(rig.model.steps == [.lookingUp, .testingAuthentication, .loadingAccount])
+        #expect(rig.consent.urls.isEmpty)
+        let body = try #require(rig.transport.requests.first { $0.httpMethod == "POST" }?.httpBody)
+        let sent = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+        #expect(sent["authMethod"] as? String == "password")
+        #expect(sent["imapPassword"] as? String == "secret")
+    }
+
+    @Test func theWebSetupPageIsOnTheLoginsServer() throws {
+        let rig = try Rig()
+        #expect(rig.model.form.offersWebSetupForSingleSignOn)
+        #expect(rig.model.webSetupURL?.absoluteString == "https://cloud.example.com/index.php/apps/mail/setup")
+    }
+
     @Test func editingAFieldClearsTheFeedback() async throws {
         let rig = try Rig {
             $0.setMode(.manual); $0.setIMAPHost("mail.example.com")

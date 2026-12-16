@@ -158,8 +158,12 @@ appears at once; remove account, repair and delegation are online-only commands
    - **Connection failed.** When the account's connection test (run once per account when the
      sidebar starts, `SettingsCommands.testConnection`) says the server cannot be reached with
      the stored credentials: a warning row "Connection failed. Please verify your information
-     and try again" with a "Change password" button that opens Settings on Accounts. The
-     folders stay listed — they are the mirror, readable offline.
+     and try again" with a "Change password" button that opens Settings on Accounts — "Reconnect
+     to Mailbox" for an OAuth (`xoauth2`) account, which has no password. An account whose
+     payload says `oauthNeedsReauth` gets the row even while its test passes, reading "The
+     sign-in for {email} expired and could not be renewed automatically. Reconnect to keep
+     this account in sync." with "Reconnect to Mailbox". The folders stay listed — they are
+     the mirror, readable offline.
    - **Provisioned and disabled** ([ADR-0086](../decisions/0086-a-provisioned-account-that-cannot-connect-is-disabled.md)):
      a provisioned account whose connection test fails shows no folders, only the row
      "Provisioned account is disabled"; its account menu holds only the explanation "Please
@@ -1364,7 +1368,10 @@ password (blank keeps the stored one; no password fields on an OAuth account); p
 the account. *Save* runs `updateMailServer` → "Mail server saved" or "Oh Snap! {message}";
 the command re-reads the account after the PUT, whose answer is partial (server-findings 33).
 *Test connection* runs `testConnection` and shows "Connection successful" / "Could not
-connect" from its `serverResult` row.
+connect" from its `serverResult` row. An OAuth account gets a *Sign-in* section first: the
+expiry line when `oauthNeedsReauth` is set, "This account signs in through its provider.
+Reconnecting opens Nextcloud Mail on the web." and *Reconnect in browser*, which opens the
+web client's start page (ADR-0124).
 
 ## Mail account setup (WS-40)
 
@@ -1416,6 +1423,20 @@ the connection test every 2 s for up to 10 min (ADR-0094). If the session cannot
 default browser opens instead and the same poll runs, with a Cancel button. Closing the
 window, Cancel, or the 10 min limit → "Authorization pop-up closed" and the temporary
 account is deleted (`deleteAccount`).
+
+**OIDC (nextcloud/mail#13317).** Given the admin's OIDC providers, an address whose domain
+(after the last `@`, any case) matches one is an OIDC account unless the servers are
+Google's or Microsoft's: the provider's IMAP/SMTP host, port and security fill the Manual
+fields with the address as both users as soon as the domain matches; the Auto password field
+disappears and Auto needs no password; the note "This email domain uses single sign-on. You
+will be redirected to your identity provider to grant access to your mail account." shows;
+the button reads "Connect to {provider}" (its name, else its domain) in both modes. Auto
+skips discovery. Then the Google flow above with "Account created. Please follow the pop-up
+instructions to link your {provider} account" and the provider's `authorizeUrl` (`_state_`
+filled). No server gives the app that list today (ADR-0124), so instead every address that
+is not Google's or Microsoft's shows "Does your email domain use single sign-on? Add the
+account in Nextcloud Mail on the web." with *Open in browser*, which opens the web client's
+setup page; the account it creates mirrors like any other.
 
 **Errors (§1.5)**, one line under the form, cleared by editing any field:
 "IMAP/SMTP username or password is wrong", "IMAP/SMTP server is not reachable",

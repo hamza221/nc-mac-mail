@@ -173,6 +173,117 @@ struct AccountSetupFormTests {
         #expect(url?.absoluteString == "https://accounts.google.com/o?state=abc&login_hint=a%2Bb%40gmail.com")
     }
 
+    // MARK: - OIDC (nextcloud/mail#13317)
+
+    /// The `oidc_providers` initial-state entry's shape, as `PageController::index` builds it.
+    static func oidc(
+        name: String = "Corp SSO", domain: String = "corp.example", imapHost: String = "imap.corp.example"
+    ) -> OidcProvider {
+        OidcProvider(
+            name: name, emailDomain: domain, imapHost: imapHost, imapPort: 143, imapSslMode: "tls",
+            smtpHost: "smtp.corp.example", smtpPort: 465, smtpSslMode: "ssl",
+            authorizeUrl:
+                "https://cloud.example.com/index.php/apps/mail/integration/oidc-auth/start?providerId=3&state=_state_")
+    }
+
+    @Test func providersMatchTheDomainAfterTheLastAtCaseInsensitively() {
+        let corp = Self.oidc()
+        let other = Self.oidc(name: "Other", domain: "other.example")
+        #expect(OidcProvider.matching("Alice@CORP.Example", in: [other, corp]) == corp)
+        #expect(OidcProvider.matching("\"a@b\"@other.example", in: [corp, other]) == other)
+        #expect(OidcProvider.matching("alice@sub.corp.example", in: [corp]) == nil)
+        #expect(OidcProvider.matching("alice", in: [corp]) == nil)
+        #expect(OidcProvider.matching("alice@corp.example", in: []) == nil)
+    }
+
+    @Test func aMatchingAddressPrefillsTheProvidersServersWithTheAddressAsUser() {
+        var form = AccountSetupForm()
+        form.oidcProviders = [Self.oidc()]
+        form.emailAddress = "alice@corp.example"
+        #expect(form.imapHost == "imap.corp.example" && form.imapPort == 143 && form.imapSecurity == .tls)
+        #expect(form.smtpHost == "smtp.corp.example" && form.smtpPort == 465 && form.smtpSecurity == .ssl)
+        #expect(form.imapUser == "alice@corp.example" && form.smtpUser == "alice@corp.example")
+
+        // A list that arrives after the address was typed fills them in just the same.
+        var late = AccountSetupForm()
+        late.emailAddress = "bob@corp.example"
+        #expect(late.imapHost.isEmpty)
+        late.oidcProviders = [Self.oidc()]
+        #expect(late.imapHost == "imap.corp.example" && late.smtpUser == "bob@corp.example")
+    }
+
+    @Test func anOIDCAddressSignsInThroughItsProviderWithoutAPassword() {
+        var form = AccountSetupForm()
+        form.oidcProviders = [Self.oidc()]
+        form.emailAddress = "alice@corp.example"
+        #expect(form.provider == .oidc("Corp SSO"))
+        #expect(form.isOidcAccount && form.usesOAuth)
+        #expect(form.canSubmitAuto)
+        #expect(!form.isMissingPassword)
+        #expect(form.submitLabel == "Connect to Corp SSO")
+        form.setMode(.manual)
+        #expect(form.canSubmitManual)
+        #expect(form.submitLabel == "Connect to Corp SSO")
+
+        let request = form.request
+        #expect(request.authMethod == "xoauth2")
+        #expect(request.imapPassword == nil && request.smtpPassword == nil)
+        #expect(request.imapHost == "imap.corp.example" && request.smtpPort == 465)
+    }
+
+    @Test func theAuthorizeURLCarriesTheMintedState() {
+        var form = AccountSetupForm()
+        form.oidcProviders = [Self.oidc()]
+        form.emailAddress = "alice@corp.example"
+        #expect(
+            form.oauthURL(state: "1.abc", email: form.emailAddress)?.absoluteString
+                == "https://cloud.example.com/index.php/apps/mail/integration/oidc-auth/start?providerId=3&state=1.abc")
+    }
+
+    @Test func aNamelessProviderIsCalledByItsDomain() {
+        var form = AccountSetupForm()
+        form.oidcProviders = [Self.oidc(name: "")]
+        form.emailAddress = "alice@corp.example"
+        #expect(form.submitLabel == "Connect to corp.example")
+    }
+
+    @Test func googlesServersWinOverAMatchedDomain() {
+        var form = AccountSetupForm()
+        form.oidcProviders = [Self.oidc(imapHost: "imap.gmail.com")]
+        form.emailAddress = "alice@corp.example"
+        #expect(form.provider == .google)
+        #expect(!form.isOidcAccount && !form.usesOAuth)
+        #expect(!form.canSubmitAuto)
+    }
+
+    @Test func noMatchingProviderKeepsThePasswordRules() {
+        var form = AccountSetupForm()
+        form.oidcProviders = [Self.oidc()]
+        form.emailAddress = "alice@example.com"
+        #expect(form.provider == nil && !form.usesOAuth)
+        #expect(form.imapHost.isEmpty)
+        #expect(!form.canSubmitAuto)
+        #expect(form.request.authMethod == "password")
+    }
+
+    @Test func theWebSetupIsOfferedOnlyWhileTheProvidersAreUnknown() throws {
+        var form = AccountSetupForm()
+        form.emailAddress = "alice@corp.example"
+        #expect(form.offersWebSetupForSingleSignOn)
+        form.setIMAPHost("imap.gmail.com")
+        #expect(!form.offersWebSetupForSingleSignOn)
+        form.setIMAPHost("")
+        form.oidcProviders = []
+        #expect(!form.offersWebSetupForSingleSignOn)
+
+        let server = try #require(URL(string: "https://cloud.example.com/nc"))
+        #expect(
+            MailWebPage.setup.url(server: server).absoluteString
+                == "https://cloud.example.com/nc/index.php/apps/mail/setup")
+        #expect(
+            MailWebPage.home.url(server: server).absoluteString == "https://cloud.example.com/nc/index.php/apps/mail/")
+    }
+
     @Test func discoveryFillsTheManualFieldsWithAutosPassword() {
         var form = AccountSetupForm()
         form.emailAddress = "name@example.com"
@@ -235,5 +346,8 @@ struct AccountSetupFeedbackTests {
             AccountSetupFeedback.linkProvider(.google).text
                 == "Account created. Please follow the pop-up instructions to link your Google account")
         #expect(!AccountSetupFeedback.linkProvider(.microsoft).isError)
+        #expect(
+            AccountSetupFeedback.linkProvider(.oidc("Corp SSO")).text
+                == "Account created. Please follow the pop-up instructions to link your Corp SSO account")
     }
 }

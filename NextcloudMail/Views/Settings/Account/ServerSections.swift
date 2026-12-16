@@ -18,9 +18,15 @@ struct MailServerSection: View {
     /// Set once a test ran in this view, so an older verdict in the row is not shown as this one.
     @State private var tested = false
 
+    @Environment(\.ncTheme) private var theme
+    @Environment(\.openURL) private var openURL
+
     var body: some View {
         Form {
             if let draft = Binding($draft) {
+                if draft.wrappedValue.usesOAuth {
+                    reconnectSection
+                }
                 Section {
                     TextField(String(localized: "IMAP Host"), text: draft.imapHost)
                     Picker(String(localized: "IMAP Security"), selection: draft.imapSecurity) {
@@ -70,6 +76,31 @@ struct MailServerSection: View {
         }
         .formStyle(.grouped)
         .onAppear { draft = MailServerDraft(account: account) }
+    }
+
+    /// An OAuth account is renewed at its provider. The provider's sign-in URL reaches only
+    /// the web page (ADR-0124), so reconnecting is handed to the web client, whose start page
+    /// shows its "Reconnect your mail account" dialog for a flagged account.
+    private var reconnectSection: some View {
+        Section {
+            if AccountFacts(account).oauthNeedsReauth {
+                Text(
+                    "The sign-in for \(account.emailAddress) expired and could not be renewed automatically. Reconnect to keep this account in sync."
+                )
+                .foregroundStyle(theme.colors.warning.element)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: theme.metrics.spacing.standard) {
+                Text("This account signs in through its provider. Reconnecting opens Nextcloud Mail on the web.")
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button(String(localized: "Reconnect in browser")) {
+                    guard let server = URL(string: account.serverURL) else { return }
+                    openURL(MailWebPage.home.url(server: server))
+                }
+            }
+        } header: {
+            Text("Sign-in")
+        }
     }
 
     private func save() async {
