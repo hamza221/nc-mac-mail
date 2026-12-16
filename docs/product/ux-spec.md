@@ -710,6 +710,12 @@ Extends [Message list](#message-list); where the two disagree, this section is c
 | `horizontal-split` | Two columns: sidebar, then the list above the message, both full width. The divider opens half and half, keeps its proportion as the window resizes, and a drag sets the proportion, remembered on this Mac ([ADR-0109](../decisions/0109-the-horizontal-split-is-a-proportional-swiftui-split.md)) |
 | `no-split` | Two columns: sidebar, then the list full width; opening a message (double-click, Return) replaces the list with the message and a Back button |
 
+In both splits the message pane has a **Close message** button (×) beside the thread subject
+(nextcloud/mail#13912). It clears the selection, so the pane shows "No message selected",
+and gives keyboard focus back to the list, scrolled to the closed row. It marks nothing. It
+has no shortcut ([ADR-0118](../decisions/0118-close-message-has-no-shortcut.md)). The list
+layout has Back instead, and a message window closes as a window.
+
 The selection lives in the list's model, not in a view, so switching layout keeps the
 selected messages and the open message. `compact-mode` (`true`/`false`) drops the avatar to
 small, the preview line and the adornment line, leaving sender, subject, date and glyphs on

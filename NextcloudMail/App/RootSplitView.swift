@@ -172,7 +172,8 @@ struct RootSplitView: View {
                 services: services,
                 messageId: messageList.focusedMessageId,
                 isOffline: session.status.isOffline,
-                printer: session.printer
+                printer: session.printer,
+                close: listPreferences.preferences.layout.offersCloseMessage ? { messageList.closeMessage() } : nil
             )
             .id(accountId)
             .task(id: messageList.focusedMessageId) {
