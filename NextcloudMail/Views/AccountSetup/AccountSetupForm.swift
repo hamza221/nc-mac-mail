@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import Foundation
+import NCMailCore
 import NCMailNet
 
 /// The account form's values and every rule the web client's `AccountForm.vue` applies to
@@ -66,6 +67,19 @@ struct AccountSetupForm: Equatable {
     /// SMTP host, user and password follow IMAP's until any SMTP field is edited by hand.
     private(set) var mirrorsSMTP = true
 
+    /// IMAP/SMTP or JMAP. Manual mode offers the choice; discovery sets it in Auto mode.
+    var mailProtocol: MailProtocol = .imap
+    /// Whether the server can create JMAP accounts (Mail 6.0). ``AccountSetupModel`` turns it
+    /// off on evidence of an older server; unknown counts as yes (ADR-0125).
+    var offersJMAP = true {
+        didSet { if !offersJMAP { mailProtocol = .imap } }
+    }
+    /// The JMAP server as the web's `AccountFormJmap` takes it: a host or an http(s) URL with
+    /// optional port and session path, parsed by ``JMAPServerLocation``.
+    var jmapServer = ""
+    var jmapUser = ""
+    var jmapPassword = ""
+
     /// The login's provider sign-in URLs (`google-oauth-url`, `microsoft-oauth-url`); nil when
     /// the admin has not configured that provider.
     var googleOAuthURL: String?
@@ -79,15 +93,23 @@ struct AccountSetupForm: Equatable {
 
     // MARK: - Mode
 
-    /// Entering Manual fills empty users with the address and empty passwords with Auto's.
+    /// Entering Manual fills empty users with the address and empty passwords with Auto's;
+    /// entering Auto goes back to IMAP, which discovery then may change.
     mutating func setMode(_ newMode: Mode) {
         mode = newMode
-        guard newMode == .manual else { return }
+        guard newMode == .manual else {
+            mailProtocol = .imap
+            return
+        }
         if imapUser.isEmpty { imapUser = emailAddress }
         if imapPassword.isEmpty { imapPassword = password }
         if smtpUser.isEmpty { smtpUser = emailAddress }
         if smtpPassword.isEmpty { smtpPassword = password }
+        if jmapUser.isEmpty { jmapUser = emailAddress }
+        if jmapPassword.isEmpty { jmapPassword = password }
     }
+
+    var isJMAP: Bool { mailProtocol == .jmap }
 
     // MARK: - IMAP edits, mirrored into SMTP while the coupling holds
 
@@ -197,6 +219,23 @@ struct AccountSetupForm: Equatable {
     /// provider list is unknown, and not for Google or Microsoft, which have their own hint.
     var offersWebSetupForSingleSignOn: Bool { oidcProviders == nil && provider == nil }
 
+    /// Writes a unified-discovery candidate into the Manual fields of its protocol and
+    /// switches to it, as the web's `applyCandidate` does.
+    mutating func apply(_ candidate: DiscoveryCandidate) {
+        switch candidate {
+        case .imap(let imap):
+            mailProtocol = .imap
+            apply(
+                DiscoveredConfiguration(
+                    imap: DiscoveredServer(imap.incoming), smtp: imap.outgoing.map(DiscoveredServer.init)))
+        case .jmap(let jmap):
+            mailProtocol = .jmap
+            jmapServer = JMAPServerLocation(jmap).formatted
+            jmapUser = jmap.endpoint.username
+            jmapPassword = password
+        }
+    }
+
     // MARK: - Validation
 
     /// The web client's `isValidEmail` regular expression, verbatim.
@@ -216,7 +255,10 @@ struct AccountSetupForm: Equatable {
     /// The domain the first ISPDB lookup asks about.
     var emailDomain: String { emailAddress.split(separator: "@").last.map(String.init) ?? "" }
 
+    /// Google, Microsoft and OIDC providers sign in to IMAP; a JMAP account never signs in
+    /// through them (the web's `!this.isJmap && …`).
     var provider: Provider? {
+        if isJMAP { return nil }
         if imapHost == "imap.gmail.com" || smtpHost == "smtp.gmail.com" { return .google }
         if imapHost == "outlook.office365.com" || smtpHost == "outlook.office365.com" { return .microsoft }
         return oidcProvider.map { .oidc($0.displayName) }
@@ -245,8 +287,11 @@ struct AccountSetupForm: Equatable {
     }
 
     var canSubmitManual: Bool {
-        Self.isValidEmail(emailAddress)
-            && !imapHost.isEmpty && imapPort > 0 && !imapUser.isEmpty && (usesOAuth || !imapPassword.isEmpty)
+        guard Self.isValidEmail(emailAddress) else { return false }
+        if isJMAP {
+            return JMAPServerLocation(jmapServer) != nil && !jmapUser.isEmpty && !jmapPassword.isEmpty
+        }
+        return !imapHost.isEmpty && imapPort > 0 && !imapUser.isEmpty && (usesOAuth || !imapPassword.isEmpty)
             && !smtpHost.isEmpty && smtpPort > 0 && !smtpUser.isEmpty && (usesOAuth || !smtpPassword.isEmpty)
     }
 
@@ -255,7 +300,9 @@ struct AccountSetupForm: Equatable {
     /// The submit check after discovery: OAuth needs no password, anything else does.
     var isMissingPassword: Bool {
         guard !usesOAuth else { return false }
-        return mode == .auto ? password.isEmpty : imapPassword.isEmpty || smtpPassword.isEmpty
+        if mode == .auto, password.isEmpty { return true }
+        if isJMAP { return jmapPassword.isEmpty }
+        return mode == .manual && (imapPassword.isEmpty || smtpPassword.isEmpty)
     }
 
     /// The idle label of the submit button.
@@ -269,9 +316,27 @@ struct AccountSetupForm: Equatable {
         return String(localized: "Connect")
     }
 
-    /// The request `createAccount` sends: hosts trimmed, passwords omitted for OAuth.
+    /// The request `createAccount` sends: hosts trimmed, passwords omitted for OAuth. A JMAP
+    /// account sends its endpoint in the `imap*` fields, `protocol` and `path`, and no SMTP
+    /// fields (`AccountForm.vue`'s `saveAccount`).
     var request: AccountRequest {
-        AccountRequest(
+        if isJMAP {
+            let location = JMAPServerLocation(jmapServer) ?? JMAPServerLocation.empty
+            return AccountRequest(
+                accountName: accountName,
+                emailAddress: emailAddress,
+                imapHost: location.host,
+                imapPort: location.port,
+                imapSslMode: location.sslMode,
+                imapUser: jmapUser,
+                imapPassword: jmapPassword.isEmpty ? nil : jmapPassword,
+                authMethod: "password",
+                classificationEnabled: classificationEnabled,
+                protocol: MailProtocol.jmap.rawValue,
+                path: location.path.isEmpty ? nil : location.path
+            )
+        }
+        return AccountRequest(
             accountName: accountName,
             emailAddress: emailAddress,
             imapHost: imapHost.trimmingCharacters(in: .whitespaces),
@@ -331,12 +396,108 @@ struct OidcProvider: Equatable, Sendable {
     }
 }
 
-/// One discovered server, from ISPDB or the MX port probe.
+/// One discovered server, from ISPDB, the MX port probe or the unified discovery.
 struct DiscoveredServer: Equatable {
     var username: String?
     var host: String
     var port: Int
     var security: AccountSetupForm.Security
+}
+
+extension MailProtocol {
+    /// `orderCandidates`: JMAP is recommended over IMAP when a server offers both.
+    static let discoveryPreference: [MailProtocol] = [.jmap, .imap]
+
+    /// The web's `protocolNames`.
+    var title: String {
+        switch self {
+        case .imap: "IMAP"
+        case .jmap: "JMAP"
+        }
+    }
+
+    /// The web's `protocolHints`, shown under each choice.
+    var hint: String {
+        switch self {
+        case .imap: String(localized: "Widely supported, sends mail through SMTP")
+        case .jmap: String(localized: "Newer protocol with faster synchronization")
+        }
+    }
+}
+
+extension DiscoveryCandidate {
+    /// `isUsableCandidate`: an account can be created from it without more input — IMAP
+    /// needs an SMTP server, JMAP must accept a password (or not say which methods it takes).
+    var isUsable: Bool {
+        switch self {
+        case .imap(let imap): imap.outgoing != nil
+        case .jmap(let jmap): jmap.authentication.isEmpty || jmap.authentication.contains("password")
+        }
+    }
+}
+
+extension DiscoveredServer {
+    init(_ endpoint: DiscoveryEndpoint) {
+        self.init(
+            username: endpoint.username, host: endpoint.host, port: endpoint.port,
+            security: AccountSetupForm.Security(rawValue: endpoint.security) ?? .ssl)
+    }
+}
+
+/// Where a JMAP server is: the parts the account payload stores (`imapHost`, `imapPort`,
+/// `imapSslMode` `yes`/`no`, `path`), read from and written as the one "JMAP Server" field the
+/// web's `AccountFormJmap.vue` shows — a bare host means HTTPS on 443 and the server's
+/// default session path.
+nonisolated struct JMAPServerLocation: Equatable, Sendable {
+    var host: String
+    var port: Int
+    var usesTLS: Bool
+    /// Empty for the server's default, `/.well-known/jmap`.
+    var path: String
+
+    static let empty = JMAPServerLocation(host: "", port: 443, usesTLS: true, path: "")
+
+    static func defaultPort(usesTLS: Bool) -> Int { usesTLS ? 443 : 80 }
+
+    /// The account's `imapSslMode` for a JMAP account.
+    var sslMode: String { usesTLS ? "yes" : "no" }
+
+    init(host: String, port: Int, usesTLS: Bool, path: String) {
+        self.host = host
+        self.port = port
+        self.usesTLS = usesTLS
+        self.path = path
+    }
+
+    /// `parseServerUrl`: nil for anything but a host or an http(s) URL with a host.
+    init?(_ text: String) {
+        let input = text.trimmingCharacters(in: .whitespaces)
+        guard !input.isEmpty,
+            let url = URLComponents(string: input.contains("://") ? input : "https://\(input)"),
+            let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
+            let host = url.host, !host.isEmpty
+        else { return nil }
+        let usesTLS = scheme == "https"
+        let port = url.port ?? Self.defaultPort(usesTLS: usesTLS)
+        guard (1...65_535).contains(port) else { return nil }
+        self.init(
+            host: host.lowercased(), port: port, usesTLS: usesTLS,
+            path: url.percentEncodedPath == "/" ? "" : url.percentEncodedPath)
+    }
+
+    /// `toJmapServerConfig`: discovery's `ssl` is HTTPS, anything else plain HTTP.
+    init(_ discovery: JmapDiscovery) {
+        self.init(
+            host: discovery.endpoint.host, port: discovery.endpoint.port,
+            usesTLS: discovery.endpoint.security == "ssl", path: discovery.path)
+    }
+
+    /// `formatServerUrl`: the default port for the scheme is left out.
+    var formatted: String {
+        guard !host.isEmpty else { return "" }
+        let portSuffix = port == Self.defaultPort(usesTLS: usesTLS) ? "" : ":\(port)"
+        return "\(usesTLS ? "https" : "http")://\(host)\(portSuffix)\(path)"
+    }
 }
 
 struct DiscoveredConfiguration: Equatable {

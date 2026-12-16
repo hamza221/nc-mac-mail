@@ -136,8 +136,7 @@ struct MigrationTests {
         try MailStoreMigrations.migrator.migrate(queue)
 
         let applied = try await queue.read { db in try MailStoreMigrations.migrator.appliedMigrations(db) }
-        #expect(applied.last == "v5")
-        #expect(MailStoreMigrations.currentVersion == "v5")
+        #expect(applied.suffix(2) == ["v5", "v6"])
         let account = try await queue.read { db in try AccountRecord.fetchOne(db) }
         #expect(account?.saveSentCopy == true)
     }
@@ -179,6 +178,28 @@ struct MigrationTests {
         }
         #expect(try JSONDecoder().decode(AccountRecord.self, from: Data(migrated[0].utf8)) == current)
         #expect(migrated[1] == payloads[1])
+    }
+
+    /// → v6: an account mirrored before the protocol column existed reads as IMAP, which
+    /// is all the server it came from could have been.
+    @Test func upgradingToV6ReadsExistingAccountsAsIMAP() async throws {
+        let queue = try DatabaseQueue()
+        try MailStoreMigrations.migrator.migrate(queue, upTo: "v4")
+        try await queue.write { db in
+            try db.execute(
+                sql: """
+                    INSERT INTO account (serverURL, loginName, remoteId, name, emailAddress, rawJSON)
+                    VALUES ('https://one.example.invalid/', 'ada', 1, 'Test', 't@example.invalid', '{}');
+                    """
+            )
+        }
+
+        try MailStoreMigrations.migrator.migrate(queue)
+
+        #expect(MailStoreMigrations.currentVersion == "v6")
+        let account = try await queue.read { db in try AccountRecord.fetchOne(db, sql: "SELECT * FROM account") }
+        #expect(account?.name == "Test")
+        #expect(account?.mailProtocol == .imap)
     }
 
     @Test func foreignKeysAreEnforced() async throws {

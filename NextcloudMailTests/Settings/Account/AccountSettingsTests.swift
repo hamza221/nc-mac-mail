@@ -15,12 +15,12 @@ private let identity = ServerIdentity(serverURL: "https://cloud.example.com", lo
 
 private func account(
     rawJSON: String = "{}", sieveEnabled: Bool = false, provisioningId: Int64? = nil, isDelegated: Bool = false,
-    editorMode: String? = nil
+    editorMode: String? = nil, mailProtocol: MailProtocol = .imap
 ) -> AccountRecord {
     AccountRecord(
         id: 1, identity: identity, remoteId: 1, name: "Lorelai", emailAddress: "lorelai@example.com",
         rawJSON: rawJSON, editorMode: editorMode, sieveEnabled: sieveEnabled, provisioningId: provisioningId,
-        isDelegated: isDelegated)
+        isDelegated: isDelegated, mailProtocol: mailProtocol)
 }
 
 // MARK: - Section list (§8, §9)
@@ -55,7 +55,11 @@ struct AccountSettingsSectionTests {
         #expect(AccountFacts(account(rawJSON: #"{"saveSentCopy":false,"protocol":"imap"}"#)).offersSaveSentCopy)
         #expect(AccountFacts(account(rawJSON: #"{"saveSentCopy":true}"#)).offersSaveSentCopy)
         #expect(!AccountFacts(account(rawJSON: #"{"protocol":"imap"}"#)).offersSaveSentCopy)
-        #expect(!AccountFacts(account(rawJSON: #"{"saveSentCopy":true,"protocol":"jmap"}"#)).offersSaveSentCopy)
+        // A JMAP account's server files sent mail itself (`AccountDefaultsSettings.vue`
+        // hides the switch for `protocol === 'jmap'`); the mirrored kind decides.
+        #expect(
+            !AccountFacts(account(rawJSON: #"{"saveSentCopy":true,"protocol":"jmap"}"#, mailProtocol: .jmap))
+                .offersSaveSentCopy)
         #expect(
             !AccountFacts(account(rawJSON: #"{"saveSentCopy":true}"#, provisioningId: 3)).offersSaveSentCopy)
     }
@@ -68,6 +72,14 @@ struct AccountSettingsSectionTests {
         #expect(AccountSettingsSection.sieveServer.isLocked(for: provisioned))
         #expect(!AccountSettingsSection.aliases.isLocked(for: provisioned))
         #expect(!AccountSettingsSection.mailServer.isLocked(for: account()))
+    }
+
+    /// The web settled on showing a JMAP account's server in the Mail server section
+    /// (nextcloud/mail#14216 undid #14130's hiding it) and keeps the Sieve server, which is
+    /// ManageSieve whatever the mail protocol.
+    @Test func aJMAPAccountKeepsItsMailServerAndSieveSections() {
+        let sections = AccountSettingsSection.visible(for: account(mailProtocol: .jmap))
+        #expect(sections.contains(.mailServer) && sections.contains(.sieveServer))
     }
 }
 
@@ -478,6 +490,32 @@ struct AccountSettingsRulesTests {
         draft.smtpPassword = "secret"
         #expect(draft.request.smtpPassword == "secret")
         #expect(!draft.usesOAuth)
+    }
+
+    /// A JMAP account's Mail server form is its JMAP server: no IMAP or SMTP server to fill
+    /// in, and none sent.
+    @Test func aJMAPAccountsMailServerFormHasNoIMAPOrSMTPServer() throws {
+        let raw =
+            #"{"protocol":"jmap","imapHost":"jmap.example.com","imapPort":443,"imapSslMode":"yes","imapUser":"u","path":"/.well-known/jmap","authMethod":"password"}"#
+        var draft = MailServerDraft(account: account(rawJSON: raw, mailProtocol: .jmap))
+        #expect(draft.isJMAP)
+        #expect(draft.jmapServer == "https://jmap.example.com/.well-known/jmap")
+        #expect(draft.isValid)
+
+        draft.jmapServer = "http://jmap.example.com:8080"
+        draft.imapPassword = "secret"
+        let sent = try #require(
+            try JSONSerialization.jsonObject(with: JSONEncoder().encode(draft.request)) as? [String: Any])
+        #expect(sent["protocol"] as? String == "jmap")
+        #expect(sent["imapHost"] as? String == "jmap.example.com")
+        #expect(sent["imapPort"] as? Int == 8080)
+        #expect(sent["imapSslMode"] as? String == "no")
+        #expect(sent["imapPassword"] as? String == "secret")
+        #expect(sent["path"] == nil)
+        #expect(sent.keys.filter { $0.hasPrefix("smtp") }.isEmpty)
+
+        draft.jmapServer = "ftp://jmap.example.com"
+        #expect(!draft.isValid)
     }
 
     @Test func sieveDefaultsToTheIMAPHostOnStartTLS() {

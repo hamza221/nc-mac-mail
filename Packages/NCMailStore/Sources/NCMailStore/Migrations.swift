@@ -15,7 +15,7 @@ import GRDB
 /// once, by the identity fix in ADR-0033, and only because nothing had shipped: there was
 /// no installed mirror anywhere for a `v2` to migrate.
 enum MailStoreMigrations {
-    static let currentVersion = "v5"
+    static let currentVersion = "v6"
 
     static var migrator: DatabaseMigrator {
         var migrator = DatabaseMigrator()
@@ -40,6 +40,9 @@ enum MailStoreMigrations {
         }
         migrator.registerMigration("v5") { db in
             try db.execute(sql: v5)
+        }
+        migrator.registerMigration("v6") { db in
+            try db.execute(sql: v6)
         }
         return migrator
     }
@@ -741,5 +744,12 @@ enum MailStoreMigrations {
         UPDATE pendingOperation
            SET payloadJSON = json_set(payloadJSON, '$.before.rows.account.saveSentCopy', json('true'))
          WHERE json_type(payloadJSON, '$.before.rows.account') = 'object';
+        """
+
+    /// v6: `account.mailProtocol`, the payload's `protocol` (`imap` or `jmap`, Mail 5.11). A
+    /// row a mirror already holds is rewritten with the real value by the next account sync;
+    /// until then IMAP is what every row was read as.
+    private static let v6 = """
+        ALTER TABLE account ADD COLUMN mailProtocol TEXT NOT NULL DEFAULT 'imap';
         """
 }

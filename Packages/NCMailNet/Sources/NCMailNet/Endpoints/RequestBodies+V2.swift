@@ -16,6 +16,10 @@ public import NCMailCore
 
 /// `POST /api/accounts` and `PUT /api/accounts/{id}` (PUT ignores
 /// `classificationEnabled`; leave it nil there).
+///
+/// A JMAP account (Mail 6.0, nextcloud/mail#14216) reuses the `imap*` fields for its HTTP
+/// endpoint — `imapSslMode` is then `yes` or `no` — sends `protocol: "jmap"` and the
+/// session `path`, and no SMTP fields: nil is omitted, as the web client omits them.
 public struct AccountRequest: Encodable, Sendable {
     public var accountName: String
     public var emailAddress: String
@@ -23,15 +27,19 @@ public struct AccountRequest: Encodable, Sendable {
     public var imapPort: Int
     public var imapSslMode: String
     public var imapUser: String
-    public var smtpHost: String
-    public var smtpPort: Int
-    public var smtpSslMode: String
-    public var smtpUser: String
+    public var smtpHost: String?
+    public var smtpPort: Int?
+    public var smtpSslMode: String?
+    public var smtpUser: String?
     public var imapPassword: String?
     public var smtpPassword: String?
-    /// `password` (default) or `xoauth2`.
+    /// `password` (default) or `xoauth2`. JMAP accepts `password` only.
     public var authMethod: String?
     public var classificationEnabled: Bool?
+    /// `imap` or `jmap`; nil (omitted) is IMAP, which is all a server before Mail 6.0 knows.
+    public var `protocol`: String?
+    /// The JMAP session resource's path; nil lets the server use `/.well-known/jmap`.
+    public var path: String?
 
     public init(
         accountName: String,
@@ -40,15 +48,19 @@ public struct AccountRequest: Encodable, Sendable {
         imapPort: Int,
         imapSslMode: String,
         imapUser: String,
-        smtpHost: String,
-        smtpPort: Int,
-        smtpSslMode: String,
-        smtpUser: String,
+        smtpHost: String? = nil,
+        smtpPort: Int? = nil,
+        smtpSslMode: String? = nil,
+        smtpUser: String? = nil,
         imapPassword: String? = nil,
         smtpPassword: String? = nil,
         authMethod: String? = nil,
-        classificationEnabled: Bool? = nil
+        classificationEnabled: Bool? = nil,
+        protocol: String? = nil,
+        path: String? = nil
     ) {
+        self.protocol = `protocol`
+        self.path = path
         self.accountName = accountName
         self.emailAddress = emailAddress
         self.imapHost = imapHost
@@ -177,6 +189,15 @@ public struct DelegationRequest: Encodable, Sendable {
 
     public init(userId: String) {
         self.userId = userId
+    }
+}
+
+/// `POST /api/discovery`.
+public struct DiscoveryRequest: Encodable, Sendable {
+    public var email: String
+
+    public init(email: String) {
+        self.email = email
     }
 }
 
