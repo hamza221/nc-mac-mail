@@ -160,6 +160,10 @@ final class MessageViewModel {
     /// The thread as the mirror delivers it, oldest first, so a change of order does not
     /// wait for the next delivery and the subject does not move with the order.
     private var chronological: [MessageRow] = []
+    /// Each thread message's mailbox, by mailbox id, for the icon beside its sender
+    /// (nextcloud/mail#13486). A message whose mailbox row is not in the mirror has none,
+    /// and shows no icon, as the web's `v-if="mailbox"`.
+    private(set) var threadMailboxes: [Int64: ThreadMailboxBadge] = [:]
     /// The message drawn in full, or nil when the reader collapsed it.
     private(set) var expandedId: Int64?
     private(set) var hasBlockedRemoteContent = false
@@ -255,6 +259,7 @@ final class MessageViewModel {
         messageId = newId
         chronological = []
         thread = []
+        threadMailboxes = [:]
         conversationSize = 0
         threadSummary = .idle
         cancelResult(prefix: ServerResultKind.threadSummary.rawValue)
@@ -391,6 +396,8 @@ final class MessageViewModel {
             ) {
                 chronological = rows
                 thread = Self.ordered(rows, threadOrder)
+                await loadMailboxes(of: rows, accountId: record.accountId)
+                guard !Task.isCancelled else { return }
                 let size = await size(of: record, shown: rows.count)
                 guard !Task.isCancelled else { return }
                 conversationSize = size
@@ -401,6 +408,28 @@ final class MessageViewModel {
         } catch {
             renderLog.error("thread observation stopped: \(RenderFailure.label(error), privacy: .public)")
         }
+    }
+
+    /// The badge for `row`'s mailbox, nil while or when its mailbox row is not mirrored.
+    func mailboxBadge(for row: MessageRow) -> ThreadMailboxBadge? {
+        threadMailboxes[row.mailboxId]
+    }
+
+    /// The badge for the thread message `messageId`, for the expanded message's header.
+    func mailboxBadge(messageId: Int64) -> ThreadMailboxBadge? {
+        thread.first { $0.id == messageId }.flatMap(mailboxBadge(for:))
+    }
+
+    /// Read again with each thread delivery rather than cached for the selection: a sync
+    /// that renamed the folder delivers the thread again, and a thread is a mailbox or two.
+    private func loadMailboxes(of rows: [MessageRow], accountId: Int64) async {
+        let snoozeMailboxId = (try? await services.store.account(id: accountId))?.snoozeMailboxId
+        var badges: [Int64: ThreadMailboxBadge] = [:]
+        for mailboxId in Set(rows.map(\.mailboxId)) {
+            guard let mailbox = try? await services.store.mailbox(id: mailboxId) else { continue }
+            badges[mailboxId] = ThreadMailboxBadge(mailbox: mailbox, snoozeMailboxId: snoozeMailboxId)
+        }
+        if badges != threadMailboxes { threadMailboxes = badges }
     }
 
     /// ``conversationSize`` for the thread `record` is in; never less than what is shown.
