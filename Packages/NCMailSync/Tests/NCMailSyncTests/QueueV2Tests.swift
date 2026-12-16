@@ -393,6 +393,22 @@ struct QueueV2Tests {
         #expect(try await fixture.store.message(id: message)?.mailboxId == fixture.snoozeId)
     }
 
+    /// A queued account setting rewrites the row from itself; a JMAP account must stay JMAP,
+    /// or its settings would offer the IMAP and SMTP form until the next account sync.
+    @Test func anAccountPatchKeepsTheAccountsProtocol() async throws {
+        let fixture = try await QueueV2Test.make()
+        var account = AccountWrite(record: try #require(try await fixture.store.account(id: fixture.accountId)))
+        account.mailProtocol = .jmap
+        try await fixture.store.upsert(accounts: [account])
+
+        try await fixture.queue.perform(
+            .patchAccount(AccountPatch(showSubscribedOnly: true)), accountId: fixture.accountId)
+
+        let row = try #require(try await fixture.store.account(id: fixture.accountId))
+        #expect(row.showSubscribedOnly)
+        #expect(row.mailProtocol == .jmap)
+    }
+
     @Test func settersCollapseAndADeleteAbsorbsItsUpdates() async throws {
         let fixture = try await QueueV2Test.make()
         try await fixture.queue.perform(

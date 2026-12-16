@@ -41,6 +41,11 @@ public actor SettingsCommands {
     /// `serverResult.kind` of a port probe, keyed by ``autoconfigTestKey(host:port:)``.
     /// `ready({"ok": Bool})`.
     public static let autoconfigTestKind = "autoconfigTest"
+    /// `serverResult.kind` of a unified discovery, keyed by the address.
+    /// `ready({"candidates": [{"protocol": "imap"|"jmap", "source": …, "config": {…}}]})` —
+    /// each candidate in the server's own event shape, in the order the server found them —
+    /// or `empty` when nothing was found for either protocol.
+    public static let discoveryKind = "discovery"
 
     public static func autoconfigISPDBKey(host: String, email: String) -> String { "\(host) \(email)" }
 
@@ -241,7 +246,29 @@ public actor SettingsCommands {
             try await writeResult(
                 kind: Self.autoconfigTestKind, key: Self.autoconfigTestKey(host: host, port: port),
                 .ready(.object(["ok": .bool(answer.data ?? false)])))
+
+        case .discover(let email):
+            let events = try await client.postLines(Endpoint.discovery, body: DiscoveryRequest(email: email))
+            // The stream's own framing: without the end event the server stopped part way,
+            // and a partial list would offer whichever protocol happened to finish first.
+            guard events.last == .control(disposition: "end") else {
+                throw MailError.transport(URLError(.networkConnectionLost))
+            }
+            let candidates: [AnyJSON] = try events.compactMap { event in
+                guard case .candidate(let candidate, let source) = event else { return nil }
+                return try Self.json(candidate, source: source)
+            }
+            try await writeResult(
+                kind: Self.discoveryKind, key: email,
+                candidates.isEmpty ? .empty : .ready(.object(["candidates": .array(candidates)])))
         }
+    }
+
+    /// The candidate as `DiscoveryCandidate` codes it, plus where it was found.
+    private static func json(_ candidate: DiscoveryCandidate, source: String) throws -> AnyJSON {
+        var fields = try JSONDecoder().decode(AnyJSON.self, from: JSONEncoder().encode(candidate)).objectValue ?? [:]
+        fields["source"] = .string(source)
+        return .object(fields)
     }
 
     private static func json(_ server: AutoconfigServer) -> AnyJSON {
@@ -371,6 +398,7 @@ public actor SettingsCommands {
         case .lookupISPDB: "lookupISPDB"
         case .lookupMX: "lookupMX"
         case .testConnectivity: "testConnectivity"
+        case .discover: "discover"
         }
     }
 }

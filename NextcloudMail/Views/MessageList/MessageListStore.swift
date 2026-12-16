@@ -245,18 +245,12 @@ final class MessageListStore {
     /// has a section for it.
     func visibleTags(for row: MessageRow) -> [TagRecord] {
         (tags[row.id] ?? []).filter { tag in
-            guard tag.imapLabel != "$label1", !Self.hiddenTagNames.contains(tag.displayName.lowercased()) else {
+            guard tag.imapLabel != "$label1", !TagRules.hiddenNames.contains(tag.displayName.lowercased()) else {
                 return false
             }
             return source != .priorityInbox || tag.imapLabel != MessageListPlan.followUpLabel
         }
     }
-
-    /// `src/components/tags.js` in the web client.
-    private static let hiddenTagNames: Set<String> = [
-        "forwarded", "hasattachment", "has_cal", "has cal", "hasnoattachment", "notjunk", "loadremoteimages",
-        "unsubscribe newsletter",
-    ]
 
     /// Everything a row draws beyond its envelope, from the window's batch reads.
     func adornments(for row: MessageRow) -> MessageRowAdornments {

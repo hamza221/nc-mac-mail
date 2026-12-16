@@ -6,9 +6,10 @@ import NCMailSync
 import NextcloudUI
 import SwiftUI
 
-/// §8 Mail server: the IMAP and SMTP connection, prefilled from the account, saved through
-/// `updateMailServer` (online only, ADR-0068). The command re-reads the account after the
-/// PUT, so the form refills from a complete row.
+/// §8 Mail server: the IMAP and SMTP connection — or a JMAP account's server, user and
+/// password in their place — prefilled from the account, saved through `updateMailServer`
+/// (online only, ADR-0068). The command re-reads the account after the PUT, so the form
+/// refills from a complete row.
 struct MailServerSection: View {
     let model: AccountSettingsModel
     let account: AccountRecord
@@ -23,7 +24,20 @@ struct MailServerSection: View {
 
     var body: some View {
         Form {
-            if let draft = Binding($draft) {
+            if let draft = Binding($draft), draft.wrappedValue.isJMAP {
+                Section {
+                    TextField(
+                        String(localized: "JMAP Server"), text: draft.jmapServer,
+                        prompt: Text("For example mail.example.com or https://mail.example.com/.well-known/jmap"))
+                    TextField(String(localized: "JMAP User"), text: draft.imapUser)
+                    SecureField(String(localized: "JMAP Password"), text: draft.imapPassword)
+                } header: {
+                    Text("JMAP")
+                } footer: {
+                    Text("Leave a password empty to keep the one the server has.")
+                }
+                actions(draft.wrappedValue)
+            } else if let draft = Binding($draft) {
                 if draft.wrappedValue.usesOAuth {
                     reconnectSection
                 }
@@ -55,23 +69,7 @@ struct MailServerSection: View {
                 } footer: {
                     Text("Leave a password empty to keep the one the server has.")
                 }
-                Section {
-                    HStack {
-                        BusyButton(title: String(localized: "Save"), isDisabled: !draft.wrappedValue.isValid) {
-                            await save()
-                        }
-                        BusyButton(title: String(localized: "Test connection")) {
-                            await test()
-                        }
-                    }
-                    if tested, let ok = model.connectionOK {
-                        SettingsStatusLine(
-                            status: ok
-                                ? .success(String(localized: "Connection successful"))
-                                : .failure(String(localized: "Could not connect")))
-                    }
-                    SettingsStatusLine(status: status)
-                }
+                actions(draft.wrappedValue)
             }
         }
         .formStyle(.grouped)
@@ -100,6 +98,26 @@ struct MailServerSection: View {
             }
         } header: {
             Text("Sign-in")
+        }
+    }
+
+    private func actions(_ draft: MailServerDraft) -> some View {
+        Section {
+            HStack {
+                BusyButton(title: String(localized: "Save"), isDisabled: !draft.isValid) {
+                    await save()
+                }
+                BusyButton(title: String(localized: "Test connection")) {
+                    await test()
+                }
+            }
+            if tested, let ok = model.connectionOK {
+                SettingsStatusLine(
+                    status: ok
+                        ? .success(String(localized: "Connection successful"))
+                        : .failure(String(localized: "Could not connect")))
+            }
+            SettingsStatusLine(status: status)
         }
     }
 
