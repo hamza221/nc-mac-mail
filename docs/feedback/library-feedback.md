@@ -2072,3 +2072,13 @@ view's menu, and the Format menu items are SwiftUI `Toggle`s, the same as the he
 The switch is a plain SwiftUI `Toggle` placed between two `InlineMailboxPicker` rows in the
 existing grouped `Form`, and the Outbox change is a menu condition. Nothing from
 `NextcloudUI` was used or missed.
+
+### The single sign-on hand-off line is hand-built beside the note card
+**Workstream:** parity main #13317, OIDC accounts (ADR-0124) · **Component:** `NCNoteCard` · **Severity:** polish
+**Where:** NextcloudMail/Views/AccountSetup/AccountSetupSheet.swift (`webSetupHandoff`), NextcloudMail/Views/Settings/Account/ServerSections.swift (`reconnectSection`)
+The single sign-on note itself is `NCNoteCard(.info)` and needed nothing. The two lines that
+end in a button ("Open in browser", "Reconnect in browser") are a plain `HStack` of caption
+and button in a `Form` section, because the note card combines its children for
+accessibility and the button inside it would be unreachable — the existing `NCNoteCard`
+entry, met again. The `NCStatusRow(symbol:text:action:)` asked for above would have served
+both.

@@ -62,6 +62,10 @@ final class AccountSetupModel {
 
     var buttonLabel: String { step?.label ?? form.submitLabel }
 
+    /// The web client's account form, for an address that signs in through an identity
+    /// provider the app cannot see (ADR-0124).
+    var webSetupURL: URL? { URL(string: identity.serverURL).map(MailWebPage.setup.url(server:)) }
+
     private let store: MailStore
     private let identity: ServerIdentity
     private let run: @MainActor (SettingsCommand) async -> CommandOutcome
@@ -144,7 +148,13 @@ final class AccountSetupModel {
         defer { step = nil }
 
         if form.mode == .auto {
-            guard await detectConfiguration() else { return }
+            if form.isOidcAccount, let oidc = form.oidcProvider {
+                // The admin registered the servers with the provider; there is nothing to
+                // discover. Applied again because the users follow the address as typed.
+                form.apply(oidc)
+            } else {
+                guard await detectConfiguration() else { return }
+            }
         }
         if form.isMissingPassword {
             feedback = .passwordRequired

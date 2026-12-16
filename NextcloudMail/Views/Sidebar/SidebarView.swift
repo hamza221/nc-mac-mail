@@ -222,8 +222,8 @@ private struct AccountSectionContent: View {
             }
             .foregroundStyle(.secondary)
         } else {
-            if model.hasConnectionError(account) {
-                ConnectionErrorRow {
+            if let alert = model.connectionAlert(for: account) {
+                ConnectionErrorRow(alert: alert) {
                     model.openAccountSettings(account)
                     openSettings()
                 }
@@ -250,20 +250,21 @@ private struct AccountSectionContent: View {
 }
 
 private struct ConnectionErrorRow: View {
-    let changePassword: () -> Void
+    let alert: SidebarStore.AccountConnectionAlert
+    let openSettings: () -> Void
 
     @Environment(\.ncTheme) private var theme
 
     var body: some View {
         VStack(alignment: .leading, spacing: theme.metrics.spacing.tight) {
             Label {
-                Text("Connection failed. Please verify your information and try again")
+                Text(alert.message)
                     .font(.callout)
             } icon: {
                 MailSymbol.warning.view(size: .small, label: .text("This account cannot connect"))
             }
             .foregroundStyle(theme.colors.warning.element)
-            Button("Change password", action: changePassword)
+            Button(alert.actionTitle, action: openSettings)
                 .buttonStyle(.tertiary)
                 .controlSize(.small)
         }

@@ -395,11 +395,12 @@ One `mail` capability and one `GET /api/preferences` fix most of it.
 **Where:** `lib/Controller/PageController.php::index` (`provideInitialState` for
 `allow-new-accounts`, `disable-scheduled-send`, `disable-snooze`,
 `importance_classification_default`, `google-oauth-url`, `microsoft-oauth-url`, and the
-`preferences` blob carrying `attachment-size-limit`)
+`preferences` blob carrying `attachment-size-limit`; since nextcloud/mail#13317 also
+`oidc_providers`, whose only other route is admin-only — ADR-0124)
 **Kind:** design for one client · **Impact:** medium
 
 Capabilities carry no `mail` section and `GET /api/preferences/{key}` reads user
-preferences only, so these seven values are unreachable without loading and parsing the
+preferences only, so these values are unreachable without loading and parsing the
 web page. The provisioning API exposes three of the underlying app-config keys, to admins
 only. A native client therefore treats them as "on" (ADR-0078) and learns otherwise from an
 error — when there is one.

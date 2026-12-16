@@ -58,7 +58,8 @@ struct MailServerDraft: Equatable, Sendable {
             && (1...65_535).contains(imapPort) && (1...65_535).contains(smtpPort)
     }
 
-    /// An OAuth account (Google, Microsoft) signs in with a token; it has no password to change.
+    /// An OAuth account (Google, Microsoft, OIDC) signs in with a token; it has no password
+    /// to change.
     var usesOAuth: Bool { authMethod == "xoauth2" }
 
     /// A blank password is sent as nil: the server then keeps the one it has.

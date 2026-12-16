@@ -46,6 +46,8 @@ enum AccountSetupFeedback: Equatable {
             String(localized: "Account created. Please follow the pop-up instructions to link your Google account")
         case .linkProvider(.microsoft):
             String(localized: "Account created. Please follow the pop-up instructions to link your Microsoft account")
+        case .linkProvider(.oidc(let name)):
+            String(localized: "Account created. Please follow the pop-up instructions to link your \(name) account")
         }
     }
 
