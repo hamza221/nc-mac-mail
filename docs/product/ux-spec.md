@@ -1296,10 +1296,17 @@ with: name "New filter", enabled, all conditions, one Subject + "is exactly" con
 Move into folder action, priority max + 10. The sheet does not close on an outside click;
 its title is the filter's name.
 Editor: Name; operator pop-up "If all the conditions are met" / "If any of the conditions
-are met"; a help popover ("contains" matches part of the text, "matches" takes `*` and `?`);
-condition rows Subject / Sender / Recipient × is exactly / contains / matches × values
-(comma-separated tokens); *Add condition*. Actions: Mark message as (Answered, Deleted,
-Draft, Flagged, Seen), Add flag (text), Move into folder (`InlineMailboxPicker`; the server
+are met" / "Perform the actions on all incoming messages" (operator `true`, nextcloud/mail#13915;
+an operator the app does not know shows as its raw value and is kept); a help popover
+("contains" matches part of the text, "matches" takes `*` and `?`); condition rows Subject /
+Sender / Recipient × is exactly / contains / matches × values (comma-separated tokens); *Add
+condition*. All and any need at least one condition (nextcloud/mail#13867): with none, Save is
+disabled and an error note says "Add at least one condition." "All incoming messages" hides
+the Conditions section without clearing it, so switching back restores the rows; Save then
+sends `tests: []` (ADR-0120). Under it, a Move into folder action shows the warning "All
+incoming messages will be moved out of your inbox." and a Stop action "Filters after this one
+and the autoresponder will not run for any incoming message." Actions: Mark message as
+(Answered, Deleted, Draft, Flagged, Seen), Add flag (text), Move into folder (`InlineMailboxPicker`; the server
 wants the folder's path), Stop ("Stop ends all processing", always kept last); *Add action*
 inserts before a Stop. Priority (required) and "Enable filter". *Save filter* → the whole
 list goes up as one `saveFilters` command; "Filter saved" / "Could not save filter"; the

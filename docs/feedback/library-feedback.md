@@ -2024,3 +2024,10 @@ repeated in the row's own label; that is SwiftUI, not the library.
 The switch is the existing `PreferenceToggle` in a `Form` section with a footer, and the
 trusted-senders section is left out while it is on. The message side changed no view. The
 library made nothing awkward.
+
+### Filter for all incoming messages: nothing new
+**Workstream:** parity main #13915 (ADR-0120) · **Component:** `NCNoteCard` · **Severity:** none
+**Where:** NextcloudMail/Views/Settings/Account/FiltersSection.swift (`MailFilterEditor`)
+The editor's "Add at least one condition." error and the two "all incoming messages"
+warnings are `NCNoteCard(.error)` / `NCNoteCard(.warning)` with a single `Text` inside a
+grouped `Form` section, and needed nothing else. Nothing new.
