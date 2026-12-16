@@ -1996,3 +1996,10 @@ A pure change to the date bucketing in the app target. The section headers are p
 **Workstream:** hover Reply (nextcloud/mail#13310) · **Component:** none · **Severity:** —
 The button reuses the list's existing borderless icon buttons and `MailSymbol`; nothing
 from `NextcloudUI` was needed or awkward.
+
+### Thread message order: nothing new
+**Workstream:** parity thread-order (nextcloud/mail#12510) · **Component:** none · **Severity:** —
+**Where:** NextcloudMail/Views/Settings/App/AppearanceSettingsView.swift, NextcloudMail/Views/Message/MessageView.swift
+The setting is one more SwiftUI `Picker` in the Appearance `Form`, and the thread pane only
+reorders rows it already drew with `NCListItem`-based envelopes. Nothing from `NextcloudUI`
+was needed or got in the way.

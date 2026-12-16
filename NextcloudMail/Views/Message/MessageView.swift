@@ -29,6 +29,8 @@ struct MessageView: View {
     @State private var model: MessageViewModel
     @State private var sheet: MessageSheet?
     @State private var unsubscribeOffer: UnsubscribeOffer?
+    /// Where `thread-order` comes from; absent in previews and tests, which draw oldest first.
+    @Environment(MessageListPreferenceStore.self) private var listPreferences: MessageListPreferenceStore?
     @Environment(\.ncTheme) private var theme
     @Environment(\.openURL) private var openURL
     @Environment(\.openComposer) private var openComposer
@@ -60,6 +62,9 @@ struct MessageView: View {
             }
         }
         .task(id: messageId) { model.present(messageId: messageId) }
+        .onChange(of: listPreferences?.preferences.threadOrder ?? .oldest, initial: true) { _, order in
+            model.set(threadOrder: order)
+        }
         .onChange(of: model.printable, initial: true) { _, printable in
             printer?.show(
                 printable,
@@ -144,7 +149,7 @@ struct MessageView: View {
     }
 
     private var threadSubject: String {
-        let subject = model.thread.first?.subject ?? model.header?.subject
+        let subject = model.threadSubject ?? model.header?.subject
         guard let subject, !subject.isEmpty else { return String(localized: "No subject") }
         return subject
     }
@@ -167,7 +172,7 @@ struct MessageView: View {
             ForEach(rows) { row in
                 ThreadEnvelopeRow(
                     row: row,
-                    threadSubject: model.thread.first?.subject,
+                    threadSubject: model.threadSubject,
                     toggle: { model.toggle(row.id) }
                 )
                 Divider()
