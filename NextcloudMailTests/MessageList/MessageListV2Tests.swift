@@ -80,6 +80,17 @@ struct MessageListV2Tests {
         #expect(MessageListLayout.horizontalSplit.rawValue == "horizontal-split")
     }
 
+    @Test("thread order defaults to oldest first, as the web's does, and ignores values it does not know")
+    func threadOrderParsing() {
+        #expect(MessageListPreferences(values: [:]).threadOrder == .oldest)
+        #expect(MessageListPreferences(values: ["thread-order": "newest"]).threadOrder == .newest)
+        #expect(MessageListPreferences(values: ["thread-order": "oldest"]).threadOrder == .oldest)
+        #expect(MessageListPreferences(values: ["thread-order": "by-sender"]).threadOrder == .oldest)
+        // The list's own order is a separate key with the opposite default.
+        #expect(MessageListPreferences(values: ["sort-order": "oldest"]).threadOrder == .oldest)
+        #expect(MessageListPreferences(values: ["thread-order": "newest"]).sortOrder == .newest)
+    }
+
     // MARK: - Layout switching keeps the selection
 
     @Test("switching layout keeps the selection and the opened message, and the rows stay live")

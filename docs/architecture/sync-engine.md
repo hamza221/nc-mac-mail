@@ -181,7 +181,7 @@ bounded below by that quota call. `ServerStateLiveTests` re-measures it.
 | Delegations | `GET /api/delegations/{id}` | `delegation` | account |
 | Sieve script, filters, out-of-office | `GET /api/sieve/active/{id}` (bare `{scriptName, script}`), `/api/filter/{id}` (bare array), `/api/out-of-office/{id}` (envelope around `{state, script, untouchedScript}`, `state` null until configured) — recorded with Sieve on. **Only when the account has Sieve enabled**: off, every one of them is a 400 or a 500, so the mirror writes a disabled row and sends nothing. A part that fails keeps its previous column | `sieveState` | account |
 | Quick actions and steps | `GET /api/quick-actions` (every account at once, grouped by `accountId`) | `quickAction`, `quickActionStep` | account |
-| Preferences | `GET /api/preferences/{key}`, one request per key, for the fifteen keys the web client's page state carries (`ServerStateConfiguration.webClientPreferenceKeys`) | `preference` | login |
+| Preferences | `GET /api/preferences/{key}`, one request per key, for the seventeen keys the web client's page state carries (`ServerStateConfiguration.webClientPreferenceKeys`; `thread-order` from nextcloud/mail#12510) | `preference` | login |
 | Text blocks and shares | `GET /api/textBlocks`, `/api/textBlockshares`, `/api/textBlocks/{id}/shares` per own block | `textBlock`, `textBlockShare` | login |
 | Trusted senders (individual and domain) | `GET /api/trustedsenders`. The listing omits an address whose domain is also trusted (measured), so the mirror shows exactly what the server lists | `trustedSender` | login |
 | Internal addresses | `GET /api/internalAddress` | `internalAddress` | login |

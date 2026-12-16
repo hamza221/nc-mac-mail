@@ -38,6 +38,15 @@ private struct MessageWindow: View {
 
     @State private var accountId: Int64?
     @State private var subject: String?
+    /// This window's own reading of the server preferences, for `thread-order`: the main
+    /// window's store lives in that window's environment, which this one does not inherit.
+    @State private var listPreferences: MessageListPreferenceStore
+
+    init(session: AppSession, messageId: Int64?) {
+        self.session = session
+        self.messageId = messageId
+        _listPreferences = State(initialValue: MessageListWiring.makePreferences(session: session))
+    }
 
     var body: some View {
         Group {
@@ -58,6 +67,10 @@ private struct MessageWindow: View {
                 }
             }
         }
+        .environment(listPreferences)
+        .task { listPreferences.start() }
+        // A closed window's observations would otherwise outlive it.
+        .onDisappear { listPreferences.stop() }
         .navigationTitle(subject ?? String(localized: "Message"))
         .task(id: messageId) {
             guard let messageId, let message = try? await session.store.message(id: messageId) else {

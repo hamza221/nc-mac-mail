@@ -151,8 +151,15 @@ final class MessageViewModel {
     private(set) var header: MessageHeader?
     private(set) var presentation: MessageBodyPresentation = .waiting
     private(set) var attachments: [AttachmentRecord] = []
-    /// The whole thread, oldest first. Empty for a message with no thread.
+    /// The whole thread in ``threadOrder``: what the envelope bands draw and what a
+    /// whole-thread print follows, as the web's `getEnvelopesByThreadRootId` feeds both.
+    /// Empty for a message with no thread.
     private(set) var thread: [MessageRow] = []
+    /// `thread-order` (ADR-0115). The window's preference, handed in by the view.
+    private(set) var threadOrder: MessageSortOrder = .oldest
+    /// The thread as the mirror delivers it, oldest first, so a change of order does not
+    /// wait for the next delivery and the subject does not move with the order.
+    private var chronological: [MessageRow] = []
     /// The message drawn in full, or nil when the reader collapsed it.
     private(set) var expandedId: Int64?
     private(set) var hasBlockedRemoteContent = false
@@ -246,6 +253,7 @@ final class MessageViewModel {
         threadObservation?.cancel()
         threadObservation = nil
         messageId = newId
+        chronological = []
         thread = []
         conversationSize = 0
         threadSummary = .idle
@@ -254,6 +262,23 @@ final class MessageViewModel {
 
         guard let newId else { return }
         threadObservation = Task { [weak self] in await self?.observeThread(messageId: newId) }
+    }
+
+    /// Draws the thread newest first or oldest first. Expansion is untouched: the selected
+    /// message stays the expanded one wherever it lands, as the web's `resetThread` expands
+    /// the opened envelope rather than the first row.
+    func set(threadOrder order: MessageSortOrder) {
+        guard order != threadOrder else { return }
+        threadOrder = order
+        thread = Self.ordered(chronological, order)
+    }
+
+    /// The conversation's subject: its first message's, whichever end is drawn at the top
+    /// (ADR-0115).
+    var threadSubject: String? { chronological.first?.subject }
+
+    private static func ordered(_ rows: [MessageRow], _ order: MessageSortOrder) -> [MessageRow] {
+        order == .newest ? rows.reversed() : rows
     }
 
     /// Expands `id` in place, collapsing the one that was. Expanding the expanded message
@@ -364,7 +389,8 @@ final class MessageViewModel {
                 rootId: record.threadRootId ?? "",
                 mailboxId: record.mailboxId
             ) {
-                thread = rows
+                chronological = rows
+                thread = Self.ordered(rows, threadOrder)
                 let size = await size(of: record, shown: rows.count)
                 guard !Task.isCancelled else { return }
                 conversationSize = size
