@@ -104,6 +104,9 @@ final class MessageListStore {
     var selection: Set<Int64> = []
     /// The message opened in place in the list layout, where there is no detail column.
     var openedMessageId: Int64?
+    /// The row the list hands keyboard focus back to after Close message; the list view
+    /// consumes it. A request rather than view state because the button is in another column.
+    var focusReturnId: Int64?
 
     /// Whether the app has a route. Assigned by the view from `AppStatus`, because being
     /// offline changes what an empty mailbox means and nothing else about this type.
@@ -210,6 +213,15 @@ final class MessageListStore {
     /// The sender's picture for one row, read from the mirror.
     func avatarLoader(for email: String?) -> (@Sendable () async throws -> Image)? {
         store.avatarLoader(for: email)
+    }
+
+    /// Close message (nextcloud/mail#13912): the detail pane goes back to its empty state and
+    /// the closed row gets keyboard focus. Only the selection changes — no flag, no write;
+    /// the message was already marked read when it was opened.
+    func closeMessage() {
+        guard let id = focusedMessageId else { return }
+        selection = []
+        focusReturnId = id
     }
 
     /// `⌘A`: every loaded row of every section.

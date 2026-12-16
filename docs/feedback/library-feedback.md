@@ -2003,3 +2003,9 @@ from `NextcloudUI` was needed or awkward.
 The setting is one more SwiftUI `Picker` in the Appearance `Form`, and the thread pane only
 reorders rows it already drew with `NCListItem`-based envelopes. Nothing from `NextcloudUI`
 was needed or got in the way.
+
+### Close message (nextcloud/mail#13912): nothing new
+**Workstream:** parity close-message (ADR-0118) · **Component:** none · **Severity:** none
+**Where:** NextcloudMail/Views/Message/MessageView.swift
+The button is a borderless SwiftUI `Button` with the existing `.close` `NCSymbol`. The
+library was not involved and nothing was awkward.
