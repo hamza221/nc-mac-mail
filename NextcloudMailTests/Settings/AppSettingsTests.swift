@@ -414,6 +414,55 @@ struct AppSettingsModelTests {
         #expect(await settled { model.ownTextBlocks.isEmpty })
     }
 
+    @Test func textBlockDeletionWaitsForConfirmation() async throws {
+        try await seed([first])
+        let model = makeModel()
+        model.start()
+        defer { model.stop() }
+        #expect(await settled { !model.logins.isEmpty })
+        #expect(await model.createTextBlock(title: "Greeting", content: "<p>Hello</p>"))
+        #expect(await settled { model.ownTextBlocks.count == 1 })
+        let block = try #require(model.ownTextBlocks.first)
+
+        model.requestTextBlockDeletion(block)
+        model.cancelTextBlockDeletion()
+        await model.confirmTextBlockDeletion()
+        #expect(model.pendingTextBlockDeletion == nil)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(model.ownTextBlocks.map(\.title) == ["Greeting"])
+
+        model.requestTextBlockDeletion(block)
+        #expect(model.pendingTextBlockDeletion == block)
+        await model.confirmTextBlockDeletion()
+        #expect(model.pendingTextBlockDeletion == nil)
+        #expect(await settled { model.ownTextBlocks.isEmpty })
+    }
+
+    @Test func certificateDeletionWaitsForConfirmation() async throws {
+        try await seed([first])
+        let recorder = Recorder()
+        let model = makeModel(recorder: recorder)
+        model.start()
+        defer { model.stop() }
+        #expect(await settled { !model.logins.isEmpty })
+        let row = SmimeCertificateRow(SmimeCertificateRecord(loginId: 1, remoteId: 7, emailAddress: "l@example.com"))
+
+        model.requestCertificateDeletion(row)
+        model.cancelCertificateDeletion()
+        #expect(await model.confirmCertificateDeletion() == nil)
+        #expect(recorder.commands.isEmpty)
+
+        model.requestCertificateDeletion(row)
+        #expect(await model.confirmCertificateDeletion() == nil)
+        #expect(model.pendingCertificateDeletion == nil)
+        guard case .deleteSMIME(let remoteId)? = recorder.commands.first else {
+            Issue.record("no deleteSMIME command")
+            return
+        }
+        #expect(remoteId == 7)
+        #expect(recorder.commands.count == 1)
+    }
+
     @Test func shareeSearchAsksTheFetcherAndReadsTheRow() async throws {
         let ids = try await seed([first])
         let recorder = Recorder()

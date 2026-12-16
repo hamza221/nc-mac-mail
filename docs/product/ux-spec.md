@@ -1435,7 +1435,8 @@ local delay is written in the same action so opening a message follows it at onc
 "Reply position" Top / Bottom (`reply-mode`), then **Text blocks**:
 
 - List of own blocks with title and a one-line plain-text preview, a share glyph on blocks
-  that have shares, Edit (pencil, "Edit {title}") and Delete (trash, no confirmation). Empty:
+  that have shares, Edit (pencil, "Edit {title}") and Delete (trash; asks "Delete text block?" / "The text block {title} will be
+  permanently deleted." with Cancel / Delete first). Empty:
   "No text blocks available". Below, "Shared with me" with blocks others shared, opening a
   read-only view.
 - "New text block" sheet: title field + `RichTextEditor` (with the composer's toolbar);
@@ -1457,8 +1458,9 @@ internal-address list, domains first, Remove on each; "Add internal address" she
 field: `@example.com` → domain `example.com`, `a@b` → address; Cancel / Add. Queued
 `addInternalAddress`/`removeInternalAddress`. Then **S/MIME** → "Manage certificates…" sheet:
 
-- Table Certificate name / E-mail address / Valid until, delete button per row (no
-  confirmation). Empty: "No certificate imported yet". Opening the sheet asks the server
+- Table Certificate name / E-mail address / Valid until, delete button per row asking
+  "Delete certificate" / "The certificate {name} ({email}) will be deleted. Messages that
+  require it can no longer be signed or decrypted." with Cancel / Delete first. Empty: "No certificate imported yet". Opening the sheet asks the server
   state mirror for a fresh pass (`settingsOpened`).
 - "Import certificate": PKCS #12 (default) or PEM. PKCS #12: one `.p12`/`.pfx` file and a
   password field; PEM: a certificate file (`.crt`/`.pem`) and an optional private key
