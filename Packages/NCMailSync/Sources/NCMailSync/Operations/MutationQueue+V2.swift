@@ -858,7 +858,8 @@ extension AccountWrite {
             smimeCertificateRemoteId: record.smimeCertificateRemoteId,
             outOfOfficeFollowsSystem: record.outOfOfficeFollowsSystem,
             provisioningId: record.provisioningId,
-            isDelegated: record.isDelegated
+            isDelegated: record.isDelegated,
+            saveSentCopy: record.saveSentCopy
         )
     }
 
@@ -878,6 +879,7 @@ extension AccountWrite {
         if let value = patch.searchBody { searchBody = value }
         if let value = patch.classificationEnabled { classificationEnabled = value }
         if let value = patch.imipCreate { imipCreate = value }
+        if let value = patch.saveSentCopy { saveSentCopy = value }
     }
 }
 

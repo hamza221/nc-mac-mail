@@ -102,7 +102,6 @@ struct MigrationTests {
 
         let applied = try await queue.read { db in try MailStoreMigrations.migrator.appliedMigrations(db) }
         #expect(applied == ["v1", "v2", "v3", "v4"])
-        #expect(MailStoreMigrations.currentVersion == "v4")
         let book = try await queue.read { db in try AddressBookRecord.fetchOne(db) }
         #expect(book?.displayName == "Book")
         #expect(book?.isEnabled == false)
@@ -118,6 +117,29 @@ struct MigrationTests {
         #expect(draft?.sendState == nil)
         #expect(draft?.sendRequestedAt == nil)
         #expect(draft?.replacesMessageId == nil)
+    }
+
+    /// An account mirrored before v5 keeps having its sent messages copied: the server it
+    /// came from either predates the setting or had it on, which is the setting's default.
+    @Test func upgradingAV4MirrorKeepsSavingSentCopies() async throws {
+        let queue = try DatabaseQueue()
+        try MailStoreMigrations.migrator.migrate(queue, upTo: "purgeRemovedSearchPostings")
+        try await queue.write { db in
+            try db.execute(
+                sql: """
+                    INSERT INTO account (serverURL, loginName, remoteId, name, emailAddress, rawJSON)
+                    VALUES ('https://one.example.invalid/', 'ada', 1, 'Test', 't@example.invalid', '{}')
+                    """
+            )
+        }
+
+        try MailStoreMigrations.migrator.migrate(queue)
+
+        let applied = try await queue.read { db in try MailStoreMigrations.migrator.appliedMigrations(db) }
+        #expect(applied.last == "v5")
+        #expect(MailStoreMigrations.currentVersion == "v5")
+        let account = try await queue.read { db in try AccountRecord.fetchOne(db) }
+        #expect(account?.saveSentCopy == true)
     }
 
     @Test func foreignKeysAreEnforced() async throws {

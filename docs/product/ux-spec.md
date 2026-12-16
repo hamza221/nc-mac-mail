@@ -1175,7 +1175,8 @@ time, "Could not copy to "Sent" folder" (status 11), "Mail server error" (10) or
 could not be sent". Empty: "No messages in this folder — Pending or not sent messages will
 show up here"; a failed observation: "Could not open outbox". Double-click (or "Edit
 message") opens the composer; Sent-copy failures do not open. Context menu: Send now (not on
-Sent-copy failures), Copy to "Sent" Folder (only on them), Delete, with "Message sent" /
+Sent-copy failures), Copy to "Sent" Folder (only on them, and not when the account's "Save a
+copy of sent messages" is off — the server would drop the message uncopied), Delete, with "Message sent" /
 "Could not send message", "Message copied…" / error, "Message deleted" / "Could not delete
 message" at the bottom of the list.
 
@@ -1222,8 +1223,8 @@ or Delegation) shows General.
 Every section reads the store. Writes go one of two ways (ADR-0068):
 
 - **Queued** (offline-safe, applied locally at once): writing mode, signatures, the six
-  default folders, trash retention, body search, classification, calendar, aliases, quick
-  actions. No toast, as the web; a refused replay surfaces later in the status footer.
+  default folders and the sent-copy switch, trash retention, body search, classification,
+  calendar, aliases, quick actions. No toast, as the web; a refused replay surfaces later in the status footer.
 - **Commands** (online only, spinner on the button, inline error under it — "Oh Snap!
   {message}" with the server's text): alias certificate, autoresponder, mail server,
   connection test, Sieve server, Sieve script, filters, delegation.
@@ -1276,7 +1277,11 @@ messages will use rich text, even though your writing mode is set to plain text.
 signature* (queued, no toast) and *Delete* (only when one exists).
 
 **Default folders (§8.3).** Six `InlineMailboxPicker`s — Drafts, Sent, Deleted (trash),
-Archived, Snoozed, Junk — each saves on change as one `patchAccount` field.
+Archived, Snoozed, Junk — each saves on change as one `patchAccount` field. Under Sent, the
+switch "Save a copy of sent messages" (`saveSentCopy`, queued, saves on change; web
+nextcloud/mail#13997): shown only when the account payload carries `saveSentCopy`, its
+`protocol` is not `jmap` and the account is not provisioned — the administrator's
+provisioning sets it there (#14209), and the web hides it too (ADR-0121).
 
 **Automatic trash deletion (§8.3).** "Days after which messages in Trash will automatically
 be deleted:" number ≥ 0, saved 1 s after the last keystroke; 0 or empty disables it.

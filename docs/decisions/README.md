@@ -130,6 +130,7 @@ old one stays.*
 | [0116](0116-account-fold-lives-in-the-account-settings-preference.md) | An account's fold lives in the server's `account-settings` preference, behind a leading disclosure | Accepted |
 | [0123](0123-an-uninvited-recipient-answers-as-the-receiving-account.md) | Someone an invitation does not list answers it as the mail account it arrived in, added as ATTENDEE to every VEVENT; "Send a reply" off is `Schedule-Reply: F` on the queued put | Accepted |
 | [0122](0122-image-alignment-is-a-figure-paragraph.md) | An aligned image is an image alone in its paragraph, serialised as the web's `figure.image`; extends ADR-0073's tag set | Accepted |
+| [0121](0121-the-sent-copy-switch-needs-the-field-and-gates-copy-to-sent.md) | The sent-copy switch is a column, shown only where the server has it, and off means no Copy to Sent | Accepted |
 
 ## Which ones matter most
 

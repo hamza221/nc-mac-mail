@@ -263,6 +263,9 @@ A server-side failure after step 3 (a 500 from the send) deletes the row too: th
 now lives in the server outbox, the mirrored outbox list shows it as failed, and
 `sendNow(outboxId:)`, `copyToSent(outboxId:)` (the same `POST /api/outbox/{id}`; the server
 resumes at the copy step when only that failed) and `deleteOutbox(outboxId:)` act on it there.
+`copyToSent` throws `OutboxError.sentCopyOff` without a request when the account's
+`saveSentCopy` is off: the server would mark the message processed without copying it
+(ADR-0121).
 
 **Quit and relaunch.** `start()` reads every row with a `sendState`. `undo` whose window has
 elapsed is dispatched; one still inside its window waits out the remainder (and can still be

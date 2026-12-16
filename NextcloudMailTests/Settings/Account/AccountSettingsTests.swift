@@ -48,6 +48,18 @@ struct AccountSettingsSectionTests {
         #expect(!sections.contains(.delegation))
     }
 
+    /// The web shows "Save a copy of sent messages" to IMAP accounts that are not
+    /// provisioned (nextcloud/mail#13997, #14209); a server too old to send the field would
+    /// ignore the switch, so it needs the field as well.
+    @Test func theSentCopySwitchNeedsThePayloadAnUnprovisionedImapAccount() {
+        #expect(AccountFacts(account(rawJSON: #"{"saveSentCopy":false,"protocol":"imap"}"#)).offersSaveSentCopy)
+        #expect(AccountFacts(account(rawJSON: #"{"saveSentCopy":true}"#)).offersSaveSentCopy)
+        #expect(!AccountFacts(account(rawJSON: #"{"protocol":"imap"}"#)).offersSaveSentCopy)
+        #expect(!AccountFacts(account(rawJSON: #"{"saveSentCopy":true,"protocol":"jmap"}"#)).offersSaveSentCopy)
+        #expect(
+            !AccountFacts(account(rawJSON: #"{"saveSentCopy":true}"#, provisioningId: 3)).offersSaveSentCopy)
+    }
+
     @Test func aProvisionedAccountLocksBothServersAndHidesDelegation() {
         let provisioned = account(provisioningId: 3)
         let sections = AccountSettingsSection.visible(for: provisioned)
@@ -532,6 +544,26 @@ struct AccountSettingsModelTests {
         #expect(reopened.steps.map(\.name) == [QuickActionStep.removeTags])
         #expect(reopened.canSave)
         #expect(reopened.stepWrites(comparedTo: reopened).isEmpty)
+    }
+
+    /// The switch's state is the row's: flipping it queues the patch and the row follows
+    /// before any request.
+    @Test func theSentCopySwitchFollowsTheRowItPatches() async throws {
+        let store = try MailStore.inMemory()
+        let records = try await store.upsert(
+            accounts: [AccountWrite(identity: identity, remoteId: 1, name: "Work", emailAddress: "l@example.com")])
+        let accountId = try #require(records.first?.id)
+        #expect(records.first?.saveSentCopy == true)
+        let model = AccountSettingsModel(
+            accountId: accountId, store: store,
+            services: AccountSettingsServices(
+                queue: { _ in MutationQueue(store: store) }, run: { _, _ in .success }, searchSharees: { _, _ in }))
+
+        await model.patch(AccountPatch(saveSentCopy: false))
+        #expect(try await store.account(id: accountId)?.saveSentCopy == false)
+        await model.patch(AccountPatch(saveSentCopy: true))
+        #expect(try await store.account(id: accountId)?.saveSentCopy == true)
+        #expect(model.queueError == nil)
     }
 
     @Test func aMissingQueueIsALocalError() async throws {

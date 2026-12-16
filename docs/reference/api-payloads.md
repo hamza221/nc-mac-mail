@@ -111,12 +111,22 @@ Source: `lib/Db/MailAccount.php::toJson`.
   "debug": false,
   "classificationEnabled": true,
   "imipCreate": true,
+  "saveSentCopy": true,              // main after 5.12 (nextcloud/mail#13997); absent before — see below
   "protocol": "imap",
   "path": null,
   "aliases": [],                     // present on 5.12; absent from earlier revisions of this document
   "isDelegated": false
 }
 ```
+
+**`saveSentCopy`** (source, nextcloud/mail#13997 and #14209; not recorded — the recorded
+payloads predate it): a boolean, default `true`. Off, the send chain marks a sent message
+processed without the IMAP copy to the Sent mailbox, and a retry of a status-11 copy
+failure (`POST /api/outbox/{id}`) does the same: the message leaves the outbox uncopied.
+`PATCH /api/accounts/{id}` takes `saveSentCopy`; a provisioned account has it overwritten
+from its provisioning configuration on every provisioning update, so the web hides the
+switch there, and for `protocol: "jmap"`. A payload without the key is a server that always
+copies; the mirror reads it as `true` (`account.saveSentCopy`, schema v5, ADR-0121).
 
 v1 needs: `id`, `name`, `emailAddress`, `order`, and the six special mailbox ids. The rest
 is stored in `account.rawJSON` against future use.
@@ -504,7 +514,7 @@ Where this table disagrees with `plan/API.md`, the table is what the server does
 | Route | Answer | Note |
 | --- | --- | --- |
 | `POST /api/accounts`, `PUT /api/accounts/{id}` | 201 / 200, **success envelope** around the account | source (`AccountsController::create`/`update`); not recorded — it needs a second real mailbox |
-| `PATCH /api/accounts/{id}` | 200, the **bare** account | unlike create and update |
+| `PATCH /api/accounts/{id}` | 200, the **bare** account | unlike create and update. Keys: the special mailbox ids, `editorMode`, `order`, `showSubscribedOnly`, `signatureAboveQuote`, `trashRetentionDays`, `searchBody`, `classificationEnabled`, `imipCreate`, `saveSentCopy` (the last from source, nextcloud/mail#13997) |
 | `PUT /api/accounts/{id}/signature` | `[]` | |
 | `PUT /api/accounts/{id}/smime-certificate` | `{"status":"success","data":null}` | |
 | `GET /api/accounts/{id}/quota` | envelope, `{"usage","limit"}` | |
@@ -591,7 +601,9 @@ ADR-0080) and read from the nextcloud/mail source where noted.*
   `{"status":"error", …, "data":[<the message>]}` (source); the row stays in the outbox
   with its `status`. Status 11 (`STATUS_IMAP_SENT_MAILBOX_FAIL`) means SMTP succeeded and
   only the Sent copy failed; the web client's "Copy to Sent" is the same
-  `POST /api/outbox/{id}`, and the chain resumes at the copy step.
+  `POST /api/outbox/{id}`, and the chain resumes at the copy step — unless the account's
+  `saveSentCopy` is now off, when the server skips the copy and drops the message
+  (source, nextcloud/mail#13997).
 - **Recently contacted:** each send made from a user request dispatches
   `ContactInteractedWithEvent` for every recipient, and the `contactsinteraction` app
   updates its address book `z-app-generated--contactsinteraction--recent`. Verified: the
