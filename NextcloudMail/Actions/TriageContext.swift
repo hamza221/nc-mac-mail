@@ -150,6 +150,22 @@ final class TriageContext {
         )
     }
 
+    /// The mode the hover Reply takes for one row (nextcloud/mail#13310), read from the
+    /// mirror because a list row carries neither recipients nor tags. Same rule as the
+    /// message pane: "several" is To plus Cc above one, as `MessageHeader` counts it.
+    func primaryReplyMode(for messageId: Int64) async -> ReplyMode {
+        let addresses = (try? await store.addresses(messageId: messageId)) ?? []
+        let tags = (try? await store.tags(messageId: messageId)) ?? []
+        return .primary(
+            severalRecipients: addresses.count { $0.kind == .to || $0.kind == .cc } > 1,
+            isFollowUp: tags.contains { $0.imapLabel == MessageViewModel.followUpLabel })
+    }
+
+    /// Opens a reply to one row without selecting it, as the other hover actions do.
+    func reply(to messageId: Int64, mode: ReplyMode) {
+        openComposer?(.reply(messageId: messageId, mode: mode))
+    }
+
     private func perform(_ action: TriageAction, selection: Selection) async {
         switch action {
         case .archive: await actions.archive(selection)

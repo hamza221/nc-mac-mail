@@ -215,7 +215,7 @@ private struct MessageListCell: View {
     }
 }
 
-/// Star, read/unread, archive, delete and "…", for the row under the pointer only.
+/// Reply, star, read/unread, archive, delete and "…", for the row under the pointer only.
 ///
 /// They act on that row without selecting it: selecting would open it and mark it read,
 /// which is not what pointing at a star and clicking it asks for.
@@ -224,10 +224,18 @@ private struct MessageHoverActions: View {
     let triage: TriageContext
     let openInWindow: (Int64) -> Void
 
+    /// Nil until the mirror has answered, so the button never shows Reply for a message
+    /// that turns out to want Reply all.
+    @State private var replyMode: ReplyMode?
     @Environment(\.ncTheme) private var theme
 
     var body: some View {
         HStack(spacing: theme.metrics.spacing.hairline) {
+            // The web puts Reply first, then "Reply to sender only" when Reply means all.
+            if triage.openComposer != nil, let replyMode {
+                replyButton(replyMode)
+                if replyMode == .all { replyButton(.sender, label: String(localized: "Reply to sender only")) }
+            }
             button(.star, label: row.isFlagged ? String(localized: "Unstar") : String(localized: "Star"))
             button(
                 .unread,
@@ -251,6 +259,25 @@ private struct MessageHoverActions: View {
         }
         .padding(theme.metrics.spacing.tight)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: theme.metrics.radius.small))
+        .task(id: row.id) { replyMode = await triage.primaryReplyMode(for: row.id) }
+    }
+
+    private func replyButton(_ mode: ReplyMode, label: String? = nil) -> some View {
+        let title: String =
+            if let label { label } else {
+                switch mode {
+                case .followUp: String(localized: "Follow up")
+                case .all: String(localized: "Reply all")
+                case .sender: String(localized: "Reply")
+                }
+            }
+        return Button {
+            triage.reply(to: row.id, mode: mode)
+        } label: {
+            (mode == .all ? MailSymbol.replyAll : MailSymbol.answered).view(size: .small, label: .content(title))
+        }
+        .buttonStyle(.borderless)
+        .help(Text(verbatim: title))
     }
 
     private func button(_ action: TriageAction, label: String) -> some View {

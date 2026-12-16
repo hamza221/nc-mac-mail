@@ -760,9 +760,12 @@ belongs to the previous week, and on its second day yesterday is the first day.
 - **Drafts** — the subject reads "Draft: …".
 - **Important** gets its own glyph beside starred, answered and attachment.
 
-**Hover.** Pointing at a row shows quick actions on its trailing edge: Star, Mark
+**Hover.** Pointing at a row shows quick actions on its trailing edge: Reply, Star, Mark
 read/unread, Archive, Delete, and a "…" menu (the right-click menu plus Open in New Window).
-They act on that row only (WS-31's actions).
+They act on that row only (WS-31's actions). Reply follows the message pane's primary
+button: "Follow up" on a follow-up, Reply all (with a second "Reply to sender only") when To
+plus Cc hold more than one address, else Reply; it opens the composer without selecting the
+row (nextcloud/mail#13310).
 
 **Multi-select.** With two or more selected, a header above the list reads "N selected" with
 Mark read, Mark unread, Star, Archive, Delete and Clear selection. `⌘A` selects every loaded
