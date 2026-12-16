@@ -477,6 +477,18 @@ saved through the same `PUT /api/preferences/thread-order`. Taken from the PR's
 `PageController::index` and `AppSettingsMenu.vue`, not recorded: no fixture exists for it,
 and an older server simply answers null, which reads as the default.
 
+**`account-settings`** holds the web's per-account navigation state, one JSON array per
+Nextcloud user: `[{"accountId": 7, "collapsed": false, "folded": true}]`. `accountId` is the
+server's account id (`AccountRecord.remoteId`); `collapsed` is the web's "Show all folders"
+(true by default) and `folded` the account fold of nextcloud/mail#13736 (false by default).
+An entry may lack either key, and an account may have no entry. The web saves it with
+`PUT /api/preferences/account-settings` and `{"value": JSON.stringify(array)}` — the whole
+array every time — so the stored value is the array's JSON **text**. The app writes it the
+same way and keeps every entry and key it does not change
+([ADR-0116](../decisions/0116-account-fold-lives-in-the-account-settings-preference.md)).
+Shape from the web client's `setAccountSetting` and `PageController::index` at main
+0ce4d5b9f, not from a recorded response: no fixture carries it.
+
 `GET /api/trustedsenders` is the other read v1 makes, and it answers with the
 `JsonResponse::success` envelope, `{"status": "success", "data": [...]}`, rather than a bare
 array. The element shape is unverified: the test server's list is empty.
