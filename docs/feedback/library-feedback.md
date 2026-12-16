@@ -2009,3 +2009,11 @@ was needed or got in the way.
 **Where:** NextcloudMail/Views/Message/MessageView.swift
 The button is a borderless SwiftUI `Button` with the existing `.close` `NCSymbol`. The
 library was not involved and nothing was awkward.
+
+### Thread mailbox icon: nothing new
+**Workstream:** parity nextcloud/mail#13486 (ADR-0117) · **Component:** `NCIcon`, `NCListItem` · **Severity:** none
+**Where:** NextcloudMail/Views/Message/ThreadEnvelopeRow.swift (`ThreadMailboxIcon`)
+The web wraps the icon in a tertiary `NcChip`; a bare `NCIcon` with `.help` and a
+`.content` label was enough here, put in `NCListItem`'s `leading:` slot beside the avatar.
+The row's `Button` label replaces its children's for VoiceOver, so the mailbox name is
+repeated in the row's own label; that is SwiftUI, not the library.
