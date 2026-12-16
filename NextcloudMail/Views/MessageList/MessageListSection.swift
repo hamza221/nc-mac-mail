@@ -5,8 +5,11 @@ import Foundation
 import NCMailStore
 
 /// The web client's date buckets (`groupEnvelopesByDate`), so a mailbox reads the same in
-/// both clients: Last hour, Today, Yesterday, Last week, Last month, then this year's
-/// earlier months by name, then earlier years.
+/// both clients: Last hour, Today, Yesterday, This week, Last week, Last month, then this
+/// year's earlier months by name, then earlier years.
+///
+/// The weeks are calendar weeks starting on `Calendar.firstWeekday`, the Mac's choice, where
+/// the web reads the Nextcloud locale's first day (ADR-0111).
 ///
 /// The year rule is the web's and it is deliberate parity, not an oversight: anything from a
 /// previous year goes in its year's bucket even when it is only days old, so on 2 January
@@ -15,6 +18,10 @@ enum MessageDateGroup: Hashable, Sendable {
     case lastHour
     case today
     case yesterday
+    /// From the start of this calendar week up to before yesterday. Empty early in the week,
+    /// when yesterday or today is the week's first day.
+    case thisWeek
+    /// The previous calendar week, not a rolling seven days.
     case lastWeek
     case lastMonth
     /// A month of the current year, 1–12.
@@ -26,6 +33,7 @@ enum MessageDateGroup: Hashable, Sendable {
         case .lastHour: String(localized: "Last hour")
         case .today: String(localized: "Today")
         case .yesterday: String(localized: "Yesterday")
+        case .thisWeek: String(localized: "This week")
         case .lastWeek: String(localized: "Last week")
         case .lastMonth: String(localized: "Last month")
         case .month(let month):
@@ -42,10 +50,11 @@ enum MessageDateGroup: Hashable, Sendable {
         case .lastHour: (0, 0)
         case .today: (1, 0)
         case .yesterday: (2, 0)
-        case .lastWeek: (3, 0)
-        case .lastMonth: (4, 0)
-        case .month(let month): (5, -month)
-        case .year(let year): (6, -year)
+        case .thisWeek: (3, 0)
+        case .lastWeek: (4, 0)
+        case .lastMonth: (5, 0)
+        case .month(let month): (6, -month)
+        case .year(let year): (7, -year)
         }
     }
 
@@ -62,7 +71,17 @@ enum MessageDateGroup: Hashable, Sendable {
         {
             return .yesterday
         }
-        if let weekAgo = calendar.date(byAdding: .day, value: -7, to: now), date >= weekAgo { return .lastWeek }
+        // The web's `(getDay() - getFirstDay() + 7) % 7`, with weekdays numbered 1–7 here
+        // rather than 0–6; the difference cancels out.
+        let daysIntoWeek = (calendar.component(.weekday, from: startOfToday) - calendar.firstWeekday + 7) % 7
+        if let startOfThisWeek = calendar.date(byAdding: .day, value: -daysIntoWeek, to: startOfToday) {
+            if date >= startOfThisWeek { return .thisWeek }
+            if let startOfLastWeek = calendar.date(byAdding: .day, value: -7, to: startOfThisWeek),
+                date >= startOfLastWeek
+            {
+                return .lastWeek
+            }
+        }
         // Calendar clamps 31 March minus a month to 28 February; JavaScript's `setMonth`
         // overflows to 3 March. The clamp is the answer a person would give.
         if let monthAgo = calendar.date(byAdding: .month, value: -1, to: now), date >= monthAgo { return .lastMonth }
