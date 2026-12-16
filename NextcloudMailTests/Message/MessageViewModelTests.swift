@@ -468,6 +468,21 @@ struct MessageViewModelTests {
         #expect(split.after.map(\.id) == [sibling])
     }
 
+    @Test("every message of the thread carries its mailbox's icon and name; a stranger to the thread none")
+    func threadMessagesCarryTheirMailbox() async throws {
+        let mirror = try await Self.seed()
+        let sibling = try await Self.addSibling(mirror)
+        mirror.model.present(messageId: mirror.messageId)
+
+        #expect(await Self.waitUntil { mirror.model.thread.count == 2 && !mirror.model.threadMailboxes.isEmpty })
+        for row in mirror.model.thread {
+            let badge = try #require(mirror.model.mailboxBadge(for: row))
+            #expect(badge.symbol == .folder && badge.name == "Inbox")
+        }
+        #expect(mirror.model.mailboxBadge(messageId: sibling)?.name == "Inbox")
+        #expect(mirror.model.mailboxBadge(messageId: -1) == nil)
+    }
+
     @Test("expanding a sibling draws it in place and collapses the other; the selection stays")
     func expandingASiblingSwapsTheExpandedMessage() async throws {
         let mirror = try await Self.seed()
