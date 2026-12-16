@@ -664,10 +664,12 @@ mark read and clear Important, as the web does. Undo restores flags and folders.
 
 **Quick actions (§4.4, §8.7).** *Message ▸ Quick Actions ▸* lists the selected messages'
 account's quick actions, filtered by ACL on the source mailbox (`myAcls`; absent = all
-rights): spam/tag/important/favorite need `w`, read/unread need `s`, move/delete need `t`+`e`.
+rights): spam/tag/remove tags/important/favorite need `w`, read/unread need `s`, move/delete need `t`+`e`.
 Steps run in order as queued operations, as one undo group. A tag step whose tag is gone
 shows "Could not apply tag, configured tag not found"; a move whose mailbox is gone, "Could
-not move thread, destination mailbox not found" (the remaining steps still run). Last item:
+not move thread, destination mailbox not found" (the remaining steps still run). **Remove
+tags** unsets every exposed tag (not Important, not the hidden system tags, not Follow up)
+on every selected message, or every message of the selected threads. Last item:
 **Manage Quick Actions…** opens Settings. Disabled with "No quick actions" when empty.
 
 **Move picker (§4.7).** *Message ▸ Move to Folder…* and the toolbar Move button open
@@ -1315,7 +1317,7 @@ this was built against does not compile it into Sieve.
 **Quick actions (§8.7).** Empty: "No quick actions yet." Rows with *Edit* / *Delete*
 ("Quick action deleted" / "Failed to delete quick action"). *Add quick action* / *Edit*
 opens a sheet: Name; "Do the following actions" — the steps in order; *Add another action*
-menu: Mark as spam, Tag, Move thread, Delete thread, Mark as read, Mark as unread, Mark as
+menu: Mark as spam, Tag, Remove tags, Move thread, Delete thread, Mark as read, Mark as unread, Mark as
 important, Mark as favorite. **Terminal steps** (spam, move, delete) end the run, so: at most
 one, always last; once present the menu offers only non-terminal steps and inserts them
 before it; it cannot be moved. Reorder with ↑/↓ (never past the terminal step). Remove (✕)

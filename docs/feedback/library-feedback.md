@@ -2031,3 +2031,9 @@ library made nothing awkward.
 The editor's "Add at least one condition." error and the two "all incoming messages"
 warnings are `NCNoteCard(.error)` / `NCNoteCard(.warning)` with a single `Text` inside a
 grouped `Form` section, and needed nothing else. Nothing new.
+
+### Quick action "Remove tags": nothing new
+**Workstream:** parity, nextcloud/mail#13362 · **Component:** none · **Severity:** none
+**Where:** NextcloudMail/Views/Settings/Account/QuickActionDraft.swift
+The step is one more entry in the existing quick-action editor's menu and one more case in
+the triage runner; it draws no new view and needed nothing from `NextcloudUI`.
