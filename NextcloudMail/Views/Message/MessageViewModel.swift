@@ -170,6 +170,9 @@ final class MessageViewModel {
     private(set) var hasBlockedRemoteContent = false
     private(set) var isSenderTrusted = false
     private(set) var showsRemoteImages = false
+    /// The open message's login's `always-show-external-images` (nextcloud/mail#13947). Pane
+    /// scoped, like the login: the pane is rebuilt for another account.
+    private(set) var alwaysShowsRemoteContent = false
     /// Phishing, S/MIME, PGP, read receipt, unsubscribe and AI content, from the body row.
     private(set) var security = MessageSecurityInfo.none
     /// The expanded message's tags, for the follow-up banner.
@@ -224,6 +227,7 @@ final class MessageViewModel {
     private var threadObservation: Task<Void, Never>?
     private var mailboxObservation: Task<Void, Never>?
     private var loginObservation: Task<Void, Never>?
+    private var remoteContentPreferenceObservation: Task<Void, Never>?
     private var resultObservations: [String: Task<Void, Never>] = [:]
     private var bodyState: BodyState?
     private var loginId: Int64?
@@ -480,7 +484,7 @@ final class MessageViewModel {
 
     private func render(_ stored: StoredBody, header: MessageHeader) async {
         let messageId = header.messageId
-        let showsRemoteImages = showsRemoteImages || isSenderTrusted
+        let showsRemoteImages = loadsRemoteContent
         let input = Self.renderInput(stored.body, messageId: messageId, showsRemoteImages: showsRemoteImages)
         guard input != lastRendered else { return }
         let rendered = await Self.render(
@@ -493,7 +497,7 @@ final class MessageViewModel {
         // The rewrite cannot be cancelled, so the selection may have moved on while it ran,
         // and a body drawn under another message's header is the wrong message. A changed
         // image decision has its own render coming, which this one must not land after.
-        guard isShowing(messageId), showsRemoteImages == (self.showsRemoteImages || isSenderTrusted) else {
+        guard isShowing(messageId), showsRemoteImages == loadsRemoteContent else {
             return
         }
         presentation = rendered.presentation
@@ -592,6 +596,44 @@ final class MessageViewModel {
 
     // MARK: - Remote content
 
+    /// The one image decision every render takes: Show images for this message, a trusted
+    /// sender, or the reader's "Always show images". All three lift the block through the same
+    /// ``MessageRenderPolicy/showsRemoteImages``, so the rewriter and the scheme handler have
+    /// one path to keep honest (rendering.md, security.md checkpoint 2).
+    var loadsRemoteContent: Bool { showsRemoteImages || isSenderTrusted || alwaysShowsRemoteContent }
+
+    /// The blocked-content bar: the stored HTML has an image the server blocked and nothing
+    /// lifted the block. ``hasBlockedRemoteContent`` describes the HTML, so it stays true
+    /// once images show.
+    var offersToShowImages: Bool { hasBlockedRemoteContent && !loadsRemoteContent }
+
+    /// A changed preference redraws the open body from the mirror; trusting nobody, as the web
+    /// does, so turning it off again blocks what it had shown.
+    private func apply(alwaysShowsRemoteContent value: Bool) {
+        guard value != alwaysShowsRemoteContent else { return }
+        alwaysShowsRemoteContent = value
+        guard let expandedId else { return }
+        Task { await rerender(messageId: expandedId) }
+    }
+
+    /// Follows the preference row for ``loginId``, once per pane.
+    private func observeRemoteContentPreference() {
+        guard remoteContentPreferenceObservation == nil, let loginId else { return }
+        remoteContentPreferenceObservation = Task { [weak self, store = services.store] in
+            do {
+                for try await value in store.observePreferenceValue(
+                    key: AppPreferences.alwaysShowExternalImagesKey, loginId: loginId)
+                {
+                    guard let self else { return }
+                    self.apply(alwaysShowsRemoteContent: AppPreferences.alwaysShowsExternalImages(value))
+                }
+            } catch {
+                renderLog.error(
+                    "image preference observation stopped: \(RenderFailure.label(error), privacy: .public)")
+            }
+        }
+    }
+
     /// Re-renders from the stored HTML with the block lifted. No request is made here: the
     /// WebView asks for `ncmail://asset/…` when it lays the document out, and the scheme
     /// handler decides again.
@@ -660,12 +702,23 @@ final class MessageViewModel {
         else { return }
         let identity = ServerIdentity(serverURL: account.serverURL, loginName: account.loginName)
         loginId = try? await services.store.login(for: identity)?.id
+        if let loginId {
+            // Read before the first render, which waits for this: a reader who chose to see
+            // every image must not get a blocked frame and a banner first.
+            let value = try? await services.store.preferenceValue(
+                key: AppPreferences.alwaysShowExternalImagesKey, loginId: loginId)
+            alwaysShowsRemoteContent = AppPreferences.alwaysShowsExternalImages(value)
+        }
+        observeRemoteContentPreference()
         loginObservation = Task { [weak self, store = services.store] in
             do {
                 for try await login in store.observeLogin(for: identity) {
                     guard let self else { return }
                     self.login = login
-                    if self.loginId == nil { self.loginId = login?.id }
+                    if self.loginId == nil {
+                        self.loginId = login?.id
+                        self.observeRemoteContentPreference()
+                    }
                 }
             } catch {
                 renderLog.error("login observation stopped: \(RenderFailure.label(error), privacy: .public)")

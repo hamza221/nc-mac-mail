@@ -307,6 +307,108 @@ struct MessageViewModelTests {
         #expect(shownContext.showsRemoteImages)
     }
 
+    /// A pane over `mirror` that queues and records "always show from this sender", with the
+    /// login's `always-show-external-images` row set to `value` (nil: never set).
+    private static func remoteContentPane(
+        _ mirror: Mirror,
+        preference value: String?
+    ) async throws -> (model: MessageViewModel, loginId: Int64, trusted: TrustRecorder) {
+        let login = try await mirror.store.ensureLogin(ServerIdentity(serverURL: server, loginName: "lorelai"))
+        let loginId = try #require(login.id)
+        if let value {
+            try await mirror.store.setPreference(
+                key: AppPreferences.alwaysShowExternalImagesKey, value: value, loginId: loginId, fetchedAt: 1)
+        }
+        let trusted = TrustRecorder()
+        let model = MessageViewModel(
+            services: MessageViewServices(
+                store: mirror.store,
+                client: mirror.model.services.client,
+                server: mirror.model.services.server,
+                trustSender: { email, _ in trusted.emails.append(email) },
+                queue: MutationQueue(store: mirror.store)
+            )
+        )
+        return (model, loginId, trusted)
+    }
+
+    @MainActor
+    final class TrustRecorder {
+        var emails: [String] = []
+    }
+
+    @Test("Always show images: an untrusted sender's body loads remote content, with no bar and no trust queued")
+    func alwaysShowImagesLoadsWithoutTrusting() async throws {
+        let mirror = try await Self.seed()
+        try await Self.storeBody(mirror, html: try Self.recordedHTML())
+        let pane = try await Self.remoteContentPane(mirror, preference: "true")
+        pane.model.present(messageId: mirror.messageId)
+
+        #expect(await Self.waitUntil { pane.model.presentation != .waiting })
+        // The first frame already shows them: the preference is read before the first render.
+        guard case .html(let rendered, let context) = pane.model.presentation else {
+            Issue.record("expected the HTML renderer, got \(pane.model.presentation)")
+            return
+        }
+        #expect(rendered.remoteImagesShown == 9)
+        #expect(context.showsRemoteImages)
+        #expect(!pane.model.offersToShowImages)
+        #expect(!pane.model.isSenderTrusted)
+        #expect(pane.model.loadsRemoteContent)
+        #expect(pane.trusted.emails.isEmpty)
+        #expect(try await mirror.store.pendingOperations(accountId: mirror.accountId).isEmpty)
+        #expect(try await mirror.store.trustedSenders(loginId: pane.loginId).isEmpty)
+    }
+
+    @Test("Always show images off: an untrusted sender's body stays blocked behind the bar")
+    func alwaysShowImagesOffKeepsTheBlock() async throws {
+        let mirror = try await Self.seed()
+        try await Self.storeBody(mirror, html: try Self.recordedHTML())
+        let pane = try await Self.remoteContentPane(mirror, preference: "false")
+        pane.model.present(messageId: mirror.messageId)
+
+        #expect(await Self.waitUntil { pane.model.presentation != .waiting })
+        guard case .html(let rendered, let context) = pane.model.presentation else {
+            Issue.record("expected the HTML renderer, got \(pane.model.presentation)")
+            return
+        }
+        #expect(rendered.remoteImagesShown == 0)
+        #expect(!context.showsRemoteImages)
+        #expect(pane.model.offersToShowImages)
+        #expect(!pane.model.loadsRemoteContent)
+    }
+
+    @Test("turning Always show images on and off redraws the open body from the mirror")
+    func alwaysShowImagesFollowsTheRow() async throws {
+        let mirror = try await Self.seed()
+        try await Self.storeBody(mirror, html: try Self.recordedHTML())
+        let pane = try await Self.remoteContentPane(mirror, preference: nil)
+        pane.model.present(messageId: mirror.messageId)
+        #expect(await Self.waitUntil { pane.model.offersToShowImages })
+
+        // What the queue's local effect writes when Settings flips the switch.
+        try await mirror.store.setPreference(
+            key: AppPreferences.alwaysShowExternalImagesKey, value: "true", loginId: pane.loginId, fetchedAt: 2)
+        #expect(
+            await Self.waitUntil {
+                guard case .html(let shown, let context) = pane.model.presentation else { return false }
+                return shown.remoteImagesShown == 9 && context.showsRemoteImages
+            }
+        )
+        #expect(!pane.model.offersToShowImages)
+
+        try await mirror.store.setPreference(
+            key: AppPreferences.alwaysShowExternalImagesKey, value: "false", loginId: pane.loginId, fetchedAt: 3)
+        #expect(
+            await Self.waitUntil {
+                guard case .html(let blocked, let context) = pane.model.presentation else { return false }
+                return blocked.remoteImagesShown == 0 && !context.showsRemoteImages
+            }
+        )
+        #expect(pane.model.offersToShowImages)
+        #expect(try await mirror.store.pendingOperations(accountId: mirror.accountId).isEmpty)
+    }
+
     // MARK: - The other renderer, and the other states
 
     @Test("a plain body never reaches a web engine")

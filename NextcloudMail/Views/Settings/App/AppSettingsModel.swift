@@ -107,6 +107,10 @@ final class AppSettingsModel {
         return TextBlockFormatting.sortedShares(textBlockShares[id] ?? [])
     }
 
+    /// The trusted-senders list has no effect while every message shows its images, so the
+    /// web hides it then (nextcloud/mail#13947); the rows stay mirrored for when it is off.
+    var showsTrustedSenders: Bool { !preferences.alwaysShowExternalImages }
+
     /// A nil flag is not yet discovered and counts as available (server-flags.md).
     var followUpAvailable: Bool { logins.contains { $0.llmFollowupAvailable != false } }
     var contextChatAvailable: Bool { logins.contains { $0.contextChatAvailable != false } }

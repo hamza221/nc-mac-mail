@@ -462,7 +462,11 @@ apply it at launch before the first frame to avoid a visible re-theme.
 
 `GET /api/preferences/{key}`: `sort-order` (changes cursor semantics — see above),
 `layout-message-view` (`threaded` or `singleton` default), `external-avatars`,
-`auto-mark-as-read`. v1 reads them; it does not write them.
+`auto-mark-as-read`. v1 reads them; it does not write them. v2 mirrors every key in
+`ServerStateConfiguration.webClientPreferenceKeys`, including
+`always-show-external-images` (nextcloud/mail#13947, `'true'`/`'false'`, read with default
+`'false'`). Its shape comes from the web PR's `PageController` and `AppSettingsMenu.vue`,
+not from a recording.
 
 The response is `{"value": …}`, not the bare value, and `value` is **null** for any key the
 user never set — which is all four of them on a fresh instance. Null means "the server
