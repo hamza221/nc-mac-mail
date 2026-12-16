@@ -428,6 +428,7 @@ are pinned to the base font.
 | Subscript / superscript | `sub`, `sup`, mutually exclusive |
 | Insert image | Open panel (png/jpeg/gif/bmp/webp, >10 MB refused) → `img[src=data:…]`, embedded base64, width kept in the HTML |
 | Alignment | Menu: left, centre, right, justify → `text-align` on the paragraph |
+| Image alignment | Not on the toolbar: with exactly one image selected, Format ▸ Left Aligned / Centred / Right Aligned Image, and the same three at the top of the image's context menu (right-click selects the image). Checkable; choosing the active one clears it. Aligning splits the image out of surrounding text into its own paragraph, which goes out as the web's `figure.image` with the CKEditor class and inline margins ([ADR-0122](../decisions/0122-image-alignment-is-a-figure-paragraph.md)); text alignment applied to that paragraph moves the image with it. nextcloud/mail#13509 |
 | LTR / RTL | `dir` on the selected paragraphs |
 | Lists | Bulleted / numbered → `ul`/`ol` + `li`; toggling again lifts back to paragraphs |
 | Quote | `blockquote` around the selected paragraphs |

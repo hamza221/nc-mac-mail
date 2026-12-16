@@ -72,14 +72,20 @@ private struct ComposerWindowRoot: View {
     private var commands: ComposerCommandActions {
         let model = model
         var heading: (@MainActor (Int) -> Void)?
+        var toggleImageAlignment: (@MainActor (EditorImageAlignment) -> Void)?
         if model.document.mode == .rich {
             heading = { level in model.document.setHeading(level) }
+            if model.document.selection.isImageSelected {
+                toggleImageAlignment = { alignment in model.document.toggleImageAlignment(alignment) }
+            }
         }
         return ComposerCommandActions(
             send: { model.requestSend() },
             saveDraft: { model.saveNow() },
             canSend: model.canSend,
-            heading: heading
+            heading: heading,
+            toggleImageAlignment: toggleImageAlignment,
+            imageAlignment: model.document.selection.imageAlignment
         )
     }
 

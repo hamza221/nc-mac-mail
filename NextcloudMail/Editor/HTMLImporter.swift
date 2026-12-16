@@ -65,6 +65,8 @@ enum HTMLImporter {
         var inline = InlineStyle()
         var quoteDepth = 0
         var listStack: [EditorListKind] = []
+        /// The alignment class of the open `<figure>`, for the images inside it.
+        var figureAlignment: EditorImageAlignment?
 
         // MARK: - Tags
 
@@ -72,6 +74,8 @@ enum HTMLImporter {
             switch tag.name {
             case "p", "div":
                 beginBlock(kind: .paragraph, tag: tag)
+            case "figure":
+                beginFigure(tag)
             case "h1", "h2", "h3":
                 // The name is three characters, the third a digit; the scanner lowercased it.
                 let level = Int(String(tag.name.dropFirst())) ?? 1
@@ -117,6 +121,9 @@ enum HTMLImporter {
             switch name {
             case "p", "div", "h1", "h2", "h3", "li":
                 closeBlock()
+            case "figure":
+                closeBlock()
+                figureAlignment = nil
             case "ul", "ol":
                 closeBlock()
                 if !listStack.isEmpty { listStack.removeLast() }
@@ -159,6 +166,18 @@ enum HTMLImporter {
                 default: break
                 }
             }
+            current = block
+        }
+
+        /// A figure is a paragraph of its own. The alignment comes from CKEditor's class
+        /// alone, as it does on the web; the inline styles beside it are the outgoing copy
+        /// for other clients, and a figure without a class stays unaligned.
+        mutating func beginFigure(_ tag: HTMLStartTag) {
+            closeBlock()
+            let classes = (tag["class"] ?? "").split(whereSeparator: \.isWhitespace)
+            figureAlignment = EditorImageAlignment.allCases.first { classes.contains(Substring($0.rawValue)) }
+            var block = ImportedBlock(block: EditorBlock(kind: .paragraph, isQuoted: quoteDepth > 0))
+            block.alignment = figureAlignment?.textAlignment
             current = block
         }
 
@@ -208,7 +227,7 @@ enum HTMLImporter {
             }
             let string = NSMutableAttributedString(attachment: attachment)
             var attrs = attributes()
-            attrs[.editorImage] = EditorImage(src: src, width: width)
+            attrs[.editorImage] = EditorImage(src: src, width: width, alignment: figureAlignment)
             string.addAttributes(attrs, range: NSRange(location: 0, length: string.length))
             current?.content.append(string)
         }

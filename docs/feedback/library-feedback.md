@@ -2058,3 +2058,10 @@ and "More options" / "Fewer options" are a plain `Toggle`, a `LabeledContent` an
 next to the card. They sit outside it for the reason in the existing `NCNoteCard` entry.
 `NCNoteCard`'s title wraps the long "not on the guest list" sentence with no change. Nothing
 new was needed from the library.
+
+### Image alignment in the composer: nothing new
+**Workstream:** parity, nextcloud/mail#13509 (ADR-0122) · **Component:** none · **Severity:** —
+**Where:** NextcloudMail/Editor (`EditorImageAlignment`, `HTMLSerializer`, `HTMLImporter`, `EditorDocument.setImageAlignment`), `ComposerTextView.menu(for:)`, Format menu
+The change lives entirely in the app's own editor and menus; no `NextcloudUI` component was
+involved or missed. The context-menu items are plain `NSMenuItem`s inserted into the text
+view's menu, and the Format menu items are SwiftUI `Toggle`s, the same as the heading items.

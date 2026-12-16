@@ -87,6 +87,70 @@ struct EditorFixedPointTests {
         expectFixedPoint("<p>before <img src=\"data:image/png;base64,\(onePixelPNG)\"> after</p>")
     }
 
+    // MARK: - Image alignment (nextcloud/mail#13509)
+
+    /// What the web composer sends for each image style, captured by running its
+    /// `ImageDowncastPlugin` (nextcloud/mail 0ce4d5b9f) over a centred, left and right
+    /// aligned figure; the native editor must write the same bytes.
+    private static func webFigure(_ alignment: EditorImageAlignment) -> String {
+        let src = "data:image/png;base64,\(onePixelPNG)"
+        switch alignment {
+        case .left:
+            return
+                "<figure class=\"image image-style-block-align-left\" style=\"margin-left:0;margin-right:auto;text-align:left;\">"
+                + "<img style=\"display:block;margin-left:0;margin-right:auto;\" src=\"\(src)\"></figure>"
+        case .center:
+            return
+                "<figure class=\"image image-style-align-center\" style=\"margin-left:auto;margin-right:auto;text-align:center;\">"
+                + "<img style=\"display:block;margin-left:auto;margin-right:auto;\" src=\"\(src)\"></figure>"
+        case .right:
+            return
+                "<figure class=\"image image-style-block-align-right\" style=\"margin-left:auto;margin-right:0;text-align:right;\">"
+                + "<img style=\"display:block;margin-left:auto;margin-right:0;\" src=\"\(src)\"></figure>"
+        }
+    }
+
+    @Test("each image alignment round-trips as the web's figure", arguments: EditorImageAlignment.allCases)
+    static func imageAlignmentFixedPoint(_ alignment: EditorImageAlignment) {
+        let figure = webFigure(alignment)
+        expectFixedPoint(figure)
+        expectFixedPoint("<p>before</p>\(figure)<p>after</p>")
+        expectFixedPoint("<blockquote>\(figure)</blockquote>")
+    }
+
+    @Test("an aligned image keeps its width after the style, where the web puts it")
+    static func alignedImageWidth() {
+        expectFixedPoint(
+            "<figure class=\"image image-style-align-center\" style=\"margin-left:auto;margin-right:auto;text-align:center;\">"
+                + "<img style=\"display:block;margin-left:auto;margin-right:auto;\" src=\"data:image/png;base64,\(onePixelPNG)\" width=\"1\"></figure>"
+        )
+    }
+
+    @Test("the alignment is read from the class alone, and an unaligned image stays a paragraph")
+    static func imageAlignmentFromClass() {
+        let src = "data:image/png;base64,\(onePixelPNG)"
+        // A bare CKEditor figure is unaligned; its inline left styles are the web's outgoing copy.
+        expectIdempotent(
+            "<figure class=\"image\" style=\"margin-left:0;margin-right:auto;text-align:left;\">"
+                + "<img style=\"display:block;margin-left:0;margin-right:auto;\" src=\"\(src)\"></figure>",
+            becomes: "<p><img src=\"\(src)\"></p>")
+        expectIdempotent(
+            "<figure class=\"image image-style-align-center\"><img src=\"\(src)\"></figure>",
+            becomes:
+                "<figure class=\"image image-style-align-center\" style=\"margin-left:auto;margin-right:auto;text-align:center;\">"
+                + "<img style=\"display:block;margin-left:auto;margin-right:auto;\" src=\"\(src)\"></figure>")
+        // A centred paragraph holding an image is text alignment, not an image style.
+        expectFixedPoint("<p style=\"text-align:center\"><img src=\"\(src)\"></p>")
+    }
+
+    @Test("an aligned image sharing its paragraph with text goes out inline, as the web's do")
+    static func alignedImageWithText() {
+        let src = "data:image/png;base64,\(onePixelPNG)"
+        expectIdempotent(
+            "<figure class=\"image image-style-block-align-right\"><img src=\"\(src)\">caption</figure>",
+            becomes: "<p style=\"text-align:right\"><img src=\"\(src)\">caption</p>")
+    }
+
     // MARK: - Canonicalisation of accepted non-canonical input
 
     @Test("uppercase and spacing canonicalise")
