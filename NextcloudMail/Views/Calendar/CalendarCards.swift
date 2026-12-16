@@ -21,6 +21,8 @@ struct InvitationCard: View {
     @State private var showsMoreOptions = false
     @State private var comment = ""
     @State private var calendarId: Int64?
+    /// The web's "Send a reply to the organizer", on for every new card.
+    @State private var sendReply = true
 
     var body: some View {
         let state = model.state(of: invitation)
@@ -28,10 +30,10 @@ struct InvitationCard: View {
             NCNoteCard(role(for: state), title: headline(for: state)) {
                 EventSummary(event: invitation.event)
             }
-            if state == .invited {
+            if state == .invited || state == .uninvited {
                 if showsMoreOptions { moreOptions }
                 actions
-            } else if state == .past {
+            } else if state == .past || state == .uninvitedPast {
                 hint("This message has an attached invitation but the invitation dates are in the past")
             } else if state == .notAttendee {
                 hint(
@@ -47,9 +49,8 @@ struct InvitationCard: View {
             Button("Accept") { answer(.accepted) }.buttonStyle(.secondary)
             Button("Decline") { answer(.declined) }.buttonStyle(.tertiary)
             Button("Tentatively accept") { answer(.tentative) }.buttonStyle(.tertiary)
-            if !showsMoreOptions {
-                Button("More options") { showsMoreOptions = true }.buttonStyle(.tertiary)
-            }
+            Button(showsMoreOptions ? "Fewer options" : "More options") { showsMoreOptions.toggle() }
+                .buttonStyle(.tertiary)
             if isBusy { ProgressView().controlSize(.small) }
         }
         .disabled(isBusy || target == nil)
@@ -59,28 +60,33 @@ struct InvitationCard: View {
     private var moreOptions: some View {
         // With "create tentative appointments" on, the server has put (or will put) the
         // event in the default calendar, and the answer has to update that copy: no choice.
-        if model.imipCreate {
+        switch model.answerTarget {
+        case .serverCopy:
             hint("Your mail account adds invitations to your calendar, so your answer updates that event.")
-        } else if model.eventCalendars.count > 1 {
-            CalendarPicker(title: "Save to", calendars: model.eventCalendars, selection: $calendarId)
+        case .choice(let calendars):
+            CalendarPicker(title: "Save to", calendars: calendars, selection: $calendarId)
                 .frame(maxWidth: 320)
+        case .only(let calendar):
+            LabeledContent("Save to") { Text(verbatim: calendar.displayName ?? calendar.url) }
+        case .none:
+            EmptyView()
         }
-        TextField("Comment", text: $comment, axis: .vertical)
-            .lineLimit(3...6)
-            .frame(maxWidth: 480)
+        Toggle("Send a reply to the organizer", isOn: $sendReply)
+        if sendReply {
+            TextField("Comment", text: $comment, axis: .vertical)
+                .lineLimit(3...6)
+                .frame(maxWidth: 480)
+        }
     }
 
     private var isBusy: Bool { invitation.uid.map(model.busy.contains) ?? false }
 
-    private var target: CalendarRecord? {
-        let calendars = model.eventCalendars
-        if model.imipCreate { return CalendarObjects.preferred(calendars) }
-        return calendars.first { $0.id == calendarId } ?? CalendarObjects.preferred(calendars)
-    }
+    private var target: CalendarRecord? { model.answerCalendar(selected: calendarId) }
 
     private func answer(_ partstat: ICalPartstat) {
         let note = comment
-        Task { await model.answer(invitation, partstat, comment: note, in: target) }
+        let reply = sendReply
+        Task { await model.answer(invitation, partstat, comment: note, sendReply: reply, in: target) }
     }
 
     private func hint(_ text: LocalizedStringKey) -> some View {
@@ -98,7 +104,14 @@ struct InvitationCard: View {
 
     private func headline(for state: CalendarInvitation.State) -> LocalizedStringResource {
         switch state {
-        case .invited, .past: "You have been invited to an event"
+        case .invited, .past:
+            if let address = invitation.invitedAddress(in: model.addresses) {
+                "\(address) has been invited to this event"
+            } else {
+                "You have been invited to an event"
+            }
+        case .uninvited, .uninvitedPast:
+            "You are not on the guest list. Your response is mailed to the organizer, whose calendar decides whether to add you."
         case .answered(.accepted): "You accepted this invitation"
         case .answered(.tentative): "You tentatively accepted this invitation"
         case .answered(.declined): "You declined this invitation"

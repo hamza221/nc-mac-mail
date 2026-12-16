@@ -17,13 +17,43 @@ struct CalendarPutTests {
     private static let theirs = "/remote.php/dav/calendars/user/personal/ws34-first.ics"
     private static let body = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n"
 
-    private func write(etag: String? = nil) throws -> DAVWrite {
+    private func write(etag: String? = nil, scheduleReply: Bool? = nil) throws -> DAVWrite {
         DAVWrite(
             operationId: 3,
             kind: .calendarPut,
             accountId: 1,
-            payload: DAVWritePayload(loginId: 1, calendarId: 1, href: Self.ours, body: Self.body, etag: etag)
+            payload: DAVWritePayload(
+                loginId: 1, calendarId: 1, href: Self.ours, body: Self.body, etag: etag, scheduleReply: scheduleReply)
         )
+    }
+
+    @Test("an answer without a reply goes out with Schedule-Reply: F, onto the server's copy too")
+    func noReplySendsScheduleReplyF() async throws {
+        let harness = try await ContactsHarness()
+        let handler = ContactWriteHandler(store: harness.store, client: harness.client)
+        await harness.transport.stub(
+            .method("PUT") && .pathSuffix("/ws34-second.ics"),
+            with: try .fixture("dav-error-uid-conflict-ws34.xml", status: 409))
+        await harness.transport.stub(
+            .method("PUT") && .pathSuffix("/ws34-first.ics"), with: StubResponse(status: 204, body: Data()))
+
+        try await handler.send(try write(scheduleReply: false))
+
+        let puts = await harness.transport.requests.filter { $0.httpMethod == "PUT" }
+        #expect(puts.count == 2)
+        #expect(puts.allSatisfy { $0.value(forHTTPHeaderField: "Schedule-Reply") == "F" })
+    }
+
+    @Test("an ordinary calendar write leaves scheduling to the server")
+    func defaultSendsNoScheduleReply() async throws {
+        let harness = try await ContactsHarness()
+        let handler = ContactWriteHandler(store: harness.store, client: harness.client)
+        await harness.transport.stub(.method("PUT"), with: StubResponse(status: 201, body: Data()))
+
+        try await handler.send(try write())
+
+        let put = try #require(await harness.transport.requests.first { $0.httpMethod == "PUT" })
+        #expect(put.value(forHTTPHeaderField: "Schedule-Reply") == nil)
     }
 
     @Test("409 no-uid-conflict: the same body goes to the server's href, with no If-Match")

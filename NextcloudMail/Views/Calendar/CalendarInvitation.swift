@@ -32,7 +32,14 @@ struct CalendarInvitation: Equatable, Identifiable {
         case answered(ICalPartstat)
         /// REQUEST whose dates are behind us.
         case past
-        /// REQUEST with no attendee matching any of the login's addresses.
+        /// REQUEST on which no line is the user's, from an organiser who allows forwarding:
+        /// the web's "party crasher" (nextcloud/mail#14578). Answering adds the user as an
+        /// attendee.
+        case uninvited
+        /// `uninvited`, with the dates behind us.
+        case uninvitedPast
+        /// REQUEST with no attendee matching any of the login's addresses, and nobody to
+        /// answer as or an organiser who forbids forwarding.
         case notAttendee
         /// REPLY from one attendee.
         case replied(name: String, partstat: ICalPartstat?)
@@ -82,10 +89,38 @@ struct CalendarInvitation: Equatable, Identifiable {
         return lines.first { $0.email.map(addresses.contains) ?? false }
     }
 
-    func state(addresses: Set<String>, answered: ICalPartstat? = nil, now: Date = Date()) -> State {
+    /// The user's address as the invitation spells it — what "{address} has been invited to
+    /// this event" names. Nil when no line is the user's.
+    func invitedAddress(in addresses: Set<String>) -> String? {
+        guard let uri = me(in: addresses)?.uri else { return nil }
+        return String(uri.dropFirst("mailto:".count))
+    }
+
+    /// The web's `allowsInvitationForwarding`: false only when the organiser's Nextcloud
+    /// wrote `X-NC-INVITATION-FORWARDING:FALSE` on the event.
+    var allowsForwarding: Bool {
+        event.component.property("X-NC-INVITATION-FORWARDING")?.rawValue.uppercased() != "FALSE"
+    }
+
+    /// The web's `canRespond` for someone on no line: a REQUEST whose organiser allows
+    /// forwarding, and an address to answer as.
+    func admitsUninvited(_ guest: MeetingAttendee?) -> Bool {
+        guard method == .request, let guest, !guest.email.isEmpty else { return false }
+        return allowsForwarding
+    }
+
+    /// `guest` is who answers when no line is the user's — the account the message arrived
+    /// in (ADR-0123); nil keeps such an invitation `notAttendee`.
+    func state(
+        addresses: Set<String>, guest: MeetingAttendee? = nil, answered: ICalPartstat? = nil, now: Date = Date()
+    ) -> State {
         switch method {
         case .request:
-            guard let me = me(in: addresses) else { return .notAttendee }
+            guard let me = me(in: addresses) else {
+                guard admitsUninvited(guest) else { return .notAttendee }
+                if let answered { return .answered(answered) }
+                return isInFuture(now: now) ? .uninvited : .uninvitedPast
+            }
             if let answered { return .answered(answered) }
             if let partstat = me.partstat, partstat != .needsAction { return .answered(partstat) }
             return isInFuture(now: now) ? .invited : .past
@@ -124,18 +159,46 @@ struct CalendarInvitation: Equatable, Identifiable {
     /// The object to `calendarPut` for the user's answer: the attached copy without METHOD,
     /// the user's PARTSTAT on their ATTENDEE line in every VEVENT of the object (a series
     /// and its overrides), RSVP cleared, and the comment as `X-RESPONSE-COMMENT` plus
-    /// COMMENT — what the web card writes. Nil when the user is not on the invitation.
-    func answer(_ partstat: ICalPartstat, comment: String?, addresses: Set<String>) -> ICalendar? {
-        guard let email = me(in: addresses)?.email else { return nil }
+    /// COMMENT — what the web card writes.
+    ///
+    /// When no line is the user's and the invitation admits `guest`, the guest is added as
+    /// `ATTENDEE;CN=<name>:mailto:<address>` first — the web's `addAttendeeFromNameAndEMail`,
+    /// so no ROLE or RSVP — and answered like any attendee. Nil when the user is not on the
+    /// invitation and may not join it.
+    func answer(
+        _ partstat: ICalPartstat, comment: String?, addresses: Set<String>, guest: MeetingAttendee? = nil
+    ) -> ICalendar? {
+        let joining: MeetingAttendee?
+        let email: String
+        if let mine = me(in: addresses)?.email {
+            joining = nil
+            email = mine
+        } else if let guest, admitsUninvited(guest) {
+            joining = guest
+            email = guest.email.lowercased()
+        } else {
+            return nil
+        }
         let trimmed = comment?.trimmingCharacters(in: .whitespacesAndNewlines)
         let note = (trimmed?.isEmpty ?? true) ? nil : trimmed
         var answered = CalendarObjects.storable(calendar)
         for index in answered.root.components.indices
         where answered.root.components[index].name.caseInsensitiveCompare("VEVENT") == .orderedSame {
             var event = ICalEvent(component: answered.root.components[index])
+            // Every VEVENT, as for an attendee: an override without the user would read as
+            // the user not taking part in that occurrence.
+            if let joining, event.attendee(matching: email) == nil {
+                event.component.addProperty(Self.attendeeLine(joining))
+            }
             event.setParticipation(of: email, to: partstat, comment: note)
             answered.root.components[index] = event.component
         }
         return answered
+    }
+
+    private static func attendeeLine(_ guest: MeetingAttendee) -> DirectoryProperty {
+        let name = guest.name.flatMap { $0.isEmpty ? nil : $0 }
+        let parameters = name.map { [DirectoryParameter(name: "CN", values: [$0])] } ?? []
+        return DirectoryProperty(name: "ATTENDEE", parameters: parameters, value: "mailto:\(guest.email)")
     }
 }

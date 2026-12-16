@@ -955,23 +955,31 @@ and description; buttons sit beside the card, not in it.
 
 | Method / situation | Card title | Below the card |
 | --- | --- | --- |
-| REQUEST, the user is an attendee, no answer, ahead | You have been invited to an event | **Accept** · Decline · Tentatively accept · More options |
+| REQUEST, the user is an attendee, no answer, ahead | {address} has been invited to this event (the address as the invitation spells it) | **Accept** · Decline · Tentatively accept · More options / Fewer options |
+| REQUEST, no ORGANIZER/ATTENDEE matches an account or alias address, the organiser allows forwarding (no `X-NC-INVITATION-FORWARDING:FALSE`), no answer, ahead | You are not on the guest list. Your response is mailed to the organizer, whose calendar decides whether to add you. | **Accept** · Decline · Tentatively accept · More options / Fewer options |
 | REQUEST, answered here (queued or sent) or already answered in the attached copy | You accepted / tentatively accepted / declined this invitation (else "You already reacted to this invitation") | — |
-| REQUEST, dates behind us (a series: its `UNTIL`) | You have been invited to an event | "This message has an attached invitation but the invitation dates are in the past" |
-| REQUEST, no ORGANIZER/ATTENDEE matches an account or alias address | Calendar event | "…does not contain a participant that matches any configured mail account address" |
+| REQUEST, dates behind us (a series: its `UNTIL`) | The attendee or not-on-the-guest-list title above | "This message has an attached invitation but the invitation dates are in the past" |
+| REQUEST, no ORGANIZER/ATTENDEE matches an account or alias address and the organiser forbids forwarding | Calendar event | "…does not contain a participant that matches any configured mail account address" |
 | REPLY from one attendee | {name} accepted / tentatively accepted / declined / reacted to your invitation | — |
 | REPLY with zero or several attendees | This event was updated | — |
 | CANCEL | This event was cancelled (error card) | — |
 
-**More options** opens "Save to" (only when more than one calendar can take it; hidden when
-the account's "create tentative appointments" `imipCreate` is on — the server puts the event
-in the default calendar itself, so the answer has to update that copy, and a caption says so)
-and a **Comment** field. The answer is the attached object without METHOD, with PARTSTAT on
-the user's own ATTENDEE line in every VEVENT, RSVP cleared, and the comment as
-`X-RESPONSE-COMMENT` and COMMENT. Nextcloud's scheduling sends the organiser the REPLY;
-when the calendar already holds the UID the write lands on that copy (ADR-0093). A reopened
-card shows an answer still waiting in the queue; once sent, it shows the buttons again,
-because calendar objects are not mirrored
+**More options** opens, and **Fewer options** closes again, three things. First, "Save to":
+a picker when more than one calendar can take events, the calendar's name when only one can.
+When the account's "create tentative appointments" `imipCreate` is on, a caption takes its
+place: the server puts the event in the default calendar itself, so the answer has to update
+that copy. Second, a **Send a reply to the organizer** switch, on for each new card. Third, a
+**Comment** field, shown only while the switch is on. The answer is the attached object
+without METHOD, with PARTSTAT on the user's own ATTENDEE line in every VEVENT, RSVP cleared,
+and the comment as `X-RESPONSE-COMMENT` and COMMENT. A user the invitation does not list is
+first added to every VEVENT as `ATTENDEE;CN=<account name>:mailto:<account address>`, using
+the account the message arrived in
+([ADR-0123](../decisions/0123-an-uninvited-recipient-answers-as-the-receiving-account.md)).
+Nextcloud's scheduling sends the organiser the REPLY. With the switch off, the put goes out
+with `Schedule-Reply: F`, carries no comment, and the pane says "Your answer will be saved to
+your calendar." When the calendar already holds the UID, the write lands on that copy
+(ADR-0093). A reopened card shows an answer still waiting in the queue; once sent, it shows
+the buttons again, because calendar objects are not mirrored
 ([ADR-0101](../decisions/0101-an-answered-invitation-shows-its-buttons-again-once-sent.md)).
 
 **Itinerary cards** — the `itinerary` server result for the message (kept 30 days), one card

@@ -151,6 +151,89 @@ struct CalendarInvitationTests {
         #expect(answered.events.allSatisfy { $0.attendee(matching: "user@example.com")?.partstat == .tentative })
     }
 
+    static let guest = MeetingAttendee(name: "Me", email: "user@example.com")
+
+    static func uninvited(method: String = "REQUEST", extra: String = "") throws -> CalendarInvitation {
+        try #require(
+            CalendarInvitation.invitations(
+                schedulingJSON: try scheduling(
+                    method: method,
+                    event(
+                        attendees: ["ATTENDEE;CN=Invitee;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:bob@example.net"],
+                        method: method, extra: extra))
+            ).first)
+    }
+
+    /// nextcloud/mail#14578: a forwarded REQUEST that lists none of the user's addresses
+    /// still offers the buttons, unless the organiser forbade forwarding or it is no request.
+    @Test func anUninvitedRecipientMayAnswerARequest() throws {
+        let invitation = try Self.uninvited()
+        #expect(invitation.state(addresses: Self.me, guest: Self.guest, now: Self.before) == .uninvited)
+        #expect(invitation.state(addresses: Self.me, guest: Self.guest, now: Self.after) == .uninvitedPast)
+        #expect(
+            invitation.state(addresses: Self.me, guest: Self.guest, answered: .declined, now: Self.before)
+                == .answered(.declined))
+        #expect(invitation.state(addresses: Self.me, now: Self.before) == .notAttendee)
+        #expect(invitation.invitedAddress(in: Self.me) == nil)
+
+        let forbidden = try Self.uninvited(extra: "X-NC-INVITATION-FORWARDING:FALSE\r\n")
+        #expect(forbidden.state(addresses: Self.me, guest: Self.guest, now: Self.before) == .notAttendee)
+        let allowed = try Self.uninvited(extra: "X-NC-INVITATION-FORWARDING:TRUE\r\n")
+        #expect(allowed.state(addresses: Self.me, guest: Self.guest, now: Self.before) == .uninvited)
+        let cancelled = try Self.uninvited(method: "CANCEL")
+        #expect(cancelled.state(addresses: Self.me, guest: Self.guest, now: Self.before) == .cancelled)
+        #expect(cancelled.answer(.accepted, comment: nil, addresses: Self.me, guest: Self.guest) == nil)
+    }
+
+    /// The web adds the uninvited user with `addAttendeeFromNameAndEMail` (CN only, no ROLE
+    /// or RSVP) and then sets PARTSTAT on that line; nobody else's line changes.
+    @Test func answeringUninvitedAddsTheUserAsAttendee() throws {
+        let invitation = try Self.uninvited()
+        let answered = try #require(
+            invitation.answer(.accepted, comment: "Can I join?", addresses: Self.me, guest: Self.guest))
+        let text = String(decoding: answered.serialize(), as: UTF8.self)
+        let event = try #require(answered.events.first)
+        let mine = try #require(event.attendee(matching: "user@example.com"))
+        #expect(mine.commonName == "Me")
+        #expect(mine.partstat == .accepted)
+        #expect(!mine.rsvp)
+        #expect(mine.role == nil)
+        #expect(mine.responseComment == "Can I join?")
+        // The line as the web writes it (folding aside, which a comment would bring in).
+        let plain = try #require(invitation.answer(.accepted, comment: nil, addresses: Self.me, guest: Self.guest))
+        #expect(
+            String(decoding: plain.serialize(), as: UTF8.self)
+                .contains("\r\nATTENDEE;CN=Me;PARTSTAT=ACCEPTED:mailto:user@example.com\r\n"))
+        #expect(!text.contains("METHOD"))
+        let bob = try #require(event.attendee(matching: "bob@example.net"))
+        #expect(bob.partstat == .needsAction)
+        #expect(bob.rsvp)
+        #expect(event.attendees.count == 2)
+        #expect(answered.method == nil)
+
+        let forbidden = try Self.uninvited(extra: "X-NC-INVITATION-FORWARDING:FALSE\r\n")
+        #expect(forbidden.answer(.accepted, comment: nil, addresses: Self.me, guest: Self.guest) == nil)
+        #expect(invitation.answer(.accepted, comment: nil, addresses: Self.me) == nil)
+    }
+
+    /// An attendee is answered on their own line even when a guest is known: no second line.
+    @Test func anAttendeeIsNeverAddedTwice() throws {
+        let invitation = try #require(
+            CalendarInvitation.invitations(
+                schedulingJSON: try Self.scheduling(
+                    method: "REQUEST",
+                    Self.event(attendees: ["ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:User@Example.com"]))
+            ).first)
+        #expect(invitation.state(addresses: Self.me, guest: Self.guest, now: Self.before) == .invited)
+        #expect(invitation.invitedAddress(in: Self.me) == "User@Example.com")
+        let answered = try #require(
+            invitation.answer(.tentative, comment: nil, addresses: Self.me, guest: Self.guest))
+        let event = try #require(answered.events.first)
+        #expect(event.attendees.count == 1)
+        #expect(event.attendee(matching: "user@example.com")?.partstat == .tentative)
+        #expect(event.attendee(matching: "user@example.com")?.commonName == nil)
+    }
+
     @Test func unreadableEntriesAreDropped() throws {
         #expect(CalendarInvitation.invitations(schedulingJSON: nil).isEmpty)
         #expect(CalendarInvitation.invitations(schedulingJSON: "not json").isEmpty)
