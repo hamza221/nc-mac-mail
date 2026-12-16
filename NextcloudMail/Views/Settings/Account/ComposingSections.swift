@@ -147,13 +147,16 @@ struct SignatureSection: View {
     }
 }
 
-/// §8.3 Default folders: six pickers, each saved on change.
+/// §8.3 Default folders: six pickers, each saved on change, and under Sent the web's
+/// "Save a copy of sent messages" switch where the account offers it. The switch follows
+/// the row, so a refused patch rolls it back.
 struct DefaultFoldersSection: View {
     let model: AccountSettingsModel
     let account: AccountRecord
     @Environment(AppSession.self) private var session
 
     var body: some View {
+        let offersSaveSentCopy = AccountFacts(account).offersSaveSentCopy
         Section {
             ForEach(DefaultFolder.allCases) { role in
                 InlineMailboxPicker(
@@ -165,6 +168,14 @@ struct DefaultFoldersSection: View {
                         set: { local in Task { await model.setDefaultFolder(role, localMailboxId: local) } }
                     )
                 )
+                if role == .sent, offersSaveSentCopy {
+                    Toggle(
+                        String(localized: "Save a copy of sent messages"),
+                        isOn: Binding(
+                            get: { account.saveSentCopy },
+                            set: { value in Task { await model.patch(AccountPatch(saveSentCopy: value)) } }
+                        ))
+                }
             }
         } header: {
             Text("Default folders")

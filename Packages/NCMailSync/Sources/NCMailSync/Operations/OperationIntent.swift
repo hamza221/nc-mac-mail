@@ -25,6 +25,7 @@ public struct AccountPatch: Codable, Sendable, Equatable {
     public var searchBody: Bool?
     public var classificationEnabled: Bool?
     public var imipCreate: Bool?
+    public var saveSentCopy: Bool?
 
     public init(
         editorMode: String? = nil,
@@ -40,7 +41,8 @@ public struct AccountPatch: Codable, Sendable, Equatable {
         trashRetentionDays: Int? = nil,
         searchBody: Bool? = nil,
         classificationEnabled: Bool? = nil,
-        imipCreate: Bool? = nil
+        imipCreate: Bool? = nil,
+        saveSentCopy: Bool? = nil
     ) {
         self.editorMode = editorMode
         self.order = order
@@ -56,6 +58,7 @@ public struct AccountPatch: Codable, Sendable, Equatable {
         self.searchBody = searchBody
         self.classificationEnabled = classificationEnabled
         self.imipCreate = imipCreate
+        self.saveSentCopy = saveSentCopy
     }
 
     /// `later`'s fields where it sets them, this patch's elsewhere: two queued patches are
@@ -75,7 +78,8 @@ public struct AccountPatch: Codable, Sendable, Equatable {
             trashRetentionDays: later.trashRetentionDays ?? trashRetentionDays,
             searchBody: later.searchBody ?? searchBody,
             classificationEnabled: later.classificationEnabled ?? classificationEnabled,
-            imipCreate: later.imipCreate ?? imipCreate
+            imipCreate: later.imipCreate ?? imipCreate,
+            saveSentCopy: later.saveSentCopy ?? saveSentCopy
         )
     }
 }
