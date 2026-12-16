@@ -103,6 +103,7 @@ Source: `lib/Db/MailAccount.php::toJson`.
   "draftsMailboxId": 12, "sentMailboxId": 13, "trashMailboxId": 14,
   "archiveMailboxId": 15, "snoozeMailboxId": null, "junkMailboxId": 16,
   "sieveEnabled": false,
+  "oauthNeedsReauth": false,         // main after 5.12 (nextcloud/mail#13317); see "OIDC accounts"
   "smimeCertificateId": null,
   "quotaPercentage": 42,
   "trashRetentionDays": 60,
@@ -150,6 +151,31 @@ HTTP 400, `{"status":"fail","data":{"error":"AUTHENTICATION_WRONG_PASSWORD","ser
 `MailError.connectFailed(service:reason:)`; the setup sheet's §1.5 strings key off both.
 An `authMethod: "xoauth2"` create is not connection-tested: it succeeds, and
 `GET /api/accounts/{id}/test` answers `{"data":false}` until the OAuth token lands.
+
+### OIDC accounts (nextcloud/mail#13317, main after 5.12)
+
+*Read from the PR and `nextcloud/mail` main (`PageController::index`,
+`OidcIntegrationController`, `MailAccount::toJson`); not recorded — the test server has no
+provider. Native mapping and why: ADR-0124.*
+
+- **Provider list**: only the web page's `oidc_providers` initial state, an array of
+  `{"name", "emailDomain", "imapHost", "imapPort", "imapSslMode", "smtpHost", "smtpPort",
+  "smtpSslMode", "authorizeUrl"}` (ports integers, SSL modes `none`/`ssl`/`tls`).
+  `authorizeUrl` is absolute: `…/index.php/apps/mail/integration/oidc-auth/start?providerId=N&state=_state_`.
+  `GET/POST/PUT/DELETE /api/integration/oidc/providers[/{id}]` is the admin CRUD (no
+  `#[NoAdminRequired]`; client secrets masked); a normal user cannot read it.
+- **Sign-in**: create the account with `authMethod: "xoauth2"` and no passwords, mint
+  `POST /api/oauth/state` for it, and open `authorizeUrl` with `_state_` replaced in a
+  browser. `oidc-auth/start` (logged-in, no CSRF) resolves the discovery document and 302s
+  to the identity provider; its callback `GET /integration/oidc-auth?code&state` consumes
+  the state, matches the account's domain to a provider, exchanges the code, stores the
+  tokens and syncs the mailboxes, then renders the "you can close this window" page. As for
+  Google and Microsoft, completion is visible to a client only as the connection test
+  turning true.
+- **`oauthNeedsReauth`** on the account: true once a server-side token refresh failed and
+  the user has to consent again. The refresh runs when an IMAP client is built, so the web
+  client re-reads the account after each connection test; the flag can be true while the
+  test still passes on the old access token. The callback clears it.
 
 ## Mailbox
 

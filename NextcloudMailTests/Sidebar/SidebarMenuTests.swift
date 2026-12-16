@@ -145,6 +145,50 @@ struct SidebarMenuTests {
         #expect(!model.hasConnectionError(provisioned))
     }
 
+    @Test("an OAuth account is reconnected, not given a new password; a flagged one asks even while it connects")
+    func oauthAccountsAreReconnected() async throws {
+        let store = try MailStore.inMemory()
+        let login = try await store.ensureLogin(identity)
+        let records = try await store.upsert(accounts: [
+            AccountWrite(
+                identity: identity, remoteId: 1, name: "Password", emailAddress: "lorelai@example.com",
+                rawJSON: #"{"authMethod":"password","oauthNeedsReauth":false}"#),
+            AccountWrite(
+                identity: identity, remoteId: 2, name: "OIDC", emailAddress: "lorelai@corp.example",
+                rawJSON: #"{"authMethod":"xoauth2","oauthNeedsReauth":false}"#),
+            AccountWrite(
+                identity: identity, remoteId: 3, name: "Expired", emailAddress: "rory@corp.example",
+                rawJSON: #"{"authMethod":"xoauth2","oauthNeedsReauth":true}"#),
+        ])
+        let byName = Dictionary(uniqueKeysWithValues: records.map { ($0.name, $0) })
+        let password = try #require(byName["Password"])
+        let oidc = try #require(byName["OIDC"])
+        let expired = try #require(byName["Expired"])
+        let model = makeModel(store)
+
+        #expect(model.connectionAlert(for: password) == nil)
+        #expect(model.connectionAlert(for: oidc) == nil)
+        #expect(model.connectionAlert(for: expired) == .reauthenticate(email: "rory@corp.example"))
+        #expect(
+            model.connectionAlert(for: expired)?.message
+                == "The sign-in for rory@corp.example expired and could not be renewed automatically. Reconnect to keep this account in sync."
+        )
+        #expect(model.connectionAlert(for: expired)?.actionTitle == "Reconnect to Mailbox")
+
+        for account in [password, oidc] {
+            try await store.upsert(
+                serverResult: ServerResultRecord(
+                    loginId: try #require(login.id), kind: SettingsCommands.connectionTestKind,
+                    key: String(account.id), payloadJSON: #"{"status":"ready","data":{"ok":false}}"#, fetchedAt: 1))
+        }
+        #expect(await settled { model.hasConnectionError(password) && model.hasConnectionError(oidc) })
+        #expect(model.connectionAlert(for: password)?.actionTitle == "Change password")
+        #expect(model.connectionAlert(for: oidc)?.actionTitle == "Reconnect to Mailbox")
+        #expect(
+            model.connectionAlert(for: oidc)?.message
+                == "Connection failed. Please verify your information and try again")
+    }
+
     // MARK: - Folder menu → queue
 
     @Test("Add folder while offline queues createMailbox and shows the folder at once")

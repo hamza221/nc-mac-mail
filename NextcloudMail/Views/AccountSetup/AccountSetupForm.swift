@@ -40,11 +40,15 @@ struct AccountSetupForm: Equatable {
     enum Provider: Equatable {
         case google
         case microsoft
+        /// An admin-registered OIDC provider (nextcloud/mail#13317), by its display name.
+        case oidc(String)
     }
 
     var mode: Mode = .auto
     var accountName = ""
-    var emailAddress = ""
+    var emailAddress = "" {
+        didSet { followOidcMatch(from: OidcProvider.matching(oldValue, in: oidcProviders ?? [])) }
+    }
     /// Auto mode's password.
     var password = ""
     var classificationEnabled = true
@@ -66,6 +70,12 @@ struct AccountSetupForm: Equatable {
     /// the admin has not configured that provider.
     var googleOAuthURL: String?
     var microsoftOAuthURL: String?
+    /// The admin's OIDC providers. nil means the client cannot know them, which is the case
+    /// on every server today: the web page's `oidc_providers` initial state is their only
+    /// user-readable source ([ADR-0124](../../../docs/decisions/0124-oidc-accounts-are-set-up-in-the-browser-until-mail-exposes-its-providers.md)).
+    var oidcProviders: [OidcProvider]? {
+        didSet { followOidcMatch(from: OidcProvider.matching(emailAddress, in: oldValue ?? [])) }
+    }
 
     // MARK: - Mode
 
@@ -150,6 +160,43 @@ struct AccountSetupForm: Equatable {
         }
     }
 
+    // MARK: - OIDC
+
+    /// The provider whose domain the address is in, whatever the servers say — the web
+    /// client's `oidcProvider`.
+    var oidcProvider: OidcProvider? { OidcProvider.matching(emailAddress, in: oidcProviders ?? []) }
+
+    /// The web client's `isOidcAccount`: a matched domain, unless the servers are Google's or
+    /// Microsoft's, whose own sign-in wins.
+    var isOidcAccount: Bool {
+        if case .oidc = provider { return true }
+        return false
+    }
+
+    /// The web client's `applyOidcProvider`: the admin's servers, with the address as both
+    /// users. Passwords are left alone; an OIDC account sends none.
+    mutating func apply(_ oidc: OidcProvider) {
+        imapHost = oidc.imapHost
+        imapPort = oidc.imapPort
+        imapSecurity = Security(rawValue: oidc.imapSslMode) ?? .ssl
+        imapUser = emailAddress
+        smtpHost = oidc.smtpHost
+        smtpPort = oidc.smtpPort
+        smtpSecurity = Security(rawValue: oidc.smtpSslMode) ?? .tls
+        smtpUser = emailAddress
+    }
+
+    /// The web client's `oidcProvider` watcher: the servers are filled in when the address
+    /// first matches a provider (or matches a different one), not on every keystroke.
+    private mutating func followOidcMatch(from previous: OidcProvider?) {
+        guard let match = oidcProvider, match != previous else { return }
+        apply(match)
+    }
+
+    /// Whether to offer the web client's setup page for single sign-on: only while the
+    /// provider list is unknown, and not for Google or Microsoft, which have their own hint.
+    var offersWebSetupForSingleSignOn: Bool { oidcProviders == nil && provider == nil }
+
     // MARK: - Validation
 
     /// The web client's `isValidEmail` regular expression, verbatim.
@@ -172,7 +219,7 @@ struct AccountSetupForm: Equatable {
     var provider: Provider? {
         if imapHost == "imap.gmail.com" || smtpHost == "smtp.gmail.com" { return .google }
         if imapHost == "outlook.office365.com" || smtpHost == "outlook.office365.com" { return .microsoft }
-        return nil
+        return oidcProvider.map { .oidc($0.displayName) }
     }
 
     /// The provider's sign-in URL template, when the detected provider is configured.
@@ -180,6 +227,7 @@ struct AccountSetupForm: Equatable {
         switch provider {
         case .google: googleOAuthURL
         case .microsoft: microsoftOAuthURL
+        case .oidc: oidcProvider?.authorizeUrl
         case nil: nil
         }
     }
@@ -187,11 +235,13 @@ struct AccountSetupForm: Equatable {
     var usesOAuth: Bool { oauthURLTemplate != nil }
 
     /// The web client's `isDisabledAuto`: a password is optional only when both providers
-    /// are configured, whatever the address.
+    /// are configured, whatever the address — or when the address is an OIDC provider's,
+    /// whose form has no password field. (The web client still asks for one there unless
+    /// Google and Microsoft are both configured, which leaves Auto unusable; ADR-0124.)
     var canSubmitAuto: Bool {
-        Self.isValidEmail(emailAddress)
-            && !(googleOAuthURL == nil && password.isEmpty)
-            && !(microsoftOAuthURL == nil && password.isEmpty)
+        guard Self.isValidEmail(emailAddress) else { return false }
+        if isOidcAccount { return true }
+        return !(googleOAuthURL == nil && password.isEmpty) && !(microsoftOAuthURL == nil && password.isEmpty)
     }
 
     var canSubmitManual: Bool {
@@ -210,6 +260,8 @@ struct AccountSetupForm: Equatable {
 
     /// The idle label of the submit button.
     var submitLabel: String {
+        // OIDC names its provider in both modes, as the web client does.
+        if case .oidc(let name) = provider { return String(localized: "Connect to \(name)") }
         if mode == .manual, usesOAuth {
             return provider == .google
                 ? String(localized: "Sign in with Google") : String(localized: "Sign in with Microsoft")
@@ -248,6 +300,34 @@ struct AccountSetupForm: Equatable {
                 template
                 .replacingOccurrences(of: "_state_", with: state)
                 .replacingOccurrences(of: "_email_", with: encoded ?? email))
+    }
+}
+
+/// One admin-registered OIDC provider, in the shape `PageController::index` gives the web
+/// client as its `oidc_providers` initial state (nextcloud/mail#13317).
+struct OidcProvider: Equatable, Sendable {
+    var name: String
+    var emailDomain: String
+    var imapHost: String
+    var imapPort: Int
+    var imapSslMode: String
+    var smtpHost: String
+    var smtpPort: Int
+    var smtpSslMode: String
+    /// `…/apps/mail/integration/oidc-auth/start?providerId=N&state=_state_`: the server
+    /// resolves the provider's endpoints and redirects to it; its callback exchanges the code
+    /// and stores the tokens on the account the state was minted for.
+    var authorizeUrl: String
+
+    /// What the web client's labels call the provider: its name, else its domain.
+    var displayName: String { name.isEmpty ? emailDomain : name }
+
+    /// The web client's `findProviderForEmail`: the domain after the last `@`, compared
+    /// case-insensitively.
+    static func matching(_ email: String, in providers: [OidcProvider]) -> OidcProvider? {
+        guard let at = email.lastIndex(of: "@") else { return nil }
+        let domain = email[email.index(after: at)...].lowercased()
+        return providers.first { $0.emailDomain.lowercased() == domain }
     }
 }
 
