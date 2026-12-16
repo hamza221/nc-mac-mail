@@ -2037,3 +2037,15 @@ grouped `Form` section, and needed nothing else. Nothing new.
 **Where:** NextcloudMail/Views/Settings/Account/QuickActionDraft.swift
 The step is one more entry in the existing quick-action editor's menu and one more case in
 the triage runner; it draws no new view and needed nothing from `NextcloudUI`.
+
+### `NCNavigationCaption` cannot hold a disclosure, a link or a counter
+**Workstream:** fold-account (nextcloud/mail#13736, ADR-0116) · **Component:** `NCNavigationCaption` · **Severity:** friction
+**Where:** NextcloudMail/Views/Sidebar/SidebarView.swift (`AccountHeader`)
+A foldable account header needs a chevron before the title, a title that is a button (it
+opens the account's Inbox), and a counter after it while folded. `NCNavigationCaption` takes
+a plain-text title and one trailing slot, so the header is hand-built: the caption's
+`.subheadline.weight(theme.typography.heading)` and `spacing.hairline` padding copied, then
+the chevron, `NCCounterBubble` and the menu around it. The web hit the same wall:
+#13736 replaced `NcAppNavigationCaption` with its own list item for exactly this reason. What
+would have helped: an `NCNavigationCaption(title:isExpanded:action:)` variant with an optional
+leading disclosure binding, a title action, and a `count:` like `NCNavigationItem`'s.

@@ -131,7 +131,17 @@ appears at once; remove account, repair and delegation are online-only commands
 
 1. **Priority inbox** — always. **All inboxes** — only with more than one account; its count
    is the sum of every Inbox's unread. Both are `SidebarSelection` values, never folders.
-2. **One section per account**, in account order. The caption is the account's email address.
+2. **One section per account**, in account order. The header is the account's email address.
+   - **Fold** (nextcloud/mail#13736). A chevron before the address folds the account to its
+     header; "Collapse account" / "Expand account" in the account menu does the same. A folded
+     account hides every folder, Favorites and the folder toggle (the "Connection failed" row
+     stays) and shows its Inbox's unread count after the address. The address opens the
+     account's Inbox, folded or not; a folded account whose Inbox is open is highlighted
+     (Favorites does not count). A disabled account has no chevron and its address opens
+     nothing. The state is the server's `account-settings` preference, written through the
+     queue, so it follows the web client; adding a folder unfolds the account. A failed write
+     says "Could not save the expanded or collapsed state of the account section"
+     ([ADR-0116](../decisions/0116-account-fold-lives-in-the-account-settings-preference.md)).
    - Folders, as v1's tree. Under each top-level Inbox, a **Favorites** row (star) that selects
      `.favorites(inboxId:)`. It has no count.
    - **Folder collapse.** Inbox, Drafts, Sent and Trash (by role, or the account's configured
@@ -213,8 +223,9 @@ none). Rights follow the server's `myAcls`; a server without ACL support allows 
 source mailbox, account; UTType `com.nextcloud.mail.message-drag`). A folder row accepts it
 when it is selectable, in the same account, not the source folder, not Drafts or Sent, and has
 right i; it highlights while targeted and moves the rows through the triage move (thread or
-message per the list view, with undo). Hovering a drag over "Show all folders" or a collapsed
-parent expands it for the drag; the collapsed state comes back after the drop.
+message per the list view, with undo). Hovering a drag over "Show all folders", a collapsed
+parent or a folded account's header expands it for the drag; the collapsed or folded state
+comes back after the drop.
 
 **Errors.** Queue failures after the fact use the footer's "actions waiting" (v1). Commands
 show their failure in an alert, with the server's message when there is one.
