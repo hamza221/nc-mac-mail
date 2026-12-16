@@ -121,6 +121,7 @@ old one stays.*
 | [0107](0107-the-message-web-view-strips-loading-menu-items.md) | The message web view strips the context-menu items that start a load | Accepted |
 | [0108](0108-in-app-updates-use-sparkle-outside-ncmailnet.md) | In-app updates use Sparkle 2, outside NCMailNet, with a stable and a beta channel | Accepted |
 | [0109](0109-the-horizontal-split-is-a-proportional-swiftui-split.md) | The horizontal split is a proportional SwiftUI split (half and half, kept on resize, remembered per Mac), not `VSplitView` | Accepted |
+| [0111](0111-date-group-weeks-start-on-the-macs-first-weekday.md) | Date-group weeks (This week, Last week) start on the Mac's first weekday, not the Nextcloud locale's | Accepted |
 | [0150](0150-stable-from-prod-beta-from-main.md) | Stable versions are released from `prod`, betas from `main`; the feed stays on `main`, and version order must match build order | Accepted — refines 0108 |
 
 ## Which ones matter most
