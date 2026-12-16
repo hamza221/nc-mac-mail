@@ -50,7 +50,7 @@ struct MessageBanners: View {
                 .buttonStyle(.tertiary)
                 .help("Unsubscribe from this mailing list")
             }
-            if model.hasBlockedRemoteContent, !model.showsRemoteImages, !model.isSenderTrusted {
+            if model.offersToShowImages {
                 BlockedContentBar(
                     senderAddress: model.header?.sender?.email,
                     domain: model.senderDomain,

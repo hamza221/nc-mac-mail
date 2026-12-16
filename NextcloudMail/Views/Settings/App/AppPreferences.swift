@@ -18,9 +18,10 @@ struct AppPreferences: Equatable, Sendable {
     static let followUpKey = MessageListPreferences.followUpKey
     static let contextChatKey = "index-context-chat"
     static let layoutMessageViewKey = "layout-message-view"
+    static let alwaysShowExternalImagesKey = "always-show-external-images"
     static let keys = [
         externalAvatarsKey, searchPriorityBodyKey, autoMarkAsReadKey, replyModeKey, collectDataKey,
-        internalAddressesKey, followUpKey, contextChatKey, layoutMessageViewKey,
+        internalAddressesKey, followUpKey, contextChatKey, layoutMessageViewKey, alwaysShowExternalImagesKey,
     ]
 
     var externalAvatars = true
@@ -34,8 +35,16 @@ struct AppPreferences: Equatable, Sendable {
     var contextChat = true
     /// "Show all messages in thread": `threaded` on, anything else (`singleton`, unset) off.
     var showAllMessagesInThread = false
+    /// "Always show images": every message loads remote content, no sender is trusted for it.
+    var alwaysShowExternalImages = false
 
     init() {}
+
+    /// The web's `getPreference('always-show-external-images', 'false') === 'true'`, shared
+    /// with the message view, which reads the row for the open message's login.
+    static func alwaysShowsExternalImages(_ value: String?) -> Bool {
+        value == "true"
+    }
 
     /// A boolean the web reads as `getPreference(key, 'true') === 'true'` is on unless the
     /// value is something other than `true`; one read with default `'false'` is on only when
@@ -51,6 +60,7 @@ struct AppPreferences: Equatable, Sendable {
         followUpReminders = (values[Self.followUpKey] ?? "true") == "true"
         contextChat = (values[Self.contextChatKey] ?? "true") == "true"
         showAllMessagesInThread = values[Self.layoutMessageViewKey] == "threaded"
+        alwaysShowExternalImages = Self.alwaysShowsExternalImages(values[Self.alwaysShowExternalImagesKey])
     }
 }
 

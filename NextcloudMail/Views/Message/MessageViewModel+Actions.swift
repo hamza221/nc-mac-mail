@@ -314,8 +314,8 @@ extension MessageViewModel {
 
     /// Every message of the conversation, read from the mirror now: the expanded one as it
     /// is drawn, each collapsed one rewritten with its own policy (remote images only for a
-    /// trusted sender), a body not mirrored yet as its header and a line, PGP as its header
-    /// and the notice.
+    /// trusted sender, or for every one under "Always show images"), a body not mirrored yet
+    /// as its header and a line, PGP as its header and the notice.
     func printableThread() async -> [PrintableMessage] {
         let ids = thread.isEmpty ? [expandedId].compactMap(\.self) : thread.map(\.id)
         var messages: [PrintableMessage] = []
@@ -357,7 +357,7 @@ extension MessageViewModel {
                 stored.body,
                 header: header,
                 server: services.server,
-                showsRemoteImages: stored.body.isSenderTrusted
+                showsRemoteImages: stored.body.isSenderTrusted || alwaysShowsRemoteContent
             )
             if let body = PrintableMessage.Body(rendered.presentation) {
                 messages.append(
