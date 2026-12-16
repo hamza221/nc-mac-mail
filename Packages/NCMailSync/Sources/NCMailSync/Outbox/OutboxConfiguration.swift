@@ -73,4 +73,6 @@ public enum OutboxError: Error, Sendable, Equatable {
     case accountNotMirrored
     case noSuchOutboxMessage
     case offline
+    /// Copy to Sent on an account whose "Save a copy of sent messages" is off.
+    case sentCopyOff
 }

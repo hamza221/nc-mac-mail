@@ -24,7 +24,10 @@ final class OutboxListModel {
     /// The one-line outcome of the last action ("Message sent", "Could not delete message").
     var notice: String?
 
-    @ObservationIgnored private var observation: Task<Void, Never>?
+    @ObservationIgnored private var rows: [OutboxMessageRecord] = []
+    /// Accounts whose "Save a copy of sent messages" is off: their sent-copy failures offer
+    /// no Copy to Sent. Observed alongside the rows, so flipping the switch updates the menu.
+    @ObservationIgnored private var withoutSentCopy: Set<Int64> = []
     private let session: AppSession
     private static let logger = Logger(subsystem: "com.nextcloud.mail.macos", category: "outbox")
 
@@ -33,9 +36,14 @@ final class OutboxListModel {
     }
 
     func start() async {
+        // The accounts side runs beside the rows and ends with them: `start` is the view's
+        // `.task`, cancelled when the list goes away.
+        let accounts = Task { await observeAccounts() }
+        defer { accounts.cancel() }
         do {
             for try await rows in session.store.observeOutboxMessages() {
-                items = rows.map(OutboxItem.init)
+                self.rows = rows
+                rebuild()
                 phase = .loaded
             }
         } catch is CancellationError {
@@ -43,6 +51,29 @@ final class OutboxListModel {
             Self.logger.error("outbox observation failed: \(String(describing: error), privacy: .public)")
             phase = .failed
         }
+    }
+
+    private func observeAccounts() async {
+        do {
+            for try await accounts in session.store.observeAccounts() {
+                withoutSentCopy = Set(accounts.filter { !$0.saveSentCopy }.map(\.id))
+                rebuild()
+            }
+        } catch is CancellationError {
+        } catch {
+            Self.logger.error("outbox account observation failed: \(String(describing: error), privacy: .public)")
+            phase = .failed
+        }
+    }
+
+    private func rebuild() {
+        items = Self.items(rows, accountsWithoutSentCopy: withoutSentCopy)
+    }
+
+    nonisolated static func items(
+        _ rows: [OutboxMessageRecord], accountsWithoutSentCopy: Set<Int64>
+    ) -> [OutboxItem] {
+        rows.map { OutboxItem($0, savesSentCopy: !accountsWithoutSentCopy.contains($0.accountId)) }
     }
 
     func sendNow(_ item: OutboxItem) async {

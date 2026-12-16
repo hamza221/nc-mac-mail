@@ -156,7 +156,7 @@ enum AccountSettingsGroup: String, CaseIterable, Identifiable, Sendable {
 }
 
 /// The fields of the server's account payload the mirror keeps only in `rawJSON`: the
-/// IMAP/SMTP connection, and whether the server knows the calendar setting.
+/// IMAP/SMTP connection, and whether the server knows the calendar and sent-copy settings.
 struct AccountFacts: Equatable, Sendable {
     var imapHost = ""
     var imapPort = 993
@@ -168,6 +168,11 @@ struct AccountFacts: Equatable, Sendable {
     var smtpUser = ""
     var authMethod: String?
     var offersImipCreate = false
+    /// Default folders' "Save a copy of sent messages" switch. The web shows it to every
+    /// IMAP account that is not provisioned (the administrator's provisioning sets it,
+    /// nextcloud/mail#14209); here it also needs a payload that carries `saveSentCopy`,
+    /// because an older server ignores the key a PATCH sends it.
+    var offersSaveSentCopy = false
 
     init(_ account: AccountRecord) {
         let fields = Self.fields(account.rawJSON)
@@ -181,6 +186,9 @@ struct AccountFacts: Equatable, Sendable {
         smtpUser = fields["smtpUser"]?.stringValue ?? ""
         authMethod = fields["authMethod"]?.stringValue
         offersImipCreate = fields["imipCreate"] != nil
+        offersSaveSentCopy =
+            fields["saveSentCopy"] != nil && fields["protocol"]?.stringValue != "jmap"
+            && account.provisioningId == nil
     }
 
     static func fields(_ rawJSON: String) -> [String: AnyJSON] {

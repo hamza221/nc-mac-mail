@@ -185,8 +185,14 @@ public actor OutboxSender {
     /// The server sent the message but could not file it in Sent (status 11). The same
     /// `POST /api/outbox/{id}` resumes the server's chain at the copy step — the web client
     /// does exactly this.
+    ///
+    /// Refused without a request when the account no longer saves sent copies: the server
+    /// would then mark the message processed and drop it without copying anything
+    /// (nextcloud/mail#13997, ADR-0121), so "copied" would be untrue.
     public func copyToSent(outboxId: Int64) async throws {
         let remoteId = try await outboxRemoteId(outboxId)
+        guard let account = try await store.account(id: accountId) else { throw OutboxError.accountNotMirrored }
+        guard account.saveSentCopy else { throw OutboxError.sentCopyOff }
         try await sendOutboxMessage(remoteId)
     }
 
