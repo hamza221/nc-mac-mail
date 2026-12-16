@@ -116,7 +116,9 @@ struct TriageMirror: Sendable {
         threadRootId: String? = nil,
         seen: Bool = false,
         flagged: Bool = false,
-        important: Bool = false
+        important: Bool = false,
+        recipients: [EnvelopeAddress] = [],
+        tags: [TagWrite] = []
     ) async throws -> [Int64] {
         let target = mailboxId ?? account.inboxId
         let envelopes = (0..<count).map { offset -> EnvelopeWrite in
@@ -141,7 +143,8 @@ struct TriageMirror: Sendable {
                 fromLabel: "Name redacted",
                 addresses: [
                     EnvelopeAddress(kind: .from, email: "sender@example.invalid", label: "Name redacted")
-                ]
+                ] + recipients,
+                tags: tags
             )
         }
         return try await store.upsert(envelopes: envelopes)
