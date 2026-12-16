@@ -12,16 +12,20 @@ import NCMailCore
 /// client survives being edited here. Unknown filter- and test-level keys survive the editor
 /// too, but the mirror's `filtersJSON` (WS-21's `FilterJSON`) keeps only the modelled ones.
 /// The shape is the server's `FilterBuilder` contract (Mail 5.12): `{name, enable, operator,
-/// priority, tests: [{field, operator, values}], actions: [{type, …}]}`.
+/// priority, tests: [{field, operator, values}], actions: [{type, …}]}`. nextcloud/mail#13915
+/// adds the operator `true`, which the server accepts only with `tests: []`.
 struct MailFilterDraft: Identifiable, Equatable, Sendable {
     enum Operator: String, CaseIterable, Sendable {
         case all = "allof"
         case any = "anyof"
+        /// The web's `MailFilterOperator.Always`: the server compiles it to `if true`.
+        case always = "true"
 
         var title: String {
             switch self {
             case .all: String(localized: "If all the conditions are met")
             case .any: String(localized: "If any of the conditions are met")
+            case .always: String(localized: "Perform the actions on all incoming messages")
             }
         }
     }
@@ -150,7 +154,9 @@ struct MailFilterDraft: Identifiable, Equatable, Sendable {
     var serverId: Int?
     var name: String
     var enable: Bool
-    var `operator`: Operator
+    /// The server's operator string, kept raw like `Action.type` so an operator a newer
+    /// server adds survives being edited here.
+    var operatorValue: String
     var priority: Int
     var conditions: [Condition]
     var actions: [Action]
@@ -170,10 +176,17 @@ struct MailFilterDraft: Identifiable, Equatable, Sendable {
         self.serverId = serverId
         self.name = name
         self.enable = enable
-        self.operator = `operator`
+        self.operatorValue = `operator`.rawValue
         self.priority = priority
         self.conditions = conditions
         self.actions = actions
+    }
+
+    /// The operator the editor knows, or nil for one it does not. Setting nil keeps the
+    /// unknown one: the picker offers it only as itself.
+    var `operator`: Operator? {
+        get { Operator(rawValue: operatorValue) }
+        set { if let newValue { operatorValue = newValue.rawValue } }
     }
 
     // MARK: - Rules (§8.6)
@@ -203,12 +216,43 @@ struct MailFilterDraft: Identifiable, Equatable, Sendable {
         actions = actions.filter { $0.type != ActionKind.stop.rawValue } + stops
     }
 
+    /// "Perform the actions on all incoming messages": the editor hides the conditions and
+    /// the save drops them.
+    var appliesToAll: Bool { self.operator == .always }
+
+    /// allof / anyof need at least one condition (nextcloud/mail#13867); the web shows
+    /// "Add at least one condition." until there is one.
+    var needsCondition: Bool {
+        (self.operator == .all || self.operator == .any) && conditions.isEmpty
+    }
+
+    /// "All incoming messages will be moved out of your inbox."
+    var movesEveryMessage: Bool {
+        appliesToAll && actions.contains { $0.kind == .fileInto }
+    }
+
+    /// "Filters after this one and the autoresponder will not run for any incoming message."
+    var stopsEveryMessage: Bool {
+        appliesToAll && actions.contains { $0.kind == .stop }
+    }
+
+    /// Conditions count only while they are shown: under `true` they are dropped on save.
+    /// An unknown operator's conditions must be complete, but none are required.
     var isValid: Bool {
         !name.trimmingCharacters(in: .whitespaces).isEmpty
-            && !conditions.isEmpty
-            && conditions.allSatisfy { !$0.values.isEmpty }
+            && (appliesToAll || (!needsCondition && conditions.allSatisfy { !$0.values.isEmpty }))
             && !actions.isEmpty
             && actions.allSatisfy(\.isComplete)
+    }
+
+    /// What Save sends. The conditions stay in the editor while `true` is picked, so
+    /// switching back brings them back as the web's does, but the server rejects `true`
+    /// with any test, so they go here.
+    var forSaving: MailFilterDraft {
+        var final = self
+        final.keepStopLast()
+        if final.appliesToAll { final.conditions = [] }
+        return final
     }
 
     // MARK: - (De)serialisation
@@ -229,7 +273,7 @@ struct MailFilterDraft: Identifiable, Equatable, Sendable {
         serverId = Self.int(rest.removeValue(forKey: "id"))
         name = rest.removeValue(forKey: "name")?.stringValue ?? ""
         enable = Self.bool(rest.removeValue(forKey: "enable"))
-        self.operator = Operator(rawValue: rest.removeValue(forKey: "operator")?.stringValue ?? "") ?? .all
+        operatorValue = rest.removeValue(forKey: "operator")?.stringValue ?? Operator.all.rawValue
         priority = Self.int(rest.removeValue(forKey: "priority")) ?? 0
         if case .array(let tests)? = rest.removeValue(forKey: "tests") {
             conditions = tests.compactMap { $0.objectValue.map(Self.condition) }
@@ -255,7 +299,7 @@ struct MailFilterDraft: Identifiable, Equatable, Sendable {
         if let serverId { object["id"] = .int(serverId) }
         object["name"] = .string(name)
         object["enable"] = .bool(enable)
-        object["operator"] = .string(self.operator.rawValue)
+        object["operator"] = .string(operatorValue)
         object["priority"] = .int(priority)
         object["tests"] = .array(
             conditions.map { condition in
