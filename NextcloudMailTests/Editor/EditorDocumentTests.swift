@@ -66,6 +66,87 @@ struct EditorDocumentTests {
         #expect(document.html() == "<p dir=\"rtl\" style=\"text-align:center\">a</p>")
     }
 
+    // MARK: - Image alignment (nextcloud/mail#13509)
+
+    private static let imageSource =
+        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+
+    private static func figure(_ alignment: EditorImageAlignment) -> String {
+        let (left, right, text) =
+            switch alignment {
+            case .left: ("0", "auto", "left")
+            case .center: ("auto", "auto", "center")
+            case .right: ("auto", "0", "right")
+            }
+        return
+            "<figure class=\"image \(alignment.rawValue)\" style=\"margin-left:\(left);margin-right:\(right);text-align:\(text);\">"
+            + "<img style=\"display:block;margin-left:\(left);margin-right:\(right);\" src=\"\(imageSource)\"></figure>"
+    }
+
+    @Test("aligning the selected image writes the web's figure; choosing it again clears it")
+    func imageAlignmentSetAndClear() {
+        let (document, view) = Self.makeEditor(html: "<p><img src=\"\(Self.imageSource)\"></p>")
+        view.setSelectedRange(NSRange(location: 0, length: 1))
+        document.refreshSelectionState()
+        #expect(document.selection.isImageSelected)
+        #expect(document.selection.imageAlignment == nil)
+
+        for alignment in EditorImageAlignment.allCases {
+            document.toggleImageAlignment(alignment)
+            #expect(document.html() == Self.figure(alignment))
+            #expect(document.selection.imageAlignment == alignment)
+        }
+        document.toggleImageAlignment(.right)
+        #expect(document.html() == "<p><img src=\"\(Self.imageSource)\"></p>")
+        #expect(document.selection.imageAlignment == nil)
+    }
+
+    @Test("aligning an image inside text splits it into its own paragraph and keeps it selected")
+    func imageAlignmentSplitsParagraph() {
+        let (document, view) = Self.makeEditor(
+            html: "<h2>a<img src=\"\(Self.imageSource)\">b</h2><p>next</p>")
+        view.setSelectedRange(NSRange(location: 1, length: 1))
+        document.setImageAlignment(.center)
+        #expect(document.html() == "<h2>a</h2>\(Self.figure(.center))<h2>b</h2><p>next</p>")
+        #expect(view.selectedRange() == NSRange(location: 2, length: 1))
+        #expect(document.selection.imageAlignment == .center)
+
+        // Clearing leaves the image where it now is, unaligned.
+        document.setImageAlignment(nil)
+        #expect(document.html() == "<h2>a</h2><p><img src=\"\(Self.imageSource)\"></p><h2>b</h2><p>next</p>")
+    }
+
+    @Test("text alignment over an aligned image moves the image with it")
+    func textAlignmentMovesFigure() {
+        let (document, view) = Self.makeEditor(html: Self.figure(.left))
+        view.setSelectedRange(NSRange(location: 0, length: 1))
+        document.setAlignment(.right)
+        #expect(document.html() == Self.figure(.right))
+        document.setAlignment(.justified)
+        #expect(document.html() == "<p style=\"text-align:justify\"><img src=\"\(Self.imageSource)\"></p>")
+    }
+
+    @Test("image alignment does nothing without a selected image or in plain text")
+    func imageAlignmentNeedsRichImage() {
+        let (document, view) = Self.makeEditor(html: "<p>a<img src=\"\(Self.imageSource)\"></p>")
+        view.setSelectedRange(NSRange(location: 0, length: 2))
+        document.setImageAlignment(.center)
+        #expect(document.html() == "<p>a<img src=\"\(Self.imageSource)\"></p>")
+
+        // Plain text has no images to align, and an aligned one leaves nothing behind.
+        let (aligned, _) = Self.makeEditor(html: "<p>a</p>\(Self.figure(.center))<p>b</p>")
+        let (unaligned, _) = Self.makeEditor(html: "<p>a</p><p><img src=\"\(Self.imageSource)\"></p><p>b</p>")
+        aligned.disableFormatting()
+        unaligned.disableFormatting()
+        #expect(aligned.storage.string == unaligned.storage.string)
+        let (plain, plainView) = Self.makeEditor()
+        plain.disableFormatting()
+        plain.setHTML("<p><img src=\"\(Self.imageSource)\"></p>")
+        plainView.setSelectedRange(NSRange(location: 0, length: 1))
+        plain.setImageAlignment(.center)
+        #expect(plain.html() == "<p><img src=\"\(Self.imageSource)\"></p>")
+    }
+
     @Test("remove formatting strips inline attributes and keeps the block")
     func removeFormatting() {
         let (document, view) = Self.makeEditor(

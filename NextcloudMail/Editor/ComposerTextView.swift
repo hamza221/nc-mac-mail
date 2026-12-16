@@ -169,6 +169,48 @@ final class ComposerTextView: NSTextView {
         return super.performDragOperation(sender)
     }
 
+    // MARK: - Image alignment
+
+    /// Right-clicking an image selects it and offers the web's three image styles at the
+    /// top of the menu, where CKEditor shows its image toolbar.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = super.menu(for: event) ?? NSMenu()
+        guard let document, document.mode == .rich, let image = imageRange(under: event) else { return menu }
+        setSelectedRange(image)
+        document.refreshSelectionState()
+        let current = document.selection.imageAlignment
+        for (index, alignment) in EditorImageAlignment.allCases.enumerated() {
+            let item = NSMenuItem(title: alignment.title, action: #selector(alignImage(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = alignment.rawValue
+            item.state = alignment == current ? .on : .off
+            menu.insertItem(item, at: index)
+        }
+        menu.insertItem(.separator(), at: EditorImageAlignment.allCases.count)
+        return menu
+    }
+
+    /// The image character whose glyph is under the pointer: the insertion index lands on
+    /// either side of it depending on which half was clicked, so both neighbours are asked.
+    private func imageRange(under event: NSEvent) -> NSRange? {
+        guard let storage = textStorage, let window else { return nil }
+        let point = convert(event.locationInWindow, from: nil)
+        let screenPoint = window.convertPoint(toScreen: event.locationInWindow)
+        let index = characterIndexForInsertion(at: point)
+        for candidate in [index, index - 1] where candidate >= 0 && candidate < storage.length {
+            guard storage.attribute(.editorImage, at: candidate, effectiveRange: nil) != nil else { continue }
+            let range = NSRange(location: candidate, length: 1)
+            if firstRect(forCharacterRange: range, actualRange: nil).contains(screenPoint) { return range }
+        }
+        return nil
+    }
+
+    @objc private func alignImage(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let alignment = EditorImageAlignment(rawValue: raw)
+        else { return }
+        document?.toggleImageAlignment(alignment)
+    }
+
     // MARK: - Triggers
 
     override func insertText(_ string: Any, replacementRange: NSRange) {
