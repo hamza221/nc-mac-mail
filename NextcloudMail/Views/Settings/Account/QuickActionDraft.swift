@@ -66,15 +66,16 @@ struct QuickActionDraft: Equatable, Sendable {
 
     /// The "Add another action" menu, in the web's order.
     static let allStepNames = [
-        QuickActionStep.markAsSpam, QuickActionStep.applyTag, QuickActionStep.moveThread,
-        QuickActionStep.deleteThread, QuickActionStep.markAsRead, QuickActionStep.markAsUnread,
-        QuickActionStep.markAsImportant, QuickActionStep.markAsFavorite,
+        QuickActionStep.markAsSpam, QuickActionStep.applyTag, QuickActionStep.removeTags,
+        QuickActionStep.moveThread, QuickActionStep.deleteThread, QuickActionStep.markAsRead,
+        QuickActionStep.markAsUnread, QuickActionStep.markAsImportant, QuickActionStep.markAsFavorite,
     ]
 
     static func title(of name: String) -> String {
         switch name {
         case QuickActionStep.markAsSpam: String(localized: "Mark as spam")
         case QuickActionStep.applyTag: String(localized: "Tag")
+        case QuickActionStep.removeTags: String(localized: "Remove tags")
         case QuickActionStep.moveThread: String(localized: "Move thread")
         case QuickActionStep.deleteThread: String(localized: "Delete thread")
         case QuickActionStep.markAsRead: String(localized: "Mark as read")

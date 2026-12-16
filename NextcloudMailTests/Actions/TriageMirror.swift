@@ -107,6 +107,7 @@ struct TriageMirror: Sendable {
     ///   - threadRootId: one value for all of them, which is how a thread is built. Nil gives
     ///     each message a root of its own, so it is a thread of one.
     ///   - seen: whether they arrive read.
+    ///   - tags: the tags every one of them carries, written into the account's tag table.
     @discardableResult
     func addMessages(
         count: Int,
