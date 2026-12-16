@@ -720,3 +720,23 @@ OCS envelope `{"ocs": {"meta": {status, statuscode, message}, "data": …}}`.*
   `["instagram","mastodon","tumblr","diaspora","xing","telegram","gravatar"]`; web Contacts
   offers those the card has an `X-SOCIALPROFILE`/`IMPP` of that type for, plus `gravatar`
   when it has an `EMAIL`. There is no API for the list, so the app carries it.
+
+## iMIP answers: forwarding and `Schedule-Reply` (parity, nextcloud/mail#14578)
+
+*Taken from the web client's code (`src/components/Imip.vue` and `src/util/imip.js` at
+nextcloud/mail 0ce4d5b9f) and RFC 6638. Not measured: this row was built without a live
+server, and no fixture was recorded.*
+
+- **`X-NC-INVITATION-FORWARDING`** on the attached VEVENT. When its value is `FALSE` (compared
+  case-insensitively), a recipient who is not on the invitation may not answer it. When the
+  property is absent or has any other value, they may. The web reads it with
+  `allowsInvitationForwarding(vEvent)`.
+- **Uninvited answer.** The web adds `ATTENDEE;CN=<display name>:mailto:<address>`, with no
+  PARTSTAT, ROLE or RSVP, using `addAttendeeFromNameAndEMail`. It then sets PARTSTAT on that
+  line and saves the event like any other answer. This app adds the same line for the account
+  the message arrived in (ADR-0123).
+- **`Schedule-Reply: F`** request header on the CalDAV PUT, when "Send a reply to the
+  organizer" is off. The web passes it as `{ headers: { 'Schedule-Reply': 'F' } }` to
+  `createVObject` and to `update`. It sends no header when the switch is on, and drops the
+  comment when it is off. RFC 6638 §8.1: the server stores the change without sending the
+  scheduling message.

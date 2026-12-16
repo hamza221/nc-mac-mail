@@ -394,6 +394,9 @@ fetched (ADR-0061's rule: no request to a host the server did not vouch for).
   UID — scheduling's own copy of an invitation, or an itinerary imported before) → the same
   body is PUT once at the href the 409 names, without `If-Match`; a second 409 parks the row
   as a conflict. ADR-0093.
+- `calendarPut` with `scheduleReply == false` (an invitation answer with "Send a reply to the
+  organizer" off) sends `Schedule-Reply: F` (RFC 6638 §8.1) on every PUT, including the retry
+  onto the server's copy. ADR-0123.
 
 **Calendar list.** `CalendarListSync` runs at the same cadence and on `wake()`: one
 `PROPFIND Depth: 1` on the calendar home (`resourcetype`, `displayname`,

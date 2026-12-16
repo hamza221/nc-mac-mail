@@ -128,6 +128,7 @@ old one stays.*
 | [0118](0118-close-message-has-no-shortcut.md) | Close message is a button in the splits' message pane with no shortcut and no menu item; Esc and ⌘W keep their meanings | Accepted |
 | [0120](0120-all-incoming-filters-hide-conditions-and-drop-them-on-save.md) | "All incoming messages" filters hide their conditions and drop them on save; unknown filter operators are kept raw | Accepted |
 | [0116](0116-account-fold-lives-in-the-account-settings-preference.md) | An account's fold lives in the server's `account-settings` preference, behind a leading disclosure | Accepted |
+| [0123](0123-an-uninvited-recipient-answers-as-the-receiving-account.md) | Someone an invitation does not list answers it as the mail account it arrived in, added as ATTENDEE to every VEVENT; "Send a reply" off is `Schedule-Reply: F` on the queued put | Accepted |
 
 ## Which ones matter most
 

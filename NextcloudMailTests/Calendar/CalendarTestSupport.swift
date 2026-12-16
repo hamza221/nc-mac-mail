@@ -11,8 +11,11 @@ enum CalendarTestSupport {
     struct TimedOut: Error {}
 
     /// The recorded iMIP message (envelope, then the body with its `scheduling` and its
-    /// `invite.ics` attachment) in `mailboxId`. Answers the local message id.
-    static func seedImipMessage(store: MailStore, accountId: Int64, mailboxId: Int64) async throws -> Int64 {
+    /// `invite.ics` attachment) in `mailboxId`, or the same message carrying
+    /// `schedulingJSON` instead. Answers the local message id.
+    static func seedImipMessage(
+        store: MailStore, accountId: Int64, mailboxId: Int64, schedulingJSON: String? = nil
+    ) async throws -> Int64 {
         let ids = try await store.upsert(envelopes: [
             EnvelopeWrite(
                 remoteId: 263, mailboxId: mailboxId, accountId: accountId, sentAt: 1_791_118_166,
@@ -24,7 +27,7 @@ enum CalendarTestSupport {
             body: MessageBodyWrite(
                 fetchedAt: 1_791_118_200,
                 plainBody: "You are invited to WS34 seeded invitation.",
-                schedulingJSON: try CalendarInvitationTests.recordedSchedulingJSON(),
+                schedulingJSON: try schedulingJSON ?? CalendarInvitationTests.recordedSchedulingJSON(),
                 attachments: [
                     AttachmentWrite(
                         attachmentId: "2", fileName: "invite.ics", mime: "application/ics", size: 505,
