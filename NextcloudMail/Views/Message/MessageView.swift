@@ -305,7 +305,8 @@ struct MessageView: View {
     /// Reply all when there is more than one person to answer, "Follow up" on a follow-up.
     private func reply(_ mode: ReplyMode?) {
         guard let header = model.header else { return }
-        let resolved = mode ?? (model.isFollowUp ? .followUp : header.hasSeveralRecipients ? .all : .sender)
+        let resolved =
+            mode ?? .primary(severalRecipients: header.hasSeveralRecipients, isFollowUp: model.isFollowUp)
         openComposer(.reply(messageId: header.messageId, mode: resolved))
     }
 

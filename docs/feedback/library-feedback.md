@@ -1991,3 +1991,8 @@ The print header is app-built HTML read from the mirror; the library was not inv
 **Where:** NextcloudMail/Views/MessageList/MessageListSection.swift
 A pure change to the date bucketing in the app target. The section headers are plain
 `Section` titles, so no `NextcloudUI` component was involved.
+
+### Hover Reply: nothing new
+**Workstream:** hover Reply (nextcloud/mail#13310) · **Component:** none · **Severity:** —
+The button reuses the list's existing borderless icon buttons and `MailSymbol`; nothing
+from `NextcloudUI` was needed or awkward.
