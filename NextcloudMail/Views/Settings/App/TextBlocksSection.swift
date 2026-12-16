@@ -48,6 +48,21 @@ struct TextBlocksSection: View {
         .sheet(item: $viewing) { viewed in
             TextBlockViewer(block: viewed.block)
         }
+        // The web's wording (nextcloud/mail#13981).
+        .alert(
+            String(localized: "Delete text block?"),
+            isPresented: Binding(
+                get: { model.pendingTextBlockDeletion != nil },
+                set: { if !$0 { model.cancelTextBlockDeletion() } }),
+            presenting: model.pendingTextBlockDeletion
+        ) { _ in
+            Button(String(localized: "Cancel"), role: .cancel) { model.cancelTextBlockDeletion() }
+            Button(String(localized: "Delete"), role: .destructive) {
+                Task { await model.confirmTextBlockDeletion() }
+            }
+        } message: { block in
+            Text(String(format: String(localized: "The text block %@ will be permanently deleted."), block.title))
+        }
 
         if !model.sharedTextBlocks.isEmpty {
             Section {
@@ -78,7 +93,7 @@ struct TextBlocksSection: View {
             ) { editing = .existing(block) }
             SettingsIconButton(
                 symbol: .trash, label: String(format: String(localized: "Delete %@"), block.title)
-            ) { Task { await model.deleteTextBlock(block) } }
+            ) { model.requestTextBlockDeletion(block) }
         }
     }
 

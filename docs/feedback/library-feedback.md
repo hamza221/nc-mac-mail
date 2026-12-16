@@ -1975,3 +1975,8 @@ unreachable (see the existing `NCNoteCard` entry). What would have helped: a com
 `NCStatusRow(symbol:text:action:)` that both the status footer and this line could use.
 The settings section needed nothing from the library: `Form` with `Picker`, `Toggle` and
 `LabeledContent` worked as is.
+
+### Delete confirmations (main #13983, #13981)
+
+Nothing new: SwiftUI's `.alert(_:isPresented:presenting:)` covered both, and `NextcloudUI`
+was not involved.
