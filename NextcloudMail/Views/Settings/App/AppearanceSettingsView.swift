@@ -50,6 +50,14 @@ struct AppearanceSettingsView: View {
                     Text("Newest first").tag(MessageSortOrder.newest)
                     Text("Oldest first").tag(MessageSortOrder.oldest)
                 }
+                // The web lists Oldest first first here: it is this setting's default.
+                Picker(
+                    String(localized: "Thread message order"),
+                    selection: binding(list.threadOrder, MessageListPreferences.threadOrderKey, \.rawValue)
+                ) {
+                    Text("Oldest first").tag(MessageSortOrder.oldest)
+                    Text("Newest first").tag(MessageSortOrder.newest)
+                }
             } header: {
                 Text("Message list")
             }
