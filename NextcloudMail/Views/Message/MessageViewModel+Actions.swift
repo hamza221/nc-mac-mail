@@ -305,7 +305,11 @@ extension MessageViewModel {
     /// The expanded message as drawn, or nil while there is no body to put on paper.
     var printable: PrintableMessage? {
         guard let header, let body = PrintableMessage.Body(presentation) else { return nil }
-        return PrintableMessage(header: header, body: body)
+        return PrintableMessage(
+            header: header,
+            body: body,
+            attachmentNames: PrintableMessage.fileNames(of: attachments)
+        )
     }
 
     /// Every message of the conversation, read from the mirror now: the expanded one as it
@@ -323,6 +327,8 @@ extension MessageViewModel {
             guard let record = try? await services.store.message(id: id) else { continue }
             let addresses = (try? await services.store.addresses(messageId: id)) ?? []
             let header = Self.header(from: record, addresses: addresses)
+            // The attachment rows come with the body; a message not mirrored yet has none to
+            // name, which is what its "not downloaded" line already says.
             guard let stored = try? await services.store.body(messageId: id) else {
                 messages.append(
                     PrintableMessage(
@@ -338,7 +344,13 @@ extension MessageViewModel {
                 smimeEncrypted: smime?.isEncrypted ?? false,
                 plainBody: stored.body.hasHtmlBody ? nil : stored.body.plainBody
             ) {
-                messages.append(PrintableMessage(header: header, body: .headerOnly(note: MessagePGPNotice.text)))
+                messages.append(
+                    PrintableMessage(
+                        header: header,
+                        body: .headerOnly(note: MessagePGPNotice.text),
+                        attachmentNames: PrintableMessage.fileNames(of: stored.attachments)
+                    )
+                )
                 continue
             }
             let rendered = await Self.render(
@@ -348,7 +360,13 @@ extension MessageViewModel {
                 showsRemoteImages: stored.body.isSenderTrusted
             )
             if let body = PrintableMessage.Body(rendered.presentation) {
-                messages.append(PrintableMessage(header: header, body: body))
+                messages.append(
+                    PrintableMessage(
+                        header: header,
+                        body: body,
+                        attachmentNames: PrintableMessage.fileNames(of: stored.attachments)
+                    )
+                )
             }
         }
         return messages

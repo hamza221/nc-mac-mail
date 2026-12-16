@@ -1980,3 +1980,8 @@ The settings section needed nothing from the library: `Form` with `Picker`, `Tog
 
 Nothing new: SwiftUI's `.alert(_:isPresented:presenting:)` covered both, and `NextcloudUI`
 was not involved.
+
+### Attachment names in a printout: nothing new
+**Workstream:** parity main #14432 · **Component:** none · **Severity:** none
+**Where:** NextcloudMail/WebView/MessagePrinter.swift (`MessagePrintDocument.headerBlock`)
+The print header is app-built HTML read from the mirror; the library was not involved.
