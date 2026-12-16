@@ -22,6 +22,10 @@ enum MessageListLayout: String, CaseIterable, Identifiable, Sendable {
         case .list: String(localized: "List")
         }
     }
+
+    /// Whether the message pane offers Close message (nextcloud/mail#13912). Only the splits:
+    /// in the list layout the message replaces the list and already has Back.
+    var offersCloseMessage: Bool { self != .list }
 }
 
 /// The server preferences that shape the message list and the conversation beside it,

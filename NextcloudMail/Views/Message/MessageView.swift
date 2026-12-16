@@ -25,6 +25,9 @@ struct MessageView: View {
     /// Where `⌘P` finds what this pane is showing. Nil in previews and tests, which print
     /// nothing.
     let printer: MessagePrintController?
+    /// Close message, beside the subject. Nil — the list layout and a message window — draws
+    /// no button: the first has Back, the second closes as a window.
+    let close: (() -> Void)?
 
     @State private var model: MessageViewModel
     @State private var sheet: MessageSheet?
@@ -39,11 +42,13 @@ struct MessageView: View {
         services: MessageViewServices,
         messageId: Int64?,
         isOffline: Bool = false,
-        printer: MessagePrintController? = nil
+        printer: MessagePrintController? = nil,
+        close: (() -> Void)? = nil
     ) {
         self.messageId = messageId
         self.isOffline = isOffline
         self.printer = printer
+        self.close = close
         _model = State(initialValue: MessageViewModel(services: services))
     }
 
@@ -130,13 +135,24 @@ struct MessageView: View {
         let split = ThreadSplit(thread: model.thread, expandedId: model.expandedId)
         return VStack(alignment: .leading, spacing: 0) {
             ThreadSummaryCard(state: model.threadSummary)
-            Text(threadSubject)
-                .font(.title2.weight(theme.typography.heading))
-                .lineLimit(2)
-                .help(threadSubject)
-                .textSelection(.enabled)
-                .padding(.horizontal, theme.metrics.spacing.loose)
-                .padding(.vertical, theme.metrics.spacing.standard)
+            HStack(alignment: .firstTextBaseline, spacing: theme.metrics.spacing.standard) {
+                Text(threadSubject)
+                    .font(.title2.weight(theme.typography.heading))
+                    .lineLimit(2)
+                    .help(threadSubject)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let close {
+                    Button(action: close) {
+                        MailSymbol.closeMessage.view(label: .text("Close message"))
+                    }
+                    .buttonStyle(.borderless)
+                    .labelStyle(.iconOnly)
+                    .help(Text("Close message"))
+                }
+            }
+            .padding(.horizontal, theme.metrics.spacing.loose)
+            .padding(.vertical, theme.metrics.spacing.standard)
             envelopes(split.before)
             if model.expandedId != nil {
                 expandedMessage
