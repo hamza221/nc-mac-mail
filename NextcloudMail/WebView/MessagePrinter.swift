@@ -3,6 +3,7 @@
 
 import AppKit
 import NCMailCore
+import NCMailStore
 import NextcloudUI
 import Observation
 import WebKit
@@ -35,6 +36,15 @@ struct PrintableMessage: Equatable {
 
     var header: MessageHeader
     var body: Body
+    /// The file names of the attachments the message view lists — inline parts excluded —
+    /// in mirror order; nil for a part that has no name. A printout kept as a record has to
+    /// say what was attached (nextcloud/mail#14432).
+    var attachmentNames: [String?] = []
+
+    /// The attachment chips' list: inline parts are drawn in the body, not attached.
+    static func fileNames(of attachments: [AttachmentRecord]) -> [String?] {
+        attachments.filter { !$0.isInline }.map(\.fileName)
+    }
 }
 
 /// `⌘P`: the one object the menu bar and the message pane share for printing.
@@ -289,7 +299,7 @@ final class MessagePrintJob: NSObject, WKNavigationDelegate, WKUIDelegate {
 /// sender typed — so each one is escaped before it touches markup.
 enum MessagePrintDocument {
     static func html(for message: PrintableMessage) -> String {
-        let header = headerBlock(message.header)
+        let header = headerBlock(message.header, attachmentNames: message.attachmentNames)
         switch message.body {
         case .html(let rendered, _):
             return inserting(header, into: rendered.document)
@@ -324,7 +334,7 @@ enum MessagePrintDocument {
         let spacing = NCSpacingScale.macOS
         let separator = "<div style=\"margin: \(spacing.loose * 2)px 0; border-top: 2px solid;\"></div>"
         let sections = messages.map { message in
-            let header = headerBlock(message.header)
+            let header = headerBlock(message.header, attachmentNames: message.attachmentNames)
             switch message.body {
             case .html(let rendered, _):
                 return header + MessageDocument.bodyContent(of: rendered.document)
@@ -350,7 +360,7 @@ enum MessagePrintDocument {
     /// Subject, sender, recipients and date — what the native header shows, which the web
     /// view never sees. Spacing is the library's scale read statically, as the document shell
     /// reads it; there is no environment here.
-    static func headerBlock(_ header: MessageHeader) -> String {
+    static func headerBlock(_ header: MessageHeader, attachmentNames: [String?] = []) -> String {
         let spacing = NCSpacingScale.macOS
         var rows: [(label: String, value: String)] = []
         // Name and address both, because paper cannot be hovered to find out which address a
@@ -369,6 +379,17 @@ enum MessagePrintDocument {
         rows.append(
             (label: String(localized: "Date"), value: header.sentAt.formatted(date: .long, time: .shortened))
         )
+        // After the date and omitted when empty, as the web prints it; a nameless part prints
+        // as "Unnamed", the web's fallback.
+        if !attachmentNames.isEmpty {
+            let count = attachmentNames.count
+            let label =
+                count == 1 ? String(localized: "Attachment (1)") : String(localized: "Attachments (\(count))")
+            let names = attachmentNames.map { name in
+                name.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "Unnamed")
+            }
+            rows.append((label: label, value: names.joined(separator: ", ")))
+        }
 
         let subject = header.subject ?? String(localized: "No subject")
         var html = """
