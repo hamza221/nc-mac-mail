@@ -14,6 +14,12 @@ names the checklist subsection, the workstream that owns it in v2 (per the roadm
 the behaviour maps to a native macOS app. Rows marked `v1` already shipped and are verified at
 the end by WS-44; rows marked `Excluded (ADR-0064)` are out of scope by decision record.
 
+Rows whose § starts with `main #` are user-facing changes merged to nextcloud/mail `main` after
+that checklist (pull requests merged 2026-10-02 → 2026-12-16), found by comparing the merged pull
+requests with this app. The number is the pull request that introduced the behaviour; the owner is
+the workstream whose surface it extends. Server-only work from that window (sync, database,
+Context Chat, provisioning `occ` commands, user migration) has no row.
+
 ## Mail
 
 | § | Area | Owner | Native mapping / note | Status |
@@ -67,6 +73,22 @@ the end by WS-44; rows marked `Excluded (ADR-0064)` are out of scope by decision
 | 10 | Context Chat | WS-38 | Settings ▸ Context Chat: "Make mails available to Context Chat" over the mirrored `index-context-chat` preference (default on), queued to every login; disabled with a note when no server reports `contextChatAvailable` (ADR-0091). Unit: `AppPreferencesParsingTests`, `AppSettingsModelTests.capabilityFlagsGateAssistanceAndContextChat`; live: flipped, drained, read back by a fresh mirror pass, restored (`AppSettingsLiveTests`, 2026-10-04) | Done |
 | 10 | Provisioning middleware | WS-28, WS-39 | Disabled provisioned accounts; locked sections. WS-28: `SidebarMenuTests.connectionTestDecidesDisabled`. WS-39: Mail server and Sieve server show the administrator note instead of a form, Delegation and Add alias are hidden, provisioned aliases cannot be deleted or re-addressed (`AccountSettingsSectionTests.aProvisionedAccountLocksBothServersAndHidesDelegation`); not live — the test server has no provisioning configuration | Done (environment-gated: the test server has no provisioning configuration) |
 | — | "Not present in the code" list | WS-29, WS-41 | Native adds select-all and a dock badge; the right-click menu and offline indicator are v1. WS-29's select-all is done (`MessageListStore.selectAll`, Edit ▸ Select All / `⌘A`). WS-41's Dock badge is the sum of every account's inbox unread count as the sidebar shows it (`MailNotifierTests.theBadgeAddsEveryAccountsInbox`) | Done |
+| main #13983, #13981 | Confirm before deleting an S/MIME certificate or a text block | WS-38 | The web asks before either delete. Settings ▸ Security's certificate table and Settings ▸ Text blocks delete on the first click (`SettingsIconButton` → `deleteCertificate` / `deleteTextBlock`) | Open |
+| main #14250 | Calendar-week date groups | WS-29 | The web adds "This week" (start of the locale's week up to before yesterday) and makes "Last week" the previous calendar week instead of a rolling 7 days. `MessageListSection` still uses the rolling window | Open |
+| main #13310 | Reply in the envelope hover actions | WS-29, WS-31 | The web's hover actions gain Reply. `MessageHoverActions` has Star, Read, Archive, Delete and the "…" menu | Open |
+| main #14432 | Attachment names in a printout | WS-30 | The web's print header gets `Attachments (N): a.pdf, b.xlsx` after the date, omitted with no attachments. `MessagePrinter` prints no attachment line | Open |
+| main #13947 | Always show external images | WS-38, WS-30 | Settings ▸ Privacy switch over the `always-show-external-images` preference (default off): every message loads remote content without the blocked-content banner and without trusting senders; the trusted-senders list is hidden while it is on. Not mirrored or offered | Open |
+| main #12510 | Thread message order | WS-38, WS-30 | Settings ▸ Appearance "Thread message order" (Oldest first / Newest first) over the `thread-order` preference (default `oldest`); the thread view reverses its messages for `newest`. Not mirrored or offered | Open |
+| main #13736 | Fold an account to one line | WS-28 | A chevron before each account folds it to its name and its inbox unread count; the name opens the inbox; a folded account with its inbox open is highlighted. The sidebar has folder collapse and "Show all folders" but no account fold | Open |
+| main #13486 | Mailbox icon in the thread view | WS-30 | Each message in a thread shows its mailbox's icon with the mailbox name as tooltip, so a thread spanning Inbox and Sent shows where each part lives. Not shown | Open |
+| main #13912 | Close the open message | WS-29, WS-30 | The split layouts get a close button in the message header that clears the open message and returns focus to its list row. The message pane has no close | Open |
+| main #13362 | Quick action step "Remove tags" | WS-39, WS-31 | A quick action can remove a message's tags. `QuickActionStep` has no such step, so the editor cannot add it and a quick action that has one is not run | Open |
+| main #13915 | Mail filter for all incoming messages | WS-39 | A filter's operator can be `true`, "Perform the actions on all incoming messages", with no conditions; a Move action then warns that every message leaves the inbox. `MailFilterDraft` knows `allof` / `anyof` only | Open |
+| main #13997 | Turn off the copy to Sent per account | WS-39, WS-23 | Account setting "Save a copy of sent messages" for accounts whose server does not do it itself; when off, nothing is copied to Sent. No such setting | Open |
+| main #13509 | Align images in the composer | WS-20, WS-27 | Inline images can be aligned left / centre / right, and the alignment survives in the sent HTML. The editor's tag set has no image alignment | Open |
+| main #14578, #14577 | Answer an invitation the user was not invited to; invitation options | WS-34 | Response buttons also for a recipient missing from the attendees (party crasher), with a switch to not send the reply; "More options" can be undone, a single writable calendar still shows its choice. `CalendarInvitation` shows buttons only for an attendee | Open |
+| main #13317 | Generic OIDC/XOAUTH2 accounts | WS-40, WS-39 | Admins register OIDC providers; adding an account whose domain matches one pre-fills the servers and signs in through the provider (XOAUTH2), as for Google and Microsoft. `AccountSetupForm` knows the Google and Microsoft OAuth paths only | Open |
+| main #12800, #14215, #14218, #14130, #14213 | JMAP accounts | WS-40, WS-39, WS-31 | Accounts can be JMAP instead of IMAP/SMTP, found by a combined IMAP/JMAP discovery; account settings hide IMAP, SMTP and Sieve server sections for them, and attachment keywords are not offered as tags. Not supported | Open |
 | Appendix | Preferences and flags that gate UI | WS-16 | Discovery source or feature-on contingency per flag in `docs/reference/server-flags.md` (ADR-0078); evidence: `OCSDecodingTests.decodesTaskTypes`, `decodesAbsenceCapability`, `OCSEndpointReplayTests.taskTypes`/`translation`, `MessageEndpointReplayTests.llmWithoutProvider`, plus live curl 2026-10-03 | Done |
 
 ## Contacts
