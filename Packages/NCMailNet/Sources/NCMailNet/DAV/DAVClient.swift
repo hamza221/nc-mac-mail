@@ -124,15 +124,21 @@ public struct DAVClient: Sendable {
     /// Nextcloud re-serves a vCard 4.0 as normalised 3.0 yet answers the md5 of
     /// the bytes we sent, against RFC 6352 §6.3.2.3 (measured). nil means
     /// "refetch before trusting the local copy".
+    ///
+    /// `scheduleReply: false` sends RFC 6638 §8.1 `Schedule-Reply: F`: the server stores
+    /// an attendee's change to a scheduling object without mailing the organiser a REPLY —
+    /// the header the web's iMIP card sends when "Send a reply to the organizer" is off.
     @discardableResult
     public func put(
         _ url: URL,
         data: Data,
         contentType: String,
-        ifMatch: String? = nil
+        ifMatch: String? = nil,
+        scheduleReply: Bool = true
     ) async throws -> String? {
         var headers: [String: String] = ["Content-Type": contentType]
         if let ifMatch { headers["If-Match"] = ifMatch }
+        if !scheduleReply { headers["Schedule-Reply"] = "F" }
         let (_, response) = try await send(method: "PUT", url: url, headers: headers, body: data)
         return response.value(forHTTPHeaderField: "ETag")
     }
