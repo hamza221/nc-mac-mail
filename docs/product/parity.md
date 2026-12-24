@@ -99,10 +99,10 @@ Source: `nextcloud/calendar` main at `49f09b9` (2026-12-22, 6.8.0-dev.1), read i
 
 | § | Area | Owner | Native mapping / note | Status |
 | --- | --- | --- | --- | --- |
-| K1 | Day, week, month, year and list views; rolling-year list | WS-48, WS-52 | `timeGridDay`, `timeGridWeek`, `dayGridMonth`, `multiMonthYear`, `listMonth`, `listRollingYear` | Planned |
-| K2 | Navigation: previous, next, today, date picker, click a day or week number | WS-51, WS-52 | Now-indicator; the grid rolls over at midnight | Planned |
+| K1 | Day, week, month, year and list views; rolling-year list | WS-48, WS-52 | `timeGridDay`, `timeGridWeek`, `dayGridMonth`, `multiMonthYear`, `listMonth`, `listRollingYear` | Shown read-only from the mirror (`CalendarFullView`, `CalendarEventsTests`); editing planned |
+| K2 | Navigation: previous, next, today, date picker, click a day or week number | WS-51, WS-52 | Now-indicator; the grid rolls over at midnight. `CalendarShellStateTests` (paging, titles, midnight, time zone); the date picker is the mini month | Done |
 | K3 | Weekends, week numbers, event limit with "+N more", density (5 to 60 min) | WS-48, WS-59 | ADR-0146 | Planned |
-| K4 | Event styling: colour, free, tentative, invited, declined, all declined, cancelled, past, attendees icon; legend | WS-48, WS-52 | Never by colour alone; accessibility label with title and time | Planned |
+| K4 | Event styling: colour, free, tentative, invited, declined, all declined, cancelled, past, attendees icon; legend | WS-48, WS-52 | Never by colour alone; accessibility label with title and time | Drawn for real events, each style tested (`CalendarEventsTests`); legend planned |
 | K5 | Create by dragging a range; drag to move; resize from both ends | WS-48, WS-52 | Attendees cannot move an organiser's event; a move resets answers to NEEDS-ACTION as the web does | Planned |
 | K6 | Search in the calendar | WS-52 | Any term matches title, location, description, organiser or attendee, as on the web | Planned |
 | K7 | Tasks in the calendar, completed tasks, unscheduled-tasks panel, drag a task onto the grid | WS-52 | Click opens the Tasks app in the browser, as on the web | Planned |
@@ -124,7 +124,7 @@ Source: `nextcloud/calendar` main at `49f09b9` (2026-12-22, 6.8.0-dev.1), read i
 | K23 | Rooms and resources: search, filters, capacity, availability | WS-54 | Hidden when the server has none. The dev server has no room backend; the audit needs one | Planned |
 | K24 | Add a Talk conversation, new or existing; keep its participants in step | WS-54 | Hidden without `spreed` in the capabilities. Not installed on the dev server | Planned |
 | K25 | Invitation forwarding switch | WS-54 | `X-NC-INVITATION-FORWARDING` | Planned |
-| K26 | Calendar list: show and hide, reorder, mine, shared, Deck, tasks, delegated | WS-51, WS-55 | `oc:calendar-enabled`, `calendar-order` | Planned |
+| K26 | Calendar list: show and hide, reorder, mine, shared, Deck, tasks, delegated | WS-51, WS-55 | `oc:calendar-enabled`, `calendar-order` | Grouped list done (`CalendarListTests`); show and hide built and tested with a fake writer, waits for WS-50; reorder planned |
 | K27 | New calendar, with or without tasks | WS-55 | Queued | Planned |
 | K28 | Subscribe from a link; public holiday calendars; the server's custom list | WS-55 | Holiday list bundled by the web app; the custom list is page state only, so it needs an API or is excluded by a new ADR | Planned |
 | K29 | Edit calendar: name, colour, never show me as busy, mute reminders, default reminders | WS-55 | DAV properties; shown only when the server answers them | Planned |
@@ -137,7 +137,7 @@ Source: `nextcloud/calendar` main at `49f09b9` (2026-12-22, 6.8.0-dev.1), read i
 | K36 | Appointments: create, edit, delete, preview, copy link; every option of the form | WS-57 | The booking page itself opens in the browser | Planned |
 | K37 | Meeting proposals: create, edit, delete, response matrix, pick a date | WS-57 | Rate limit 10 a minute, so refresh on open only | Planned |
 | K38 | Settings: default calendar, availability link, CalDAV URLs, reminders, attachments folder, all of the above | WS-59 | ADR-0146 | Planned |
-| K39 | Shortcuts: views, previous, next, today, new, save, delete, duplicate | WS-51, WS-53 | Web letters where they do not clash; every one a menu item | Planned |
+| K39 | Shortcuts: views, previous, next, today, new, save, delete, duplicate | WS-51, WS-53 | Web letters where they do not clash; every one a menu item | Views, previous, next and today done, in the menu (`MenuRouterTests`, ADR-0202); new, save, delete and duplicate planned |
 | K40 | Reminders as notifications, with Join and Snooze | WS-58 | ADR-0147 | Planned |
 | K41 | Upcoming events widget | WS-58 | The web's dashboard widget, through the snapshot file (ADR-0071) | Planned |
 | K42 | Open `.ics` files, `webcal:` links and calendar event links | WS-58 | The web's link previews are for Text and Talk; here a link opens the event | Planned |

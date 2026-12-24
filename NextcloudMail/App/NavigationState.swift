@@ -24,6 +24,10 @@ import SwiftUI
 final class NavigationState {
     private(set) var selection: SidebarSelection?
     private(set) var listView: ListView = .threaded
+    /// The full calendar covers mail. A flag beside the selection and not a selection of its own,
+    /// so that opening the calendar replaces nothing and going back has nothing to restore
+    /// ([ADR-0200](../../docs/decisions/0200-the-full-calendar-covers-mail.md)).
+    private(set) var isShowingCalendar = false
 
     /// The mailbox the v1 message list shows. Nil for every other selection.
     var selectedMailboxID: Int64? { selection?.mailboxId }
@@ -45,6 +49,7 @@ final class NavigationState {
     private enum MetaKey {
         static let selection = "navigation.selection"
         static let listView = "navigation.listView"
+        static let calendar = "navigation.calendar"
         /// v1's mailbox-only selection, read once into ``selection`` and then deleted.
         static let legacyMailbox = "navigation.selectedMailboxId"
     }
@@ -79,7 +84,22 @@ final class NavigationState {
         mailboxDidChange?(selectedMailboxID)
     }
 
+    /// Whether the window was left in the calendar. Apart from ``load()``, which waits for the
+    /// accounts: a window that is going to show the calendar should not show mail first.
+    func restoreCalendar() async {
+        isShowingCalendar = (try? await store.metaValue(forKey: MetaKey.calendar)) == "1"
+    }
+
+    func setShowingCalendar(_ isShowing: Bool) {
+        guard isShowing != isShowingCalendar else { return }
+        isShowingCalendar = isShowing
+        Task { try? await store.setMetaValue(isShowing ? "1" : nil, forKey: MetaKey.calendar) }
+    }
+
+    /// Whoever asks for a place in mail, such as a clicked notification, wants to see it, so this
+    /// also goes back from the calendar. Clearing the selection does not: that is housekeeping.
     func select(_ newSelection: SidebarSelection?) {
+        if newSelection != nil { setShowingCalendar(false) }
         guard newSelection != selection else { return }
         selection = newSelection
         mailboxDidChange?(selectedMailboxID)

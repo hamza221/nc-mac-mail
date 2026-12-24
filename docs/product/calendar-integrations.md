@@ -17,7 +17,7 @@ with evidence, as in the parity matrix.
 
 | # | Integration | What the user gets | Hook | Workstream | Milestone | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| I1 | Agenda panel follows the message | Opening an invitation, or a message that names a date, moves the panel to that day | `RootSplitView`, `MessageView` | WS-51, WS-56 | M18 | Planned |
+| I1 | Agenda panel follows the message | Opening an invitation, or a message that names a date, moves the panel to that day | `RootSplitView`, `MessageView` | WS-51, WS-56 | M18 | Panel and `AgendaFocus` done; what the message is about planned |
 | I2 | Date chip under the header | "Thu 14 Jan, 10:00 · you are free". Click for that day; creating the event from it follows in M19. The message body is never altered | `MessageBanners`; `NSDataDetector` on the mirrored text | WS-56 | M18 | Planned |
 | I3 | Invitation state in the message list | A chip with the time and Needs answer, Accepted or Overlaps; answer from the hover menu | `MessageListRow`; `schedulingJSON` joined to `calendarObject` by UID | WS-61 | M19 | Planned |
 | I4 | Waiting for your answer | All open invitations of every account at the top of the agenda panel, including those that never arrived by mail | `calendarObject` where your answer is NEEDS-ACTION | WS-56 | M18 | Planned |

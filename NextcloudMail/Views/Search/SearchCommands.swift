@@ -14,6 +14,8 @@ import SwiftUI
 /// built outside the window move a caret inside it.
 struct SearchCommands: Commands {
     let model: SearchModel
+    /// The field is mail's: behind the full calendar there is nowhere for the caret to go.
+    let navigation: NavigationState
 
     var body: some Commands {
         // `.textEditing` is where Find lives in a macOS menu bar, so ⌘F appears under Edit
@@ -22,9 +24,11 @@ struct SearchCommands: Commands {
             Button("Search Mail") { model.requestFocus() }
                 .keyboardShortcut("f", modifiers: .command)
                 .accessibilityLabel(Text("Search mail in this mailbox"))
+                .disabled(navigation.isShowingCalendar)
             Button("Search All Mail") { model.searchAllMail() }
                 .keyboardShortcut("f", modifiers: [.command, .shift])
                 .accessibilityLabel(Text("Search mail in every mailbox and account"))
+                .disabled(navigation.isShowingCalendar)
         }
     }
 }

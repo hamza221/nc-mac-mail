@@ -145,14 +145,19 @@ old one stays.*
 | [0182](0182-a-calendar-object-counts-its-versions.md) | A calendar object counts its own versions; with its id that is the expansion cache key | Accepted |
 | [0185](0185-the-time-axis-is-the-wall-clock.md) | The calendar's time axis is the wall clock, 24 rows on every day; a timed event of a day or more is an all-day bar | Accepted |
 | [0186](0186-the-grid-stays-in-swiftui.md) | The calendar grid stays in SwiftUI, measured, with one gesture per surface and pure hit testing | Accepted — confirms 0145 |
+| [0190](0190-the-calendar-token-waits-for-what-was-held.md) | A calendar's sync token does not move past a change a waiting write held back; a discard reads the calendar again | Accepted |
+| [0191](0191-the-change-log-is-not-always-believed.md) | Subscriptions, and tokens older than 7 days or from another calendar, are compared by ETag instead of trusting `sync-collection` | Accepted |
+| [0192](0192-a-delegators-home-is-mirrored-without-our-own-calendars.md) | A delegator's home is mirrored without the calendars the login owns | Accepted |
 | [0195](0195-a-logins-drainer-runs-by-itself.md) | A login's drainer is an engine of its own, and offline it does not try | Accepted — supersedes 0181 |
 | [0196](0196-one-shape-for-every-change-of-a-calendar-object.md) | Every change of a calendar object is one shape; folding adds them up, and every step can be repeated | Accepted |
 | [0197](0197-a-deleted-calendar-is-hidden-until-the-server-agrees.md) | A deleted calendar is hidden, not removed, until the server agrees | Accepted |
 | [0198](0198-a-refused-calendar-write-waits-for-the-user.md) | A calendar write the server refuses is parked with a reason, never dropped | Accepted |
 | [0199](0199-an-answer-goes-onto-the-event-the-calendar-has.md) | An answer goes onto the event the calendar has, part by part | Accepted — amends 0093 |
-| [0190](0190-the-calendar-token-waits-for-what-was-held.md) | A calendar's sync token does not move past a change a waiting write held back; a discard reads the calendar again | Accepted |
-| [0191](0191-the-change-log-is-not-always-believed.md) | Subscriptions, and tokens older than 7 days or from another calendar, are compared by ETag instead of trusting `sync-collection` | Accepted |
-| [0192](0192-a-delegators-home-is-mirrored-without-our-own-calendars.md) | A delegator's home is mirrored without the calendars the login owns | Accepted |
+| [0200](0200-the-full-calendar-covers-mail.md) | The full calendar covers mail, which stays in the window underneath, so going back has nothing to restore | Accepted |
+| [0201](0201-the-panel-docks-while-the-message-keeps-its-width.md) | The agenda panel stands beside the message while that keeps 420 points, and slides over it otherwise | Accepted, corrects 0141 |
+| [0202](0202-a-key-follows-what-the-window-shows.md) | One menu follows the window, and what a key does is decided when it is pressed | Accepted |
+| [0203](0203-a-source-per-surface-over-one-expander.md) | Each calendar surface has its own events source, over one shared expander | Accepted |
+| [0204](0204-a-day-is-a-date-and-today-moves.md) | A remembered day is a date without a time; "today" moves at midnight and is where a relaunch opens | Accepted |
 
 ## Which ones matter most
 

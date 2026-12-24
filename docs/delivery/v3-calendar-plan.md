@@ -134,7 +134,7 @@ editors is not a state to ship.
 | [WS-48](briefs/WS-48-calendar-grid.md) | Calendar grid | — | `NextcloudMail/CalendarGrid/**` | XL |
 | [WS-49](briefs/WS-49-calendar-mirror.md) | Calendar object mirror; the feature check at setup, at launch and on request | 45, 46, 47 | `NCMailSync/Calendar/**` | L |
 | [WS-50](briefs/WS-50-calendar-writes.md) | Calendar writes: the login's queue and drainer, queue kinds, 412 merge, move | 45, 46, 47 | `NCMailSync/Operations/**` calendar files, `NCMailSync/Calendar/Writes/**` | L |
-| WS-51 | Shell: the Calendar button, agenda panel, full-view switch, calendar list, commands | 47, 48 | `NextcloudMail/App/**`, `Views/Agenda/**`, `Views/CalendarSidebar/**`, `Commands/**` | L |
+| [WS-51](briefs/WS-51-calendar-shell.md) | Shell: the Calendar button, agenda panel, full-view switch, calendar list, commands | 47, 48 | `NextcloudMail/App/**`, `Views/Agenda/**`, `Views/CalendarSidebar/**`, `Commands/**` | L |
 | WS-52 | Calendar views: wiring, drag, tasks, search | 48, 49, 50, 51 | `Views/CalendarBrowser/**` | XL |
 | WS-53 | Event editor: quick popover and full editor | 45, 50, 51 | `Views/EventEditor/**` except `Attendees/**` | XL |
 | WS-54 | Attendees, free/busy, rooms, resources, Talk | 46, 53 | `Views/EventEditor/Attendees/**`, `NCMailSync/Scheduling/**` | L |
@@ -201,7 +201,7 @@ it.
 | A write emails people | The server sends iTIP on every PUT that changes attendees | Live tests invite only the dev server's own users; edits queued offline collapse to one PUT; the editor says who will be notified |
 | "This and future" is two objects | A failure between the two writes loses or duplicates events | One queue row holding both; the new series is sent first, so an interruption duplicates and never loses |
 | Queue rows belong to a mail account | `pendingOperation.accountId` cascades: removing that mail account drops waiting calendar edits, and a login without one cannot queue | They move to the login ([ADR-0149](../decisions/0149-calendar-and-contact-writes-belong-to-the-login.md)): WS-47 migrated the table, WS-50 added the login's drainer |
-| The panel squeezes the message | Four columns do not fit a 13-inch window | It slides over the message on narrow windows; WS-51 checks the threshold on real sizes |
+| The panel squeezes the message | Four columns do not fit a 13-inch window | It slides over the message where that would get less than 420 points (ADR-0201) |
 | A feature is missing on the user's server | Older versions, or no Calendar app | Hidden by version and app list; every row is tested both ways |
 | Shortcuts collide | The web calendar uses J, K, C, D, M; here J is Junk and C is New Message | One menu item per key, whose action and title follow whether mail or the full calendar is showing |
 | Open pull requests overlap | #22 touches `Views/Calendar`, and #24, #25 and #26 add migrations with clashing `v5`/`v6` names | Merge those first; name the calendar migration `calendarObjects`, not a number |
