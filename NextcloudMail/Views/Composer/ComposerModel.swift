@@ -20,8 +20,12 @@ final class ComposerModel {
         var aliasId: Int64?
         var name: String
         var email: String
+        /// Nil when there is none, a stored but blank one included.
         var signature: String?
         var smimeCertificateRemoteId: Int64?
+        /// The account's "Place signature above quoted text" and writing mode.
+        var signatureAboveQuote: Bool
+        var prefersRichText: Bool
 
         var id: String { "\(accountId)-\(aliasId.map(String.init) ?? "account")" }
         var formatted: String { name.isEmpty ? email : "\(name) <\(email)>" }
@@ -60,10 +64,11 @@ final class ComposerModel {
     private(set) var phase: Phase = .loading
     private(set) var kind: ComposeSeed.Kind = .new
 
-    var to: [ComposerAddress] = [] { didSet { fieldsChanged() } }
-    var cc: [ComposerAddress] = [] { didSet { fieldsChanged() } }
-    var bcc: [ComposerAddress] = [] { didSet { fieldsChanged() } }
-    var subject = "" { didSet { fieldsChanged() } }
+    // A control writing back the value it already shows is not an edit.
+    var to: [ComposerAddress] = [] { didSet { if to != oldValue { fieldsChanged() } } }
+    var cc: [ComposerAddress] = [] { didSet { if cc != oldValue { fieldsChanged() } } }
+    var bcc: [ComposerAddress] = [] { didSet { if bcc != oldValue { fieldsChanged() } } }
+    var subject = "" { didSet { if subject != oldValue { fieldsChanged() } } }
     var showsCcBcc = false
     private(set) var identities: [Identity] = []
     private(set) var identity: Identity?
@@ -74,7 +79,18 @@ final class ComposerModel {
     private(set) var quoteHTML: String?
     private(set) var quotePlain: String?
     /// The signature, kept outside the editor so changing From can replace it (§6.4).
-    private(set) var signature: String?
+    private(set) var signature: String? {
+        didSet {
+            guard signature != oldValue else { return }
+            plainSignature = signature.map { SignatureText.isHTML($0) ? Self.plainText(fromHTML: $0) : $0 }
+        }
+    }
+    /// ``signature`` as text, converted once: it can hold megabytes of embedded image and
+    /// every autosave needs it.
+    private(set) var plainSignature: String?
+    /// False when a reopened body may hold a signature nobody can find: replacing it is
+    /// impossible and adding another would duplicate it, so From leaves it alone (ADR-0131).
+    private(set) var signatureFollowsFrom = true
     private(set) var signatureAboveQuote = true
     /// Settings "Reply position": the user writes below the quote.
     private(set) var replyBelowQuote = false
@@ -99,6 +115,8 @@ final class ComposerModel {
 
     private(set) var draftId: Int64?
     private(set) var hasChanges = false
+    /// The window came back with a draft row from an earlier run.
+    private(set) var isRestored = false
 
     @ObservationIgnored let session: ComposerServices
     @ObservationIgnored private(set) var textBlocks: StoreTextBlockProvider?
@@ -111,6 +129,9 @@ final class ComposerModel {
     @ObservationIgnored private var outboxCancelled = false
     @ObservationIgnored private var seedAttachments: [ComposeSeed.Attachment] = []
     @ObservationIgnored private var isApplyingSeed = false
+    /// The editor's content as loaded, until the first real edit. The text system touches the
+    /// storage when a view attaches, and that must not count as one.
+    @ObservationIgnored private var loadedContent: String?
     @ObservationIgnored private var writeTask: Task<Void, Never>?
     @ObservationIgnored private var rowObservation: Task<Void, Never>?
     @ObservationIgnored private var editObserver: (any NSObjectProtocol)?
@@ -133,7 +154,7 @@ final class ComposerModel {
     var isFinished: Bool { phase == .finished }
 
     /// Content the user would lose track of if the app quit now.
-    var hasUnsavedChanges: Bool { hasChanges && phase == .editing && draftId != nil }
+    var hasUnsavedChanges: Bool { (hasChanges || isRestored) && phase == .editing && draftId != nil }
 
     var title: String {
         let trimmed = subject.trimmingCharacters(in: .whitespaces)
@@ -243,27 +264,26 @@ final class ComposerModel {
         seedAttachments = seed.attachments
 
         await loadAccount(seed.accountId, aliasId: seed.aliasId)
-        var account: AccountRecord?
-        if let accountId { account = try? await session.store.account(id: accountId) }
-        signatureAboveQuote = account?.signatureAboveQuote ?? true
-        if seed.insertsSignature {
-            signature = identity?.signature?.isEmpty == false ? identity?.signature : nil
-        }
+        signature = seed.insertsSignature ? identity?.signature : SignatureText.visible(seed.carriedSignature)
+        signatureFollowsFrom = seed.insertsSignature || seed.carriedSignature != nil
+        signatureAboveQuote = seed.signatureAboveQuote ?? identity?.signatureAboveQuote ?? true
         await loadReplyPosition()
+        if let replyBelowQuote = seed.replyBelowQuote { self.replyBelowQuote = replyBelowQuote }
 
         // Writing mode: the account's, forced rich by an image signature or HTML content (§6.5).
         let wantsRich =
-            account?.editorMode != "plaintext" || seed.bodyIsHTML || (signature.map(SignatureText.hasImage) ?? false)
+            identity?.prefersRichText != false || seed.bodyIsHTML || (signature.map(SignatureText.hasImage) ?? false)
         if !wantsRich { document.disableFormatting() }
         if seed.bodyIsHTML {
             document.setHTML(seed.body)
         } else if !seed.body.isEmpty {
             if document.mode == .rich {
-                document.setHTML(QuoteBlock.escape(seed.body).replacingOccurrences(of: "\n", with: "<br>"))
+                document.setHTML(QuoteBlock.textHTML(seed.body))
             } else {
                 document.setPlainText(seed.body)
             }
         }
+        loadedContent = editorContent()
         phase = .editing
         observeEdits()
 
@@ -271,7 +291,8 @@ final class ComposerModel {
         // a mailto body, an outbox entry — is something to save; a blank composer is not
         // a draft until the user changes it (§6.1).
         let hasContent =
-            !seed.attachments.isEmpty || !seed.body.isEmpty || seed.kind == .outbox || seed.kind == .draft
+            !seed.attachments.isEmpty || !seed.body.isEmpty || seed.carriedSignature != nil
+            || seed.kind == .outbox || seed.kind == .draft
         if hasContent {
             hasChanges = true
             await ensureDraft()
@@ -301,17 +322,11 @@ final class ComposerModel {
         inReplyToMessageId = row.inReplyToMessageId
         replacesMessageId = row.replacesMessageId
         await loadAccount(row.accountId, aliasId: row.aliasId)
-        if row.isHtml {
-            document.setHTML(row.editorBody ?? row.bodyHtml ?? "")
-        } else {
-            document.disableFormatting()
-            document.setPlainText(row.bodyPlain ?? "")
-        }
-        // The body as saved already holds the signature and quote; nothing is added again.
-        signature = nil
-        quoteHTML = nil
-        quotePlain = nil
-        hasChanges = true
+        if !row.isHtml { document.disableFormatting() }
+        restoreBody(row)
+        // The row already says all of this: until the user edits it, it is not rewritten.
+        isRestored = true
+        loadedContent = editorContent()
         phase = .editing
         observeEdits()
         await reloadAttachments()
@@ -322,20 +337,56 @@ final class ComposerModel {
         }
     }
 
+    /// The editor, signature and quote of a saved row. A row the first release wrote has the
+    /// whole composed body in `editorBody` and no `signatureFollowsFrom`; its HTML is taken
+    /// apart, and its plain text, which has no markers to go by, stays whole in the editor.
+    private func restoreBody(_ row: DraftRecord) {
+        if let followsFrom = row.signatureFollowsFrom {
+            signature = row.signature
+            quoteHTML = row.quoteHtml
+            quotePlain = row.quotePlain
+            signatureFollowsFrom = followsFrom
+            signatureAboveQuote = row.signatureAboveQuote ?? true
+            replyBelowQuote = row.replyBelowQuote ?? false
+            if row.isHtml {
+                document.setHTML(row.editorBody ?? "")
+            } else {
+                document.setPlainText(row.editorBody ?? "")
+            }
+        } else if row.isHtml {
+            var seed = ComposeSeed()
+            ComposeSeedBuilder.takeApart(row.editorBody ?? row.bodyHtml ?? "", into: &seed)
+            signature = SignatureText.visible(seed.carriedSignature)
+            signatureFollowsFrom = seed.carriedSignature != nil
+            signatureAboveQuote = seed.signatureAboveQuote ?? true
+            replyBelowQuote = seed.replyBelowQuote ?? false
+            quoteHTML = seed.quoteHTML
+            quotePlain = seed.quotePlain
+            document.setHTML(seed.body)
+        } else {
+            signatureFollowsFrom = false
+            document.setPlainText(row.bodyPlain ?? "")
+        }
+    }
+
     private func loadAccount(_ accountId: Int64?, aliasId: Int64?) async {
         let store = session.store
         var all: [Identity] = []
         for account in (try? await store.accounts()) ?? [] {
+            let prefersRichText = account.editorMode != AccountEditorMode.plain
             all.append(
                 Identity(
                     accountId: account.id, aliasId: nil, name: account.name, email: account.emailAddress,
-                    signature: account.signature, smimeCertificateRemoteId: account.smimeCertificateRemoteId))
+                    signature: SignatureText.visible(account.signature),
+                    smimeCertificateRemoteId: account.smimeCertificateRemoteId,
+                    signatureAboveQuote: account.signatureAboveQuote, prefersRichText: prefersRichText))
             for alias in (try? await store.aliases(accountId: account.id)) ?? [] {
                 all.append(
                     Identity(
                         accountId: account.id, aliasId: alias.id, name: alias.name ?? account.name,
-                        email: alias.email, signature: alias.signature,
-                        smimeCertificateRemoteId: alias.smimeCertificateRemoteId))
+                        email: alias.email, signature: SignatureText.visible(alias.signature),
+                        smimeCertificateRemoteId: alias.smimeCertificateRemoteId,
+                        signatureAboveQuote: account.signatureAboveQuote, prefersRichText: prefersRichText))
             }
         }
         identities = all
@@ -391,18 +442,18 @@ final class ComposerModel {
 
     // MARK: - From
 
-    /// Changing From replaces the signature and resets S/MIME when the new identity has no
-    /// certificate (§6.4).
+    /// Changing From replaces the signature, takes over another account's signature placement
+    /// and rich writing mode, and resets S/MIME when the new identity has no certificate
+    /// (§6.4). Rich text is never turned off here: that would drop formatting unasked.
     func select(_ newIdentity: Identity) {
         guard newIdentity != identity else { return }
         let changedAccount = newIdentity.accountId != identity?.accountId
         identity = newIdentity
         accountId = newIdentity.accountId
-        if kind != .draft || signature != nil {
-            signature = newIdentity.signature?.isEmpty == false ? newIdentity.signature : nil
-            if let signature, SignatureText.hasImage(signature), document.mode == .plain {
-                document.enableFormatting()
-            }
+        if signatureFollowsFrom { signature = newIdentity.signature }
+        if changedAccount { signatureAboveQuote = newIdentity.signatureAboveQuote }
+        if changedAccount && newIdentity.prefersRichText || signature.map(SignatureText.hasImage) == true {
+            document.enableFormatting()
         }
         if smimeCertificate == nil, smimeSign || smimeEncrypt {
             smimeSign = false
@@ -443,7 +494,16 @@ final class ComposerModel {
 
     private func bodyChanged() {
         guard phase == .editing, !isApplyingSeed else { return }
+        if let loadedContent {
+            guard loadedContent != editorContent() else { return }
+            self.loadedContent = nil
+        }
         markChanged()
+    }
+
+    /// What the user wrote and nothing else: HTML, or text in plain mode.
+    private func editorContent() -> String {
+        document.mode == .rich ? document.html() : document.plainText()
     }
 
     private func fieldsChanged() {
@@ -527,7 +587,13 @@ final class ComposerModel {
             row.isHtml = document.mode == .rich
             row.bodyHtml = body.html
             row.bodyPlain = body.plain
-            row.editorBody = document.mode == .rich ? body.html : nil
+            row.editorBody = body.editor
+            row.signature = signature
+            row.quoteHtml = quoteHTML
+            row.quotePlain = quotePlain
+            row.signatureFollowsFrom = signatureFollowsFrom
+            row.signatureAboveQuote = signatureAboveQuote
+            row.replyBelowQuote = replyBelowQuote
             row.inReplyToMessageId = inReplyToMessageId
             row.replacesMessageId = replacesMessageId
             row.requestMdn = requestMdn
@@ -563,34 +629,35 @@ final class ComposerModel {
         return rows
     }
 
-    /// The message as sent: what the user wrote, the signature and the quote, in the
-    /// account's order (§6.6). The editor's own HTML stays separate in `editorBody`.
-    func composedBody() -> (html: String?, plain: String) {
-        let plainSignature = signature.map { sig in
-            SignatureText.plain(SignatureText.isHTML(sig) ? Self.plainText(fromHTML: sig) : sig)
-        }
-        let written = document.plainText()
-        var plainParts: [String] = []
-        if replyBelowQuote, let quotePlain { plainParts.append(quotePlain) }
-        plainParts.append(written)
-        if signatureAboveQuote || quotePlain == nil, let plainSignature { plainParts.append(plainSignature) }
-        if !replyBelowQuote, let quotePlain { plainParts.append(quotePlain) }
-        if !signatureAboveQuote, quotePlain != nil, let plainSignature { plainParts.append(plainSignature) }
-        let plain = plainParts.joined(separator: "\n\n")
-        guard document.mode == .rich else { return (nil, plain) }
+    /// The pieces this message has, in the order it is drawn and sent (§6.6).
+    var blockOrder: [BodyBlock] {
+        BodyBlock.order(
+            hasSignature: signature != nil, hasQuote: quoteHTML != nil || quotePlain != nil,
+            signatureAboveQuote: signatureAboveQuote, replyBelowQuote: replyBelowQuote)
+    }
 
-        let htmlSignature = signature.map(SignatureText.html)
-        var html = ""
-        if replyBelowQuote, let quoteHTML { html += quoteHTML }
-        html += document.html()
-        if signatureAboveQuote || quoteHTML == nil, let htmlSignature {
-            html += "<div class=\"signature\">\(htmlSignature)</div>"
-        }
-        if !replyBelowQuote, let quoteHTML { html += quoteHTML }
-        if !signatureAboveQuote, quoteHTML != nil, let htmlSignature {
-            html += "<div class=\"signature\">\(htmlSignature)</div>"
-        }
-        return (html, plain)
+    /// The message as sent: what the user wrote, the signature and the quote, in
+    /// ``blockOrder``. `editor` is what the user wrote alone, for `editorBody`.
+    func composedBody() -> (html: String?, plain: String, editor: String) {
+        let written = document.plainText()
+        let plain = blockOrder.compactMap { block in
+            switch block {
+            case .editor: written
+            case .signature: plainSignature.map(SignatureText.plain)
+            case .quote: quotePlain
+            }
+        }.joined(separator: "\n\n")
+        guard document.mode == .rich else { return (nil, plain, written) }
+
+        let editor = document.html()
+        let html = blockOrder.compactMap { block in
+            switch block {
+            case .editor: editor
+            case .signature: signature.map { ComposedHTML.signatureBlock(SignatureText.html($0)) }
+            case .quote: quoteHTML.map(ComposedHTML.quoteBlock)
+            }
+        }.joined()
+        return (html, plain, editor)
     }
 
     /// "Edit quoted text": the quote moves into the editor through `HTMLImporter`, accepting
@@ -945,10 +1012,12 @@ final class ComposerModel {
 }
 
 extension ComposerModel {
-    /// HTML to text through the editor's own importer and serialiser, never WebKit.
+    /// HTML to text through the editor's own importer and serialiser, never WebKit. Tables
+    /// become lines first, because the importer has none.
     static func plainText(fromHTML html: String) -> String {
         PlainTextSerializer.text(
-            from: HTMLImporter.attributedString(fromHTML: html, baseFont: EditorFontMetrics.defaultBaseFont))
+            from: HTMLImporter.attributedString(
+                fromHTML: TableText.flattened(html), baseFont: EditorFontMetrics.defaultBaseFont))
     }
 
     /// The account of the mailbox on screen, which a new message is sent from (§6.2).
