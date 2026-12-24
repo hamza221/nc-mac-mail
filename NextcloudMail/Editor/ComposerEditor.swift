@@ -49,7 +49,7 @@ struct ComposerEditor: View {
                 RichTextEditor(document: document, onFileDrop: onFileDrop)
                     .id(ObjectIdentifier(document))
                     .overlay(alignment: .topLeading) { placeholderText }
-                    .overlay(alignment: .topLeading) { triggerSuggestions }
+                    .overlay { GeometryReader { triggerSuggestions(in: $0.size) } }
             }
         }
         .onChange(of: showingSource) { _, showing in
@@ -155,24 +155,47 @@ struct ComposerEditor: View {
         case .textBlock:
             blockCandidates = await providers.textBlocks?.textBlocks(matching: trigger.query) ?? []
         case .smartPicker:
-            linkCandidates = await providers.smartPicker?.smartPickerLinks(matching: trigger.query) ?? []
+            await fetchLinks(matching: trigger.query)
         case .emoji:
             break
         }
     }
 
-    @ViewBuilder private var triggerSuggestions: some View {
+    /// Asks once typing pauses, then re-reads while the provider searches land, as the Smart
+    /// Picker sheet does.
+    private func fetchLinks(matching query: String) async {
+        guard let provider = providers.smartPicker else { return }
+        do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+        linkCandidates = await provider.smartPickerLinks(matching: query)
+        for _ in 0..<10 {
+            do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+            linkCandidates = await provider.storedLinks(term: query.trimmingCharacters(in: .whitespaces))
+        }
+    }
+
+    /// Under the caret, or above it where there is more room, and never outside the editor:
+    /// the Settings form would cut it off.
+    @ViewBuilder private func triggerSuggestions(in size: CGSize) -> some View {
         if let trigger = document.trigger, hasCandidates(for: trigger.kind) {
-            suggestionList(for: trigger.kind)
-                .frame(maxWidth: 320)
-                .background(.background, in: RoundedRectangle(cornerRadius: theme.metrics.radius.element))
-                .overlay(
-                    RoundedRectangle(cornerRadius: theme.metrics.radius.element)
-                        .strokeBorder(theme.colors.primarySurface)
-                )
-                .shadow(radius: theme.metrics.radius.small)
-                .offset(x: trigger.caretRect.minX, y: trigger.caretRect.maxY)
-                .accessibilityLabel(Text("Suggestions"))
+            let caret = trigger.caretRect
+            let below = size.height - caret.maxY
+            let opensAbove = caret.minY > below
+            let list = suggestionList(for: trigger.kind)
+            ViewThatFits(in: .vertical) {
+                list
+                ScrollView { list }
+            }
+            .background(.background, in: RoundedRectangle(cornerRadius: theme.metrics.radius.element))
+            .overlay(
+                RoundedRectangle(cornerRadius: theme.metrics.radius.element)
+                    .strokeBorder(theme.colors.primarySurface)
+            )
+            .shadow(radius: theme.metrics.radius.small)
+            .frame(
+                maxWidth: 320, maxHeight: max(caret.minY, below), alignment: opensAbove ? .bottomLeading : .topLeading
+            )
+            .offset(x: caret.minX, y: opensAbove ? 0 : caret.maxY)
+            .accessibilityLabel(Text("Suggestions"))
         }
     }
 

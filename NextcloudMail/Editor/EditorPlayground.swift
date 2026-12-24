@@ -82,6 +82,10 @@ private final class PlaygroundTextBlocks: TextBlockProvider {
 }
 
 private final class PlaygroundSmartPicker: SmartPickerProvider {
+    func storedLinks(term: String) async -> [SmartPickerLink] {
+        await smartPickerLinks(matching: term)
+    }
+
     func smartPickerLinks(matching query: String) async -> [SmartPickerLink] {
         guard let url = URL(string: "https://nextcloud.local/f/42") else { return [] }
         return [SmartPickerLink(title: query.isEmpty ? "Shared file" : query, url: url)]

@@ -562,8 +562,9 @@ final class EditorDocument {
             state.direction = style.baseWritingDirection
         }
 
-        // A trigger session dies the moment the caret leaves it.
-        if let trigger,
+        // A trigger session dies the moment the caret leaves it. AppKit reports a typed
+        // character's caret before the session has grown by it, which is not leaving.
+        if let trigger, !textView.isInserting,
             !NSLocationInRange(
                 range.location, NSRange(location: trigger.range.location, length: trigger.range.length + 1))
         {

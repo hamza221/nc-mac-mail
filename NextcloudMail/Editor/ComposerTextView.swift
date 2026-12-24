@@ -357,10 +357,15 @@ final class ComposerTextView: NSTextView {
 
     // MARK: - Triggers
 
+    /// An insertion is under way and the trigger session has not taken it in yet.
+    private(set) var isInserting = false
+
     override func insertText(_ string: Any, replacementRange: NSRange) {
         let typed = (string as? String) ?? (string as? NSAttributedString)?.string
         let emojiTriggerLocation = pendingEmojiTriggerLocation
+        isInserting = true
         super.insertText(string, replacementRange: replacementRange)
+        isInserting = false
         guard let typed else { return }
         if let emojiTriggerLocation {
             consumeEmojiTrigger(at: emojiTriggerLocation, typed: typed)

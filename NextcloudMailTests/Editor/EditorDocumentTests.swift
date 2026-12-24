@@ -207,6 +207,19 @@ struct EditorDocumentTests {
         #expect(document.trigger?.query == "lo")
     }
 
+    @Test("the session survives the selection change AppKit reports for each typed character")
+    func sessionSurvivesTyping() {
+        let (document, view) = Self.makeEditor()
+        let coordinator = RichTextEditor.Coordinator(document: document)
+        view.delegate = coordinator
+        for character in ["h", " ", "@", "a", "d"] {
+            view.insertText(character, replacementRange: view.selectedRange())
+        }
+        #expect(document.trigger?.query == "ad")
+        view.setSelectedRange(NSRange(location: 0, length: 0))
+        #expect(document.trigger == nil)
+    }
+
     @Test("mid-word trigger characters stay plain text")
     func midWordNoSession() {
         let (document, view) = Self.makeEditor()
