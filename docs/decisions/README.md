@@ -126,7 +126,7 @@ old one stays.*
 | [0142](0142-calendar-objects-are-mirrored-whole-and-expanded-on-read.md) | Calendar objects are mirrored whole; occurrences are computed on read | Proposed |
 | [0143](0143-our-own-recurrence-engine-tested-against-the-server.md) | Recurrence is our own code, tested against the server's expansion | Accepted, refined by 0170 |
 | [0144](0144-a-calendar-conflict-merges-details-and-stops-on-time.md) | A calendar 412 merges details, and asks when both sides moved the event | Proposed |
-| [0145](0145-the-calendar-grid-is-ours.md) | The calendar grid is our own component, with no mail or store types | Proposed |
+| [0145](0145-the-calendar-grid-is-ours.md) | The calendar grid is our own component, with no mail or store types | Accepted |
 | [0146](0146-calendar-preferences-are-local-and-written-through.md) | Calendar preferences live on this Mac and are written through, because the server's cannot be read | Proposed |
 | [0147](0147-reminders-are-scheduled-from-the-mirror.md) | Reminders are scheduled on this Mac from the mirror | Proposed |
 | [0148](0148-calendar-integrations-suggest-and-never-act.md) | Calendar integrations read the mirror, suggest, and never act on their own | Proposed |
@@ -141,6 +141,8 @@ old one stays.*
 | [0180](0180-the-invitation-uid-is-a-message-column.md) | The invitation's UID is a column on `message`, written with the body | Accepted |
 | [0181](0181-the-first-mail-account-drains-the-logins-rows.md) | Until the login has a drainer, its first mail account's drainer sends its contact and calendar rows | Accepted, until WS-50 |
 | [0182](0182-a-calendar-object-counts-its-versions.md) | A calendar object counts its own versions; with its id that is the expansion cache key | Accepted |
+| [0185](0185-the-time-axis-is-the-wall-clock.md) | The calendar's time axis is the wall clock, 24 rows on every day; a timed event of a day or more is an all-day bar | Accepted |
+| [0186](0186-the-grid-stays-in-swiftui.md) | The calendar grid stays in SwiftUI, measured, with one gesture per surface and pure hit testing | Accepted — confirms 0145 |
 
 ## Which ones matter most
 

@@ -1984,3 +1984,12 @@ where calendar colour and order live, was not among the six, so `CalendarListSyn
 `DAV:calendar-color`, which no server has. The decoding tests passed because the recorder spells
 the namespace right on its own. Apple's namespace is known now. The lesson is for tests: when a
 request is built from names, assert the request as well as the answer.
+
+### No token for a colour the user picked
+**Workstream:** WS-48 · **Component:** `NCDynamicColor`, `NCContrast` · **Severity:** polish
+**Where:** NextcloudMail/CalendarGrid/Views/CalendarEventAppearance.swift (`CalendarEventInk`)
+A calendar's colour can be pale yellow. With Increase Contrast it has to be darkened, or lightened
+in dark mode, until it can be seen against the page. `NCDynamicColor` takes four values but does not
+derive them, and `NCContrast` only picks black or white. We wrote a `ShapeStyle` that mixes until
+`NCContrast.meets`. What would have helped: `NCDynamicColor(legible: NCRGB)`. `NCRGB`, `mixed(with:)`
+and `NCContrast` made that a few lines, and the tokens needed nothing else.

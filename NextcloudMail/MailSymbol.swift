@@ -118,6 +118,11 @@ enum MailSymbol: CaseIterable {
     case team
     case orgChart
     case leaveTeam
+    // WS-48 calendar grid
+    case eventAttendees
+    case eventTentative
+    case taskOpen
+    case taskCompleted
     // Settings tabs
     case settingsGeneral
     case settingsAccounts
@@ -249,6 +254,11 @@ enum MailSymbol: CaseIterable {
         case .team: .accountMultiple
         case .orgChart: NCSymbol(asset: "sitemap-outline", systemFallback: "point.3.connected.trianglepath.dotted")
         case .leaveTeam: NCSymbol(asset: "logout", systemFallback: "rectangle.portrait.and.arrow.right")
+        case .eventAttendees: NCSymbol(asset: "account-multiple", systemFallback: "person.2.fill")
+        // MDI `help`, `checkbox-blank-outline` and `checkbox-marked` — not in the catalogue.
+        case .eventTentative: NCSymbol(asset: "help", systemFallback: "questionmark")
+        case .taskOpen: NCSymbol(asset: "checkbox-blank-outline", systemFallback: "square")
+        case .taskCompleted: NCSymbol(asset: "checkbox-marked", systemFallback: "checkmark.square.fill")
         // Settings tabs — macOS Settings-window glyphs; no MDI asset, so the fallback renders.
         case .settingsGeneral: NCSymbol(asset: "settings-general", systemFallback: "gearshape")
         case .settingsAccounts: NCSymbol(asset: "settings-accounts", systemFallback: "at")
@@ -363,6 +373,10 @@ enum MailSymbol: CaseIterable {
         case .team: .text("Team")
         case .orgChart: .text("Organization chart")
         case .leaveTeam: .text("Leave team")
+        case .eventAttendees: .text("With attendees")
+        case .eventTentative: .text("Tentative")
+        case .taskOpen: .text("Task")
+        case .taskCompleted: .text("Completed task")
         case .settingsGeneral: .text("General")
         case .settingsAccounts: .text("Accounts")
         case .settingsAppearance: .text("Appearance")
