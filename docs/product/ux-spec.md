@@ -576,12 +576,15 @@ Matching the web client where it costs nothing, since people use both.
 | `⌘F` | Search |
 | `⌘⇧F` | Search all mail |
 | `⌘P` | Print message |
+| `⌃⌘S` | Show or hide the sidebar |
 | `⇧` + click | Extend selection |
 | `Space` | Scroll the message body |
 | `⌘,` | Settings |
 
 Registered as `Commands` so they appear in the menu bar with their shortcuts — a shortcut
-that exists only in a `keyboardShortcut` modifier is undiscoverable.
+that exists only in a `keyboardShortcut` modifier is undiscoverable. These are the defaults;
+Settings ▸ Shortcuts changes them
+([ADR-0159](../decisions/0159-shortcuts-are-configurable-and-unique.md)).
 
 ## Errors, and the rule about them
 
@@ -714,7 +717,12 @@ a composer window is key (WS-27 supplies the handlers through `FocusedValues`).
 | `⌘⇧D`, `⌘↩` | File ▸ Send (composer); second item "Send Now" for the web's Ctrl/Cmd+Enter |
 | `⌘S` | File ▸ Save Draft (composer) |
 | `⌃⌥1` `⌃⌥2` `⌃⌥3` | Format ▸ Heading 1/2/3 (rich composer) |
-| `⌘F`, `⌘⇧F` | Find, Find in All Mail (search) |
+| `⌘F`, `⌘⇧F` | Edit ▸ Search Mail, Search All Mail |
+| `⌃⌘S` | View ▸ Toggle Sidebar |
+
+The Message menu's items that act on the list (all but New Message and Refresh) are enabled only
+while the window with the message list is key and its search field is not, so a `⌘` or `⌃` key
+the user chose for one still edits text in a composer or the search field (ADR-0159).
 
 `Enter`/`Space` on a thread header and `Esc` are focus-level, not menu commands (WS-30).
 Help ▸ Keyboard Shortcuts lists the whole table.
@@ -1607,7 +1615,11 @@ server reports the feature (`llmFollowupAvailable`, `contextChatAvailable`); oth
 tab explains that the server does not offer it (ADR-0091: a tab that vanishes reads as a
 bug in a native settings window).
 
-**Shortcuts** — the Help ▸ Keyboard Shortcuts content (`KeyboardShortcutsView`), embedded.
+**Shortcuts** — every command that can have a key (`ShortcutCommand`), in General, Messages and
+Composer sections, each with its key as a button. Click, then press the new keys; Escape
+cancels. A key that is already used or reserved is refused with the reason under the row.
+Each row can remove its key or restore the default, and **Restore Defaults** resets all of them.
+Help ▸ Keyboard Shortcuts stays a read-only list of the keys in use (ADR-0159).
 
 **About** — app version, then "Acknowledgements": this build includes no CKEditor (the
 native editor is `RichTextEditor`), so the web's GPLv2 CKEditor line is replaced by the

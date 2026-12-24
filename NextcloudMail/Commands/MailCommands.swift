@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Hamza Mahjoubi
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import NextcloudUI
+import AppKit
 import SwiftUI
 
 /// Every shortcut, in the menu bar, with its key beside it.
@@ -37,13 +37,13 @@ struct MailCommands: Commands {
 
         // ⌘N replaces File ▸ New Window: a second main window is not something this app
         // offers, and ⌘N is New Message in every Mac mail client.
+        //
+        // The composer's items sit in the same group: macOS shows nothing placed in
+        // `.saveItem` in an app without documents, so there Send and Save Draft had no menu
+        // item and no key. All three are live only while a composer window is key.
         CommandGroup(replacing: .newItem) {
             NewMessageMenuItem(context: context)
-        }
-
-        // ⌘S is Save Draft rather than the document Save the template offers; Send sits
-        // beside it. All four are live only while a composer window is key.
-        CommandGroup(replacing: .saveItem) {
+            Divider()
             ComposerMenuItems(commands: [.saveDraft])
             Divider()
             ComposerMenuItems(commands: [.send, .sendNow])
@@ -53,29 +53,20 @@ struct MailCommands: Commands {
             item(.printMessage)
         }
 
+        // Before the group rather than replacing it: Enter Full Screen is in there too.
+        CommandGroup(before: .sidebar) {
+            Button(ShortcutCommand.toggleSidebar.title) {
+                NSApp.sendAction(#selector(NSSplitViewController.toggleSidebar(_:)), to: nil, from: nil)
+            }
+            .commandShortcut(.toggleSidebar)
+        }
+
         CommandGroup(replacing: .help) {
             KeyboardShortcutsHelpButton()
         }
 
         CommandMenu(String(localized: "Message")) {
-            item(.compose)
-            Divider()
-            item(.archive)
-            item(.junk, title: context.junkTitle)
-            item(.delete)
-            item(.move)
-            Divider()
-            item(.star)
-            item(.unread)
-            item(.important)
-            Divider()
-            TriageMoreItems(context: context)
-            Divider()
-            item(.markAllRead)
-            item(.refresh)
-            Divider()
-            item(.previousMessage)
-            item(.nextMessage)
+            MessageMenuItems(context: context)
         }
 
         CommandMenu(String(localized: "Format")) {
@@ -95,11 +86,64 @@ struct MailCommands: Commands {
         }
     }
 
+    private func item(_ action: TriageAction) -> some View {
+        MailMenuItem(context: context, action: action)
+    }
+}
+
+/// The Message menu.
+///
+/// Everything that acts on the list's selection is disabled while the keys belong to something
+/// else. The user can choose `⌘⌫` for Delete, and in a composer that has to clear the line
+/// rather than delete the message selected in the window behind it: AppKit offers a ⌘ or ⌃ key
+/// to the menu bar before the text view, and passes it on only when its item is disabled.
+private struct MessageMenuItems: View {
+    let context: TriageContext
+
+    var body: some View {
+        let isBlocked = !context.listTakesKeys
+        item(.compose)
+        Divider()
+        Group {
+            item(.archive)
+            item(.junk, title: context.junkTitle)
+            item(.delete)
+            item(.move)
+            Divider()
+            item(.star)
+            item(.unread)
+            item(.important)
+            Divider()
+            TriageMoreItems(context: context, bindsKeys: true)
+            Divider()
+            item(.markAllRead)
+        }
+        .disabled(isBlocked)
+        item(.refresh)
+        Divider()
+        Group {
+            item(.previousMessage)
+            item(.nextMessage)
+        }
+        .disabled(isBlocked)
+    }
+
     private func item(_ action: TriageAction, title: String? = nil) -> some View {
+        MailMenuItem(context: context, action: action, title: title)
+    }
+}
+
+/// A menu bar item for an action, with its key.
+private struct MailMenuItem: View {
+    let context: TriageContext
+    let action: TriageAction
+    var title: String?
+
+    var body: some View {
         Button(title ?? action.title) {
             Task { await context.perform(action) }
         }
-        .triageShortcut(action)
+        .commandShortcut(.triage(action))
         .disabled(!context.isEnabled(action))
     }
 }

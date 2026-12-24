@@ -51,6 +51,7 @@ struct RootSplitView: View {
     var body: some View {
         shell
             .triagePresentations(session.triage)
+            .background(HostWindowReader { session.triage.listWindow = $0 })
             // On the sign-in screen as well as the columns: the mirror is shared by every
             // account, and an unreadable one affects whichever screen comes up first.
             .onAppear { isShowingMirrorAlert = session.mirrorIsTemporary }

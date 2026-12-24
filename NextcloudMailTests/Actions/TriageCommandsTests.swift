@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Hamza Mahjoubi
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import AppKit
 import Foundation
 import NCMailStore
 import NextcloudUI
@@ -34,9 +35,11 @@ struct TriageCommandsTests {
         for action in bound {
             #expect(rows.contains { $0.id == action.rawValue })
         }
-        #expect(rows.count == bound.count + ComposerCommand.allCases.count + KeyboardShortcutRow.platform.count)
+        #expect(rows.count == bound.count + ComposerCommand.allCases.count + 1 + KeyboardShortcutRow.platform.count)
+        #expect(rows.contains { $0.id == ShortcutCommand.toggleSidebar.id && $0.keys == "⌃⌘S" })
         // The composer's keys (§2.6 and the brief) are listed too.
-        let composerKeys = Set(ComposerCommand.allCases.map { NCKeyboardShortcutGlyphs.string(for: $0.shortcut) })
+        let composerKeys = Set(
+            ComposerCommand.allCases.map { NCKeyboardShortcutGlyphs.string(for: $0.defaultShortcut) })
         #expect(composerKeys == ["⌘N", "⇧⌘D", "⌘\u{21A9}", "⌘S", "⌃⌥1", "⌃⌥2", "⌃⌥3"])
         // Every line reads aloud as words rather than as punctuation.
         #expect(rows.allSatisfy { !$0.spoken.isEmpty && !$0.action.isEmpty })
@@ -84,6 +87,37 @@ struct TriageCommandsTests {
         for action in [TriageAction.archive, .delete, .junk, .star, .unread, .important, .move] {
             #expect(context.isEnabled(action) == false)
         }
+    }
+
+    @Test("the Message menu's keys are the list's only while its window is key and nobody types in search")
+    func keysFollowTheKeyWindow() async throws {
+        let mirror = try await TriageMirror.seed()
+        let account = try #require(mirror.accounts.first)
+        let center = NotificationCenter()
+        let context = TriageContext(store: mirror.store, keyWindow: KeyWindow(center: center))
+        let list = NSWindow(contentRect: .zero, styleMask: .titled, backing: .buffered, defer: true)
+        let composer = NSWindow(contentRect: .zero, styleMask: .titled, backing: .buffered, defer: true)
+        let navigation = NavigationState(store: mirror.store)
+        navigation.select(.mailbox(account.inboxId))
+        context.navigation = navigation
+        context.listWindow = list
+        #expect(context.listTakesKeys == false)
+
+        center.post(name: NSWindow.didBecomeKeyNotification, object: list)
+        #expect(context.listTakesKeys)
+        context.isSearchFieldFocused = true
+        #expect(context.listTakesKeys == false)
+        context.isSearchFieldFocused = false
+
+        // AppKit may announce the new key window before the old one resigns.
+        center.post(name: NSWindow.didBecomeKeyNotification, object: composer)
+        center.post(name: NSWindow.didResignKeyNotification, object: list)
+        #expect(context.listTakesKeys == false)
+
+        center.post(name: NSWindow.didBecomeKeyNotification, object: list)
+        #expect(context.listTakesKeys)
+        navigation.select(.outbox)
+        #expect(context.listTakesKeys == false)
     }
 
     @Test("← and → walk the list, and either one enters it from nothing")

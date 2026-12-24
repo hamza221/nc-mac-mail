@@ -134,6 +134,7 @@ old one stays.*
 | [0124](0124-oidc-accounts-are-set-up-in-the-browser-until-mail-exposes-its-providers.md) | OIDC accounts are set up and reconnected in the browser until Mail exposes its provider list; the native OIDC flow is built and tested | Accepted |
 | [0125](0125-unified-discovery-is-gated-on-the-routes-own-404.md) | Unified IMAP/JMAP discovery and JMAP account creation are gated on the discovery route's own 404, not on a version or the payload's `protocol` | Accepted |
 | [0150](0150-stable-from-prod-beta-from-main.md) | Stable versions are released from `prod`, betas from `main`; the feed stays on `main`, and version order must match build order | Accepted — refines 0108 |
+| [0159](0159-shortcuts-are-configurable-and-unique.md) | Shortcuts are configurable, kept per Mac, and never shared by two commands | Accepted — extends 0049 |
 
 ## Which ones matter most
 

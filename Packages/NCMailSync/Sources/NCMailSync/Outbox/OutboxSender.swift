@@ -98,6 +98,12 @@ public actor OutboxSender {
         }
     }
 
+    /// The user asked for the save (⌘S): the same flush without the wait.
+    public func saveDraftNow(_ draftId: Int64) async {
+        cancelSaveTimer(draftId)
+        await debounceFired(draftId)
+    }
+
     /// The composer closed: flush, move the draft into the IMAP Drafts folder, drop the row.
     public func closeDraft(_ draftId: Int64) async {
         cancelSaveTimer(draftId)

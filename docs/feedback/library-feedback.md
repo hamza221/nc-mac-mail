@@ -1976,6 +1976,16 @@ unreachable (see the existing `NCNoteCard` entry). What would have helped: a com
 The settings section needed nothing from the library: `Form` with `Picker`, `Toggle` and
 `LabeledContent` worked as is.
 
+### `NCKeyboardShortcut` cannot be read from a key press, stored, or show function keys
+**Workstream:** configurable shortcuts (ADR-0159) · **Component:** `NCKeyboardShortcut` · **Severity:** friction
+**Where:** NextcloudMail/Commands/ShortcutStore.swift
+A settings screen that records a shortcut needs three things the type does not have: an
+initialiser from `NSEvent` (`⌫` arrives as U+007F while `KeyEquivalent.delete` is U+0008, and
+Shift must not turn `1` into `!`), `Codable`, and glyphs for F1–F20, which `keyGlyph` returns as
+private-use characters. All three are written by hand or refused here. What would have
+helped: those, and an `NCShortcutRecorder` control. Rendering and binding from the one value
+worked as is.
+
 ### Delete confirmations (main #13983, #13981)
 
 Nothing new: SwiftUI's `.alert(_:isPresented:presenting:)` covered both, and `NextcloudUI`

@@ -20,15 +20,6 @@ struct KeyboardShortcutRow: Identifiable, Equatable, Sendable {
         self.spoken = spoken ?? keys
     }
 
-    init(_ action: TriageAction, shortcut: NCKeyboardShortcut) {
-        self.init(
-            id: action.rawValue,
-            keys: NCKeyboardShortcutGlyphs.string(for: shortcut),
-            action: action.title,
-            spoken: NCKeyboardShortcutGlyphs.accessibilityDescription(for: shortcut)
-        )
-    }
-
     /// Everything the window lists: every action this app binds, then the keys the platform
     /// binds for it.
     ///
@@ -38,18 +29,16 @@ struct KeyboardShortcutRow: Identifiable, Equatable, Sendable {
     /// discovered from and this is the only place they are written down
     /// ([ADR-0049](../../docs/decisions/0049-the-arrow-keys-stay-with-the-list.md)).
     static var all: [KeyboardShortcutRow] {
-        let bound = TriageAction.allCases.compactMap { action in
-            action.shortcut.map { KeyboardShortcutRow(action, shortcut: $0) }
-        }
-        let composer = ComposerCommand.allCases.map { command in
-            KeyboardShortcutRow(
-                id: command.id,
-                keys: NCKeyboardShortcutGlyphs.string(for: command.shortcut),
-                action: command.title,
-                spoken: NCKeyboardShortcutGlyphs.accessibilityDescription(for: command.shortcut)
-            )
-        }
-        return bound + composer + platform
+        ShortcutCommand.all.compactMap { command in
+            ShortcutStore.shared.shortcut(for: command).map { shortcut in
+                KeyboardShortcutRow(
+                    id: command.id,
+                    keys: NCKeyboardShortcutGlyphs.string(for: shortcut),
+                    action: command.title,
+                    spoken: NCKeyboardShortcutGlyphs.accessibilityDescription(for: shortcut)
+                )
+            }
+        } + platform
     }
 
     static let platform: [KeyboardShortcutRow] = [
