@@ -7,16 +7,19 @@
 #
 #   NOTARY_PROFILE=<notarytool keychain profile> Scripts/release.sh
 #
-# Run on a clean, pushed main whose MARKETING_VERSION and CURRENT_PROJECT_VERSION were
-# bumped for this release. A version with a pre-release suffix (0.4.0-beta) is published
-# as a GitHub pre-release and only offered on the beta update channel.
+# Stable versions (1.0.1) are released from prod, pre-releases (1.1.0-beta) from main
+# (ADR-0150). Run on a clean, pushed checkout of that branch, with MARKETING_VERSION and
+# CURRENT_PROJECT_VERSION bumped for this release. A pre-release is published as a GitHub
+# pre-release and only offered on the beta update channel.
+#
+# The update feed lives on main whichever branch is released: installed apps read it there.
+# It is edited in a temporary worktree of origin/main, so this checkout never changes.
 #
 # Safe to run again after a failure. Everything that can fail locally (build, notarization,
 # signing, writing and validating the feed) happens before anything is published. If the
 # tag or the GitHub release already exist from an earlier attempt on this same commit, they
 # are reused and the DMG asset is replaced; the feed item always signs the DMG uploaded by
-# the run that pushes it. Only a failed final push of appcast.xml needs a hand: reset to
-# origin/main and run again.
+# the run that pushes it.
 #
 # Environment:
 #   NOTARY_PROFILE       required; see `xcrun notarytool store-credentials`.
@@ -51,11 +54,6 @@ MARKER="<!-- items: newest first -->"
 command -v gh >/dev/null || die "gh not found"
 command -v xmllint >/dev/null || die "xmllint not found"
 [[ -z "$(git status --porcelain)" ]] || die "working tree is not clean"
-[[ "$(git branch --show-current)" == main ]] || die "release from main"
-git fetch -q --tags origin main
-COMMIT="$(git rev-parse HEAD)"
-[[ "$COMMIT" == "$(git rev-parse origin/main)" ]] || die "main is not the same as origin/main"
-grep -qF "$MARKER" "$APPCAST" || die "$APPCAST has lost its insertion marker"
 [[ -z "${NOTES_FILE:-}" || -s "$NOTES_FILE" ]] || die "NOTES_FILE $NOTES_FILE is missing or empty"
 
 SETTINGS="$(xcodebuild -project NextcloudMail.xcodeproj -target NextcloudMail \
@@ -64,13 +62,23 @@ setting() { awk -v key="$1" '$1 == key && $2 == "=" { print $3; exit }' <<<"$SET
 VERSION="$(setting MARKETING_VERSION)"
 BUILD="$(setting CURRENT_PROJECT_VERSION)"
 [[ -n "$VERSION" ]] || die "no MARKETING_VERSION in the build settings"
-[[ "$BUILD" =~ ^[0-9]+$ ]] || die "CURRENT_PROJECT_VERSION '$BUILD' is not a whole number"
+[[ -n "$BUILD" ]] || die "no CURRENT_PROJECT_VERSION in the build settings"
 TAG="v$VERSION"
 DMG="build/NextcloudMail-$VERSION.dmg"
 
-# Sparkle decides "newer" by CFBundleVersion, not by the marketing version.
-LAST_BUILD="$(sed -n 's:.*<sparkle\:version>\([0-9]*\)</sparkle\:version>.*:\1:p' "$APPCAST" | sort -n | tail -1)"
-((BUILD > ${LAST_BUILD:-0})) || die "CFBundleVersion $BUILD is not above the feed's $LAST_BUILD; bump CURRENT_PROJECT_VERSION"
+# The version decides the branch, so a stable release cannot leave main by mistake.
+if [[ "$VERSION" == *-* ]]; then BRANCH=main; else BRANCH=prod; fi
+[[ "$(git branch --show-current)" == "$BRANCH" ]] || die "$VERSION is released from $BRANCH"
+git fetch -q --tags origin main prod
+COMMIT="$(git rev-parse HEAD)"
+[[ "$COMMIT" == "$(git rev-parse "origin/$BRANCH")" ]] || die "$BRANCH is not the same as origin/$BRANCH"
+
+# Outside the repository, so it never shows up in this checkout's status.
+FEED_DIR="$(mktemp -d /tmp/nextcloudmail-feed.XXXXXX)"
+trap 'git worktree remove --force "$FEED_DIR" 2>/dev/null || true' EXIT
+git worktree add -q --detach "$FEED_DIR" origin/main
+grep -qF "$MARKER" "$FEED_DIR/$APPCAST" || die "$APPCAST on main has lost its insertion marker"
+Scripts/check-release-order.py "$VERSION" "$BUILD" "$FEED_DIR/$APPCAST"
 
 if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
   [[ "$(git rev-list -n 1 "$TAG")" == "$COMMIT" ]] || die "tag $TAG already exists on another commit"
@@ -99,7 +107,12 @@ spctl --assess --type open --context context:primary-signature "$DMG" || die "Ga
 SIGNATURE="$("$SPARKLE_BIN/sign_update" --account "$KEY_ACCOUNT" "$DMG")"
 
 # --- Feed --------------------------------------------------------------------
-# Written, validated and committed locally now; pushed only once the asset is up.
+# Written, validated and committed in the worktree now; pushed only once the asset is up.
+# main may have moved, or gained a release, while Apple was notarizing.
+
+git fetch -q origin main
+git -C "$FEED_DIR" checkout -q --detach origin/main
+Scripts/check-release-order.py "$VERSION" "$BUILD" "$FEED_DIR/$APPCAST"
 
 PRERELEASE=()
 CHANNEL=""
@@ -129,15 +142,14 @@ ITEM="    <item>
       <enclosure url=\"https://github.com/$REPO/releases/download/$TAG/NextcloudMail-$VERSION.dmg\" type=\"application/octet-stream\" $SIGNATURE/>
     </item>"
 ITEM="$ITEM" MARKER="$MARKER" awk '{ print } index($0, ENVIRON["MARKER"]) { print ENVIRON["ITEM"] }' \
-  "$APPCAST" >"$APPCAST.new"
-xmllint --noout "$APPCAST.new" || { rm -f "$APPCAST.new"; die "the new $APPCAST is not valid XML"; }
-mv "$APPCAST.new" "$APPCAST"
-git add "$APPCAST"
-git commit -q -m "Appcast: $VERSION"
+  "$FEED_DIR/$APPCAST" >"$FEED_DIR/$APPCAST.new"
+xmllint --noout "$FEED_DIR/$APPCAST.new" || die "the new $APPCAST is not valid XML"
+mv "$FEED_DIR/$APPCAST.new" "$FEED_DIR/$APPCAST"
+git -C "$FEED_DIR" commit -q -m "Appcast: $VERSION" -- "$APPCAST"
 
 # --- Publish -----------------------------------------------------------------
 
-trap 'echo "error: publishing stopped. Run \`git reset --hard origin/main\` and run this script again; it reuses the tag and the release." >&2' ERR
+trap 'echo "error: publishing stopped. Run this script again; it reuses the tag and the release." >&2' ERR
 
 git rev-parse -q --verify "refs/tags/$TAG" >/dev/null || git tag "$TAG" "$COMMIT"
 git push -q origin "refs/tags/$TAG"
@@ -150,6 +162,6 @@ else
 fi
 
 # The feed goes out last: an item must never point at an asset that is not there yet.
-git push -q origin main
+git -C "$FEED_DIR" push -q origin HEAD:main
 
 echo "== released $TAG ($BUILD)"

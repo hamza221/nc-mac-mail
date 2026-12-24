@@ -77,7 +77,19 @@ account; for a locally signed build and the sandbox details, see
 
 ### Releasing
 
-Bump `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in every target, push to `main`,
+`main` is the beta branch and `prod` is the production branch
+([ADR-0150](docs/decisions/0150-stable-from-prod-beta-from-main.md)). The version decides
+which one a release comes from, and `Scripts/release.sh` refuses the other:
+
+| Release | Branch | Version | Build |
+| --- | --- | --- | --- |
+| Beta | `main` | `1.1.0-beta` | the next whole number |
+| Fix for production | `prod` | `1.0.1` | the production build plus a dot: `4.1` |
+| New stable version | `prod`, after merging `main` into it | `1.1.0` | the next whole number, above every beta |
+
+After a release from `prod`, merge `prod` back into `main` so the fix is not lost.
+
+Bump `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in every target, push the branch,
 then run:
 
 ```sh
@@ -94,9 +106,8 @@ NOTARY_PROFILE=<notarytool keychain profile> \
 
 Before publishing, complete the live-server and offline checks in the
 [definition of done](docs/delivery/definition-of-done.md). Release preparation alone
-does not certify those checks. Commit and push the prepared version and notes to
-`main` before running the command; leave `appcast.xml` unchanged until the signed,
-notarized DMG is ready. A stable release is offered to both update channels.
+does not certify those checks. Commit and push the prepared version and notes before
+running the command, and never edit `appcast.xml` by hand. A stable release is offered to both update channels.
 
 `Scripts/release.sh` does the whole release:
 
@@ -107,11 +118,11 @@ notarized DMG is ready. A stable release is offered to both update channels.
 - Tags `v<version>` and publishes the GitHub release with generated notes, or the Markdown
   in `NOTES_FILE` if set. A version like `0.4.0-beta` becomes a pre-release.
 - Adds the item to [`appcast.xml`](appcast.xml), the feed the app reads, tagging
-  pre-releases for the beta channel only. The feed is pushed last, after the asset is up.
+  pre-releases for the beta channel only. The feed is always the one on `main`, and is
+  pushed last, after the asset is up.
 
 Version and build number are checked before the build starts. If a run fails, run it
 again: an existing tag and release on the same commit are reused and the asset replaced.
-If only the final push of `appcast.xml` failed, run `git reset --hard origin/main` first.
 
 The update signature uses the EdDSA key stored in the login Keychain under account
 `nc-mac-mail`. If that key is lost, users can no longer receive updates. Keep a backup
