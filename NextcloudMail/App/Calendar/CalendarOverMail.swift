@@ -91,13 +91,17 @@ final class WindowColumns {
 extension View {
     /// Reports this column's place to `columns`. One view can be two columns: in the list layout
     /// the opened message is where the list was.
+    ///
+    /// The view fills the column first: an empty state is only as wide as its text, and its edge is
+    /// far from the column's.
     func reportsColumn(_ names: [WindowColumns.Column], to columns: WindowColumns) -> some View {
-        onGeometryChange(for: ClosedRange<CGFloat>.self) { proxy in
-            let frame = proxy.frame(in: .named(WindowColumns.space))
-            return frame.minX...max(frame.minX, frame.maxX)
-        } action: { frame in
-            for name in names where columns.frames[name] != frame { columns.frames[name] = frame }
-        }
+        frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onGeometryChange(for: ClosedRange<CGFloat>.self) { proxy in
+                let frame = proxy.frame(in: .named(WindowColumns.space))
+                return frame.minX...max(frame.minX, frame.maxX)
+            } action: { frame in
+                for name in names where columns.frames[name] != frame { columns.frames[name] = frame }
+            }
     }
 
     /// Out of sight and out of reach, but still there, at its size and with its state.
