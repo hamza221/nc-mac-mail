@@ -44,16 +44,13 @@ to mail actions only.
 - `←` and `→` do nothing while the focus is in the message body; click the list first.
 - Undo and Redo are never greyed. Focus moving does not re-evaluate the menu, and a stale
   greyed item would swallow the key.
-- Tables and remote images still cannot be edited here. The warning says so.
+- What the editor cannot represent is small since ADR-0133, but the rule stays for the rest.
 
 ## Alternatives considered
 
 **Disable the arrow items while text has focus.** SwiftUI does not re-evaluate `Commands` on
 an AppKit first-responder change, so the items would be stale in exactly the case that matters.
 
-**Teach the editor tables and remote images.** A much larger change to the fixed tag set and
-to its "nothing fetchable" property, for content that can be edited on the web.
-
 ## Revisit when
 
-The editor's tag set gains tables, or the queue gets a general place to report failures.
+The queue gets a general place to report failures.

@@ -26,7 +26,7 @@ struct SignatureEditorModelTests {
     }
 
     @Test func anUnchangedWebSignatureIsNeverRewritten() {
-        let editor = loaded("<table><tr><td>Jane</td></tr></table>")
+        let editor = loaded("<style>p{color:red}</style><p>Jane</p>")
         #expect(editor.losesContent)
         #expect(editor.save() == .unchanged)
     }
@@ -42,7 +42,7 @@ struct SignatureEditorModelTests {
         let editor = loaded(nil, mode: Self.plain)
         #expect(editor.document.mode == .plain)
         editor.document.setPlainText("Jane <jane@acme.example>\nAcme")
-        let html = "<p>Jane &lt;jane@acme.example&gt;<br>Acme</p>"
+        let html = "<p style=\"margin:0;\">Jane &lt;jane@acme.example&gt;<br>Acme</p>"
         #expect(editor.save() == .write(html))
         #expect(loaded(html, mode: Self.plain).document.plainText() == "Jane <jane@acme.example>\nAcme")
     }
@@ -103,7 +103,7 @@ struct SignatureEditorModelTests {
         #expect(editor.document.plainText() == "mine")
         #expect(editor.isEdited)
         #expect(!editor.changedElsewhere)
-        #expect(editor.save() == .write("<p>mine</p>"))
+        #expect(editor.save() == .write("<p style=\"margin:0;\">mine</p>"))
     }
 
     @Test func aRefusedDeletionShowsTheSignatureThatStillExists() {

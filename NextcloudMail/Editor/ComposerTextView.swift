@@ -24,16 +24,29 @@ final class ComposerTextView: NSTextView {
     weak var document: EditorDocument?
     var onFileDrop: ((EditorDroppedFile) -> Void)?
 
+    static let inset = CGSize(width: 8, height: 8)
+    /// `NSTextContainer`'s default.
+    static let lineFragmentPadding: CGFloat = 5
+
     /// The TextKit 2 chain, built by hand because only the convenience factory — which
     /// cannot return a subclass — builds it for you.
+    ///
+    /// The web dialect has tables, which TextKit 2 does not lay out, so it gets TextKit 1.
     static func make(document: EditorDocument) -> ComposerTextView {
-        let contentStorage = NSTextContentStorage()
-        contentStorage.textStorage = document.storage
-        let layoutManager = NSTextLayoutManager()
-        contentStorage.addTextLayoutManager(layoutManager)
         let container = NSTextContainer(size: CGSize(width: 0, height: 1_000_000))
         container.widthTracksTextView = true
-        layoutManager.textContainer = container
+        switch document.dialect {
+        case .canonical:
+            let contentStorage = NSTextContentStorage()
+            contentStorage.textStorage = document.storage
+            let layoutManager = NSTextLayoutManager()
+            contentStorage.addTextLayoutManager(layoutManager)
+            layoutManager.textContainer = container
+        case .web:
+            let layoutManager = ListMarkerLayoutManager()
+            document.storage.addLayoutManager(layoutManager)
+            layoutManager.addTextContainer(container)
+        }
 
         let view = ComposerTextView(frame: .zero, textContainer: container)
         view.document = document
@@ -53,7 +66,7 @@ final class ComposerTextView: NSTextView {
         view.maxSize = CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         view.isHorizontallyResizable = false
         view.autoresizingMask = [.width]
-        view.textContainerInset = CGSize(width: 8, height: 8)
+        view.textContainerInset = inset
         return view
     }
 
@@ -150,8 +163,7 @@ final class ComposerTextView: NSTextView {
 
     private func insertImported(html: String) {
         guard let document else { return }
-        let fragment = HTMLImporter.attributedString(fromHTML: html, baseFont: document.baseFont)
-        insertText(fragment, replacementRange: selectedRange())
+        insertText(fitted(document.imported(html)), replacementRange: selectedRange())
     }
 
     private func insertNormalized(_ text: NSAttributedString) {
@@ -159,7 +171,72 @@ final class ComposerTextView: NSTextView {
         let normalized = PasteNormalizer.normalize(text, metrics: document.metrics) { [weak self] dropped in
             self?.onFileDrop?(dropped)
         }
-        insertText(normalized, replacementRange: selectedRange())
+        insertText(fitted(normalized), replacementRange: selectedRange())
+    }
+
+    /// Pasted paragraphs join the table cell they land in, and a pasted table starts on a line
+    /// of its own. Left alone, the paste's paragraph style would end the cell around it.
+    private func fitted(_ fragment: NSAttributedString) -> NSAttributedString {
+        guard document?.dialect == .web, fragment.length > 0, let storage = textStorage else { return fragment }
+        let caret = selectedRange().location
+        let string = storage.string as NSString
+        let paragraph = string.paragraphRange(for: NSRange(location: caret, length: 0))
+        let here =
+            paragraph.length > 0
+            ? storage.attribute(.paragraphStyle, at: paragraph.location, effectiveRange: nil) as? NSParagraphStyle
+            : typingAttributes[.paragraphStyle] as? NSParagraphStyle
+        let outer = here?.textBlocks ?? []
+        let result = NSMutableAttributedString(attributedString: fragment)
+        let first = result.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
+        let startsWithTable = first?.textBlocks.isEmpty == false
+        result.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: result.length)) { value, range, _ in
+            let style = NSMutableParagraphStyle()
+            if let existing = value as? NSParagraphStyle { style.setParagraphStyle(existing) }
+            style.textBlocks = outer + style.textBlocks
+            result.addAttribute(.paragraphStyle, value: style, range: range)
+        }
+        if startsWithTable, caret > paragraph.location {
+            var attributes = typingAttributes
+            attributes[.paragraphStyle] = here
+            result.insert(NSAttributedString(string: "\n", attributes: attributes), at: 0)
+        }
+        return result
+    }
+
+    // MARK: - Copying
+
+    /// The web dialect also copies as its own HTML: RTF has no word for most of it.
+    override var writablePasteboardTypes: [NSPasteboard.PasteboardType] {
+        let types = super.writablePasteboardTypes
+        return document?.dialect == .web && document?.mode == .rich ? [.html] + types : types
+    }
+
+    override func writeSelection(to pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+        guard type == .html, let document, document.dialect == .web, let storage = textStorage else {
+            return super.writeSelection(to: pboard, type: type)
+        }
+        let selected = storage.attributedSubstring(from: selectedRange())
+        return pboard.setString(WebMarkupSerializer.html(from: selected, baseFont: document.baseFont), forType: .html)
+    }
+
+    // MARK: - Lists
+
+    override func insertTab(_ sender: Any?) {
+        guard !indentsList(by: 1) else { return }
+        super.insertTab(sender)
+    }
+
+    override func insertBacktab(_ sender: Any?) {
+        guard !indentsList(by: -1) else { return }
+        super.insertBacktab(sender)
+    }
+
+    private func indentsList(by step: Int) -> Bool {
+        guard let document, document.dialect == .web, case .listItem = document.selection.blockKind else {
+            return false
+        }
+        document.changeListDepth(by: step)
+        return true
     }
 
     // MARK: - Drops

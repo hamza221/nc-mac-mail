@@ -47,6 +47,10 @@ struct SignatureSection: View {
     /// outcome, and one from last week is not news.
     @State private var savedHere = false
     @State private var confirmsLoss = false
+    @State private var providers = EditorProviders()
+    @State private var picksImage = false
+    @State private var filesError: String?
+    @Environment(AppSession.self) private var session
 
     var body: some View {
         Form {
@@ -69,9 +73,12 @@ struct SignatureSection: View {
                 Text("Signature")
             }
             Section {
-                ComposerEditor(document: editor.document, onFileDrop: editor.insert, scrollsToolbar: true)
-                    .frame(maxWidth: 520, minHeight: 180, idealHeight: 220, maxHeight: 220)
-                    .frame(maxWidth: .infinity)
+                ComposerEditor(
+                    document: editor.document, providers: providers, onFileDrop: editor.insert, scrollsToolbar: true,
+                    placeholder: String(localized: "Signature …"), onInsertImageFromFiles: { picksImage = true }
+                )
+                .frame(maxWidth: 520, minHeight: 180, idealHeight: 220, maxHeight: 220)
+                .frame(maxWidth: .infinity)
                 notes
                 SettingsStatusLine(status: status)
                 buttons
@@ -90,6 +97,24 @@ struct SignatureSection: View {
             if case .pending = state { savedHere = true }
             editor.saveStateChanged(to: state, stored: storedSignature, editorMode: account.editorMode)
         }
+        .task { await loadProviders() }
+        .sheet(isPresented: $picksImage) {
+            FilesPicker(accountId: account.id, mode: .files(filter: .images, multiple: false)) { choice in
+                guard case .files(let entries) = choice, let entry = entries.first else { return }
+                Task {
+                    filesError = await FilesActions.insertImage(
+                        entry, accountId: account.id, into: editor.document, session: session)?.message
+                }
+            }
+        }
+        .alert(
+            String(localized: "Could not insert image"),
+            isPresented: Binding(get: { filesError != nil }, set: { if !$0 { filesError = nil } })
+        ) {
+            Button(String(localized: "OK"), role: .cancel) {}
+        } message: {
+            Text(filesError ?? "")
+        }
         .task(id: aliasRemoteId) { await model.observeSignatureSave(aliasRemoteId: aliasRemoteId) }
         .task(id: editor.document.revision) {
             try? await Task.sleep(for: .milliseconds(400))
@@ -99,7 +124,9 @@ struct SignatureSection: View {
             Button(String(localized: "Save anyway"), role: .destructive) { Task { await save() } }
             Button(String(localized: "Cancel"), role: .cancel) {}
         } message: {
-            Text("Tables, remote images or styling that this editor cannot show will be removed from the signature.")
+            Text(
+                "Style sheets, embedded media or nested quotes that this editor cannot show will be removed from the signature."
+            )
         }
     }
 
@@ -122,7 +149,7 @@ struct SignatureSection: View {
         if editor.losesContent {
             NCNoteCard(.warning) {
                 Text(
-                    "This signature contains tables, remote images or styling that this editor cannot show. "
+                    "This signature contains a style sheet, embedded media or nested quotes that this editor cannot show. "
                         + "Messages still use it unchanged. Edit it in the web client to keep them.")
             }
         }
@@ -148,6 +175,19 @@ struct SignatureSection: View {
                 }
             }
         }
+    }
+
+    /// `@` and `/`, as in the composer and the web's signature editor.
+    private func loadProviders() async {
+        guard let login = await PeopleLogin.resolve(store: session.store, accountId: account.id) else { return }
+        let engine = session.engine
+        let smartPicker = StoreSmartPickerProvider(store: session.store, loginId: login.loginId) { term in
+            guard let fetcher = engine.serverResults(sessionId: login.sessionId) else { return }
+            Task { await fetcher.requestSmartPicker(term: term) }
+        }
+        let mentions = await RecipientSuggestionProvider.make(session: session, accountId: account.id)
+        await mentions?.prepare()
+        providers = EditorProviders(mentions: mentions, smartPicker: smartPicker)
     }
 
     private var status: SettingsStatus? {

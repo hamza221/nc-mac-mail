@@ -55,6 +55,12 @@ struct RichTextEditor: NSViewRepresentable {
         /// A replacement view for the same document may already have attached itself.
         func detach(_ view: NSView?) {
             if document?.textView === view { document?.textView = nil }
+            // Asking a TextKit 2 view for its layout manager would downgrade it.
+            if document?.dialect == .web,
+                let layoutManager = (view as? NSTextView)?.layoutManager
+            {
+                document?.storage.removeLayoutManager(layoutManager)
+            }
             document = nil
         }
 

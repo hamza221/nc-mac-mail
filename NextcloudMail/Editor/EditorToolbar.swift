@@ -14,6 +14,7 @@ struct EditorToolbar: View {
     /// The parent decides whether a confirmation dialog is needed before turning rich
     /// formatting off; the toolbar only reports the press.
     let onToggleFormatting: () -> Void
+    var onInsertImageFromFiles: (() -> Void)?
 
     @Environment(\.ncTheme) private var theme
     @State private var linkTarget = ""
@@ -64,7 +65,7 @@ struct EditorToolbar: View {
         }
         divider
 
-        iconButton(.insertImage, help: "Insert image") { document.insertImageFromPanel() }
+        insertImageControl
         alignmentMenu
         toggleButton(
             .directionLeftToRight, help: "Left to right", active: document.selection.direction == .leftToRight
@@ -98,6 +99,23 @@ struct EditorToolbar: View {
         iconButton(.findReplace, help: "Find and replace") { document.showFindAndReplace() }
         toggleButton(.sourceCode, help: "Source", active: showingSource) { showingSource.toggle() }
         divider
+    }
+
+    @ViewBuilder private var insertImageControl: some View {
+        if let onInsertImageFromFiles {
+            Menu {
+                Button("Insert image from this Mac") { document.insertImageFromPanel() }
+                Button("Insert image from Files", action: onInsertImageFromFiles)
+            } label: {
+                MailSymbol.insertImage.view(size: .small)
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help("Insert image")
+            .accessibilityLabel(Text("Insert image"))
+        } else {
+            iconButton(.insertImage, help: "Insert image") { document.insertImageFromPanel() }
+        }
     }
 
     // MARK: - Menus

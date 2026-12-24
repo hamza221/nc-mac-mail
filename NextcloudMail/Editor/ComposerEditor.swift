@@ -19,6 +19,10 @@ struct ComposerEditor: View {
     /// Narrow hosts (the Settings signature page) scroll the toolbar sideways instead of
     /// letting its intrinsic width force the window wider. The composer keeps the plain row.
     var scrollsToolbar = false
+    /// Shown while the document is empty.
+    var placeholder: String?
+    /// Set where images can come from Nextcloud Files; the toolbar then offers both sources.
+    var onInsertImageFromFiles: (() -> Void)?
 
     @Environment(\.ncTheme) private var theme
     @State private var showingSource = false
@@ -44,6 +48,7 @@ struct ComposerEditor: View {
                 // needs another view.
                 RichTextEditor(document: document, onFileDrop: onFileDrop)
                     .id(ObjectIdentifier(document))
+                    .overlay(alignment: .topLeading) { placeholderText }
                     .overlay(alignment: .topLeading) { triggerSuggestions }
             }
         }
@@ -80,7 +85,21 @@ struct ComposerEditor: View {
     }
 
     private var toolbar: some View {
-        EditorToolbar(document: document, showingSource: $showingSource, onToggleFormatting: toggleFormatting)
+        EditorToolbar(
+            document: document, showingSource: $showingSource, onToggleFormatting: toggleFormatting,
+            onInsertImageFromFiles: onInsertImageFromFiles)
+    }
+
+    @ViewBuilder private var placeholderText: some View {
+        if let placeholder, document.isEmpty {
+            Text(placeholder)
+                .foregroundStyle(.tertiary)
+                // Where the text view puts its first character.
+                .padding(.leading, ComposerTextView.inset.width + ComposerTextView.lineFragmentPadding)
+                .padding(.top, ComposerTextView.inset.height)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
     }
 
     // MARK: - Modes

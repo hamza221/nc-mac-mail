@@ -244,7 +244,7 @@ nonisolated enum HTMLEntities {
     }
 
     private static func expand(_ body: String) -> String? {
-        if let named = named[body.lowercased()] { return named }
+        if let named = named[body.lowercased()] ?? HTMLNamedEntities.character(named: body) { return named }
         guard body.hasPrefix("#") else { return nil }
         let digits = body.dropFirst()
         let value: UInt32?
