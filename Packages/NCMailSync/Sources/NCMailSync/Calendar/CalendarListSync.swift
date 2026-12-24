@@ -1,192 +1,115 @@
 // SPDX-FileCopyrightText: Hamza Mahjoubi
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-public import Foundation
-public import NCMailNet
-public import NCMailStore
-internal import OSLog
+internal import Foundation
+internal import NCMailCore
+internal import NCMailNet
+internal import NCMailStore
 
-/// One calendar as the server lists it (fixture `dav-calendars-ws24.xml`).
-public struct CalendarListing: Sendable, Equatable {
-    public var url: String
-    public var displayName: String?
-    /// `#RRGGBB` or `#RRGGBBAA`, as the server stores it.
-    public var color: String?
-    /// `write-content` in the privilege set and no `oc:read-only`. The birthday calendar
-    /// is read-only and answers no `oc:read-only` (measured).
-    public var isWritable: Bool
-    public var supportsEvents: Bool
-    public var supportsTasks: Bool
-    public var order: Int?
-    public var sharedBy: String?
-    /// The principal's `schedule-default-calendar-URL` names this one: where an accepted
-    /// invitation lands.
-    public var isDefaultSchedule: Bool
+/// Merges the calendars of one home into `calendar`: the login's own home, or the home of
+/// somebody who delegated to it.
+struct CalendarListSync: Sendable {
+    /// Whose home is read, and what the rows need to know about it.
+    struct Home: Sendable {
+        var url: URL
+        /// Nil for the login's own home. Otherwise the principal it belongs to, which is also
+        /// what `calendar.delegatorURL` holds.
+        var delegator: URL?
+        /// Where invitations to the login land. Only known, and only asked for, in its own home.
+        var defaultCalendar: URL?
+    }
 
-    static let properties: [DAVQualifiedName] = [
-        .resourcetype, .displayname, .supportedCalendarComponentSet, .currentUserPrivilegeSet,
-        MirrorDAVNames.calendarColor, MirrorDAVNames.calendarOrder,
-        MirrorDAVNames.ocReadOnly, MirrorDAVNames.ocOwnerPrincipal,
-    ]
+    /// A calendar to mirror, with the token the server listed for it.
+    struct Listed: Sendable {
+        var row: CalendarRecord
+        var syncToken: String?
+    }
 
-    /// Calendars only: the schedule inbox/outbox and the trash bin are collections without
-    /// the `calendar` resource type and drop out here.
-    static func parse(
-        _ resources: [DAVResource],
-        client: DAVClient,
-        ownPrincipalPath: String?,
-        defaultScheduleURL: String?
-    ) -> [CalendarListing] {
-        resources.filter(\.isCalendar).map { resource in
-            let url = collectionURLString(client.resolve(href: resource.href))
-            let components = Set(resource.supportedCalendarComponents.map { $0.uppercased() })
-            let readOnlyFlag = resource.property(MirrorDAVNames.ocReadOnly)?.text?.trimmingCharacters(in: .whitespaces)
-            let flaggedReadOnly = readOnlyFlag == "1" || readOnlyFlag?.lowercased() == "true"
-            let color = resource.property(MirrorDAVNames.calendarColor)?.text?.trimmingCharacters(
-                in: .whitespacesAndNewlines)
-            return CalendarListing(
-                url: url,
-                displayName: resource.displayName,
-                color: color.flatMap { $0.isEmpty ? nil : $0 },
-                isWritable: !flaggedReadOnly && MirrorDAVNames.canWriteContent(resource) != false,
-                // RFC 4791 §5.2.3: no component set means every component.
-                supportsEvents: components.isEmpty || components.contains("VEVENT"),
-                supportsTasks: components.isEmpty || components.contains("VTODO"),
-                order: resource.property(MirrorDAVNames.calendarOrder)?.text
-                    .flatMap { Int($0.trimmingCharacters(in: .whitespaces)) },
-                sharedBy: MirrorDAVNames.sharedBy(resource, ownPrincipalPath: ownPrincipalPath),
-                isDefaultSchedule: defaultScheduleURL == url
-            )
+    let store: MailStore
+    let client: DAVClient
+    let loginId: Int64
+    /// The login's own principal, `/remote.php/dav/principals/users/alice/`.
+    let principal: URL
+    let now: @Sendable () -> Date
+
+    /// Reads the home and merges it, leaving alone every calendar a waiting write covers.
+    ///
+    /// - Parameter pending: the login's waiting and parked writes, read before this call.
+    /// - Returns: the home's calendars as they now stand, without those a write covers.
+    func run(_ home: Home, pending: [DAVWrite]) async throws -> [Listed] {
+        let listing = try await client.calendarHome(home.url)
+        let delegatorURL = home.delegator?.absoluteString
+        let held = Set(pending.filter(\.kind.isCalendarCollection).flatMap(\.hrefs).map(Self.collectionPath))
+        let isHeld = { (url: String) in URL(string: url).map { held.contains(Self.collectionPath(of: $0)) } ?? false }
+
+        var tokens: [String: String] = [:]
+        var rows: [CalendarRecord] = []
+        for (index, calendar) in listing.calendars.enumerated() {
+            let url = collectionURLString(calendar.url)
+            // Shared by the login to its own delegator: it is in the login's home already, and
+            // mirrored twice every event in it would be drawn twice.
+            if home.delegator != nil, isOwn(calendar.ownerPrincipal) { continue }
+            guard !isHeld(url) else { continue }
+            tokens[url] = calendar.syncToken
+            rows.append(row(calendar, url: url, position: index, home: home))
         }
-    }
-}
-
-/// The calendar list of one Nextcloud login, mirrored into `calendar`: which calendars
-/// exist, what they hold (events, tasks), whether we may write them, their colour, and
-/// which one is the default for scheduling. Objects inside calendars are not mirrored here.
-public actor CalendarListSync {
-    public static let interval: Duration = .seconds(600)
-
-    private let store: MailStore
-    private let client: DAVClient
-    private let loginId: Int64
-    private let now: @Sendable () -> Date
-
-    private var conditions = MirrorConditions()
-    private var homes: (principal: URL, calendarHome: URL?)?
-    private var loop: Task<Void, Never>?
-    private var current: Task<[CalendarListing]?, Never>?
-
-    public init(
-        store: MailStore,
-        client: DAVClient,
-        loginId: Int64,
-        now: @escaping @Sendable () -> Date = { Date() }
-    ) {
-        self.store = store
-        self.client = client
-        self.loginId = loginId
-        self.now = now
+        // A created calendar is not listed yet, and an edited one is listed as it was.
+        let local = try await store.calendars(loginId: loginId)
+            .filter { $0.delegatorURL == delegatorURL && isHeld($0.url) }
+        let listed = Set(rows.map(\.url))
+        return try await store.syncCalendars(rows + local, loginId: loginId, delegatorURL: delegatorURL)
+            .filter { $0.delegatorURL == delegatorURL && listed.contains($0.url) }
+            .map { Listed(row: $0, syncToken: tokens[$0.url]) }
     }
 
-    public func start() {
-        guard loop == nil else { return }
-        loop = Task { [weak self] in
-            while !Task.isCancelled {
-                guard let self else { return }
-                _ = await self.syncNow()
-                try? await Task.sleep(for: Self.interval)
-            }
-        }
-    }
-
-    public func stop() {
-        loop?.cancel()
-        loop = nil
-    }
-
-    public func wake() {
-        Task { _ = await self.syncNow() }
-    }
-
-    public func apply(conditions newConditions: MirrorConditions) {
-        let wasOffline = conditions.isOffline
-        conditions = newConditions
-        if wasOffline, !newConditions.isOffline { wake() }
-    }
-
-    /// A pass, or the one in flight. Nil when offline or failed; a failure changes nothing.
-    @discardableResult
-    public func syncNow() async -> [CalendarListing]? {
-        if let current { return await current.value }
-        let task = Task { () -> [CalendarListing]? in
-            do {
-                return try await self.runPass()
-            } catch {
-                ContactsLog.calendars.error(
-                    "login \(self.loginId, privacy: .public) calendar list failed: \(describeDAV(error), privacy: .public)"
-                )
-                return nil
-            }
-        }
-        current = task
-        let result = await task.value
-        current = nil
-        return result
-    }
-
-    /// One listing, merged by URL so that the objects under each calendar stay.
-    public func runPass() async throws -> [CalendarListing]? {
-        guard !conditions.isOffline else { return nil }
-        let homes = try await discoveredHomes()
-        guard let home = homes.calendarHome else { return [] }
-
-        let defaultScheduleURL = try await client
-            .propfind(homes.principal, depth: .zero, properties: [MirrorDAVNames.scheduleDefaultCalendarURL])
-            .first?.firstHref(MirrorDAVNames.scheduleDefaultCalendarURL)
-            .map { collectionURLString(client.resolve(href: $0)) }
-        let resources: [DAVResource]
-        do {
-            resources = try await client.propfind(home, depth: .one, properties: CalendarListing.properties)
-        } catch DAVError.notFound {
-            self.homes = nil
-            throw DAVError.notFound
-        }
-        let listing = CalendarListing.parse(
-            resources,
-            client: client,
-            ownPrincipalPath: homes.principal.path(percentEncoded: false),
-            defaultScheduleURL: defaultScheduleURL
+    /// An unanswered property becomes the column's "not known": nil where the column allows it,
+    /// otherwise the value that promises nothing. Only ``CalendarRecord/isEnabled`` counts as
+    /// true, because a calendar nobody has hidden is shown, on the web too.
+    private func row(_ calendar: RemoteCalendar, url: String, position: Int, home: Home) -> CalendarRecord {
+        CalendarRecord(
+            loginId: loginId,
+            url: url,
+            displayName: calendar.displayName,
+            color: calendar.color,
+            // For a delegate, too: the server answers what the login may do, not the delegator.
+            isWritable: calendar.canWrite ?? false,
+            supportsEvents: calendar.components?.contains("VEVENT") ?? true,
+            supportsTasks: calendar.components?.contains("VTODO") ?? true,
+            isDefaultSchedule: home.defaultCalendar.map(collectionURLString) == url,
+            position: calendar.order ?? position,
+            fetchedAt: Int64(now().timeIntervalSince1970),
+            isEnabled: calendar.isEnabled ?? true,
+            sharedBy: isOwn(calendar.ownerPrincipal) ? nil : calendar.ownerPrincipal,
+            ownerName: calendar.ownerDisplayName,
+            canShare: calendar.canBeShared ?? false,
+            canPublish: calendar.canBePublished ?? false,
+            sharesJSON: Self.json(calendar.shares ?? []),
+            publishURL: calendar.publishURL?.absoluteString,
+            sourceURL: calendar.source?.absoluteString,
+            isTransparent: calendar.isTransparent ?? false,
+            defaultAlarmPartDay: calendar.defaultAlarmPartDay,
+            defaultAlarmFullDay: calendar.defaultAlarmFullDay,
+            isMuted: calendar.isMuted ?? false
         )
-        let fetchedAt = Int64(now().timeIntervalSince1970)
-        try await store.syncCalendars(
-            listing.enumerated().map { index, calendar in
-                CalendarRecord(
-                    loginId: loginId,
-                    url: calendar.url,
-                    displayName: calendar.displayName,
-                    color: calendar.color,
-                    isWritable: calendar.isWritable,
-                    supportsEvents: calendar.supportsEvents,
-                    supportsTasks: calendar.supportsTasks,
-                    isDefaultSchedule: calendar.isDefaultSchedule,
-                    position: calendar.order ?? index,
-                    fetchedAt: fetchedAt
-                )
-            },
-            loginId: loginId
-        )
-        ContactsLog.calendars.info(
-            "login \(self.loginId, privacy: .public) calendar list: \(listing.count, privacy: .public) calendars")
-        return listing
     }
 
-    private func discoveredHomes() async throws -> (principal: URL, calendarHome: URL?) {
-        if let homes { return homes }
-        let principal = try await client.currentUserPrincipal()
-        let sets = try await client.homeSets(of: principal)
-        let found = (principal: principal, calendarHome: sets.calendarHome)
-        homes = found
-        return found
+    /// `principals/users/alice`, as `oc:owner-principal` spells it, against the login's URL.
+    private func isOwn(_ owner: String?) -> Bool {
+        guard let owner else { return false }
+        let slashes = CharacterSet(charactersIn: "/")
+        return principal.path(percentEncoded: false).trimmingCharacters(in: slashes)
+            .hasSuffix("/" + owner.trimmingCharacters(in: slashes))
     }
+
+    /// The same shares always make the same text, or every pass would write the row.
+    private static func json(_ shares: [CalendarShare]) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        // Strings and a Bool: there is nothing in a share that can fail to encode.
+        return (try? encoder.encode(shares)).map { String(decoding: $0, as: UTF8.self) } ?? "[]"
+    }
+
+    private static func collectionPath(of url: URL) -> String { collectionPath(url.path(percentEncoded: true)) }
+
+    private static func collectionPath(_ href: String) -> String { href.hasSuffix("/") ? href : href + "/" }
 }

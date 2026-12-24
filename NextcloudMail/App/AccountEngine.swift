@@ -26,7 +26,7 @@ extension NetworkConditions {
 ///
 /// Two levels ([ADR-0084](../../docs/decisions/0084-the-shell-starts-logins-before-accounts.md)):
 ///
-/// - **Per login** (one ``AccountSession``): `CalendarListSync`, `ContactsSync`,
+/// - **Per login** (one ``AccountSession``): `ServerFeatureCheck`, `CalendarSync`, `ContactsSync`,
 ///   `ServerResultFetcher` and `ServerStateMirror`, plus the `ContactWriteHandler` every
 ///   queue and drainer of the login carries. Started when the session is, once its `login`
 ///   row exists.
@@ -181,7 +181,7 @@ final class AccountEngine {
         }
     }
 
-    /// The Mac woke: contacts and the calendar list sync now rather than at the end of their
+    /// The Mac woke: contacts and calendars sync now rather than at the end of their
     /// ten-minute sleep. Mail needs no nudge; its scheduler's due-check runs on its own.
     func systemDidWake() {
         for login in logins.values {
@@ -280,6 +280,18 @@ final class AccountEngine {
     /// ADR-0067's cached Files listings for one login, which the picker observes.
     func files(sessionId: String) -> FilesListingSync? {
         logins[sessionId]?.engines.files
+    }
+
+    /// The login's calendar mirror, for a refresh the user asks for and for one calendar after an
+    /// answer or a discarded edit.
+    func calendars(sessionId: String) -> CalendarSync? {
+        logins[sessionId]?.engines.calendars
+    }
+
+    /// The login's server check, for **Check server features** in Settings and for whoever finds
+    /// out that a route is missing (ADR-0151).
+    func serverFeatures(sessionId: String) -> ServerFeatureCheck? {
+        logins[sessionId]?.engines.features
     }
 
     /// The login's server-state mirror, for Priority inbox's follow-up check.

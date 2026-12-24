@@ -60,7 +60,14 @@ extension ContactsSync: EnginePart {
     nonisolated func engineWake() async { await wake() }
 }
 
-extension CalendarListSync: EnginePart {
+extension ServerFeatureCheck: EnginePart {
+    nonisolated func engineStart() async { await start() }
+    nonisolated func engineStop() async { await stop() }
+    nonisolated func engineApply(_ conditions: MirrorConditions) async { await apply(conditions: conditions) }
+    nonisolated func engineWake() async { await wake() }
+}
+
+extension CalendarSync: EnginePart {
     nonisolated func engineStart() async { await start() }
     nonisolated func engineStop() async { await stop() }
     nonisolated func engineApply(_ conditions: MirrorConditions) async { await apply(conditions: conditions) }
@@ -99,6 +106,8 @@ nonisolated struct LoginEngines: Sendable {
     var serverState: ServerStateMirror?
     var results: ServerResultFetcher?
     var files: FilesListingSync?
+    var calendars: CalendarSync?
+    var features: ServerFeatureCheck?
 }
 
 /// Everything running for one mail account row.
@@ -150,7 +159,14 @@ struct EngineFactory {
                 loginId: loginId,
                 pendingWrites: { try await pendingWrites.pendingDAVWrites(loginId: loginId) }
             )
-            let calendars = CalendarListSync(store: store, client: session.dav, loginId: loginId)
+            let features = ServerFeatureCheck(store: store, client: session.client, loginId: loginId)
+            let calendars = CalendarSync(
+                store: store,
+                client: session.dav,
+                loginId: loginId,
+                pendingWrites: { try await pendingWrites.pendingDAVWrites(loginId: loginId) },
+                snapshot: { await features.snapshot() }
+            )
             // A write that reached the server is read back by the sync that owns its rows,
             // so the server's spelling of the result lands (WS-24).
             let handler = ContactWriteHandler(
@@ -170,11 +186,13 @@ struct EngineFactory {
             )
             let notices = ServerNotificationPoller(store: store, client: session.client, identity: session.identity)
             return LoginEngines(
-                parts: [calendars, contacts, results, files, serverState, notices],
+                parts: [features, calendars, contacts, results, files, serverState, notices],
                 queueConfiguration: MutationQueueConfiguration(dav: handler),
                 serverState: serverState,
                 results: results,
-                files: files
+                files: files,
+                calendars: calendars,
+                features: features
             )
         },
         account: { store, row, session, login in
