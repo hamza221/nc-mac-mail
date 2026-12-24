@@ -113,7 +113,8 @@ struct CalendarWindowBridge: NSViewRepresentable {
                 shownTitle = nil
                 window.title = title
             }
-            // The items of the new state are added after this update.
+            // Now for the items that are there, and again for those this update is about to add.
+            filterToolbar()
             DispatchQueue.main.async { [weak self] in self?.filterToolbar() }
         }
 
