@@ -302,12 +302,11 @@ row is younger than its expiry sends nothing. The table's expiry is a `ready` ro
 open of a message, and a `failed` row after five. The same `(kind, key)` already in flight
 joins the request in flight. Offline, nothing is sent and no row is touched.
 
-### Alongside: contacts and the calendar list — `ContactsSync`, `CalendarListSync` (ADR-0069)
+### Alongside: contacts — `ContactsSync` (ADR-0069)
 
-Both are one actor per Nextcloud login, not per mail account: one login has one set of
-address books and calendars however many mail accounts hang off it. WS-25 starts them. They
-speak CardDAV/CalDAV through `DAVClient`, and like everything else here they only write the
-store.
+One actor per Nextcloud login, not per mail account: one login has one set of address books
+however many mail accounts hang off it. WS-25 starts it. It speaks CardDAV through
+`DAVClient`, and like everything else here it only writes the store.
 
 **Discovery.** `current-user-principal` on `/remote.php/dav/`, then the principal's
 `addressbook-home-set` and `calendar-home-set`. The homes are kept in memory for the life of
@@ -392,21 +391,67 @@ kinds (`contactPut`, `contactDelete`, the `addressBook*` kinds); `ContactWriteHa
 - `DELETE` with `If-Match`; a 412 refetches the ETag and deletes once more (the user's delete
   wins over an edit elsewhere, and is logged as a conflict); 404 is already done.
 
-**Calendar list.** `CalendarListSync` runs at the same cadence and on `wake()`: one
-`PROPFIND Depth: 1` on the calendar home (`resourcetype`, `displayname`,
-`supported-calendar-component-set`, `current-user-privilege-set`, `calendar-color`,
-`calendar-order`, `oc:read-only`, `oc:owner-principal`; fixture `dav-calendars-ws24.xml`)
-plus `schedule-default-calendar-URL`, which Nextcloud answers on the **principal**, not on the
-schedule inbox where RFC 6638 puts it (measured). Only `calendar` collections are kept —
-inbox, outbox and trash bin are not. Writability is `write-content` in the privilege set and
-no `oc:read-only`: the birthday calendar is read-only and answers no `oc:read-only`. The list
-is merged into the login's `calendar` rows by URL, so the objects under them stay; a failed
-request changes nothing.
-
 **Social avatars** are not fetched here. The Contacts app's
 `PUT /index.php/apps/contacts/api/v1/social/avatar/{network}/{addressBookUri}/{contactUid}`
 (verified live) makes the *server* download the picture and write it into the card's `PHOTO`;
 the next `sync-collection` brings it into the mirror like any other edit.
+
+### Alongside: calendars — `CalendarSync` (WS-49)
+
+One actor per login. A pass every **10 minutes**, on wake and on reconnect. Offline nothing is sent
+and nothing is touched. `stop()` ends the pass in flight and waits for it. A request during a pass
+gets a pass of its own afterwards, because the one running may already have read the old state.
+
+| Asked with | Does |
+| --- | --- |
+| `wake()`, `syncNow()` | Everything below |
+| `wake(calendarId:)`, `syncNow(calendarId:)` | The objects of one calendar, without listing a home |
+| `refresh(calendarIds:)` | Reads every object of these calendars again, after a discard or a resolved conflict. Empty: a full pass |
+
+**1. Who.** The login's principal: its addresses, which decide `ownPartstat` and are kept in `meta`
+for the offline writes, its home, and the default calendar.
+
+**2. Lists.** Each home by `DAVClient.calendarHome`
+([ADR-0176](../decisions/0176-the-calendar-home-is-read-twice.md)): the login's own, then, where the
+server has delegation, that of everybody who delegated to it
+([ADR-0192](../decisions/0192-a-delegators-home-is-mirrored-without-our-own-calendars.md)). Every
+home is merged on its own, so one that fails costs no other its rows. A delegator who is gone is
+forgotten, but only when the server answered the question.
+
+What the server did not answer becomes nil, or the value that promises nothing. Only "shown" is
+assumed. A waiting write wins over the listing: a calendar made here is kept, one deleted here stays
+away, and an edited property keeps its new value until it was sent. The writes are read before and
+after the listing, and only a calendar that was here before both can be deleted for not being
+listed.
+
+**3. Objects.** For every calendar whose listed token differs from the stored one, hidden ones last:
+
+- `sync-collection` from the stored token, then `calendar-multiget` with 100 hrefs each, one
+  transaction per batch. Objects whose ETag is the mirrored one are not fetched, so an interrupted
+  round continues where it was.
+- A refused token, a token older than 7 days, and any subscription are compared by ETag
+  ([ADR-0191](../decisions/0191-the-change-log-is-not-always-believed.md)).
+- What a waiting write covers is left alone, and the token waits for it
+  ([ADR-0190](../decisions/0190-the-calendar-token-waits-for-what-was-held.md)).
+- An object that cannot be parsed, or is larger than 10 MB, is skipped and counted. What is mirrored
+  from before stays. An object that spoils the answer for its whole batch, with a character XML does
+  not allow or a 500, is found by halving the batch.
+- A failing calendar costs no other its round. A broken connection ends its home, a 401 the pass.
+
+Measured against the dev server, 2026-12-24, on-disk store, debug build: a first pass over five
+calendars with 1,018 objects, 1,000 of them PUT for the test, took **16.0 s** with 14 multigets and
+raised the peak memory of the test process from 27 to 32 MB. The pass after it took **4.2 s**, all of
+it the server's. Comparing the 1,000 by ETag took **2.6 s**
+(`CalendarMirrorLiveTests.theFirstSyncOfAThousandObjects`).
+
+### At launch and on request: what the server can do — `ServerFeatureCheck` (ADR-0151)
+
+One actor per login that keeps the `serverSnapshot` row: version, apps and capabilities, from two
+requests at the same time. It asks at every launch, and again on wake or reconnect only if that
+failed. The first calendar pass of a new login waits for it, so nothing shows before it is known.
+`check()` is for the button in Settings. A check that fails changes nothing. `note(_:from:)` hides a
+feature whose route answered 404, 405 or 501, until the next check. Views observe the row and ask
+`ServerFeature.isAvailable(on:)` with its `snapshot`.
 
 ## Ordering and mutual exclusion
 

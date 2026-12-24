@@ -79,7 +79,8 @@ struct CalendarLiveTests {
             accountId: account.id)
         let inbox = try #require(
             try await store.mailboxes(accountId: account.id).first { $0.specialRole?.lowercased() == "inbox" })
-        _ = try await CalendarListSync(store: store, client: dav, loginId: loginId).runPass()
+        let sync = CalendarSync(store: store, client: dav, loginId: loginId, pendingWrites: { [] }, snapshot: { nil })
+        _ = try #require(await sync.syncNow())
 
         let configuration = MutationQueueConfiguration(calendar: CalendarWriteSender(store: store, client: dav))
         let drainer = OperationDrainer(store: store, loginId: loginId, configuration: configuration)

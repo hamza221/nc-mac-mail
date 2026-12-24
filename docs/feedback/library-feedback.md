@@ -1993,3 +1993,7 @@ in dark mode, until it can be seen against the page. `NCDynamicColor` takes four
 derive them, and `NCContrast` only picks black or white. We wrote a `ShapeStyle` that mixes until
 `NCContrast.meets`. What would have helped: `NCDynamicColor(legible: NCRGB)`. `NCRGB`, `mixed(with:)`
 and `NCContrast` made that a few lines, and the tokens needed nothing else.
+
+### WS-49: nothing new
+**Workstream:** WS-49 · **Component:** none
+Nothing on screen, so nothing from `NextcloudUI`.

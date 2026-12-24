@@ -150,6 +150,9 @@ old one stays.*
 | [0197](0197-a-deleted-calendar-is-hidden-until-the-server-agrees.md) | A deleted calendar is hidden, not removed, until the server agrees | Accepted |
 | [0198](0198-a-refused-calendar-write-waits-for-the-user.md) | A calendar write the server refuses is parked with a reason, never dropped | Accepted |
 | [0199](0199-an-answer-goes-onto-the-event-the-calendar-has.md) | An answer goes onto the event the calendar has, part by part | Accepted — amends 0093 |
+| [0190](0190-the-calendar-token-waits-for-what-was-held.md) | A calendar's sync token does not move past a change a waiting write held back; a discard reads the calendar again | Accepted |
+| [0191](0191-the-change-log-is-not-always-believed.md) | Subscriptions, and tokens older than 7 days or from another calendar, are compared by ETag instead of trusting `sync-collection` | Accepted |
+| [0192](0192-a-delegators-home-is-mirrored-without-our-own-calendars.md) | A delegator's home is mirrored without the calendars the login owns | Accepted |
 
 ## Which ones matter most
 

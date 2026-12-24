@@ -80,7 +80,9 @@ struct CalendarWritesLiveTests {
         // No mail account anywhere in this test.
         let loginId = try #require(
             try await store.ensureLogin(ServerIdentity(serverURL: server, loginName: name)).id)
-        _ = try await CalendarListSync(store: store, client: client, loginId: loginId).runPass()
+        let sync = CalendarSync(
+            store: store, client: client, loginId: loginId, pendingWrites: { [] }, snapshot: { nil })
+        _ = try #require(await sync.syncNow())
         let addresses = try await client.principal(try await client.currentUserPrincipal()).addresses
         let json = String(decoding: try JSONEncoder().encode(addresses.map { $0.lowercased() }), as: UTF8.self)
         try await store.setMetaValue(json, forKey: MailStore.calendarOwnAddressesKey(loginId: loginId))
@@ -297,7 +299,9 @@ struct CalendarWritesLiveTests {
         // The second user creates: the first one's ten calendars an hour go to recording fixtures.
         let me = try await login("NCMAIL_LIVE_SECOND_USER", "NCMAIL_LIVE_SECOND_PASSWORD", store: store)
         let other = try await login("NCMAIL_LIVE_USER", "NCMAIL_LIVE_PASSWORD", store: store)
-        let list = CalendarListSync(store: store, client: me.client, loginId: me.loginId)
+        let list = CalendarSync(
+            store: store, client: me.client, loginId: me.loginId,
+            pendingWrites: { try await me.queue.pendingDAVWrites(loginId: me.loginId) }, snapshot: { nil })
 
         // Create, with an event in it before the server knows it.
         let created = try await me.writer.createCalendar(
@@ -346,12 +350,12 @@ struct CalendarWritesLiveTests {
         // Leave a calendar the other user shared.
         let theirs = try #require(URL(string: try await other.calendar("personal").url))
         try await other.client.share(theirs, with: me.principal, readOnly: true)
-        _ = try await list.runPass()
+        _ = try #require(await list.syncNow())
         let shared = try #require(
             try await store.calendars(loginId: me.loginId).first { $0.url.contains("personal_shared_by_") })
         try await me.writer.leaveCalendar(try #require(shared.id))
         await me.drainer.drain()
-        _ = try await list.runPass()
+        _ = try #require(await list.syncNow())
         #expect(try await !store.calendars(loginId: me.loginId).contains { $0.url == shared.url })
         #expect(try await other.calendar("personal").url == theirs.absoluteString)
 

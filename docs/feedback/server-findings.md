@@ -892,18 +892,44 @@ calendar from its owner
 
 **Suggestion:** leave rows with the public access level out of `getSharesForId`.
 
-### 45. A cached subscription loses its source, and refuses its first sync
+### 45. A cached subscription syncs from another calendar's change log, and loses its source
 
-**Where:** `apps/dav/lib/CalDAV/CachedSubscription.php`; fixtures `dav-calendar-home-ws46.xml` and
+**Where:** `apps/dav/lib/CalDAV/CachedSubscription.php`, `getChanges`, which calls
+`Sabre\CalDAV\Calendar::getChanges` and so `CalDavBackend::getChangesForCalendar` without
+`CALENDAR_TYPE_SUBSCRIPTION`; fixtures `dav-subscription-sync-refused-ws49.xml`,
+`dav-subscription-etags-ws49.xml`, `dav-calendar-home-ws46.xml` and
 `dav-calendar-home-subscriptions-ws46.xml`
-**Kind:** protocol · **Impact:** medium for a syncing client
+**Kind:** bug · **Impact:** high for a syncing client: subscriptions never sync, or sync the wrong
+names
+**Found by:** WS-46; the cause by WS-49, live 2026-12-24
 
-With `X-NC-CalDAV-Webcal-Caching: On`, `cs:source` is 404 and nothing says the calendar is a
-subscription, so a client lists the home twice. Until the server has fetched the source once, an
-initial `sync-collection` answers 403 `InvalidSyncToken`, while PROPFIND lists `sync/1` as the
-current token. `oc:calendar-enabled` in the MKCOL that creates a subscription is dropped.
+With `X-NC-CalDAV-Webcal-Caching: On`, `sync-collection` on subscription 5 reads the changes of
+*calendar* 5. Where that calendar does not exist the answer is 403 `InvalidSyncToken`, also when the
+subscription is filled: PROPFIND listed its objects at the same moment. Where it exists, its file
+names are answered under the subscription's address, whoever owns it. (WS-46 took the 403 for "not
+fetched yet".)
 
-**Suggestion:** answer `cs:source`, `cs:subscribed` and an empty initial sync.
+In the same mode `cs:source` is 404 and nothing says the calendar is a subscription, so a client
+lists the home twice. `oc:calendar-enabled` in the MKCOL that creates a subscription is dropped.
+
+**Suggestion:** override `getChanges` to pass the calendar type, as `getChildren` and the other
+methods of that class do. Answer `cs:source` and `cs:subscribed`.
+
+### 51. A pruned change log is answered as if it were complete
+
+**Where:** `CalDavBackend::pruneOutdatedSyncTokens` and `getChangesForCalendar`, and the same pair in
+`CardDavBackend`; `PruneOutdatedSyncTokensJob`
+**Kind:** correctness · **Impact:** medium: a client that was away keeps deleted events for good
+**Found by:** WS-49, read in source
+
+The job deletes change rows older than `syncTokensRetentionDays` (60 by default, 7 at least) beyond
+the newest 10,000. A token from before gets a 207 with the rows that are left. RFC 6578 §3.2 has an
+answer for this, 403 with `valid-sync-token`, which makes a client start over. A token higher than
+the calendar's own, from a calendar deleted and made again, is answered with "no changes" in the
+same way.
+
+**Suggestion:** return null from `getChangesForCalendar` when the token is below the lowest change
+kept or above the current one. Sabre turns that into the 403.
 
 ---
 

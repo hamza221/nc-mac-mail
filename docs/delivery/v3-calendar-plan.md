@@ -28,7 +28,7 @@ actually delivers.
 | Formats | Lossless iCalendar parse and serialise, `ICalEvent`, `ICalTodo`, iMIP helpers; since WS-45 recurrence, floating times, `VTIMEZONE` lookup, alarms, free/busy, per-occurrence edits | Writing a `VTIMEZONE` for a zone the object does not carry yet |
 | Network | PROPFIND, REPORT, `sync-collection`, `calendar-multiget`, PUT, DELETE, MKCOL, PROPPATCH, share | MOVE, unshare, publish, subscriptions, trash bin, free/busy POST, principal search, delegation, the Calendar app's REST and OCS routes |
 | Store | `calendar` rows: name, colour, components, writability, default | Calendar objects, attendees, event search, the other calendar properties |
-| Sync | `CalendarListSync`: the list only | Object sync |
+| Sync | Since WS-49: calendars, delegated homes and every object, by token or ETag; the server check | — |
 | Queue | Since WS-50: create, update, delete, move, "this and future", answer, and calendars themselves, sent by a drainer per login, with 412 merge and optimistic rows | — |
 | UI | iMIP, meeting, task and itinerary cards in the message view | Every calendar view, the editor, calendar management |
 
@@ -132,7 +132,7 @@ editors is not a state to ship.
 | [WS-46](briefs/WS-46-caldav-surface.md) | CalDAV and Calendar app API surface | — | `NCMailNet/DAV/**`, `NCMailNet/Endpoints/Endpoints+Calendar.swift` | L |
 | [WS-47](briefs/WS-47-calendar-store.md) | Calendar store | — | `NCMailStore/**` calendar files | L |
 | [WS-48](briefs/WS-48-calendar-grid.md) | Calendar grid | — | `NextcloudMail/CalendarGrid/**` | XL |
-| WS-49 | Calendar object mirror; the feature check at setup, at launch and on request | 45, 46, 47 | `NCMailSync/Calendar/**` | L |
+| [WS-49](briefs/WS-49-calendar-mirror.md) | Calendar object mirror; the feature check at setup, at launch and on request | 45, 46, 47 | `NCMailSync/Calendar/**` | L |
 | [WS-50](briefs/WS-50-calendar-writes.md) | Calendar writes: the login's queue and drainer, queue kinds, 412 merge, move | 45, 46, 47 | `NCMailSync/Operations/**` calendar files, `NCMailSync/Calendar/Writes/**` | L |
 | WS-51 | Shell: the Calendar button, agenda panel, full-view switch, calendar list, commands | 47, 48 | `NextcloudMail/App/**`, `Views/Agenda/**`, `Views/CalendarSidebar/**`, `Commands/**` | L |
 | WS-52 | Calendar views: wiring, drag, tasks, search | 48, 49, 50, 51 | `Views/CalendarBrowser/**` | XL |
