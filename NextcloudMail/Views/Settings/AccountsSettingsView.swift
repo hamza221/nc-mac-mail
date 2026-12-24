@@ -30,7 +30,7 @@ struct AccountsSettingsView: View {
     @AppStorage(SettingsTab.preferredAccountIDKey) private var preferredAccountID: Int?
     /// The page asked for; an account without it shows General instead
     /// (``AccountSettingsGroup/resolved(for:)``), and switching accounts keeps it.
-    @State private var group = AccountSettingsGroup.general
+    @AppStorage(SettingsTab.preferredAccountGroupKey) private var group = AccountSettingsGroup.general
 
     private var selectedAccount: AccountRecord? {
         settingsStore.accounts.first { Int($0.id) == preferredAccountID } ?? settingsStore.accounts.first
@@ -195,9 +195,7 @@ struct AccountsSettingsView: View {
 
     private func openWebClient(for account: AccountRecord) {
         guard let server = URL(string: account.serverURL) else { return }
-        // Nextcloud Mail's own routes live under `/index.php/apps/mail/`
-        // (ADR-0002), which is also the browser-facing path for the app itself.
-        openURL(server.appending(path: "index.php/apps/mail/"))
+        openURL(MailWebPage.home.url(server: server))
     }
 
     // MARK: - Sign-out

@@ -311,6 +311,35 @@ final class SidebarStore {
 
     // MARK: - Account state
 
+    /// What the warning row says and what its button is called; the button always opens the
+    /// account's Mail server page, which holds both the password and the reconnect button.
+    enum AccountConnectionAlert: Equatable {
+        case connectionFailed(usesOAuth: Bool)
+        /// `oauthNeedsReauth`: the token could not be renewed, so the user has to sign in
+        /// at the provider again.
+        case reauthenticate(email: String)
+
+        var message: String {
+            switch self {
+            case .connectionFailed:
+                String(localized: "Connection failed. Please verify your information and try again")
+            case .reauthenticate(let email):
+                String(
+                    localized:
+                        "The sign-in for \(email) expired and could not be renewed automatically. Reconnect to keep this account in sync."
+                )
+            }
+        }
+
+        /// The web client's `accountFixLabel`: an OAuth account has no password to change.
+        var actionTitle: String {
+            switch self {
+            case .connectionFailed(usesOAuth: false): String(localized: "Change password")
+            case .connectionFailed(usesOAuth: true), .reauthenticate: String(localized: "Reconnect to Mailbox")
+            }
+        }
+    }
+
     /// A provisioned account whose connection test failed: its credentials are the server's,
     /// so there is nothing the user can fix here (ADR-0086).
     func isDisabled(_ account: AccountRecord) -> Bool {
@@ -320,6 +349,17 @@ final class SidebarStore {
     /// Any other account whose connection test failed: the "Connection failed" row.
     func hasConnectionError(_ account: AccountRecord) -> Bool {
         account.provisioningId == nil && connectionOK[account.id] == false
+    }
+
+    /// The warning row above an enabled account's folders, nil when it needs none.
+    ///
+    /// The server's re-authentication flag comes first: its refresh may have failed while the
+    /// still-valid access token lets the connection test pass, which is why the web client
+    /// re-reads the flag after every test (nextcloud/mail#13317).
+    func connectionAlert(for account: AccountRecord) -> AccountConnectionAlert? {
+        let facts = AccountFacts(account)
+        if facts.oauthNeedsReauth { return .reauthenticate(email: account.emailAddress) }
+        return hasConnectionError(account) ? .connectionFailed(usesOAuth: facts.usesOAuth) : nil
     }
 
     func canDelegate(_ account: AccountRecord) -> Bool {
@@ -535,9 +575,10 @@ final class SidebarStore {
         SettingsTab.preferredTab = .storage
     }
 
-    func openAccountSettings(_ account: AccountRecord) {
+    func openAccountSettings(_ account: AccountRecord, group: AccountSettingsGroup = .general) {
         Self.logger.info("account settings requested for account \(account.id, privacy: .public)")
         SettingsTab.preferredAccountID = account.id
+        SettingsTab.preferredAccountGroup = group
         SettingsTab.preferredTab = .accounts
     }
 

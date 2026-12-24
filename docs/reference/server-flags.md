@@ -47,6 +47,7 @@ wrong for everyone else, so it is not used.
 | `attachment-size-limit` | system config `app.mail.attachment-size-limit` (0 = none) | none | **Yes** |
 | `google-oauth-url` | app config `mail.google_oauth_client_id` | none | **Yes** (value flag) |
 | `microsoft-oauth-url` | app config `mail.microsoft_oauth_client_id` + `…_tenant_id` | none | **Yes** (value flag) |
+| `oidc_providers` | table `mail_oidc_providers` (admin settings) | none (admin-only route) | **Yes** (value flag) |
 
 "Partly": the admin's `llm_processing` switch has no user-readable source, so the provider
 check is a precondition and the route itself is the final word.
@@ -168,6 +169,20 @@ check is a precondition and the route itself is the final word.
   2026-12-24). `AccountFacts.hasMail6` reads it.
 - **Contingency:** without the field the feature is not offered: the older server skips the
   filter without a word, and refuses the step only after the editor has closed.
+
+### `oidc_providers`
+
+- **Server:** `PageController::index` lists every admin-registered OIDC provider
+  (nextcloud/mail#13317, main after 5.12) with its email domain, servers and
+  `authorizeUrl`; the shape is in [api-payloads.md](api-payloads.md#oidc-accounts-nextcloudmail13317-main-after-512).
+- **API source:** none a normal user can read: `GET /api/integration/oidc/providers` is
+  admin-only, and admin-only reads are ruled out (above).
+- **Contingency:** the list is unknown, so no address is recognised as OIDC. The setup
+  window offers the web client's setup page instead ("Does your email domain use single
+  sign-on?" → *Open in browser*), and an `xoauth2` account is reconnected through the web
+  client ([ADR-0124](../decisions/0124-oidc-accounts-are-set-up-in-the-browser-until-mail-exposes-its-providers.md)).
+  The native OIDC flow is built and tested against a provider list, so a server that
+  exposes one needs a `login` column and its reader, no protocol work.
 
 ## Refresh
 
