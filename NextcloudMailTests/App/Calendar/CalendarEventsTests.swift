@@ -117,7 +117,8 @@ struct CalendarEventsTests {
         #expect(done.kind == .task(isCompleted: true))
         #expect(done.isAllDay)
 
-        let withoutDone = try await mirror.snapshot("2027-01-14", "2027-01-15", options: .init(showsCompletedTasks: false))
+        let withoutDone = try await mirror.snapshot(
+            "2027-01-14", "2027-01-15", options: .init(showsCompletedTasks: false))
         #expect(withoutDone.items.count == 1)
         #expect(try await mirror.snapshot("2027-01-14", "2027-01-15", options: .init(showsTasks: false)).items.isEmpty)
     }
@@ -254,7 +255,10 @@ struct CalendarEventsSourceTests {
             await withCheckedContinuation { waiting[query.interval.start] = $0 }
             // Deliberately not looking at cancellation: the source has to drop it by itself.
             return CalendarEventsSnapshot(
-                notices: [CalendarSeriesNotice(id: Int64(query.interval.start.timeIntervalSince1970), title: "", limit: .cutShort)])
+                notices: [
+                    CalendarSeriesNotice(
+                        id: Int64(query.interval.start.timeIntervalSince1970), title: "", limit: .cutShort)
+                ])
         }
 
         func finish(_ start: Date) { waiting.removeValue(forKey: start)?.resume() }

@@ -1939,7 +1939,7 @@ one thing at a time ([ADR-0202](../decisions/0202-a-key-follows-what-the-window-
 | `⌘N` | New Message | New Message |
 
 While the full calendar covers mail, no mail key works: `⌫` cannot delete a message nobody sees.
-The keys inside the grid are the grid's.
+The keys inside the grid are the grid's, once it was clicked or reached with Tab.
 
 ## Notifications and the Dock badge (WS-41)
 

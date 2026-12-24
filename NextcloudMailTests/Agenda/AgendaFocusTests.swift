@@ -93,17 +93,19 @@ struct AgendaFocusTests {
 /// Where the panel fits, with the window's columns as they are.
 @Suite("Agenda placement")
 struct AgendaPlacementTests {
-    @Test("beside the message as long as that keeps 420 points", arguments: [
-        // Three columns at their first widths: 240 and 320 before the message.
-        (1_260.0, 560.0, 280.0, AgendaPlacement.beside), (1_259, 560, 280, .over),
-        // The 1,100 points this rule replaces: too narrow for these columns, and enough for two.
-        (1_100, 560, 280, .over), (1_100, 240, 280, .beside),
-        (940, 240, 280, .beside), (939, 240, 280, .over),
-        // The sidebar is hidden.
-        (1_020, 320, 280, .beside),
-        // A panel and columns dragged wide.
-        (1_440, 800, 280, .over), (1_440, 560, 400, .beside), (1_440, 640, 400, .over),
-    ])
+    @Test(
+        "beside the message as long as that keeps 420 points",
+        arguments: [
+            // Three columns at their first widths: 240 and 320 before the message.
+            (1_260.0, 560.0, 280.0, AgendaPlacement.beside), (1_259, 560, 280, .over),
+            // The 1,100 points this rule replaces: too narrow for these columns, and enough for two.
+            (1_100, 560, 280, .over), (1_100, 240, 280, .beside),
+            (940, 240, 280, .beside), (939, 240, 280, .over),
+            // The sidebar is hidden.
+            (1_020, 320, 280, .beside),
+            // A panel and columns dragged wide.
+            (1_440, 800, 280, .over), (1_440, 560, 400, .beside), (1_440, 640, 400, .over),
+        ])
     func rule(window: Double, leading: Double, panel: Double, expected: AgendaPlacement) {
         #expect(AgendaPlacement(windowWidth: window, leading: leading, panelWidth: panel) == expected)
     }

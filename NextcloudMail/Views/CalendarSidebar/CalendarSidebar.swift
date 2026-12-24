@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import NextcloudUI
-import OSLog
 import SwiftUI
 
 /// The sidebar of the full calendar: a mini month and the calendars to show or hide
@@ -14,14 +13,16 @@ struct CalendarSidebar: View {
     @State private var failed: CalendarInfo?
     @Environment(\.ncTheme) private var theme
 
-    private static let logger = Logger(subsystem: "com.nextcloud.mail.macos", category: "calendar")
-
     var body: some View {
         List {
             ForEach(CalendarListSections(shell.catalog.logins).sections) { section in
                 Section {
                     ForEach(section.calendars) { calendar in
-                        CalendarListRow(calendar: calendar, setShown: setShown(calendar, sessionId: section.id.login))
+                        CalendarListRow(
+                            calendar: calendar,
+                            setShown: shell.visibilityChange(of: calendar, sessionId: section.id.login) {
+                                failed = calendar
+                            })
                     }
                 } header: {
                     NCNavigationCaption(title(section))
@@ -53,21 +54,6 @@ struct CalendarSidebar: View {
             case .subscription: String(localized: "Subscriptions")
             }
         return section.login.map { "\(title) · \($0)" } ?? title
-    }
-
-    /// Nil while nothing can write it, and the row is no control then.
-    private func setShown(_ calendar: CalendarInfo, sessionId: String) -> (@MainActor (Bool) -> Void)? {
-        guard let writer = shell.visibility else { return nil }
-        return { isShown in
-            Task {
-                do {
-                    try await writer.setShown(isShown, calendar: calendar, sessionId: sessionId)
-                } catch {
-                    Self.logger.error("showing a calendar failed: \(String(describing: error), privacy: .private)")
-                    failed = calendar
-                }
-            }
-        }
     }
 }
 

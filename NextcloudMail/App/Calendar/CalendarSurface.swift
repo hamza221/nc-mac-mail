@@ -25,7 +25,6 @@ struct CalendarSurface: View {
     /// The event whose summary is open, and whether a click opened it. Closing one that was
     /// clicked clears the selection, so that a second click opens it again.
     @State private var opened: (id: CalendarGridItem.ID, byClick: Bool)?
-    @FocusState private var isGridFocused: Bool
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.ncTheme) private var theme
 
@@ -50,7 +49,6 @@ struct CalendarSurface: View {
             ) { intent in
                 if case .open(let id) = intent { opened = (id, false) } else { onIntent(intent) }
             }
-            .focused($isGridFocused)
             .overlayPreferenceValue(CalendarGridSelectionAnchor.self) { anchor in
                 GeometryReader { proxy in summary(at: anchor.map { proxy[$0] }, in: proxy.size) }
                     .allowsHitTesting(false)
@@ -69,8 +67,6 @@ struct CalendarSurface: View {
             }
         }
         // The full view replaces what had the keyboard; the panel only comes beside it.
-        // Not in `onAppear`: the window takes the focus away from mail after that.
-        .task { if mode != .compactDay { isGridFocused = true } }
         .onChange(of: query, initial: true) { _, new in source.show(new) }
         .onDisappear { source.stop() }
         .onChange(of: selection) { _, new in selectionChanged(new) }

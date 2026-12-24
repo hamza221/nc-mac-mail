@@ -39,6 +39,8 @@ final class CalendarShell {
 
     private let store: MailStore
 
+    private static let logger = Logger(subsystem: "com.nextcloud.mail.macos", category: "calendar")
+
     private enum MetaKey {
         static let agendaOpen = "agenda.isOpen"
         static let agendaWidth = "agenda.width"
@@ -74,6 +76,23 @@ final class CalendarShell {
     func newWindow() -> CalendarWindowRequest {
         let front = commands.calendar
         return CalendarWindowRequest(day: front.map { clock.day(of: $0.anchor) } ?? focus.day, mode: front?.mode)
+    }
+
+    /// What a calendar's checkbox does. Nil while nothing can write it, and then there is none.
+    func visibilityChange(
+        of calendar: CalendarInfo, sessionId: String, failed: @escaping @MainActor () -> Void
+    ) -> (@MainActor (Bool) -> Void)? {
+        guard let visibility else { return nil }
+        return { isShown in
+            Task {
+                do {
+                    try await visibility.setShown(isShown, calendar: calendar, sessionId: sessionId)
+                } catch {
+                    Self.logger.error("showing a calendar failed: \(String(describing: error), privacy: .private)")
+                    failed()
+                }
+            }
+        }
     }
 
     func setAgendaOpen(_ isOpen: Bool) {

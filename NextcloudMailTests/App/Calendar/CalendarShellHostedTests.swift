@@ -13,8 +13,12 @@ import Testing
 @Suite("Calendar in the main window", .serialized)
 @MainActor
 struct CalendarShellHostedTests {
-    private func open(_ mirror: ShellMirror, width: CGFloat = 1_300) async throws -> ShellHost {
-        let host = try ShellHost(mirror, size: CGSize(width: width, height: 760))
+    private func open(
+        _ mirror: ShellMirror, width: CGFloat = 1_300, takesClicks: Bool = false
+    ) async throws
+        -> ShellHost
+    {
+        let host = try ShellHost(mirror, size: CGSize(width: width, height: 760), takesClicks: takesClicks)
         host.session.navigation.select(.mailbox(mirror.inboxId))
         #expect(await waitUntil { ((try? host.messageTable().numberOfRows) ?? 0) >= 60 })
         try host.messageTable().selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
@@ -63,27 +67,88 @@ struct CalendarShellHostedTests {
         #expect(host.session.navigation.selection == .mailbox(host.mirror.inboxId))
     }
 
-    @Test("in the calendar the arrows are the grid's at once, and the letters go on to the menu")
-    func keys() async throws {
-        let host = try await open(try await ShellMirror.seed())
+    @Test("clicks in the calendar are its own, arrows are the grid's, letters go on to the menu")
+    func clicksAndKeys() async throws {
+        let mirror = try await ShellMirror.seed()
+        let host = try await open(mirror, takesClicks: true)
         defer { host.close() }
         let shell = host.session.calendar
         let selected = try host.messageTable().selectedRowIndexes
+        #expect(!selected.isEmpty)
         shell.view.show(.week)
         shell.toggleCalendar(host.session.navigation)
         try await host.settle(.milliseconds(600))
 
+        // Where the list is underneath, and where the message is.
+        for x in [450.0, 1_000] {
+            shell.view.selection = nil
+            try await host.click(NSPoint(x: x, y: 60))
+            try await host.settle()
+            #expect(shell.view.selection != nil, "nothing at \(x)")
+        }
+        // The click gave the grid the keyboard.
+        shell.view.selection = nil
         try host.key(125, "\u{F701}")
         try await host.settle()
-        guard case .range = shell.view.selection else {
-            Issue.record("the arrow did not reach the grid: \(String(describing: shell.view.selection))")
-            return
-        }
+        #expect(isRange(shell.view.selection))
         #expect(host.window.unhandledKeys.isEmpty)
         try host.key(38, "j")
         try host.key(51, "\u{7F}")
         #expect(host.window.unhandledKeys == ["j", "\u{7F}"])
+
+        // Tab passes over the lists behind the calendar, or an arrow would open another message.
+        for _ in 0..<8 {
+            host.window.selectNextKeyView(nil)
+            try await host.settle(.milliseconds(100))
+            let focused = host.window.firstResponder as? NSView
+            #expect(focused.map { sequence(first: $0, next: \.superview).allSatisfy { $0.alphaValue > 0 } } ?? true)
+        }
+        host.window.makeFirstResponder(try host.messageTable())
+        try await host.settle(.milliseconds(100))
+        try host.key(125, "\u{F701}")
+        try await host.settle()
         #expect(try host.messageTable().selectedRowIndexes == selected)
+    }
+
+    @Test("a calendar's checkbox writes through the one hook, and says when that failed", arguments: [false, true])
+    func checkbox(isRefusing: Bool) async throws {
+        let mirror = try await CalendarMirrorFixture()
+        try await mirror.calendar("Personal")
+        let shell = CalendarShell(store: mirror.store, clock: mirror.clock)
+        let login = try #require(mirror.logins.first)
+        shell.catalog.watch([(login.sessionId, login.identity)])
+        #expect(await waitUntil { shell.catalog.hasCalendars })
+        let calendar = try #require(shell.catalog.logins.first?.calendars.first)
+        var failures = 0
+        // Nobody can write it: no control.
+        #expect(shell.visibilityChange(of: calendar, sessionId: login.sessionId, failed: {}) == nil)
+
+        let writer = RecordingVisibilityWriter(store: mirror.store, isRefusing: isRefusing)
+        shell.visibility = writer
+        let change = try #require(
+            shell.visibilityChange(of: calendar, sessionId: login.sessionId) { failures += 1 })
+        // The row alone: a click in a list waits for the real mouse to come up.
+        let host = try ShellHost(
+            try await ShellMirror.seed(calendars: false, messages: 1), size: CGSize(width: 240, height: 40),
+            takesClicks: true
+        ) { _ in AnyView(CalendarListRow(calendar: calendar, setShown: change)) }
+        defer { host.close() }
+        try await host.settle()
+        // The window takes the size of the row.
+        let bounds = try #require(host.window.contentView).bounds
+        try await host.click(NSPoint(x: bounds.midX, y: bounds.midY))
+        if isRefusing {
+            #expect(await waitUntil { failures == 1 })
+            #expect(shell.catalog.logins.first?.calendars.first?.isShown == true)
+        } else {
+            #expect(await waitUntil { shell.catalog.logins.first?.calendars.first?.isShown == false })
+        }
+        let written = await writer.written
+        #expect(written.map(\.isShown) == [false] && written.map(\.sessionId) == [login.sessionId])
+    }
+
+    private func isRange(_ selection: CalendarGridSelection?) -> Bool {
+        if case .range = selection { true } else { false }
     }
 
     @Test("the toolbar is the calendar's while it shows, and mail's again after")
@@ -95,7 +160,8 @@ struct CalendarShellHostedTests {
         #expect(mail.contains { $0.contains("search") })
         let title = host.window.title
         func buttonFrame() throws -> CGRect {
-            let item = try #require(host.window.toolbar?.items.first { $0.itemIdentifier.rawValue == "calendar.button" })
+            let item = try #require(
+                host.window.toolbar?.items.first { $0.itemIdentifier.rawValue == "calendar.button" })
             let view = try #require(item.view)
             return view.convert(view.bounds, to: nil)
         }

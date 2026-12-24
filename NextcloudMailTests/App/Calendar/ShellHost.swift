@@ -27,10 +27,13 @@ final class ShellHost {
     let window: OffScreenWindow
     private let defaultsName: String
 
-    /// - Parameter content: another root than the main window's.
+    /// - Parameters:
+    ///   - takesClicks: a window without a title bar or toolbar. AppKit gives the grid's gestures
+    ///     nothing in a titled window that is not really in front, wherever the grid is.
+    ///   - content: another root than the main window's.
     init(
         _ mirror: ShellMirror, size: CGSize = CGSize(width: 1_300, height: 760), look: Look = Look(),
-        content: ((AppSession) -> AnyView)? = nil
+        takesClicks: Bool = false, content: ((AppSession) -> AnyView)? = nil
     ) throws {
         self.mirror = mirror
         let accounts = try mirror.identities.map { identity in
@@ -57,8 +60,10 @@ final class ShellHost {
         controller.sceneBridgingOptions = .all
         window = OffScreenWindow(
             contentRect: NSRect(origin: .zero, size: size),
-            styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+            styleMask: takesClicks ? .borderless : [.titled, .closable, .resizable, .fullSizeContentView],
+            backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
+        window.pretendsToBeKey = takesClicks
         window.isRestorable = false
         window.appearance = NSAppearance(named: look.appearance)
         window.contentViewController = controller
@@ -86,6 +91,19 @@ final class ShellHost {
     /// The message list's table: the one with as many rows as there are messages.
     func messageTable() throws -> NSTableView {
         try #require(views(NSTableView.self).max { $0.numberOfRows < $1.numberOfRows })
+    }
+
+    /// - Parameter point: from the bottom left of the window.
+    func click(_ point: NSPoint) async throws {
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try #require(
+                NSEvent.mouseEvent(
+                    with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                    pressure: type == .leftMouseUp ? 0 : 1))
+            window.sendEvent(event)
+            try await settle(.milliseconds(50))
+        }
     }
 
     func key(_ code: UInt16, _ characters: String) throws {
@@ -117,6 +135,11 @@ final class ShellHost {
 
 /// AppKit moves a titled window back to a display when it is ordered in.
 final class OffScreenWindow: NSWindow {
+    /// SwiftUI moves the focus only in the key window. This one says it is, without coming to the
+    /// front.
+    var pretendsToBeKey = false
+    override var isKeyWindow: Bool { pretendsToBeKey }
+
     /// The keys nothing in the window wanted. From here AppKit takes them to the menu bar.
     private(set) var unhandledKeys: [String] = []
 
@@ -177,7 +200,8 @@ struct ShellMirror {
                     remoteId: Int64(index * 1_000 + offset + 1), mailboxId: inbox.id, accountId: account.id,
                     sentAt: sentAt, syncedAt: sentAt, messageId: "<\(index)-\(offset)@example.invalid>",
                     threadRootId: "<\(index)-\(offset)@example.invalid>",
-                    subject: subjects[offset % subjects.count], previewText: "I moved the risotto to the second course.",
+                    subject: subjects[offset % subjects.count],
+                    previewText: "I moved the risotto to the second course.",
                     flags: flags, fromEmail: "\(person.1)@example.invalid", fromLabel: person.0,
                     addresses: [EnvelopeAddress(kind: .from, email: "\(person.1)@example.invalid", label: person.0)])
             })
@@ -224,7 +248,8 @@ struct ShellMirror {
             "Supplier meeting", to: inn, day: 0, from: 10, minutes: 90,
             [
                 "LOCATION:Library", "DESCRIPTION:Bring the price list from last year.",
-                "ORGANIZER;CN=Sookie St. James:mailto:sookie@example.invalid", sookie, "ATTENDEE;PARTSTAT=ACCEPTED:\(me)",
+                "ORGANIZER;CN=Sookie St. James:mailto:sookie@example.invalid", sookie,
+                "ATTENDEE;PARTSTAT=ACCEPTED:\(me)",
             ])
         try await add(
             "Wine list", to: inn, day: 0, from: 14, minutes: 60,
@@ -255,7 +280,8 @@ struct ShellMirror {
     @MainActor
     private func write(_ title: String, _ lines: [String], to calendar: Int64) async throws {
         try await CalendarMirrorFixture.write(
-            title.replacingOccurrences(of: " ", with: "-"), ["SUMMARY:\(title)"] + lines, component: "VEVENT", others: [],
+            title.replacingOccurrences(of: " ", with: "-"), ["SUMMARY:\(title)"] + lines, component: "VEVENT",
+            others: [],
             to: calendar, in: store, own: ["lorelai@example.invalid", "rory@example.invalid"])
     }
 

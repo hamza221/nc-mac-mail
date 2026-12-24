@@ -143,6 +143,11 @@ old one stays.*
 | [0182](0182-a-calendar-object-counts-its-versions.md) | A calendar object counts its own versions; with its id that is the expansion cache key | Accepted |
 | [0185](0185-the-time-axis-is-the-wall-clock.md) | The calendar's time axis is the wall clock, 24 rows on every day; a timed event of a day or more is an all-day bar | Accepted |
 | [0186](0186-the-grid-stays-in-swiftui.md) | The calendar grid stays in SwiftUI, measured, with one gesture per surface and pure hit testing | Accepted — confirms 0145 |
+| [0200](0200-the-full-calendar-covers-mail.md) | The full calendar covers mail, which stays in the window underneath, so going back has nothing to restore | Accepted |
+| [0201](0201-the-panel-docks-while-the-message-keeps-its-width.md) | The agenda panel stands beside the message while that keeps 420 points, and slides over it otherwise | Accepted, corrects 0141 |
+| [0202](0202-a-key-follows-what-the-window-shows.md) | One menu follows the window, and what a key does is decided when it is pressed | Accepted |
+| [0203](0203-a-source-per-surface-over-one-expander.md) | Each calendar surface has its own events source, over one shared expander | Accepted |
+| [0204](0204-a-day-is-a-date-and-today-moves.md) | A remembered day is a date without a time; "today" moves at midnight and is where a relaunch opens | Accepted |
 
 ## Which ones matter most
 

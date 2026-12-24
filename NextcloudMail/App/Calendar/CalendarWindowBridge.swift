@@ -45,6 +45,10 @@ struct CalendarWindowBridge: NSViewRepresentable {
         private var titleOfMail: String?
         private var shownTitle: String?
         private var titleObservation: NSKeyValueObservation?
+        private var focusObservation: NSKeyValueObservation?
+        /// Views of mail that Tab stepped over since it last found one of the calendar's.
+        private var skipped = 0
+        private static let mostSkipped = 20
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -58,6 +62,9 @@ struct CalendarWindowBridge: NSViewRepresentable {
                 self, selector: #selector(toolbarChanged), name: NSToolbar.willAddItemNotification, object: nil)
             titleObservation = window.observe(\.title) { [weak self] _, _ in
                 MainActor.assumeIsolated { self?.titleChanged() }
+            }
+            focusObservation = window.observe(\.firstResponder) { [weak self] _, _ in
+                MainActor.assumeIsolated { self?.focusChanged() }
             }
             report()
             cover()
@@ -108,6 +115,31 @@ struct CalendarWindowBridge: NSViewRepresentable {
             }
             // The items of the new state are added after this update.
             DispatchQueue.main.async { [weak self] in self?.filterToolbar() }
+        }
+
+        /// Tab also goes through the lists behind the calendar: neither `disabled` nor an opacity of
+        /// zero takes a table out of AppKit's key view loop (measured on macOS 26).
+        private func focusChanged() {
+            guard isCovering, let view = window?.firstResponder as? NSView, isOutOfSight(view) else {
+                skipped = 0
+                return
+            }
+            skipped += 1
+            // After the key that brought the focus here is done.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, isCovering, let window, window.firstResponder === view else { return }
+                if skipped > Self.mostSkipped {
+                    window.makeFirstResponder(nil)
+                } else if NSApp.currentEvent?.modifierFlags.contains(.shift) == true {
+                    window.selectKeyView(preceding: view)
+                } else {
+                    window.selectKeyView(following: view)
+                }
+            }
+        }
+
+        private func isOutOfSight(_ view: NSView) -> Bool {
+            sequence(first: view, next: \.superview).contains { $0.alphaValue == 0 }
         }
 
         private func titleChanged() {

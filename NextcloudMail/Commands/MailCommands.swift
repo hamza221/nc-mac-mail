@@ -175,7 +175,8 @@ private struct CalendarViewMenuItems: View {
         let isShowingCalendar = context.navigation?.isShowingCalendar == true
         Button(isShowingCalendar ? "Mail" : "Calendar") { toggleCalendar() }
             .keyboardShortcut(
-                CalendarCommand.toggleShortcut.keyEquivalent, modifiers: CalendarCommand.toggleShortcut.modifiers)
+                CalendarCommand.toggleShortcut.keyEquivalent, modifiers: CalendarCommand.toggleShortcut.modifiers
+            )
             .disabled(!canToggle)
         Button(shell.isAgendaOpen ? "Hide Agenda" : "Show Agenda") { shell.setAgendaOpen(!shell.isAgendaOpen) }
             .disabled(isShowingCalendar || !shell.commands.isMainWindowKey || !shell.catalog.hasCalendars)
@@ -190,7 +191,8 @@ private struct CalendarViewMenuItems: View {
     private func toggleCalendar() {
         guard canToggle, let navigation = context.navigation else { return }
         shell.toggleCalendar(navigation)
-    }}
+    }
+}
 
 /// File ▸ New Calendar Window, on the day the calendar in front shows.
 private struct NewCalendarWindowMenuItem: View {

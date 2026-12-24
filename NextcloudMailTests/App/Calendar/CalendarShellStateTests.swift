@@ -81,12 +81,14 @@ struct CalendarShellStateTests {
 
     // MARK: The full view
 
-    @Test("a page is the view's own length", arguments: [
-        (CalendarGridMode.day, CivilDay(year: 2027, month: 1, day: 15)),
-        (.week, CivilDay(year: 2027, month: 1, day: 21)), (.month, CivilDay(year: 2027, month: 2, day: 14)),
-        (.list, CivilDay(year: 2027, month: 2, day: 14)), (.year, CivilDay(year: 2028, month: 1, day: 14)),
-        (.yearList, CivilDay(year: 2028, month: 1, day: 14)),
-    ])
+    @Test(
+        "a page is the view's own length",
+        arguments: [
+            (CalendarGridMode.day, CivilDay(year: 2027, month: 1, day: 15)),
+            (.week, CivilDay(year: 2027, month: 1, day: 21)), (.month, CivilDay(year: 2027, month: 2, day: 14)),
+            (.list, CivilDay(year: 2027, month: 2, day: 14)), (.year, CivilDay(year: 2028, month: 1, day: 14)),
+            (.yearList, CivilDay(year: 2028, month: 1, day: 14)),
+        ])
     func paging(mode: CalendarGridMode, expected: CivilDay) throws {
         let clock = try CalendarMirrorFixture.clock(at: "2027-01-14 10:40")
         let view = CalendarViewState(clock: clock, mode: mode)
@@ -96,10 +98,12 @@ struct CalendarShellStateTests {
         #expect(view.anchor == .today)
     }
 
-    @Test("the title names what is on screen", arguments: [
-        (CalendarGridMode.day, "Thursday 14 January 2027"), (.week, "11–17 January 2027"), (.month, "January 2027"),
-        (.list, "January 2027"), (.year, "2027"), (.yearList, "January–December 2027"),
-    ])
+    @Test(
+        "the title names what is on screen",
+        arguments: [
+            (CalendarGridMode.day, "Thursday 14 January 2027"), (.week, "11–17 January 2027"), (.month, "January 2027"),
+            (.list, "January 2027"), (.year, "2027"), (.yearList, "January–December 2027"),
+        ])
     func titles(mode: CalendarGridMode, expected: String) throws {
         let view = CalendarViewState(clock: try CalendarMirrorFixture.clock(at: "2027-01-14 10:40"), mode: mode)
         // Spaces around the dash and commas are the locale data's, which changes between systems.
