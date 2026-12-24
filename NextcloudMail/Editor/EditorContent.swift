@@ -11,7 +11,8 @@ import AppKit
 nonisolated struct EditorBlock: Hashable, Sendable {
     enum Kind: Hashable, Sendable {
         case paragraph
-        /// 1–3; the serialiser clamps anything else back to a paragraph.
+        /// 1–3, or 1–6 in the web dialect; the canonical serialiser clamps the rest back to a
+        /// paragraph.
         case heading(Int)
         case listItem(EditorListKind)
     }
@@ -19,6 +20,9 @@ nonisolated struct EditorBlock: Hashable, Sendable {
     var kind: Kind = .paragraph
     /// Inside a `<blockquote>`. Orthogonal to the kind, so a quoted heading survives.
     var isQuoted = false
+    /// How many lists a list item is nested in. Only the web dialect nests; the canonical one
+    /// flattens.
+    var listDepth = 0
 
     static let paragraph = EditorBlock()
 }
@@ -37,6 +41,8 @@ nonisolated struct EditorImage: Hashable, Sendable {
     /// Set only on an image that stands alone in its paragraph does it reach the HTML, as a
     /// `<figure>`; next to text the image is inline and, as on the web, unaligned.
     var alignment: EditorImageAlignment?
+    /// `alt`, `title`, `height` and inert `style`, in the web dialect only.
+    var attributes: [EditorAttribute] = []
 }
 
 /// The three image styles the web composer offers (nextcloud/mail#13509). The raw value is
@@ -99,7 +105,7 @@ nonisolated enum EditorImageAlignment: String, CaseIterable, Hashable, Sendable 
 
 extension NSAttributedString.Key {
     /// Value: ``EditorBlock``.
-    static let editorBlock = NSAttributedString.Key("NCMEditorBlock")
+    nonisolated static let editorBlock = NSAttributedString.Key("NCMEditorBlock")
     /// Value: ``EditorImage``, on the attachment character it describes.
     static let editorImage = NSAttributedString.Key("NCMEditorImage")
 }
@@ -132,8 +138,8 @@ struct EditorFontMetrics {
     /// the message view also uses for plain bodies.
     static let defaultBaseFont = NSFont.systemFont(ofSize: 13)
 
-    /// CSS's default h1–h3 ratios, rounded to whole points so the px round trip is exact.
-    private static let headingFactors: [CGFloat] = [2.0, 1.5, 1.17]
+    /// CSS's default h1–h6 ratios, rounded to whole points so the px round trip is exact.
+    private static let headingFactors: [CGFloat] = [2.0, 1.5, 1.17, 1.0, 0.83, 0.67]
 
     init(baseFont: NSFont = EditorFontMetrics.defaultBaseFont) {
         self.baseFont = baseFont
@@ -141,7 +147,7 @@ struct EditorFontMetrics {
 
     /// The font a run is expected to have in the given block when no inline tag applies.
     func font(for block: EditorBlock) -> NSFont {
-        guard case .heading(let level) = block.kind, (1...3).contains(level) else { return baseFont }
+        guard case .heading(let level) = block.kind, (1...6).contains(level) else { return baseFont }
         let size = (baseFont.pointSize * Self.headingFactors[level - 1]).rounded()
         let sized = NSFontManager.shared.convert(baseFont, toSize: size)
         return NSFontManager.shared.convert(sized, toHaveTrait: .boldFontMask)
@@ -161,7 +167,8 @@ nonisolated enum EditorColor {
         return String(format: "#%02x%02x%02x", r, g, b)
     }
 
-    /// `#rgb`, `#rrggbb` or `rgb(r, g, b)`, the three shapes mail HTML actually contains.
+    /// Hex, `rgb()`, `hsl()` and a few names: the shapes mail HTML actually contains. Opaque
+    /// colours only; a translucent one has no canonical spelling to come back as.
     static func color(fromCSS value: String) -> NSColor? {
         let text = value.trimmingCharacters(in: .whitespaces).lowercased()
         if text.hasPrefix("#") {
@@ -179,18 +186,55 @@ nonisolated enum EditorColor {
             }
             return NSColor(srgbRed: components[0], green: components[1], blue: components[2], alpha: 1)
         }
-        if text.hasPrefix("rgb("), text.hasSuffix(")") {
-            let numbers = text.dropFirst(4).dropLast()
-                .split(separator: ",")
-                .compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+        guard text.hasSuffix(")"), let open = text.firstIndex(of: "(") else { return named[text] }
+        // `rgb(1, 2, 3)`, `rgb(1 2 3 / 1)` and `rgba(1, 2, 3, 1)` alike.
+        let parts = text[text.index(after: open)...].dropLast()
+            .split(whereSeparator: { $0 == "," || $0 == "/" || $0 == " " }).map(String.init)
+        guard parts.count == 3 || (parts.count == 4 && Double(parts[3]) == 1) else { return nil }
+        switch text[..<open] {
+        case "rgb", "rgba":
+            let numbers = parts.prefix(3).compactMap { Int($0) }
             guard numbers.count == 3, numbers.allSatisfy({ (0...255).contains($0) }) else { return nil }
             return NSColor(
                 srgbRed: CGFloat(numbers[0]) / 255,
                 green: CGFloat(numbers[1]) / 255,
                 blue: CGFloat(numbers[2]) / 255,
                 alpha: 1)
+        case "hsl", "hsla":
+            // CKEditor's colour picker wrote these until Mail 6.
+            guard let hue = Double(parts[0].replacingOccurrences(of: "deg", with: "")),
+                let saturation = percentage(parts[1]), let lightness = percentage(parts[2])
+            else { return nil }
+            return color(hue: hue, saturation: saturation, lightness: lightness)
+        default:
+            return nil
         }
-        return nil
+    }
+
+    private static let named: [String: NSColor] = [
+        "black": NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 1),
+        "white": NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1),
+        "red": NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1),
+        "green": NSColor(srgbRed: 0, green: 128 / 255, blue: 0, alpha: 1),
+        "blue": NSColor(srgbRed: 0, green: 0, blue: 1, alpha: 1),
+        "gray": NSColor(srgbRed: 128 / 255, green: 128 / 255, blue: 128 / 255, alpha: 1),
+        "grey": NSColor(srgbRed: 128 / 255, green: 128 / 255, blue: 128 / 255, alpha: 1),
+    ]
+
+    private static func percentage(_ text: String) -> Double? {
+        guard text.hasSuffix("%"), let value = Double(text.dropLast()), (0...100).contains(value) else { return nil }
+        return value / 100
+    }
+
+    private static func color(hue: Double, saturation: Double, lightness: Double) -> NSColor {
+        let turn = hue.truncatingRemainder(dividingBy: 360)
+        let degrees = turn < 0 ? turn + 360 : turn
+        let amplitude = saturation * min(lightness, 1 - lightness)
+        func channel(_ offset: Double) -> CGFloat {
+            let k = (offset + degrees / 30).truncatingRemainder(dividingBy: 12)
+            return CGFloat(lightness - amplitude * max(-1, min(k - 3, 9 - k, 1)))
+        }
+        return NSColor(srgbRed: channel(0), green: channel(8), blue: channel(4), alpha: 1)
     }
 }
 
@@ -208,6 +252,8 @@ nonisolated enum EditorPresentation {
         if let existing {
             style.alignment = existing.alignment
             style.baseWritingDirection = existing.baseWritingDirection
+            // The table cell the paragraph is in is where it is, not how it looks.
+            style.textBlocks = existing.textBlocks
         }
         style.textLists = []
         style.headIndent = 0
@@ -215,8 +261,8 @@ nonisolated enum EditorPresentation {
         if case .listItem(let kind) = block.kind {
             let marker: NSTextList.MarkerFormat = kind == .ordered ? .decimal : .disc
             style.textLists = [NSTextList(markerFormat: marker, options: 0)]
-            style.headIndent = listIndent
-            style.firstLineHeadIndent = listIndent
+            style.headIndent = listIndent * CGFloat(block.listDepth + 1)
+            style.firstLineHeadIndent = style.headIndent
         }
         if block.isQuoted {
             style.headIndent += quoteIndent

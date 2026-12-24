@@ -191,7 +191,8 @@ nonisolated enum QuoteBlock {
     }
 
     /// The reply quote, kept as the server's sanitised HTML inside `<blockquote type="cite">`
-    /// (ADR-0065). `body` is already sanitised by the server; it is not re-escaped.
+    /// (ADR-0065). `body` is already sanitised by the server, or escaped by ``textHTML(_:)``;
+    /// it is not re-escaped.
     static func replyHTML(header: String, body: String) -> String {
         "<p>\(escape(header))</p><blockquote type=\"cite\">\(body)</blockquote>"
     }
@@ -238,6 +239,12 @@ nonisolated enum QuoteBlock {
         (forwardHeaderLines(fields) + ["", body]).joined(separator: "\n")
     }
 
+    /// Text as HTML that reads the same: escaped, with its line breaks. A plain-text original
+    /// is quoted through this in a rich message.
+    static func textHTML(_ text: String) -> String {
+        escape(text.replacingOccurrences(of: "\r\n", with: "\n")).replacingOccurrences(of: "\n", with: "<br>")
+    }
+
     static func escape(_ text: String) -> String {
         var out = ""
         out.reserveCapacity(text.count)
@@ -258,29 +265,53 @@ nonisolated enum QuoteBlock {
 
 nonisolated enum SignatureText {
     /// Plain mode prefixes the signature with the "-- " delimiter (§6.6), unless the user
-    /// already wrote one.
+    /// already wrote one, with or without its space and whichever kind of space it is.
     static func plain(_ signature: String) -> String {
         let trimmed = signature.trimmingCharacters(in: .newlines)
-        if trimmed.hasPrefix("-- \n") || trimmed == "--" || trimmed.hasPrefix("--\n") { return trimmed }
-        return "-- \n\(trimmed)"
+        let lines = trimmed.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
+        guard lines.first?.trimmingCharacters(in: .whitespaces) == "--" else { return "-- \n\(trimmed)" }
+        return lines.count > 1 ? "-- \n\(lines[1])" : "-- "
     }
 
-    /// Server signatures are HTML when they contain markup, text otherwise.
+    /// Server signatures are HTML when they contain a real HTML tag, text otherwise:
+    /// `Jane <jane@acme.example>` is an address, not markup.
     static func isHTML(_ signature: String) -> Bool {
-        signature.range(of: #"<[a-zA-Z][^>]*>"#, options: .regularExpression) != nil
+        signature.range(of: tagPattern, options: [.regularExpression, .caseInsensitive]) != nil
     }
+
+    private static let tagPattern =
+        "</?(?:"
+            + """
+            a abbr acronym address area article aside b basefont bdi bdo big blockquote body br caption center cite \
+            code col colgroup dd del details dfn div dl dt em figcaption figure font footer h1 h2 h3 h4 h5 h6 head \
+            header hr html i img ins kbd li link main mark meta nav ol p picture pre q s samp section small span \
+            strike strong style sub summary sup svg table tbody td tfoot th thead time title tr tt u ul var wbr
+            """.split(separator: " ").joined(separator: "|")
+        + #")(?:\s[^>]*|\s*/)?>"#
 
     /// A signature with an image forces rich text (§6.5).
     static func hasImage(_ signature: String) -> Bool {
         signature.range(of: "<img", options: .caseInsensitive) != nil
     }
 
-    /// The signature as HTML for the rich editor, delimiter included.
+    /// No visible text and no image. The editors store an emptied signature as `<p></p>`, and
+    /// that must not count as having one.
+    static func isBlank(_ signature: String) -> Bool {
+        guard !hasImage(signature) else { return false }
+        let text = isHTML(signature) ? HTMLPlainText.text(of: signature) : HTMLEntities.decode(signature)
+        return text.unicodeScalars.allSatisfy {
+            $0.properties.isWhitespace || $0.properties.isDefaultIgnorableCodePoint
+        }
+    }
+
+    /// The signature, or nil when it is blank.
+    static func visible(_ signature: String?) -> String? {
+        signature.flatMap { isBlank($0) ? nil : $0 }
+    }
+
+    /// The signature as a rich message carries it. No "-- ": the delimiter is a plain-text
+    /// convention, and the web client writes it in plain mode only.
     static func html(_ signature: String) -> String {
-        let body =
-            isHTML(signature)
-            ? signature
-            : QuoteBlock.escape(signature).replacingOccurrences(of: "\n", with: "<br>")
-        return "<p>-- </p>\(body)"
+        isHTML(signature) ? signature : QuoteBlock.textHTML(signature)
     }
 }

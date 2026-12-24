@@ -19,6 +19,10 @@ struct ComposerEditor: View {
     /// Narrow hosts (the Settings signature page) scroll the toolbar sideways instead of
     /// letting its intrinsic width force the window wider. The composer keeps the plain row.
     var scrollsToolbar = false
+    /// Shown while the document is empty.
+    var placeholder: String?
+    /// Set where images can come from Nextcloud Files; the toolbar then offers both sources.
+    var onInsertImageFromFiles: (() -> Void)?
 
     @Environment(\.ncTheme) private var theme
     @State private var showingSource = false
@@ -40,8 +44,12 @@ struct ComposerEditor: View {
             if showingSource {
                 sourceEditor
             } else {
+                // A text view draws one document's storage for life, so another document
+                // needs another view.
                 RichTextEditor(document: document, onFileDrop: onFileDrop)
-                    .overlay(alignment: .topLeading) { triggerSuggestions }
+                    .id(ObjectIdentifier(document))
+                    .overlay(alignment: .topLeading) { placeholderText }
+                    .overlay { GeometryReader { triggerSuggestions(in: $0.size) } }
             }
         }
         .onChange(of: showingSource) { _, showing in
@@ -53,6 +61,9 @@ struct ComposerEditor: View {
             } else {
                 document.setHTML(sourceText)
             }
+        }
+        .onChange(of: document.replacements) { _, _ in
+            if showingSource { sourceText = document.html() }
         }
         .confirmationDialog("Turn off formatting", isPresented: $confirmingFormattingOff) {
             Button("Turn off and remove formatting", role: .destructive) { document.disableFormatting() }
@@ -74,7 +85,21 @@ struct ComposerEditor: View {
     }
 
     private var toolbar: some View {
-        EditorToolbar(document: document, showingSource: $showingSource, onToggleFormatting: toggleFormatting)
+        EditorToolbar(
+            document: document, showingSource: $showingSource, onToggleFormatting: toggleFormatting,
+            onInsertImageFromFiles: onInsertImageFromFiles)
+    }
+
+    @ViewBuilder private var placeholderText: some View {
+        if let placeholder, document.isEmpty {
+            Text(placeholder)
+                .foregroundStyle(.tertiary)
+                // Where the text view puts its first character.
+                .padding(.leading, ComposerTextView.inset.width + ComposerTextView.lineFragmentPadding)
+                .padding(.top, ComposerTextView.inset.height)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
     }
 
     // MARK: - Modes
@@ -97,9 +122,17 @@ struct ComposerEditor: View {
     }
 
     private var sourceEditor: some View {
-        TextEditor(text: $sourceText)
-            .font(.body.monospaced())
-            .accessibilityLabel(Text("HTML source"))
+        TextEditor(
+            text: Binding(
+                get: { sourceText },
+                set: { text in
+                    guard text != sourceText else { return }
+                    sourceText = text
+                    document.sourceDidChange(to: text)
+                })
+        )
+        .font(.body.monospaced())
+        .accessibilityLabel(Text("HTML source"))
     }
 
     // MARK: - Trigger suggestions
@@ -122,24 +155,47 @@ struct ComposerEditor: View {
         case .textBlock:
             blockCandidates = await providers.textBlocks?.textBlocks(matching: trigger.query) ?? []
         case .smartPicker:
-            linkCandidates = await providers.smartPicker?.smartPickerLinks(matching: trigger.query) ?? []
+            await fetchLinks(matching: trigger.query)
         case .emoji:
             break
         }
     }
 
-    @ViewBuilder private var triggerSuggestions: some View {
+    /// Asks once typing pauses, then re-reads while the provider searches land, as the Smart
+    /// Picker sheet does.
+    private func fetchLinks(matching query: String) async {
+        guard let provider = providers.smartPicker else { return }
+        do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+        linkCandidates = await provider.smartPickerLinks(matching: query)
+        for _ in 0..<10 {
+            do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+            linkCandidates = await provider.storedLinks(term: query.trimmingCharacters(in: .whitespaces))
+        }
+    }
+
+    /// Under the caret, or above it where there is more room, and never outside the editor:
+    /// the Settings form would cut it off.
+    @ViewBuilder private func triggerSuggestions(in size: CGSize) -> some View {
         if let trigger = document.trigger, hasCandidates(for: trigger.kind) {
-            suggestionList(for: trigger.kind)
-                .frame(maxWidth: 320)
-                .background(.background, in: RoundedRectangle(cornerRadius: theme.metrics.radius.element))
-                .overlay(
-                    RoundedRectangle(cornerRadius: theme.metrics.radius.element)
-                        .strokeBorder(theme.colors.primarySurface)
-                )
-                .shadow(radius: theme.metrics.radius.small)
-                .offset(x: trigger.caretRect.minX, y: trigger.caretRect.maxY)
-                .accessibilityLabel(Text("Suggestions"))
+            let caret = trigger.caretRect
+            let below = size.height - caret.maxY
+            let opensAbove = caret.minY > below
+            let list = suggestionList(for: trigger.kind)
+            ViewThatFits(in: .vertical) {
+                list
+                ScrollView { list }
+            }
+            .background(.background, in: RoundedRectangle(cornerRadius: theme.metrics.radius.element))
+            .overlay(
+                RoundedRectangle(cornerRadius: theme.metrics.radius.element)
+                    .strokeBorder(theme.colors.primarySurface)
+            )
+            .shadow(radius: theme.metrics.radius.small)
+            .frame(
+                maxWidth: 320, maxHeight: max(caret.minY, below), alignment: opensAbove ? .bottomLeading : .topLeading
+            )
+            .offset(x: caret.minX, y: opensAbove ? 0 : caret.maxY)
+            .accessibilityLabel(Text("Suggestions"))
         }
     }
 

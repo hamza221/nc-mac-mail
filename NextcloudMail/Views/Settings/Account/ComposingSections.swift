@@ -39,11 +39,18 @@ struct SignatureSection: View {
     let model: AccountSettingsModel
     let account: AccountRecord
 
-    /// nil is the account's own signature; otherwise an alias's server id.
+    /// nil is the account's own signature; otherwise an alias's local id, which survives the
+    /// server giving a new alias its real one.
     @State private var identity: Int64?
-    @State private var document = EditorDocument()
-    @State private var current = ""
-    @State private var measure: Task<Void, Never>?
+    @State private var editor = SignatureEditorModel()
+    /// "Signature saved" answers a save this page saw on its way. The store keeps the last
+    /// outcome, and one from last week is not news.
+    @State private var savedHere = false
+    @State private var confirmsLoss = false
+    @State private var providers = EditorProviders()
+    @State private var picksImage = false
+    @State private var filesError: String?
+    @Environment(AppSession.self) private var session
 
     var body: some View {
         Form {
@@ -57,8 +64,8 @@ struct SignatureSection: View {
                 if !model.aliases.isEmpty {
                     Picker(String(localized: "Identity"), selection: $identity) {
                         Text("\(account.name) (\(account.emailAddress))").tag(Int64?.none)
-                        ForEach(model.aliases, id: \.remoteId) { alias in
-                            Text("\(alias.name ?? alias.email) (\(alias.email))").tag(Int64?.some(alias.remoteId))
+                        ForEach(model.aliases, id: \.id) { alias in
+                            Text("\(alias.name ?? alias.email) (\(alias.email))").tag(alias.id)
                         }
                     }
                 }
@@ -66,83 +73,177 @@ struct SignatureSection: View {
                 Text("Signature")
             }
             Section {
-                ComposerEditor(document: document, scrollsToolbar: true)
-                    .frame(maxWidth: 520, minHeight: 180, idealHeight: 220, maxHeight: 220)
-                    .frame(maxWidth: .infinity)
-                if SignatureRules.isLarge(current) {
-                    NCNoteCard(.warning) {
-                        Text(
-                            "This signature is larger than 2 MB, usually because an image is embedded in it. "
-                                + "It is added to every message you send and may slow down the editor.")
-                    }
-                }
-                if SignatureRules.overridesPlainText(current, editorMode: account.editorMode) {
-                    NCNoteCard(.warning) {
-                        Text(
-                            "This signature contains images. New messages will use rich text, even though "
-                                + "your writing mode is set to plain text.")
-                    }
-                }
-                HStack {
-                    BusyButton(title: String(localized: "Save signature")) {
-                        await save(serialized())
-                    }
-                    if !(storedSignature ?? "").isEmpty {
-                        BusyButton(title: String(localized: "Delete"), role: .destructive) {
-                            await save(nil)
-                            load()
-                        }
-                    }
-                }
+                ComposerEditor(
+                    document: editor.document, providers: providers, onFileDrop: editor.insert, scrollsToolbar: true,
+                    placeholder: String(localized: "Signature …"), onInsertImageFromFiles: { picksImage = true }
+                )
+                .frame(maxWidth: 520, minHeight: 180, idealHeight: 220, maxHeight: 220)
+                .frame(maxWidth: .infinity)
+                notes
+                SettingsStatusLine(status: status)
+                buttons
             }
         }
         .formStyle(.grouped)
         .onAppear(perform: load)
         .onChange(of: identity) { _, _ in load() }
-        .onChange(of: document.selection) { _, _ in scheduleMeasure() }
+        .onChange(of: model.aliases.map(\.id)) { _, ids in
+            if let identity, !ids.contains(identity) { self.identity = nil }
+        }
+        .onChange(of: storedSignature) { _, signature in
+            editor.storedSignatureChanged(to: signature, editorMode: account.editorMode)
+        }
+        .onChange(of: model.signatureSave) { _, state in
+            if case .pending = state { savedHere = true }
+            editor.saveStateChanged(to: state, stored: storedSignature, editorMode: account.editorMode)
+        }
+        .task { await loadProviders() }
+        .sheet(isPresented: $picksImage) {
+            FilesPicker(accountId: account.id, mode: .files(filter: .images, multiple: false)) { choice in
+                guard case .files(let entries) = choice, let entry = entries.first else { return }
+                Task {
+                    filesError = await FilesActions.insertImage(
+                        entry, accountId: account.id, into: editor.document, session: session)?.message
+                }
+            }
+        }
+        .alert(
+            String(localized: "Could not insert image"),
+            isPresented: Binding(get: { filesError != nil }, set: { if !$0 { filesError = nil } })
+        ) {
+            Button(String(localized: "OK"), role: .cancel) {}
+        } message: {
+            Text(filesError ?? "")
+        }
+        .task(id: aliasRemoteId) { await model.observeSignatureSave(aliasRemoteId: aliasRemoteId) }
+        .task(id: editor.document.revision) {
+            try? await Task.sleep(for: .milliseconds(400))
+            if !Task.isCancelled { editor.measure() }
+        }
+        .confirmationDialog(String(localized: "Save a simplified signature?"), isPresented: $confirmsLoss) {
+            Button(String(localized: "Save anyway"), role: .destructive) { Task { await save() } }
+            Button(String(localized: "Cancel"), role: .cancel) {}
+        } message: {
+            Text(
+                "Style sheets, embedded media or nested quotes that this editor cannot show will be removed from the signature."
+            )
+        }
     }
+
+    @ViewBuilder
+    private var notes: some View {
+        if SignatureRules.isLarge(editor.current) {
+            NCNoteCard(.warning) {
+                Text(
+                    "This signature is larger than 2 MB, usually because an image is embedded in it. "
+                        + "It is added to every message you send and may slow down the editor.")
+            }
+        }
+        if SignatureRules.overridesPlainText(editor.current, editorMode: account.editorMode) {
+            NCNoteCard(.warning) {
+                Text(
+                    "This signature contains images. New messages will use rich text, even though "
+                        + "your writing mode is set to plain text.")
+            }
+        }
+        if editor.losesContent {
+            NCNoteCard(.warning) {
+                Text(
+                    "This signature contains a style sheet, embedded media or nested quotes that this editor cannot show. "
+                        + "Messages still use it unchanged. Edit it in the web client to keep them.")
+            }
+        }
+        if editor.changedElsewhere {
+            NCNoteCard(.info) {
+                Text("This signature was changed somewhere else. Saving replaces that version with yours.")
+            }
+        }
+    }
+
+    private var buttons: some View {
+        HStack {
+            BusyButton(title: String(localized: "Save signature"), isDisabled: !editor.isEdited) {
+                if editor.losesContent {
+                    confirmsLoss = true
+                } else {
+                    await save()
+                }
+            }
+            if !(storedSignature ?? "").isEmpty {
+                BusyButton(title: String(localized: "Delete"), role: .destructive) {
+                    await submit(nil)
+                }
+            }
+        }
+    }
+
+    /// `@` and `/`, as in the composer and the web's signature editor.
+    private func loadProviders() async {
+        guard let login = await PeopleLogin.resolve(store: session.store, accountId: account.id) else { return }
+        let engine = session.engine
+        let smartPicker = StoreSmartPickerProvider(store: session.store, loginId: login.loginId) { term in
+            guard let fetcher = engine.serverResults(sessionId: login.sessionId) else { return }
+            Task { await fetcher.requestSmartPicker(term: term) }
+        }
+        let mentions = await RecipientSuggestionProvider.make(session: session, accountId: account.id)
+        await mentions?.prepare()
+        providers = EditorProviders(mentions: mentions, smartPicker: smartPicker)
+    }
+
+    private var status: SettingsStatus? {
+        switch model.signatureSave {
+        case .idle: nil
+        case .pending(let isRetrying):
+            isRetrying
+                ? .failure(
+                    String(
+                        localized: "The signature has not reached the server yet. It will be sent again automatically.")
+                )
+                : nil
+        case .saved: savedHere && !editor.isEdited ? .success(String(localized: "Signature saved")) : nil
+        case .failed(let message):
+            .failure(
+                [String(localized: "The server did not accept the signature."), message]
+                    .compactMap(\.self).joined(separator: " "))
+        }
+    }
+
+    private var alias: AliasRecord? {
+        identity.flatMap { id in model.aliases.first { $0.id == id } }
+    }
+
+    private var aliasRemoteId: Int64? { alias?.remoteId }
 
     private var storedSignature: String? {
-        guard let identity else { return account.signature }
-        return model.aliases.first { $0.remoteId == identity }?.signature
+        identity == nil ? account.signature : alias?.signature
     }
 
-    /// Plain accounts get the plain editor so they cannot add images; a signature that
-    /// already has one keeps rich text, or the image would be lost on save (the web's rule).
     private func load() {
-        let signature = storedSignature ?? ""
-        let rich = account.editorMode != AccountEditorMode.plain || SignatureText.hasImage(signature)
-        let fresh = EditorDocument(mode: rich ? .rich : .plain)
-        if SignatureText.isHTML(signature) {
-            fresh.setHTML(signature)
-        } else {
-            fresh.setPlainText(signature)
-        }
-        document = fresh
-        current = signature
+        savedHere = false
+        editor.load(storedSignature, editorMode: account.editorMode)
     }
 
-    private func serialized() -> String {
-        document.mode == .rich ? document.html() : document.plainText()
-    }
-
-    /// Serialising a signature with an embedded image is not free, so the warnings follow
-    /// the text after a short pause rather than on every keystroke.
-    private func scheduleMeasure() {
-        measure?.cancel()
-        measure = Task {
-            try? await Task.sleep(for: .milliseconds(400))
-            guard !Task.isCancelled else { return }
-            current = serialized()
+    private func save() async {
+        switch editor.save() {
+        case .unchanged: load()
+        case .write(let value): await submit(value)
         }
     }
 
-    private func save(_ signature: String?) async {
-        let value = signature.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
-        if let identity {
-            await model.perform(.setAliasSignature(aliasRemoteId: identity, signature: value))
+    private func submit(_ value: String?) async {
+        let operation: MailOperation
+        if identity == nil {
+            operation = .setSignature(value)
+        } else if let aliasRemoteId {
+            operation = .setAliasSignature(aliasRemoteId: aliasRemoteId, signature: value)
         } else {
-            await model.perform(.setSignature(value))
+            return
+        }
+        // Before the write lands, or its own echo from the store would look like someone else's.
+        editor.submitted(value)
+        if await !model.perform(operation) {
+            editor.saveStateChanged(
+                to: .failed(message: nil), stored: storedSignature, editorMode: account.editorMode)
         }
     }
 }

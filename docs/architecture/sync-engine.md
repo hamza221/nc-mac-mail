@@ -193,7 +193,12 @@ a timeout — leaves its own rows exactly as they were and the pass carries on w
 nothing a refresh does ever deletes a row because a request failed. That is the airplane-mode
 rule: offline, `apply(conditions:)` makes every trigger a no-op, and the last mirrored state is
 what the views keep showing. A kind that succeeds replaces its rows wholesale, because the
-server owns every column and a row deleted in the web client must disappear here.
+server owns every column and a row deleted in the web client must disappear here. Accounts and
+aliases are the exception: what the operation queue holds for them is re-applied
+([below](#conflict-rules-in-one-place)), and an alias keeps its local id.
+
+`refreshAccounts()` is the accounts request alone. The operation queue calls it after the
+server refused a change (403) or a signature.
 
 **The outbox** is also polled: after any refresh that leaves it non-empty, it is re-read every
 60 seconds until it is empty, then the poll stops by itself. The outbox engine (WS-23) calls
@@ -440,6 +445,8 @@ A sync response and a local row disagree. Who wins:
 | A pending operation sets field X | Local for X, server for everything else | The user's intent has not arrived yet; it is not wrong, it is in flight |
 | Message vanished server-side, pending operation exists | Server | The message is gone; drop the operation, drop the row |
 | Message moved server-side, local move queued | Server position after the drain resolves | The drain will fail with a 404/403 and reconcile; do not guess |
+| A pending account setting, signature or alias edit | Local for the columns it sets, server for everything else | The same rule. An alias whose create is queued stays, one whose delete is queued stays deleted |
+| Accounts were requested before a queued change settled and arrive after | Local for what settled | The listing is older than the mirror |
 | Envelope differs, body already stored | Keep the body | Bodies are immutable in IMAP; only flags and tags change |
 
 That last one matters for cost: a `changedMessages` entry never invalidates a stored body.
@@ -453,7 +460,10 @@ side of the write and repairs anything that changed in between. That is correct 
 same reason the one-query version is — WS-06 writes the local row and the queue row in one
 transaction — and it is temporary by design:
 [ADR-0037](../decisions/0037-the-queue-is-read-twice-around-the-sync-write.md) names the DAO
-that replaces it.
+that replaces it. Accounts and aliases already work that way: `MailStore.upsert(accounts:readAt:)`
+and `replaceAliases(_:accountId:readAt:)` read the queue inside their own transaction, whoever
+calls them
+([ADR-0130](../decisions/0130-queued-settings-are-column-changes-and-a-refused-signature-is-reported.md)).
 
 ## Errors
 

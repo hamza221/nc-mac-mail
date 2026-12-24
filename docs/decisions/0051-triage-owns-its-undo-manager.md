@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # ADR-0051: Triage owns its `UndoManager`, and undo is the inverse operation
 
-**Status:** Accepted
+**Status:** Accepted; `⌘Z` in editable text amended by [ADR-0132](0132-the-signature-editor-never-loses-text-silently.md)
 **Date:** 2026-09-23
 **Decided by:** WS-10
 

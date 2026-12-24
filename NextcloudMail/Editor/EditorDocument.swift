@@ -27,43 +27,94 @@ final class EditorDocument {
     /// The active `@` / `!` / `/` session, nil when none. The emoji session never appears
     /// here: the system palette is its UI ([ADR-0074](../../docs/decisions/0074-editor-triggers.md)).
     var trigger: TriggerSession?
+    /// Counts every change to the content, so a view can tell that something was edited and
+    /// react to typing. ``selection`` cannot serve: it is unchanged by most keystrokes.
+    private(set) var revision = 0
+    /// Counts whole-content replacements, for the source view to reload on.
+    private(set) var replacements = 0
+    /// HTML typed in the source view and not folded into the storage yet. Serialising reads
+    /// it, so saving or sending from the source view keeps what was typed.
+    @ObservationIgnored private var sourceDraft: String?
     /// "The selected image is too large to embed", for the view to alert on.
     var imageError: String?
 
     @ObservationIgnored let storage = NSTextStorage()
     @ObservationIgnored let metrics: EditorFontMetrics
+    let dialect: EditorDialect
     @ObservationIgnored weak var textView: ComposerTextView?
 
     var baseFont: NSFont { metrics.baseFont }
 
     /// The web client refuses to embed images over 10 MB; parity keeps outgoing mail sane.
     static let maximumImageBytes = 10 * 1024 * 1024
+    private static let embeddableImageTypes: [UTType] = [.png, .jpeg, .gif, .bmp, .webP]
 
-    init(mode: Mode = .rich, baseFont: NSFont = EditorFontMetrics.defaultBaseFont) {
+    init(
+        mode: Mode = .rich, dialect: EditorDialect = .canonical,
+        baseFont: NSFont = EditorFontMetrics.defaultBaseFont
+    ) {
         self.mode = mode
+        self.dialect = dialect
         metrics = EditorFontMetrics(baseFont: baseFont)
     }
 
     // MARK: - Content in and out
 
     func html() -> String {
-        HTMLSerializer.html(from: storage, baseFont: baseFont)
+        switch dialect {
+        case .canonical: HTMLSerializer.html(from: content, baseFont: baseFont)
+        case .web: WebMarkupSerializer.html(from: content, baseFont: baseFont)
+        }
     }
 
     func plainText() -> String {
-        PlainTextSerializer.text(from: storage)
+        PlainTextSerializer.text(from: content)
     }
 
     func setHTML(_ html: String) {
-        storage.setAttributedString(HTMLImporter.attributedString(fromHTML: html, baseFont: baseFont))
-        textView?.undoManager?.removeAllActions()
-        refreshSelectionState()
+        replaceContent(with: imported(html))
     }
 
     func setPlainText(_ text: String) {
-        storage.setAttributedString(NSAttributedString(string: text, attributes: baseAttributes()))
+        replaceContent(with: NSAttributedString(string: text, attributes: baseAttributes()))
+    }
+
+    private var content: NSAttributedString {
+        sourceDraft.map(imported) ?? storage
+    }
+
+    /// HTML as this document's dialect reads it.
+    func imported(_ html: String) -> NSAttributedString {
+        switch dialect {
+        case .canonical: HTMLImporter.attributedString(fromHTML: html, baseFont: baseFont)
+        case .web: WebMarkupImporter.attributedString(fromHTML: html, baseFont: baseFont)
+        }
+    }
+
+    /// Nothing in it, for a placeholder.
+    var isEmpty: Bool {
+        // `storage` is not observed; reading the revision makes the answer follow the text.
+        _ = revision
+        return storage.length == 0
+    }
+
+    private func replaceContent(with text: NSAttributedString) {
+        sourceDraft = nil
+        storage.setAttributedString(text)
         textView?.undoManager?.removeAllActions()
+        replacements += 1
+        contentDidChange()
         refreshSelectionState()
+    }
+
+    /// The source view's text, on every keystroke.
+    func sourceDidChange(to html: String) {
+        sourceDraft = html
+        contentDidChange()
+    }
+
+    func contentDidChange() {
+        revision += 1
     }
 
     func baseAttributes() -> [NSAttributedString.Key: Any] {
@@ -85,19 +136,24 @@ final class EditorDocument {
             if let block = attrs[.editorBlock] as? EditorBlock, block != .paragraph { found = true }
             for key: NSAttributedString.Key in [
                 .underlineStyle, .strikethroughStyle, .superscript, .link,
-                .foregroundColor, .backgroundColor, .editorImage, .attachment,
+                .foregroundColor, .backgroundColor, .editorImage, .attachment, .editorStyle, .editorTags,
             ] where attrs[key] != nil {
                 found = true
             }
             if let font = attrs[.font] as? NSFont, font != baseFont { found = true }
             if let style = attrs[.paragraphStyle] as? NSParagraphStyle,
-                style.alignment != .natural || style.baseWritingDirection != .natural
+                style.alignment != .natural || style.baseWritingDirection != .natural || !style.textBlocks.isEmpty
             {
                 found = true
             }
             if found { stop.pointee = true }
         }
         return found
+    }
+
+    /// Sets the mode for content about to be loaded, where there is nothing to strip or keep.
+    func setMode(_ mode: Mode) {
+        self.mode = mode
     }
 
     func enableFormatting() {
@@ -187,6 +243,7 @@ final class EditorDocument {
                 if let style = attrs[.paragraphStyle] { clean[.paragraphStyle] = style }
                 if let image = attrs[.editorImage] { clean[.editorImage] = image }
                 if let attachment = attrs[.attachment] { clean[.attachment] = attachment }
+                if let rule = attrs[.editorRule] { clean[.editorRule] = rule }
                 storage.setAttributes(clean, range: runRange)
             }
         }
@@ -199,6 +256,7 @@ final class EditorDocument {
         applyBlocks(name: "Heading") { block in
             var block = block
             block.kind = level.map { .heading($0) } ?? .paragraph
+            block.listDepth = 0
             return block
         }
     }
@@ -208,6 +266,17 @@ final class EditorDocument {
         applyBlocks(name: "List") { block in
             var block = block
             block.kind = on ? .paragraph : .listItem(kind)
+            if on { block.listDepth = 0 }
+            return block
+        }
+    }
+
+    /// Tab and Shift-Tab in a list, where the dialect can nest.
+    func changeListDepth(by step: Int) {
+        applyBlocks(name: "Indent") { block in
+            guard case .listItem = block.kind else { return block }
+            var block = block
+            block.listDepth = min(max(block.listDepth + step, 0), 8)
             return block
         }
     }
@@ -235,7 +304,7 @@ final class EditorDocument {
     /// an embedded `data:` URL. No path here can fetch anything.
     func insertImageFromPanel() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.png, .jpeg, .gif, .bmp, .webP]
+        panel.allowedContentTypes = Self.embeddableImageTypes
         panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
         insertImage(at: url)
@@ -251,7 +320,30 @@ final class EditorDocument {
             return
         }
         let type = UTType(filenameExtension: url.pathExtension) ?? .png
-        let mime = type.preferredMIMEType ?? "image/png"
+        guard Self.embeddableImageTypes.contains(where: type.conforms(to:)) else {
+            imageError = "Could not insert the selected image."
+            return
+        }
+        embed(data, mime: type.preferredMIMEType ?? "image/png")
+    }
+
+    /// Image data off the pasteboard. PNG goes in as it is; anything else (TIFF, which mail
+    /// clients do not show) is converted to it.
+    func insertImage(data: Data) {
+        let isPNG = data.starts(with: [0x89, 0x50, 0x4E, 0x47])
+        guard let png = isPNG ? data : NSBitmapImageRep(data: data)?.representation(using: .png, properties: [:])
+        else {
+            imageError = "Could not insert the selected image."
+            return
+        }
+        guard png.count <= Self.maximumImageBytes else {
+            imageError = "The selected image is too large to embed."
+            return
+        }
+        embed(png, mime: "image/png")
+    }
+
+    private func embed(_ data: Data, mime: String) {
         let src = "data:\(mime);base64,\(data.base64EncodedString())"
         guard let image = NSImage(data: data), image.size.width > 0 else {
             imageError = "Could not insert the selected image."
@@ -346,6 +438,36 @@ final class EditorDocument {
         setImageAlignment(selection.imageAlignment == alignment ? nil : alignment)
     }
 
+    /// Narrower than this an image is hard to see and its handles cover it.
+    static let minimumImageWidth = 16
+
+    /// The image character when exactly one image is selected in rich text.
+    var selectedImageRange: NSRange? {
+        guard mode == .rich, let range = textView?.selectedRange(), range.length == 1,
+            NSMaxRange(range) <= storage.length,
+            storage.attribute(.editorImage, at: range.location, effectiveRange: nil) != nil
+        else { return nil }
+        return range
+    }
+
+    /// Resizes the selected image in proportion, held between ``minimumImageWidth`` and the
+    /// width of the text; nil takes the width off again, so it goes out at its original size.
+    func setImageWidth(_ width: Int?) {
+        guard let textView, let range = selectedImageRange,
+            var image = storage.attribute(.editorImage, at: range.location, effectiveRange: nil) as? EditorImage,
+            let attachment = storage.attribute(.attachment, at: range.location, effectiveRange: nil)
+                as? NSTextAttachment
+        else { return }
+        let clamped = width.map { textView.clampedImageWidth(CGFloat($0), at: range.location) }
+        guard clamped != image.width, let resized = attachment.resized(toWidth: clamped) else { return }
+        image.width = clamped
+        // A height beside a new width would stretch the image.
+        image.attributes.removeAll { $0.name == "height" }
+        editAttributes(in: range, name: "Resize Image") {
+            storage.addAttributes([.editorImage: image, .attachment: resized], range: $0)
+        }
+    }
+
     // MARK: - Find and replace
 
     func showFindAndReplace() {
@@ -376,7 +498,7 @@ final class EditorDocument {
     func insertTextBlock(_ block: EditorTextBlock) {
         guard let range = trigger?.range else { return }
         trigger = nil
-        let fragment = HTMLImporter.attributedString(fromHTML: block.html, baseFont: baseFont)
+        let fragment = imported(block.html)
         insertFragment(NSMutableAttributedString(attributedString: fragment), replacing: range)
     }
 
@@ -400,6 +522,7 @@ final class EditorDocument {
         var state = EditorSelectionState()
         defer { if state != selection { selection = state } }
         guard let textView else { return }
+        textView.invalidateImageHandles()
         let range = textView.selectedRange()
         let attrs: [NSAttributedString.Key: Any]
         if range.length > 0, range.location < storage.length {
@@ -439,8 +562,9 @@ final class EditorDocument {
             state.direction = style.baseWritingDirection
         }
 
-        // A trigger session dies the moment the caret leaves it.
-        if let trigger,
+        // A trigger session dies the moment the caret leaves it. AppKit reports a typed
+        // character's caret before the session has grown by it, which is not leaving.
+        if let trigger, !textView.isInserting,
             !NSLocationInRange(
                 range.location, NSRange(location: trigger.range.location, length: trigger.range.length + 1))
         {
@@ -475,6 +599,7 @@ final class EditorDocument {
         storage.beginEditing()
         edit(range)
         storage.endEditing()
+        contentDidChange()
         refreshSelectionState()
     }
 
@@ -484,7 +609,12 @@ final class EditorDocument {
         undoManager.registerUndo(withTarget: self) { document in
             MainActor.assumeIsolated {
                 document.registerAttributeUndo(in: range, actionName: actionName)
+                // The length is unchanged, but the text view drops a selection that touches
+                // replaced characters, and with it a selected image's handles.
+                let selection = document.textView?.selectedRange()
                 document.storage.replaceCharacters(in: range, with: before)
+                if let selection { document.textView?.setSelectedRange(selection) }
+                document.contentDidChange()
                 document.refreshSelectionState()
             }
         }

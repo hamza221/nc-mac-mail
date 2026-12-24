@@ -48,7 +48,7 @@ nonisolated struct HTMLAttribute: Equatable {
 /// the first tag is read.
 nonisolated struct HTMLScanner {
     private let html: String
-    private var index: String.Index
+    private(set) var index: String.Index
 
     init(_ html: String) {
         self.html = html
@@ -244,7 +244,7 @@ nonisolated enum HTMLEntities {
     }
 
     private static func expand(_ body: String) -> String? {
-        if let named = named[body.lowercased()] { return named }
+        if let named = named[body.lowercased()] ?? HTMLNamedEntities.character(named: body) { return named }
         guard body.hasPrefix("#") else { return nil }
         let digits = body.dropFirst()
         let value: UInt32?

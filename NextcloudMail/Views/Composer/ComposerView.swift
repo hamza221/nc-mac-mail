@@ -41,6 +41,8 @@ struct ComposerView: View {
                 header
                 Divider()
                 banners
+                // "Reply position: Bottom": the user writes under the quote, as it is sent.
+                if model.blockOrder.first == .quote { QuotePreview(model: model) }
                 ComposerEditor(
                     document: model.document,
                     providers: EditorProviders(
@@ -187,20 +189,14 @@ struct ComposerView: View {
         }
     }
 
-    /// The signature and quote, read-only, in the account's order (§6.6).
-    @ViewBuilder
+    /// The signature and quote under the editor, read-only, in the order they are sent (§6.6).
     private var trailingBlocks: some View {
-        let signatureView = model.signature.map {
-            SignaturePreview(signature: $0, isRich: model.document.mode == .rich)
-        }
-        if model.signatureAboveQuote || (model.quoteHTML == nil && model.quotePlain == nil) {
-            signatureView
-        }
-        if model.quoteHTML != nil || model.quotePlain != nil {
-            QuotePreview(model: model)
-        }
-        if !model.signatureAboveQuote, model.quoteHTML != nil || model.quotePlain != nil {
-            signatureView
+        ForEach(model.blockOrder.drop { $0 != .editor }, id: \.self) { block in
+            switch block {
+            case .editor: EmptyView()
+            case .signature: SignaturePreview(model: model)
+            case .quote: QuotePreview(model: model)
+            }
         }
     }
 
@@ -348,26 +344,5 @@ struct ComposerView: View {
                 Task { @MainActor in model.attach(fileURLs: [url]) }
             }
         }
-    }
-}
-
-/// The signature as it will be sent, read-only (it changes with From, §6.4).
-private struct SignaturePreview: View {
-    let signature: String
-    let isRich: Bool
-    @Environment(\.ncTheme) private var theme
-
-    var body: some View {
-        Text(
-            SignatureText.plain(
-                SignatureText.isHTML(signature) ? ComposerModel.plainText(fromHTML: signature) : signature)
-        )
-        .font(.callout)
-        .foregroundStyle(.secondary)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, theme.metrics.spacing.loose)
-        .padding(.vertical, theme.metrics.spacing.tight)
-        .textSelection(.enabled)
-        .accessibilityLabel(Text("Signature"))
     }
 }

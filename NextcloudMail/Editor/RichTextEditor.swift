@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import AppKit
+import NextcloudUI
 import SwiftUI
 
 /// ``ComposerTextView`` in a scroll view, bound to an ``EditorDocument``.
@@ -13,6 +14,8 @@ import SwiftUI
 struct RichTextEditor: NSViewRepresentable {
     let document: EditorDocument
     var onFileDrop: ((EditorDroppedFile) -> Void)?
+
+    @Environment(\.ncTheme) private var theme
 
     func makeCoordinator() -> Coordinator {
         Coordinator(document: document)
@@ -33,6 +36,13 @@ struct RichTextEditor: NSViewRepresentable {
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         guard let textView = scrollView.documentView as? ComposerTextView else { return }
         textView.onFileDrop = onFileDrop
+        let scheme = context.environment.colorScheme
+        let contrast = context.environment.colorSchemeContrast
+        textView.imageHandleStyle = ImageHandleStyle(
+            color: NSColor(theme.colors.primary.color(for: scheme, contrast: contrast)),
+            borderColor: NSColor(theme.colors.onPrimary.color(for: scheme, contrast: contrast)),
+            handleSize: theme.metrics.spacing.standard,
+            lineWidth: theme.metrics.spacing.hairline)
         let isRich = document.mode == .rich
         if textView.isRichText != isRich {
             textView.isRichText = isRich
@@ -41,7 +51,7 @@ struct RichTextEditor: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ scrollView: NSScrollView, coordinator: Coordinator) {
-        coordinator.detach()
+        coordinator.detach(scrollView.documentView)
     }
 
     @MainActor
@@ -52,12 +62,20 @@ struct RichTextEditor: NSViewRepresentable {
             self.document = document
         }
 
-        func detach() {
-            document?.textView = nil
+        /// A replacement view for the same document may already have attached itself.
+        func detach(_ view: NSView?) {
+            if document?.textView === view { document?.textView = nil }
+            // Asking a TextKit 2 view for its layout manager would downgrade it.
+            if document?.dialect == .web,
+                let layoutManager = (view as? NSTextView)?.layoutManager
+            {
+                document?.storage.removeLayoutManager(layoutManager)
+            }
             document = nil
         }
 
         func textDidChange(_ notification: Notification) {
+            document?.contentDidChange()
             document?.refreshSelectionState()
         }
 

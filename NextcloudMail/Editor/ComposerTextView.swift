@@ -24,16 +24,37 @@ final class ComposerTextView: NSTextView {
     weak var document: EditorDocument?
     var onFileDrop: ((EditorDroppedFile) -> Void)?
 
+    static let inset = CGSize(width: 8, height: 8)
+    /// `NSTextContainer`'s default.
+    static let lineFragmentPadding: CGFloat = 5
+
+    /// The outline and handles over the selected image, nil when none is selected.
+    var imageHandles: ImageHandlesView?
+    /// The handle drag in progress.
+    var imageResize: ImageResizeSession?
+    var imageHandleStyle = ImageHandleStyle() {
+        didSet { if imageHandleStyle != oldValue { invalidateImageHandles() } }
+    }
+
     /// The TextKit 2 chain, built by hand because only the convenience factory — which
     /// cannot return a subclass — builds it for you.
+    ///
+    /// The web dialect has tables, which TextKit 2 does not lay out, so it gets TextKit 1.
     static func make(document: EditorDocument) -> ComposerTextView {
-        let contentStorage = NSTextContentStorage()
-        contentStorage.textStorage = document.storage
-        let layoutManager = NSTextLayoutManager()
-        contentStorage.addTextLayoutManager(layoutManager)
         let container = NSTextContainer(size: CGSize(width: 0, height: 1_000_000))
         container.widthTracksTextView = true
-        layoutManager.textContainer = container
+        switch document.dialect {
+        case .canonical:
+            let contentStorage = NSTextContentStorage()
+            contentStorage.textStorage = document.storage
+            let layoutManager = NSTextLayoutManager()
+            contentStorage.addTextLayoutManager(layoutManager)
+            layoutManager.textContainer = container
+        case .web:
+            let layoutManager = ListMarkerLayoutManager()
+            document.storage.addLayoutManager(layoutManager)
+            layoutManager.addTextContainer(container)
+        }
 
         let view = ComposerTextView(frame: .zero, textContainer: container)
         view.document = document
@@ -48,9 +69,12 @@ final class ComposerTextView: NSTextView {
         view.isAutomaticLinkDetectionEnabled = false
         view.typingAttributes = document.baseAttributes()
         view.isVerticallyResizable = true
+        // A view built from a container has a zero `maxSize`, and AppKit clamps to it: the
+        // view would stay as tall as its scroll view and long text could not be scrolled to.
+        view.maxSize = CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         view.isHorizontallyResizable = false
         view.autoresizingMask = [.width]
-        view.textContainerInset = CGSize(width: 8, height: 8)
+        view.textContainerInset = inset
         return view
     }
 
@@ -113,9 +137,11 @@ final class ComposerTextView: NSTextView {
             return
         }
         // Files first, then raw images (a screenshot), then markup, then text: the order
-        // decides what a multi-flavour pasteboard becomes.
+        // decides what a multi-flavour pasteboard becomes. Office apps put a picture of the
+        // copied text beside it, so an image counts only when there is no text.
         if types.contains(.fileURL), reportFileURLs(on: pboard) { return }
-        if types.contains(.png) || types.contains(.tiff), reportImageData(on: pboard) { return }
+        let hasText = pboard.string(forType: .string)?.isEmpty == false
+        if !hasText, types.contains(.png) || types.contains(.tiff), reportImageData(on: pboard) { return }
         if types.contains(.html), readSelection(from: pboard, type: .html) { return }
         if types.contains(.rtfd), readSelection(from: pboard, type: .rtfd) { return }
         if types.contains(.rtf), readSelection(from: pboard, type: .rtf) { return }
@@ -145,8 +171,7 @@ final class ComposerTextView: NSTextView {
 
     private func insertImported(html: String) {
         guard let document else { return }
-        let fragment = HTMLImporter.attributedString(fromHTML: html, baseFont: document.baseFont)
-        insertText(fragment, replacementRange: selectedRange())
+        insertText(fitted(document.imported(html)), replacementRange: selectedRange())
     }
 
     private func insertNormalized(_ text: NSAttributedString) {
@@ -154,7 +179,72 @@ final class ComposerTextView: NSTextView {
         let normalized = PasteNormalizer.normalize(text, metrics: document.metrics) { [weak self] dropped in
             self?.onFileDrop?(dropped)
         }
-        insertText(normalized, replacementRange: selectedRange())
+        insertText(fitted(normalized), replacementRange: selectedRange())
+    }
+
+    /// Pasted paragraphs join the table cell they land in, and a pasted table starts on a line
+    /// of its own. Left alone, the paste's paragraph style would end the cell around it.
+    private func fitted(_ fragment: NSAttributedString) -> NSAttributedString {
+        guard document?.dialect == .web, fragment.length > 0, let storage = textStorage else { return fragment }
+        let caret = selectedRange().location
+        let string = storage.string as NSString
+        let paragraph = string.paragraphRange(for: NSRange(location: caret, length: 0))
+        let here =
+            paragraph.length > 0
+            ? storage.attribute(.paragraphStyle, at: paragraph.location, effectiveRange: nil) as? NSParagraphStyle
+            : typingAttributes[.paragraphStyle] as? NSParagraphStyle
+        let outer = here?.textBlocks ?? []
+        let result = NSMutableAttributedString(attributedString: fragment)
+        let first = result.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
+        let startsWithTable = first?.textBlocks.isEmpty == false
+        result.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: result.length)) { value, range, _ in
+            let style = NSMutableParagraphStyle()
+            if let existing = value as? NSParagraphStyle { style.setParagraphStyle(existing) }
+            style.textBlocks = outer + style.textBlocks
+            result.addAttribute(.paragraphStyle, value: style, range: range)
+        }
+        if startsWithTable, caret > paragraph.location {
+            var attributes = typingAttributes
+            attributes[.paragraphStyle] = here
+            result.insert(NSAttributedString(string: "\n", attributes: attributes), at: 0)
+        }
+        return result
+    }
+
+    // MARK: - Copying
+
+    /// The web dialect also copies as its own HTML: RTF has no word for most of it.
+    override var writablePasteboardTypes: [NSPasteboard.PasteboardType] {
+        let types = super.writablePasteboardTypes
+        return document?.dialect == .web && document?.mode == .rich ? [.html] + types : types
+    }
+
+    override func writeSelection(to pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+        guard type == .html, let document, document.dialect == .web, let storage = textStorage else {
+            return super.writeSelection(to: pboard, type: type)
+        }
+        let selected = storage.attributedSubstring(from: selectedRange())
+        return pboard.setString(WebMarkupSerializer.html(from: selected, baseFont: document.baseFont), forType: .html)
+    }
+
+    // MARK: - Lists
+
+    override func insertTab(_ sender: Any?) {
+        guard !indentsList(by: 1) else { return }
+        super.insertTab(sender)
+    }
+
+    override func insertBacktab(_ sender: Any?) {
+        guard !indentsList(by: -1) else { return }
+        super.insertBacktab(sender)
+    }
+
+    private func indentsList(by step: Int) -> Bool {
+        guard let document, document.dialect == .web, case .listItem = document.selection.blockKind else {
+            return false
+        }
+        document.changeListDepth(by: step)
+        return true
     }
 
     // MARK: - Drops
@@ -169,38 +259,92 @@ final class ComposerTextView: NSTextView {
         return super.performDragOperation(sender)
     }
 
-    // MARK: - Image alignment
+    // MARK: - Image resizing
+
+    override func layout() {
+        super.layout()
+        placeImageHandles()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if beginImageResize(with: event) || selectImage(with: event) { return }
+        super.mouseDown(with: event)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        if !continueImageResize(with: event) { super.mouseDragged(with: event) }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if !endImageResize() { super.mouseUp(with: event) }
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        if !showResizeCursor(for: event) { super.mouseMoved(with: event) }
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        if !showResizeCursor(for: event) { super.cursorUpdate(with: event) }
+    }
+
+    /// During a handle drag Escape abandons it and nothing else types: the selected image
+    /// would be replaced under the pointer.
+    override func keyDown(with event: NSEvent) {
+        guard imageResize != nil else { return super.keyDown(with: event) }
+        if event.charactersIgnoringModifiers == "\u{1B}" { cancelImageResize() }
+    }
+
+    // MARK: - Image menu
 
     /// Right-clicking an image selects it and offers the web's three image styles at the
-    /// top of the menu, where CKEditor shows its image toolbar.
+    /// top of the menu, where CKEditor shows its image toolbar, then its width.
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = super.menu(for: event) ?? NSMenu()
         guard let document, document.mode == .rich, let image = imageRange(under: event) else { return menu }
         setSelectedRange(image)
         document.refreshSelectionState()
         let current = document.selection.imageAlignment
-        for (index, alignment) in EditorImageAlignment.allCases.enumerated() {
+        var items = EditorImageAlignment.allCases.map { alignment in
             let item = NSMenuItem(title: alignment.title, action: #selector(alignImage(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = alignment.rawValue
             item.state = alignment == current ? .on : .off
-            menu.insertItem(item, at: index)
+            return item
         }
-        menu.insertItem(.separator(), at: EditorImageAlignment.allCases.count)
+        items.append(.separator())
+        let sizes = imageSizeMenuItems(at: image.location)
+        if !sizes.isEmpty { items += sizes + [.separator()] }
+        for (index, item) in items.enumerated() { menu.insertItem(item, at: index) }
         return menu
     }
 
     /// The image character whose glyph is under the pointer: the insertion index lands on
     /// either side of it depending on which half was clicked, so both neighbours are asked.
-    private func imageRange(under event: NSEvent) -> NSRange? {
-        guard let storage = textStorage, let window else { return nil }
-        let point = convert(event.locationInWindow, from: nil)
-        let screenPoint = window.convertPoint(toScreen: event.locationInWindow)
+    func imageRange(under event: NSEvent) -> NSRange? {
+        imageRange(at: convert(event.locationInWindow, from: nil))
+    }
+
+    func imageRange(at point: CGPoint) -> NSRange? {
+        guard let storage = textStorage else { return nil }
+        if document?.dialect == .web {
+            // In a table AppKit's insertion index can name the neighbouring cell. A signature
+            // holds few images, so asking each for its frame is cheap.
+            var found: NSRange?
+            storage.enumerateAttribute(.editorImage, in: NSRange(location: 0, length: storage.length)) {
+                value, range, stop in
+                guard value != nil else { return }
+                for location in range.location..<NSMaxRange(range)
+                where imageFrame(at: location)?.contains(point) == true {
+                    found = NSRange(location: location, length: 1)
+                    stop.pointee = true
+                }
+            }
+            return found
+        }
         let index = characterIndexForInsertion(at: point)
         for candidate in [index, index - 1] where candidate >= 0 && candidate < storage.length {
             guard storage.attribute(.editorImage, at: candidate, effectiveRange: nil) != nil else { continue }
-            let range = NSRange(location: candidate, length: 1)
-            if firstRect(forCharacterRange: range, actualRange: nil).contains(screenPoint) { return range }
+            if imageFrame(at: candidate)?.contains(point) == true { return NSRange(location: candidate, length: 1) }
         }
         return nil
     }
@@ -213,10 +357,15 @@ final class ComposerTextView: NSTextView {
 
     // MARK: - Triggers
 
+    /// An insertion is under way and the trigger session has not taken it in yet.
+    private(set) var isInserting = false
+
     override func insertText(_ string: Any, replacementRange: NSRange) {
         let typed = (string as? String) ?? (string as? NSAttributedString)?.string
         let emojiTriggerLocation = pendingEmojiTriggerLocation
+        isInserting = true
         super.insertText(string, replacementRange: replacementRange)
+        isInserting = false
         guard let typed else { return }
         if let emojiTriggerLocation {
             consumeEmojiTrigger(at: emojiTriggerLocation, typed: typed)

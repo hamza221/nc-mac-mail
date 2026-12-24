@@ -73,9 +73,6 @@ enum QueueV2Test {
             ],
             accountId: base.accountId
         )
-        var account = AccountWrite(record: try #require(try await store.account(id: base.accountId)))
-        account.snoozeMailboxId = remoteSnooze
-        try await store.upsert(accounts: [account])
         let login = try await store.ensureLogin(MailStoreFixtures.identity)
         let loginId = try #require(login.id)
         let accountId = base.accountId
@@ -87,6 +84,7 @@ enum QueueV2Test {
                 LocalEffect(
                     messageIds: [],
                     rows: [
+                        .setAccountColumns(accountId: accountId, [.snoozeMailboxId: .integer(remoteSnooze)]),
                         .upsertTag(
                             accountId: accountId, remoteId: tagUpdated, imapLabel: "$label1", displayName: "Work",
                             color: "#ff0000"),

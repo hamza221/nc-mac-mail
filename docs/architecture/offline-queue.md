@@ -113,8 +113,19 @@ pointing at nothing after the next sync. A row created offline has no server id 
 queue gives it a **negative placeholder** `remoteId`; when the create drains, the server's id
 is written over the placeholder in the mirror and recorded in `meta` under
 `queue.placeholder.<family>.<placeholder>`, and every later row that names the placeholder
-resolves it at send time. A row whose placeholder never resolved (its create was discarded)
-is dropped like a 404. [ADR-0081](../decisions/0081-queued-rows-are-keyed-by-server-id.md).
+resolves it at send time. While that create is still queued — it failed, or is waiting out a
+backoff — the rows that depend on it wait too, without counting an attempt. A row is dropped
+only when no create for its placeholder is left (it was discarded or refused).
+[ADR-0081](../decisions/0081-queued-rows-are-keyed-by-server-id.md),
+[ADR-0130](../decisions/0130-queued-settings-are-column-changes-and-a-refused-signature-is-reported.md).
+For an alias, the drained create also rewrites the queued rows that name the placeholder, and a
+save under a placeholder that has already been resolved goes to the real alias.
+
+**Account and alias changes are columns, not records.** `patchAccount`, `setSignature`,
+`updateAlias` and `setAliasSignature` write, confirm and revert exactly the columns they set
+(`SettingsChange` in `NCMailStore`). `before` still holds the whole record, but only those
+columns are read from it. When an older change settles while a newer row sets the same column,
+the column keeps the newer value and the settled one becomes what the newer row reverts to.
 
 **Login-scoped kinds** — preferences, text blocks, internal addresses, trusted domains,
 contacts and calendars — are stored under the login's first mail account (lowest
@@ -127,21 +138,23 @@ tag, the mailbox, the preference key, the entity's server id for a settings row,
 for a DAV object. Consecutive setters of the same kind on the same subject merge, later
 intent wins and the earliest `before` is kept (`patchAccount` merges field by field,
 `contactPut` unions `editedProperties`); a delete absorbs everything queued before it for
-its subject. Creates, shares, steps and one-shot actions (`sendMDN`, `unsubscribe`,
+its subject. `updateAlias` and `setAliasSignature` rows also merge with the last one of their
+own kind when the other is queued in between: the two routes leave each other's fields alone,
+and a retry of an older signature must not land after a newer one. Creates, shares, steps and one-shot actions (`sendMDN`, `unsubscribe`,
 `saveToFiles`, `clearMailbox`, `markMailboxRead`) never merge.
 
 **On success** a create writes the server's answer over its placeholder, in the same
 transaction that deletes the queue row (`MailStore.finish(ids:applying:)`): the
 `replace…RemoteId` row effect plus the `meta` entry. `createMailbox` also upserts the
-mailbox exactly as the server answered it, so the server's own naming wins. Everything
-else is already right locally.
+mailbox exactly as the server answered it, so the server's own naming wins. An account or
+alias change writes the sent columns again. Everything else is already right locally.
 
 **DAV kinds** are executed by whoever conforms to `DAVWriteHandling` — the contacts sync
 (WS-24) — injected through `MutationQueueConfiguration.dav`. The queue calls `apply` right
 after the row is queued, the drainer calls `send` in queue order, and Discard calls
 `revert`. `DAVWriteSender` is the plain `DAVClient` implementation of `send`. Status mapping:
 404/410 drops the row quietly; a 412 the handler could not resolve keeps the row as a
-**conflict** — attempts set to the visibility threshold so it appears in the popover,
+**conflict** — attempts set to the visibility threshold so the footer counts it,
 `lastError = "conflict"`, and no automatic retry until **Retry now**.
 `MutationQueue.pendingDAVWrites(loginId:)` is what the contacts sync reads so a
 `sync-collection` does not overwrite an href with a queued write.
@@ -222,11 +235,19 @@ wake ─▶ any rows where state='pending' and (nextAttemptAt is null or nextAtt
                                                 │
              2xx ────────────▶ delete row; apply the response envelope if it returned one
              404 / 410 ──────▶ delete row; delete the local message (it is gone)
-             403 ────────────▶ delete row; refresh the account; surface once
+             403 ────────────▶ delete row; re-read the accounts once, after the pass
              409 / 412 ──────▶ delete row; force a sync of that mailbox; let the server win
              429 / 503 ──────▶ honour Retry-After, requeue, do not count as a failure
              5xx / offline ──▶ attempts++, nextAttemptAt = now + backoff, state=pending
+
+for setSignature / setAliasSignature, before any of the above:
+             400 / 403 / 404 / 409 / 410 / 412 / 413 / 422, or 500 for the fifth time
+                      ──────▶ delete row; revert the signature; record the failure;
+                              re-read the accounts once, after the pass
 ```
+
+The re-read is `MutationQueueConfiguration.refreshAccount`, which the app wires to
+`ServerStateMirror.refreshAccounts()`: one `GET /api/accounts` for the login.
 
 Backoff: 2, 8, 30, 120, 600 seconds, then every 10 minutes. After 5 attempts the operation
 also becomes **visible** (below); it keeps retrying regardless, because the usual cause is
@@ -258,8 +279,8 @@ instance was down for the whole of WS-06 — so it stays unstated here rather th
 What the measurement does establish is that the queue itself is not the cost, and that the
 drain runs entirely behind the UI: the list was already correct when the user acted.
 
-An operation that fails five times also becomes **visible** as one entry, not five: the fold
-is what the popover lists and what **Discard** reverts, so star-unstar-star is one line and
+An operation that fails five times also becomes **visible** as one failure, not five: the fold
+is what the footer counts and what **Discard** reverts, so star-unstar-star is one failure and
 one revert rather than three.
 
 ## Conflicts
@@ -279,6 +300,14 @@ either side of the write and repairs, because the write it wants to read inside 
 argument and names the method. `OperationDrainer.pendingIntents()` is what it reads: the collapsed final state per
 message, so star-unstar-star masks with `flagged: true` rather than with three intents.
 
+Account settings and aliases follow the same rule, and there the read is inside the write:
+`MailStore.upsert(accounts:readAt:)` and `replaceAliases(_:accountId:readAt:)` replay the
+queued rows on the server's listing in their own transaction. An alias whose create is queued
+stays, and one whose delete is queued stays deleted. `readAt` is a `settingsReadMark()` taken
+before the request; it covers the listing that was requested before a change settled and arrives
+after
+([ADR-0130](../decisions/0130-queued-settings-are-column-changes-and-a-refused-signature-is-reported.md)).
+
 The drain runs **before** sync for exactly this reason
 ([sync-engine.md](sync-engine.md#ordering-and-mutual-exclusion)). If the queue is empty
 when sync starts, there is no conflict to resolve at all, which is the common case.
@@ -289,10 +318,19 @@ Silence is the failure mode to avoid. The user archived something; they are enti
 know if it did not happen.
 
 - **Under 5 attempts:** nothing visible. Retrying is normal.
-- **5 or more, or a permanent rejection:** a single indicator in the sidebar footer —
-  "2 actions waiting" — opening a popover that lists them with what failed and offers
-  **Retry now** and **Discard**. Discard reverts the local change too, so the screen and
-  the server agree again.
+- **5 or more:** a single indicator in the sidebar footer — "2 actions waiting" — with a
+  **Retry** button. It is a count and nothing else: no list of what failed, and no **Discard**
+  except the one sign-out offers ([below](#sign-out-and-pending-work)).
+  `PendingSummary.failures` and `OperationDrainer.discard(operationId:)` exist for a popover
+  that would offer both; nothing in the app uses them yet.
+- **A signature the server refuses:** the mirror goes back to the previous signature, and
+  `MailStore.observeSignatureSave(accountId:aliasRemoteId:)` reports `failed` with a short
+  reason until the next save of that signature. It reports `pending` (and whether it is
+  retrying) and `saved` as well. The state is a `meta` row,
+  `queue.signatureSave.<account>.<alias or "account">`, written in the transaction that removes
+  the queue row, so it survives a relaunch.
+- **Any other permanent rejection** (403, 404, 409): dropped without a message. The next sync
+  or account refresh shows what the server holds.
 - **Never** a modal, never a per-message error badge, never a toast per failure. A flaky
   connection during a triage pass must not produce forty alerts.
 

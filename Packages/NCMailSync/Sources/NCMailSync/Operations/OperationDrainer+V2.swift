@@ -10,11 +10,19 @@ internal import NCMailStore
 /// row is the conflict the user resolves with **Retry now** or **Discard**.
 struct DAVConflict: Error {}
 
+/// A row names something a queued create has not brought a server id for.
+enum PlaceholderError: Error {
+    /// The create is still queued: the row waits for it, unsent and uncounted.
+    case waiting
+    /// The create was refused or discarded, so there is nothing left for the row to change.
+    case abandoned
+}
+
 /// The v2 kinds' requests, their success write-back and their reversal.
 ///
 /// Every request is built from server ids (ADR-0033) and every negative id is a placeholder
-/// resolved through `meta` (ADR-0081). A placeholder that does not resolve throws
-/// `MailError.notFound`, which drops the row exactly as a vanished message does.
+/// resolved through `meta` (ADR-0081). One that does not resolve yet throws
+/// ``PlaceholderError``: the row waits for its create, and is dropped only when none is left.
 extension OperationDrainer {
     // MARK: - Requests
 
@@ -147,11 +155,13 @@ extension OperationDrainer {
                     saveSentCopy: patch.saveSentCopy
                 )
             )
+            return sentColumns(of: item)
         case .setSignature:
             _ = try await client.put(
                 Endpoint.setAccountSignature(accountId: Int(try await accountRemoteId())),
                 body: SignatureRequest(signature: intent.text)
             )
+            return sentColumns(of: item) + settledSignature(item, .saved)
         case .createAlias:
             guard let placeholder = intent.placeholder else { throw MailError.notFound }
             let alias = try await client.post(
@@ -179,6 +189,7 @@ extension OperationDrainer {
                     smimeCertificateId: item.payload.before.rows?.alias?.smimeCertificateRemoteId.map(Int.init)
                 )
             )
+            return sentColumns(of: item)
         case .deleteAlias:
             let id = try await resolved(intent.targetRemoteId, "alias")
             _ = try await client.delete(
@@ -189,6 +200,7 @@ extension OperationDrainer {
                 Endpoint.setAliasSignature(accountId: Int(try await accountRemoteId()), aliasId: Int(id)),
                 body: SignatureRequest(signature: intent.text)
             )
+            return sentColumns(of: item) + settledSignature(item, .saved)
 
         // MARK: Text blocks
         case .createTextBlock:
@@ -376,6 +388,56 @@ extension OperationDrainer {
             DAVWrite(operationId: item.id, kind: item.kind, accountId: item.accountId, payload: payload))
     }
 
+    // MARK: - Account and alias columns (ADR-0130)
+
+    private func settingsChange(of item: CollapsedOperation) -> SettingsChange? {
+        (try? item.payload.encoded()).flatMap { SettingsChange(kind: item.kind.rawValue, payloadJSON: $0) }
+    }
+
+    /// What the server just accepted, written back: a server read that began earlier may have
+    /// left the old value.
+    private func sentColumns(of item: CollapsedOperation) -> [LocalEffect] {
+        settingsChange(of: item)?.columnEffect(accountId: item.accountId)
+            .map { [LocalEffect(messageIds: [], rows: [$0])] } ?? []
+    }
+
+    /// The durable outcome `MailStore.observeSignatureSave` reports.
+    func settledSignature(_ item: CollapsedOperation, _ outcome: SignatureSaveOutcome) -> [LocalEffect] {
+        let alias = item.payload.intent?.targetRemoteId
+        // An unreadable alias row names no signature to report on.
+        guard item.kind == .setSignature || alias != nil else { return [] }
+        return [
+            LocalEffect(
+                messageIds: [],
+                rows: [.settleSignature(accountId: item.accountId, aliasRemoteId: alias, outcome)])
+        ]
+    }
+
+    /// Why the server will never take this signature, or nil when a retry may still work.
+    ///
+    /// The wording is the queue's own. A server's answer can quote what it was sent, and this
+    /// is kept in the mirror and shown.
+    func signatureRefusal(_ error: MailError, for item: CollapsedOperation) -> String? {
+        guard item.kind.isSignature else { return nil }
+        switch error {
+        case .notFound:
+            return item.kind == .setSignature
+                ? "The account does not exist on the server." : "The alias does not exist on the server."
+        case .forbidden:
+            return "The server does not allow changing this signature."
+        case .server(413, _):
+            return "The signature is too large for the server."
+        case .server(let status, _) where [400, 409, 412, 422].contains(status):
+            return "The server refused the signature (error \(status))."
+        case .server(500, _) where item.attempts + 1 >= configuration.visibleAfterAttempts:
+            // The Mail app answers a signature its database cannot store with a 500, every
+            // time. A passing fault gets the retries everything else gets first.
+            return "The server could not store the signature (error 500)."
+        default:
+            return nil
+        }
+    }
+
     // MARK: - Reversal
 
     /// The row effects that put a v2 kind's settings rows back to `before.rows`.
@@ -414,11 +476,11 @@ extension OperationDrainer {
                 .setPreference(
                     loginId: loginId, key: key, value: before.preferenceValue, fetchedAt: configuration.now())
             ]
-        case .patchAccount, .setSignature:
-            return before.account.map { [.upsertAccount(AccountWrite(record: $0))] } ?? []
+        case .patchAccount, .setSignature, .updateAlias, .setAliasSignature:
+            return settingsChange(of: item)?.columnReversal(accountId: account, before: before).map { [$0] } ?? []
         case .createAlias:
             return intent.placeholder.map { [.deleteAlias(accountId: account, remoteId: $0)] } ?? []
-        case .updateAlias, .deleteAlias, .setAliasSignature:
+        case .deleteAlias:
             return before.alias.map { [.upsertAlias($0)] } ?? []
         case .createTextBlock:
             guard let loginId = intent.loginId, let placeholder = intent.placeholder else { return [] }
@@ -487,7 +549,7 @@ extension OperationDrainer {
         guard let id else { return nil }
         guard id < 0 else { return id }
         guard
-            let text = try await store.metaValue(forKey: Self.placeholderKey("mailbox", id)),
+            let text = try await store.metaValue(forKey: MailStore.placeholderKey("mailbox", id)),
             let real = Int64(text)
         else { throw OperationError.noSuchMailbox }
         return real
@@ -497,12 +559,30 @@ extension OperationDrainer {
     private func resolved(_ id: Int64?, _ family: String) async throws -> Int64 {
         guard let id else { throw MailError.notFound }
         guard id < 0 else { return id }
-        guard
-            let text = try await store.metaValue(forKey: Self.placeholderKey(family, id)),
-            let real = Int64(text)
-        else { throw MailError.notFound }
+        let text = try await createdValue(forKey: MailStore.placeholderKey(family, id), createdBy: family) {
+            $0.placeholder == id
+        }
+        guard let real = Int64(text) else { throw PlaceholderError.abandoned }
         return real
     }
+
+    /// What a create recorded under `key`.
+    ///
+    /// The queue is read before `meta`: a create that drains in between has written its answer
+    /// in the transaction that removed its row, so it is found by one or the other.
+    private func createdValue(
+        forKey key: String, createdBy family: String, where isCreate: (OperationIntent) -> Bool
+    ) async throws -> String {
+        let creates = try await store.pendingOperations(kind: Self.createKinds[family]?.rawValue ?? "")
+        if let value = try await store.metaValue(forKey: key) { return value }
+        let isQueued = creates.contains { OperationPayload.decode($0.payloadJSON).intent.map(isCreate) ?? false }
+        throw isQueued ? PlaceholderError.waiting : PlaceholderError.abandoned
+    }
+
+    private static let createKinds: [String: OperationKind] = [
+        "tag": .createTag, "mailbox": .createMailbox, "alias": .createAlias, "textBlock": .createTextBlock,
+        "quickAction": .createQuickAction, "actionStep": .upsertActionStep,
+    ]
 
     private func optionalResolved(_ id: Int64?, _ family: String) async throws -> Int64? {
         guard let id else { return nil }
@@ -513,8 +593,7 @@ extension OperationDrainer {
     private func resolvedLabel(_ label: String?) async throws -> String {
         guard let label else { throw MailError.notFound }
         guard label.hasPrefix(MutationQueue.placeholderLabelPrefix) else { return label }
-        guard let real = try await store.metaValue(forKey: Self.labelKey(label)) else { throw MailError.notFound }
-        return real
+        return try await createdValue(forKey: Self.labelKey(label), createdBy: "tag") { $0.imapLabel == label }
     }
 
     static let mailboxEditKinds: Set<OperationKind> = [
@@ -535,15 +614,11 @@ extension OperationDrainer {
         }
     }
 
-    static func placeholderKey(_ family: String, _ placeholder: Int64) -> String {
-        "queue.placeholder.\(family).\(placeholder)"
-    }
-
     static func labelKey(_ label: String) -> String {
         "queue.placeholder.tagLabel.\(label)"
     }
 
     static func placeholderMeta(_ family: String, _ placeholder: Int64, _ real: Int64) -> RowEffect {
-        .setMeta(key: placeholderKey(family, placeholder), value: String(real))
+        .setMeta(key: MailStore.placeholderKey(family, placeholder), value: String(real))
     }
 }

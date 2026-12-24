@@ -19,8 +19,9 @@ public struct DraftRecord: Codable, FetchableRecord, MutablePersistableRecord, S
     public var subject: String?
     public var bodyPlain: String?
     public var bodyHtml: String?
-    /// The editor's own HTML, kept separately so reopening the composer round-trips exactly
-    /// what the editor produced rather than what the server echoed back.
+    /// The editor's own content, kept separately so reopening the composer round-trips exactly
+    /// what the user wrote: HTML, or text when `isHtml` is false. Rows the first release wrote
+    /// (`signatureFollowsFrom` NULL) hold the whole composed HTML body here instead.
     public var editorBody: String?
     public var isHtml: Bool
     public var inReplyToMessageId: String?
@@ -42,6 +43,17 @@ public struct DraftRecord: Codable, FetchableRecord, MutablePersistableRecord, S
     /// The IMAP remote id of the Drafts-folder copy this draft supersedes — the `draftId`
     /// `POST /api/drafts` and `/api/outbox` expunge.
     public var replacesMessageId: Int64?
+    // What the composer keeps outside its editor (ADR-0131). Never sent as such: `bodyHtml`
+    // and `bodyPlain` already hold them, joined.
+    /// The signature as the settings store it, HTML or text; nil when the message has none.
+    public var signature: String?
+    public var quoteHtml: String?
+    public var quotePlain: String?
+    /// Whether changing From replaces the signature. False when the body may hold a signature
+    /// the composer could not find; NULL when the first release wrote the row.
+    public var signatureFollowsFrom: Bool?
+    public var signatureAboveQuote: Bool?
+    public var replyBelowQuote: Bool?
 
     public init(
         id: Int64? = nil,
@@ -67,7 +79,13 @@ public struct DraftRecord: Codable, FetchableRecord, MutablePersistableRecord, S
         syncError: String? = nil,
         sendState: String? = nil,
         sendRequestedAt: Int64? = nil,
-        replacesMessageId: Int64? = nil
+        replacesMessageId: Int64? = nil,
+        signature: String? = nil,
+        quoteHtml: String? = nil,
+        quotePlain: String? = nil,
+        signatureFollowsFrom: Bool? = nil,
+        signatureAboveQuote: Bool? = nil,
+        replyBelowQuote: Bool? = nil
     ) {
         self.id = id
         self.accountId = accountId
@@ -93,6 +111,12 @@ public struct DraftRecord: Codable, FetchableRecord, MutablePersistableRecord, S
         self.sendState = sendState
         self.sendRequestedAt = sendRequestedAt
         self.replacesMessageId = replacesMessageId
+        self.signature = signature
+        self.quoteHtml = quoteHtml
+        self.quotePlain = quotePlain
+        self.signatureFollowsFrom = signatureFollowsFrom
+        self.signatureAboveQuote = signatureAboveQuote
+        self.replyBelowQuote = replyBelowQuote
     }
 
     public mutating func didInsert(_ inserted: InsertionSuccess) {

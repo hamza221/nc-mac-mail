@@ -434,6 +434,7 @@ are pinned to the base font.
 | Insert image | Open panel (png/jpeg/gif/bmp/webp, >10 MB refused) → `img[src=data:…]`, embedded base64, width kept in the HTML |
 | Alignment | Menu: left, centre, right, justify → `text-align` on the paragraph |
 | Image alignment | Not on the toolbar: with exactly one image selected, Format ▸ Left Aligned / Centred / Right Aligned Image, and the same three at the top of the image's context menu (right-click selects the image). Checkable; choosing the active one clears it. Aligning splits the image out of surrounding text into its own paragraph, which goes out as the web's `figure.image` with the CKEditor class and inline margins ([ADR-0122](../decisions/0122-image-alignment-is-a-figure-paragraph.md)); text alignment applied to that paragraph moves the image with it. nextcloud/mail#13509 |
+| Image size | Not on the toolbar: clicking an image selects it, and exactly one selected image has an outline with corner handles. Dragging a handle resizes it live and in proportion, between 16 px and the width of the text; mouse up is one undo step, Escape abandons it. Without dragging: the image's context menu has Image Width ▸ 25 %, 50 %, 75 %, 100 % of the original width, and Reset Image Size. Goes out as `width="N"` on the `img`, no attribute at the original size ([ADR-0134](../decisions/0134-images-resize-by-an-overlay-and-one-width.md)) |
 | LTR / RTL | `dir` on the selected paragraphs |
 | Lists | Bulleted / numbered → `ul`/`ol` + `li`; toggling again lifts back to paragraphs |
 | Quote | `blockquote` around the selected paragraphs |
@@ -1092,7 +1093,7 @@ row and hands it to `OutboxSender` (ADR-0066, ADR-0083); it never makes a reques
 ├──────────────────────────────────────────────────────────────────────────┤
 │ [ editor toolbar ]                                                       │
 │ what the user writes                                                     │
-│ -- signature (read-only, follows From)                                   │
+│ signature (read-only, follows From)                                      │
 │ [Hide quoted text]                               [Edit quoted text]      │
 │ "Alice" alice@example.com – 4 October 2026 at 09:12                      │
 │ ▌ original, sanitised server HTML, read-only (message web view)          │
@@ -1134,7 +1135,9 @@ close draft" asks once, then `discardDraft`. A restored window resumes its own r
 
 **Fields.** From lists every account and alias as "Name <email>"; changing it replaces the
 signature, switches to rich text when the new signature has an image, and turns S/MIME off
-with a notice when the new identity has no certificate. To/Cc/Bcc are chip fields over
+with a notice when the new identity has no certificate. Another account also brings its
+"Place signature above quoted text", and turns a plain message rich when its writing mode is
+rich; a rich message is never turned plain by From. To/Cc/Bcc are chip fields over
 WS-26's `RecipientSuggestionProvider` (local first, server rows merged as they land):
 Enter/blur/`,`/`;` turn valid text into chips, invalid text stays to be fixed, pasted lists
 become several chips with names, duplicates are refused case-insensitively, ⌫ in an empty
@@ -1142,13 +1145,26 @@ field removes the last chip, more than three chips collapse to "+N" while unfocu
 rows show when toggled or prefilled. With `internal-addresses` configured, external chips
 are red. Chip tooltip = address. New message focuses To, everything else the body.
 
-**Signature and quote (§6.6).** The signature is not in the editor: it is shown read-only
-under it and follows From, so changing identity replaces it exactly; plain mode prefixes
-"-- ". Reopened drafts and outbox edits get none added. The quote is the server's sanitised
-HTML in `<blockquote type="cite">` under a `"Name" email – <date>` header (plain: "> "
-lines), drawn read-only with the message web view and remote images blocked. "Edit quoted
-text" imports it into the editor (lossy, ADR-0065). Order at send time follows the account's
-"Place signature above quoted text" and the `reply-mode` preference (Top/Bottom).
+**Signature and quote (§6.6).** The signature is not in the editor: it is shown read-only and
+follows From, so changing identity replaces it exactly. In rich mode it is drawn as it is
+sent, formatted and with its embedded images, in the message web view with remote images
+blocked; plain mode shows the text under "-- ", which only plain mode adds and never twice. In
+the plain-text part a table is one line per row with a space between cells. A stored signature
+with no visible text and no image counts as none. The quote is the server's sanitised HTML in
+`<blockquote type="cite">` under a `"Name" email – <date>` header (plain: "> " lines), drawn
+the same way. A plain-text original is quoted in a rich message as escaped text with its line
+breaks. "Edit quoted text" imports the quote into the editor (lossy, ADR-0065).
+
+The signature, the quote and the editor are drawn in the order they are sent, which follows the
+account's "Place signature above quoted text" and the `reply-mode` preference: with Top the
+quote is under the editor and the signature above or below it; with Bottom the order is quote,
+editor, signature.
+
+The draft row keeps the three apart, so a restored composer is the same composer
+([ADR-0131](../decisions/0131-draft-rows-keep-the-signature-and-quote-apart.md)); opening one
+does not rewrite it. Outbox edits, Edit as new and server drafts have their signature block and
+quote taken out of the body on opening. When the body has no signature block, none is added,
+also not by changing From: its signature, if any, is ordinary text and would be doubled.
 
 **Attachments (§6.7).** Paperclip menu: Upload attachment (open panel, multiple), Add
 attachment from Files, Add share link from Files (WS-33's picker; the link goes in at the
@@ -1282,7 +1298,8 @@ to verify your signature."
 
 **Signature (§8.3).** Switch "Place signature above quoted text" (queued patch). Identity
 pop-up when the account has ≥ 1 alias. The editor is the composer's (`ComposerEditor`):
-plain when the writing mode is plain and the loaded signature has no image, otherwise rich.
+plain when the writing mode is plain and the loaded signature has no image or formatting,
+otherwise rich. It always saves HTML, as the web client does.
 The box is modest, like the web's: at most 520 pt wide (centred), 180–220 pt tall with the
 text scrolling inside, and its full toolbar scrolls sideways rather than widening the
 Settings window.
@@ -1290,7 +1307,18 @@ Warnings (note cards, live with the content): over 2 MB — "This signature is l
 2 MB, usually because an image is embedded in it. It is added to every message you send and
 may slow down the editor."; images on a plain account — "This signature contains images. New
 messages will use rich text, even though your writing mode is set to plain text." *Save
-signature* (queued, no toast) and *Delete* (only when one exists).
+signature* (queued, enabled once something was edited) and *Delete* (only when one exists).
+An emptied signature is saved as none, and an unedited one is never rewritten. Under the
+box: "Signature saved" once the server has it, a line while a retry is waiting, or the
+server's refusal with the text still in the editor. The editor reads and writes what the web's does:
+tables with editable cells, remote images (a labelled box here, never fetched), any font,
+size or colour value, nested lists (Tab and Shift-Tab), image alignment and size, `@` and
+`/`, and *Insert image from Files*
+([ADR-0133](../decisions/0133-the-signature-editor-speaks-the-web-editors-html.md)). A style
+sheet, embedded media or nested quotes show a warning, and saving an edit asks first. When
+the signature changes elsewhere an untouched editor follows it; unsaved text stays, with a
+note. A pasted or dropped image is embedded, since a signature has no attachments
+([ADR-0132](../decisions/0132-the-signature-editor-never-loses-text-silently.md)).
 
 **Default folders (§8.3).** Six `InlineMailboxPicker`s — Drafts, Sent, Deleted (trash),
 Archived, Snoozed, Junk — each saves on change as one `patchAccount` field. Under Sent, the

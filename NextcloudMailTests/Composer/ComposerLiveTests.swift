@@ -124,7 +124,8 @@ struct ComposerLiveTests {
         /// Opens a reply-all on `original` and checks the quote is built from the mirrored body
         /// the composer waited for, not the preview fallback: the body is in the store, and an
         /// HTML original is quoted as its server-sanitised HTML verbatim inside
-        /// `<blockquote type="cite">`, a plain one as its text with every line prefixed "> ".
+        /// `<blockquote type="cite">`, a plain one as its text, escaped in the HTML and with every line prefixed "> "
+        /// in the plain part.
         ///
         /// - Parameter expectHTML: the original was sent rich, so its HTML must be quoted.
         func openReplyExpectingQuotedBody(_ original: MessageRow, expectHTML: Bool) async throws -> ComposerModel {
@@ -138,7 +139,7 @@ struct ComposerLiveTests {
                 #expect(reply.quoteHTML?.contains("<blockquote type=\"cite\">\(html)</blockquote>") == true)
             } else {
                 #expect(!expectHTML, "the original was sent rich but its mirrored body has no HTML")
-                #expect(reply.quoteHTML == nil)
+                #expect(reply.quoteHTML?.contains("<blockquote type=\"cite\">") == true)
                 let firstLine = try #require(stored.body.plainBody?.split(separator: "\n").first)
                 #expect(reply.quotePlain?.contains("> \(firstLine)") == true)
             }

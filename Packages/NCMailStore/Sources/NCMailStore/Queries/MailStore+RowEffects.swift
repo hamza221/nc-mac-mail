@@ -39,15 +39,21 @@ public enum RowEffect: Sendable, Equatable {
 
     // MARK: Account
 
-    /// Same semantics as ``MailStore/upsert(accounts:)``.
-    case upsertAccount(AccountWrite)
+    /// Writes exactly these columns, so two queued changes to one account cannot undo each
+    /// other. Settled through ``MailStore/finish(ids:applying:)``, a column a newer queued row
+    /// also sets is left to that row.
+    case setAccountColumns(accountId: Int64, [AccountColumn: ColumnValue])
 
     // MARK: Settings
 
     case setPreference(loginId: Int64, key: String, value: String?, fetchedAt: Int64)
     /// Upsert on `(accountId, remoteId)`, keeping the local id.
     case upsertAlias(AliasRecord)
+    /// ``setAccountColumns(accountId:_:)`` for an alias. `remoteId` may be a placeholder,
+    /// resolved or not; no-op when there is no such alias.
+    case setAliasColumns(accountId: Int64, remoteId: Int64, [AliasColumn: ColumnValue])
     case deleteAlias(accountId: Int64, remoteId: Int64)
+    /// Also points the queued rows that name the placeholder at the server's id.
     case replaceAliasRemoteId(accountId: Int64, from: Int64, to: Int64)
     /// Upsert on `(loginId, remoteId)`, keeping the local id and the shares.
     case upsertTextBlock(TextBlockRecord)
@@ -69,6 +75,8 @@ public enum RowEffect: Sendable, Equatable {
     case replaceQuickActionStepRemoteId(accountId: Int64, quickActionRemoteId: Int64, from: Int64, to: Int64)
     case setInternalAddress(loginId: Int64, address: String, type: String, present: Bool)
     case setTrustedSender(loginId: Int64, email: String, type: String, present: Bool)
+    /// Records how a signature save ended. A nil `aliasRemoteId` is the account's own.
+    case settleSignature(accountId: Int64, aliasRemoteId: Int64?, SignatureSaveOutcome)
     /// Writes a `meta` value; nil removes it.
     case setMeta(key: String, value: String?)
 }
@@ -214,8 +222,8 @@ extension MailStore {
                 )
             }
 
-        case .upsertAccount(let write):
-            _ = try write.upsertAndFetch(db, as: AccountRecord.self)
+        case .setAccountColumns(let accountId, let values):
+            try setAccountColumns(values, accountId: accountId, in: db)
 
         case .setPreference(let loginId, let key, let value, let fetchedAt):
             var row = PreferenceRecord(loginId: loginId, key: key, value: value, fetchedAt: fetchedAt)
@@ -239,15 +247,15 @@ extension MailStore {
                     alias.smimeCertificateRemoteId, alias.rawJSON,
                 ]
             )
-        case .deleteAlias(let accountId, let remoteId):
+        case .setAliasColumns(let accountId, let remoteId, let values):
+            try setAliasColumns(values, accountId: accountId, remoteId: remoteId, in: db)
+        case .deleteAlias(let accountId, let target):
+            let remoteId = try resolvedPlaceholder(target, family: "alias", in: db)
             try db.execute(
                 sql: "DELETE FROM alias WHERE accountId = ? AND remoteId = ?", arguments: [accountId, remoteId]
             )
         case .replaceAliasRemoteId(let accountId, let from, let to):
-            try db.execute(
-                sql: "UPDATE alias SET remoteId = ? WHERE accountId = ? AND remoteId = ?",
-                arguments: [to, accountId, from]
-            )
+            try replaceAliasRemoteId(accountId: accountId, from: from, to: to, in: db)
         case .upsertTextBlock(let block):
             try db.execute(
                 sql: """
@@ -368,6 +376,8 @@ extension MailStore {
                     : "DELETE FROM trustedSender WHERE loginId = ? AND email = ? AND type = ?",
                 arguments: [loginId, email, type]
             )
+        case .settleSignature(let accountId, let aliasRemoteId, let outcome):
+            try settleSignature(accountId: accountId, aliasRemoteId: aliasRemoteId, outcome, in: db)
         case .setMeta(let key, let value):
             if let value {
                 try MetaRecord(key: key, value: value).upsert(db)
@@ -402,12 +412,14 @@ extension MailStore {
         }
     }
 
+    /// - Parameter remoteId: may be a placeholder; one the server has since named finds the
+    ///   alias under its real id.
     public func alias(accountId: Int64, remoteId: Int64) async throws -> AliasRecord? {
         try await dbQueue.read { db in
             try AliasRecord.fetchOne(
                 db,
                 sql: "SELECT * FROM alias WHERE accountId = ? AND remoteId = ?",
-                arguments: [accountId, remoteId]
+                arguments: [accountId, try Self.resolvedPlaceholder(remoteId, family: "alias", in: db)]
             )
         }
     }

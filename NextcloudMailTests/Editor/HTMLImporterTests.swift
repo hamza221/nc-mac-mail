@@ -28,6 +28,7 @@ struct HTMLImporterTests {
         #expect(imported("<p>a &amp; b</p>").string == "a & b")
         #expect(imported("<p>&#8364;5</p>").string == "€5")
         #expect(imported("<p>&nbsp;</p>").string == "\u{00A0}")
+        #expect(imported("<p>caf&eacute; &Eacute; &copy; &unknown;</p>").string == "café É © &unknown;")
     }
 
     @Test("block identity is the custom attribute, not a font guess")
@@ -108,5 +109,36 @@ struct HTMLImporterTests {
     @Test("unknown markup keeps its text in reading order")
     static func unknownMarkup() {
         #expect(imported("<article><section>a</section><footer>b</footer></article>").string == "ab")
+    }
+
+    // MARK: - Web-made signatures
+
+    @Test("table cells keep a gap and rows their own line")
+    static func tables() {
+        let table = "<table><tr><td>Jane</td><td>Acme</td></tr><tr><td>Tel</td><td>+49 1</td></tr></table>"
+        #expect(imported(table).string == "Jane Acme\nTel +49 1")
+        #expect(imported("<table><tr><td><p>Jane</p></td><td><p>Acme</p></td></tr></table>").string == "Jane\nAcme")
+    }
+
+    @Test("a style sheet is not text, and CRLF between blocks is not a line")
+    static func invisibleText() {
+        #expect(imported("<style>p{color:red}</style><p>Jane</p>").string == "Jane")
+        #expect(imported("<p>Jane</p>\r\n<p>Acme</p>").string == "Jane\nAcme")
+    }
+
+    @Test(
+        "colours the web client writes survive",
+        arguments: [
+            ("hsl(0, 100%, 50%)", "#ff0000"), ("hsl(120,100%,25%)", "#008000"), ("hsl(240, 75%, 60%)", "#4c4ce6"),
+            ("rgba(1, 2, 3, 1)", "#010203"), ("rgb(255, 0, 0)", "#ff0000"), ("red", "#ff0000"),
+        ])
+    static func colours(css: String, hex: String) throws {
+        #expect(EditorColor.css(from: try #require(EditorColor.color(fromCSS: css))) == hex)
+    }
+
+    @Test(
+        "a colour that cannot be kept is refused", arguments: ["rgba(1, 2, 3, 0.5)", "hsl(0, 5, 5)", "nope", "rgb(1)"])
+    static func refusedColours(css: String) {
+        #expect(EditorColor.color(fromCSS: css) == nil)
     }
 }

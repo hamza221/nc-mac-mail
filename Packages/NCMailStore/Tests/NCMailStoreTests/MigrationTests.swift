@@ -136,7 +136,7 @@ struct MigrationTests {
         try MailStoreMigrations.migrator.migrate(queue)
 
         let applied = try await queue.read { db in try MailStoreMigrations.migrator.appliedMigrations(db) }
-        #expect(applied.suffix(2) == ["v5", "v6"])
+        #expect(applied.suffix(3) == ["v5", "v6", "draftSignatureAndQuote"])
         let account = try await queue.read { db in try AccountRecord.fetchOne(db) }
         #expect(account?.saveSentCopy == true)
     }
@@ -200,6 +200,32 @@ struct MigrationTests {
         let account = try await queue.read { db in try AccountRecord.fetchOne(db, sql: "SELECT * FROM account") }
         #expect(account?.name == "Test")
         #expect(account?.mailProtocol == .imap)
+    }
+
+    /// A draft the first release saved keeps its composed body, and says it is one: every new
+    /// column is NULL.
+    @Test func upgradingAReleasedMirrorKeepsItsDrafts() async throws {
+        let queue = try DatabaseQueue()
+        try MailStoreMigrations.migrator.migrate(queue, upTo: "purgeRemovedSearchPostings")
+        try await queue.write { db in
+            try db.execute(
+                sql: """
+                    INSERT INTO account (serverURL, loginName, remoteId, name, emailAddress, rawJSON)
+                    VALUES ('https://one.example.invalid/', 'ada', 1, 'Test', 't@example.invalid', '{}');
+                    INSERT INTO draft (accountId, subject, editorBody, createdAt, updatedAt)
+                    VALUES (1, 'kept', '<p>whole body</p>', 1, 1);
+                    """
+            )
+        }
+
+        try MailStoreMigrations.migrator.migrate(queue)
+
+        let old = try #require(try await queue.read { db in try DraftRecord.fetchOne(db) })
+        #expect(old.subject == "kept")
+        #expect(old.editorBody == "<p>whole body</p>")
+        #expect(old.signature == nil && old.quoteHtml == nil && old.quotePlain == nil)
+        #expect(old.signatureFollowsFrom == nil)
+        #expect(old.signatureAboveQuote == nil && old.replyBelowQuote == nil)
     }
 
     @Test func foreignKeysAreEnforced() async throws {

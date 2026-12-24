@@ -107,7 +107,7 @@ struct NextcloudMailApp: App {
             return (inert, false)
         }
         do {
-            return (try MailStore(url: try MailStore.defaultDatabaseURL()), false)
+            return (try MailStore(url: try DevAccount.databaseURL()), false)
         } catch {
             Logger(subsystem: "com.nextcloud.mail.macos", category: "session")
                 .fault("could not open the mirror; starting in-memory: \(String(describing: error), privacy: .public)")

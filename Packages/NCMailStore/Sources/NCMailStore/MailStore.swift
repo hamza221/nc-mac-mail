@@ -18,6 +18,8 @@ import OSLog
 public final class MailStore: Sendable {
     /// Shared with `Search/**` (WS-11), which builds its own observations over the same queue.
     let dbQueue: DatabaseQueue
+    /// What `finish(ids:applying:)` settled while a server read may have been in flight.
+    let settledSettings = SettledSettings()
 
     /// Opens the mirror at `url`, creating it and applying every migration.
     ///
