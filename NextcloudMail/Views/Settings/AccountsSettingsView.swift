@@ -30,7 +30,7 @@ struct AccountsSettingsView: View {
     @AppStorage(SettingsTab.preferredAccountIDKey) private var preferredAccountID: Int?
     /// The page asked for; an account without it shows General instead
     /// (``AccountSettingsGroup/resolved(for:)``), and switching accounts keeps it.
-    @State private var group = AccountSettingsGroup.general
+    @AppStorage(SettingsTab.preferredAccountGroupKey) private var group = AccountSettingsGroup.general
 
     private var selectedAccount: AccountRecord? {
         settingsStore.accounts.first { Int($0.id) == preferredAccountID } ?? settingsStore.accounts.first

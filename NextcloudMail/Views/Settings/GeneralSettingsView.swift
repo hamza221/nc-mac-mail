@@ -41,6 +41,7 @@ struct GeneralSettingsView: View {
                 ForEach(settingsStore.accounts) { account in
                     Button {
                         preferredAccountID = Int(account.id)
+                        SettingsTab.preferredAccountGroup = .general
                         selectedTab = .accounts
                     } label: {
                         HStack {

@@ -231,7 +231,7 @@ private struct AccountSectionContent: View {
         } else {
             if let alert = model.connectionAlert(for: account) {
                 ConnectionErrorRow(alert: alert) {
-                    model.openAccountSettings(account)
+                    model.openAccountSettings(account, group: .mailServer)
                     openSettings()
                 }
             }

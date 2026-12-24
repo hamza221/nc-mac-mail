@@ -312,7 +312,7 @@ final class SidebarStore {
     // MARK: - Account state
 
     /// What the warning row says and what its button is called; the button always opens the
-    /// account's settings, as the web client's does.
+    /// account's Mail server page, which holds both the password and the reconnect button.
     enum AccountConnectionAlert: Equatable {
         case connectionFailed(usesOAuth: Bool)
         /// `oauthNeedsReauth`: the token could not be renewed, so the user has to sign in
@@ -575,9 +575,10 @@ final class SidebarStore {
         SettingsTab.preferredTab = .storage
     }
 
-    func openAccountSettings(_ account: AccountRecord) {
+    func openAccountSettings(_ account: AccountRecord, group: AccountSettingsGroup = .general) {
         Self.logger.info("account settings requested for account \(account.id, privacy: .public)")
         SettingsTab.preferredAccountID = account.id
+        SettingsTab.preferredAccountGroup = group
         SettingsTab.preferredTab = .accounts
     }
 

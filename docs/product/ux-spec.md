@@ -158,7 +158,8 @@ appears at once; remove account, repair and delegation are online-only commands
    - **Connection failed.** When the account's connection test (run once per account when the
      sidebar starts, `SettingsCommands.testConnection`) says the server cannot be reached with
      the stored credentials: a warning row "Connection failed. Please verify your information
-     and try again" with a "Change password" button that opens Settings on Accounts — "Reconnect
+     and try again" with a "Change password" button that opens the account's Mail server
+     page in Settings — "Reconnect
      to Mailbox" for an OAuth (`xoauth2`) account, which has no password. An account whose
      payload says `oauthNeedsReauth` gets the row even while its test passes, reading "The
      sign-in for {email} expired and could not be renewed automatically. Reconnect to keep
