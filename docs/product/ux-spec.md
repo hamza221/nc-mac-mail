@@ -1860,9 +1860,9 @@ behind it changes size. That depends on the layout and on how wide the other col
 is no fixed window width: with the default columns it is 1,260 points in three columns and 940 in
 two ([ADR-0201](../decisions/0201-the-panel-docks-while-the-message-keeps-its-width.md)).
 
-**Clicking an event**, or Return on it, shows a summary: title, when, whether it repeats, place,
-calendar, the user's answer, the people and their answers, the description. It is read-only; WS-53
-puts the editor in its place. Escape or a click elsewhere closes it.
+**Clicking an event**, or Return on it, opens the [quick editor](#event-editor-ws-53), for reading
+first. Escape or a click elsewhere closes it. A task and the open message's invitation only show
+what they are.
 
 ### Full calendar
 
@@ -1930,7 +1930,7 @@ one thing at a time ([ADR-0202](../decisions/0202-a-key-follows-what-the-window-
 
 | Key | In mail | In the calendar |
 | --- | --- | --- |
-| `C` | New Message | New Event (disabled until WS-53) |
+| `C` | New Message | New Event |
 | `J` | Junk | Next day, week, month or year |
 | `K` | — | Previous |
 | `T` | — | Today |
@@ -1940,6 +1940,125 @@ one thing at a time ([ADR-0202](../decisions/0202-a-key-follows-what-the-window-
 
 While the full calendar covers mail, no mail key works: `⌫` cannot delete a message nobody sees.
 The keys inside the grid are the grid's, once it was clicked or reached with Tab.
+
+## Event editor (WS-53)
+
+One editor for every event, whoever opens it. It has two sizes. Nothing is sent before **Save**.
+
+### Where it opens
+
+| Asked from | Quick editor |
+| --- | --- |
+| A click, or Return, on an event | A popover pointing at the event |
+| New Event in the full calendar | A popover at the new event, drawn dashed in the grid while it is edited |
+| Anywhere while mail shows: a message, a contact, a link | Inside the agenda panel, which opens if it was closed. The day stays under the editor, with the event drawn dashed in it |
+
+**More Details** opens all of it as a sheet on the same window, with what was typed so far. **Always
+Open All Details**, in the ⋯ menu of both sizes, skips the quick editor from then on; it is remembered
+on this Mac.
+
+```
+┌ quick, reading ───────────────┐   ┌ quick, editing ───────────────┐
+│ ▐ Supplier meeting            │   │ Supplier meeting              │
+│ Thu 14 January, 10:00 – 11:30 │   │ ● Dragonfly Inn            ▾  │
+│ Every 2 weeks on Thursday     │   │ ☐ All day                     │
+│ Library                       │   │ Starts  14/01/2027  10:00     │
+│ Bring the price list.         │   │ Ends    14/01/2027  11:30     │
+│ Sookie St. James   Accepted   │   │ Repeat  Every 2 weeks …    ▾  │
+│ ⏰ 15 minutes before           │   │ Library                       │
+│ [Accept] [Maybe] [Decline]    │   │ Bring the price list.         │
+│ ⋯        [More Details][Edit] │   │ Sookie will get an email.     │
+└───────────────────────────────┘   │ ⋯   [More Details]  [Update ▾]│
+                                    └───────────────────────────────┘
+```
+
+An event that exists opens for reading, as on the web, and **Edit** makes it editable. A new one is
+editable at once. The sheet is always editable, where the user may edit.
+
+### All details
+
+Two columns: on the leading side title, time, repeat, place, description, reminders and attachments;
+on the trailing side calendar, status, visibility, free or busy, categories, colour and people.
+
+- **Calendar.** Writable calendars that take events, grouped by login. Changing it moves the event.
+  Another login's calendars cannot be chosen for an event with attendees, and the picker says why. A
+  later date of a series cannot be moved on its own.
+- **Time.** Start and end, each with a time zone of its own; the zones show when they are not the
+  Mac's, or when asked for. A new start keeps the length. An end before the start pulls the start
+  along; an end time earlier on the same day means the next day. New events start at the next full
+  hour and last an hour. From all-day to a time: 10:00 to 11:00. Whether an event of a series is
+  all-day can only be changed by whoever ends the series first, as on the web.
+- **Repeat.** Never, or every *n* days, weeks, months or years; the weekdays; days of the month or
+  "on the second Wednesday"; the months; until a date or for a number of times. The row says it in
+  words: "Every 2 weeks on Wednesday, Friday until 30/06/2027". A rule this editor cannot show in
+  full is kept as it is, with the notice "This event repeats in a way that cannot be shown here in
+  full. If you change it, some dates may be lost."
+- **Reminders.** Several. The web's list to choose from, then the kind (notification, email; sound
+  where the event has it), and the time: an amount before the start, for an all-day event a number of
+  days before at a time of day, or a fixed date. A kind this app does not know stays and is called
+  "Other reminder". A calendar's default reminder is added to new events when the server has that
+  feature, and follows a change of calendar.
+- **Place and description.** Links in them can be opened. Typing a place suggests the addresses of
+  contacts.
+- **Categories.** The web's fifteen, those already used by the event, and new ones by typing.
+- **Colour.** The calendar's, or one of the named colours an event can have. Picking any other colour
+  takes the nearest of them, as on the web.
+- **Attachments.** From Files, with the picker, or from this Mac, which uploads the file to the
+  folder `/Calendar` first. Both need a connection. If other people are invited, saving asks once:
+  "These people need access to the files", with **Share and Save**, **Save Without Sharing** and
+  **Cancel**.
+
+### Saving
+
+The button says what it will do. New: **Save**. One event: **Update**. A date of a series: a menu with
+**Update Entire Series**, **Update This and Future Dates**, **Update This Date**, or a button with the
+only one that is possible:
+
+| The user is on | Update and delete offer |
+| --- | --- |
+| The first date of a series | Entire series |
+| A later date | All three |
+| A later date, with a new repeat rule | This and future |
+| A date that was already changed on its own | This date |
+| Any date, as an attendee | Entire series |
+
+Changing the time of a later date and choosing the entire series asks first: the series keeps its
+time, because the web does the same.
+
+**Who hears of it** is one line above the buttons, only when somebody does: "Sookie and Michel will get
+an email.", and with a new time "… and are asked to answer again." Reminders, colour and categories
+tell nobody. Deleting names them in the question.
+
+**Changed meanwhile.** If the event got another time while it was being edited, or a waiting change
+collides with the server's, the editor shows both: what differs, **Yours** and **In the calendar**, and
+the buttons **Keep Mine**, **Use the Other** and **Go On Editing**. If it was deleted there: **Create It
+Again** or **Close**.
+
+**Closing** with changes asks "Discard your changes?", for Escape, a click elsewhere, Cancel, the
+panel, the window, quitting, and opening another event alike. Nothing typed is lost without that
+question. An editor without changes just closes.
+
+### Who may do what
+
+| State | What the user sees |
+| --- | --- |
+| Read-only calendar | Everything to read, no Edit. Export, copy link and Duplicate stay; the copy goes to the first calendar that can be written |
+| Attendee | Title, time, repeat, place and visibility are the organiser's and cannot be changed. Description, status, free or busy, categories, colour, reminders and attachments can. The notice "Changes are not sent to the organiser." Accept, Maybe and Decline |
+| Cancelled | "This event was cancelled", the title struck through, no answer buttons |
+| A series this app cannot expand | The notice under Repeat |
+
+⋯ has **Copy Link** (the web calendar's link; hidden without the Calendar app), **Export…** (the whole
+event as `.ics`), **Duplicate**, and **Delete** with the same choice as saving. An event made from a
+message has **Show Message**.
+
+**People** are listed with their answers and are not edited here before WS-54.
+
+### Keys
+
+`C` New Event. While an editor is open: `⌘↩` Save, `⌘D` Duplicate, `⌘⌫` Delete, which deletes to the
+start of the line while a text field has the caret, and Escape closes. `⌘↩` saves only where there is
+one thing it can mean; otherwise it opens the menu's question. All are in the menu **Calendar** or
+**Message**.
 
 ## Notifications and the Dock badge (WS-41)
 

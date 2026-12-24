@@ -136,7 +136,7 @@ editors is not a state to ship.
 | [WS-50](briefs/WS-50-calendar-writes.md) | Calendar writes: the login's queue and drainer, queue kinds, 412 merge, move | 45, 46, 47 | `NCMailSync/Operations/**` calendar files, `NCMailSync/Calendar/Writes/**` | L |
 | [WS-51](briefs/WS-51-calendar-shell.md) | Shell: the Calendar button, agenda panel, full-view switch, calendar list, commands | 47, 48 | `NextcloudMail/App/**`, `Views/Agenda/**`, `Views/CalendarSidebar/**`, `Commands/**` | L |
 | WS-52 | Calendar views: wiring, drag, tasks, search | 48, 49, 50, 51 | `Views/CalendarBrowser/**` | XL |
-| WS-53 | Event editor: quick popover and full editor | 45, 50, 51 | `Views/EventEditor/**` except `Attendees/**` | XL |
+| [WS-53](briefs/WS-53-event-editor.md) | Event editor: quick popover and full editor | 45, 50, 51 | `Views/EventEditor/**` except `Attendees/**` | XL |
 | WS-54 | Attendees, free/busy, rooms, resources, Talk | 46, 53 | `Views/EventEditor/Attendees/**`, `NCMailSync/Scheduling/**` | L |
 | WS-55 | Calendar management: create, subscribe, share, publish, trash, import, export, delegate | 46, 50, 51 | `Views/CalendarManagement/**` | L |
 | WS-56 | Calendar in mail: invitation card on the mirror, panel follows the message, events from messages, composer and contacts | 49, 50, 51; its create flow also needs 53 | `Views/Calendar/**`, one entry point each in `Views/Message/**`, `Views/Composer/**` and `Views/Contacts/**` | L |
