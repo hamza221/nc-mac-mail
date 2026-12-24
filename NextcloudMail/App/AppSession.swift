@@ -60,6 +60,9 @@ final class AppSession {
     let calendar: CalendarShell
     /// WS-41's new-mail banners, Mail-app Nextcloud notifications and the Dock badge.
     let notifier: MailNotifier
+    /// Event reminders, and the options WS-59 shows (WS-58).
+    let reminders: CalendarReminders
+    let signedInCalendars: SignedInCalendars
     /// The mirror on disk could not be opened, so this session runs on an empty in-memory
     /// one that is lost at quit. `RootSplitView` offers the recovery: delete the file and
     /// download everything again.
@@ -92,7 +95,17 @@ final class AppSession {
         engine = AccountEngine(store: store, status: status)
         triage = TriageContext(store: store)
         search = SearchModel(store: store)
-        notifier = MailNotifier(store: store, center: SystemNotificationCenter())
+        let center = SystemNotificationCenter()
+        notifier = MailNotifier(store: store, center: center)
+        let isSignedOut = SignedOutCheck()
+        signedInCalendars = SignedInCalendars(catalog: calendar.catalog) { isSignedOut.session?.needsSignIn ?? false }
+        reminders = CalendarReminders(store: store, access: signedInCalendars, center: center)
+        isSignedOut.session = self
+    }
+
+    /// Lets a part that is built in `init` ask the session it is built for.
+    private final class SignedOutCheck {
+        weak var session: AppSession?
     }
 
     /// Deletes the unreadable mirror and starts the app again, so the next launch opens a new
@@ -193,6 +206,10 @@ final class AppSession {
         calendar.visibility = CalendarVisibilityQueue(engine: engine)
         calendar.writer = { [engine] in engine.loginQueue(sessionId: $0)?.calendar }
 
+        reminders.start()
+        let quiet = MeetingQuiet(store: store, catalog: calendar.catalog, settings: reminders.settings)
+        notifier.busyUntil = { await quiet.busyUntil() }
+
         // Behind the calendar no mailbox is on screen, so new mail in the selected one is news.
         let isMainWindowKey = notifier.isMainWindowKey
         notifier.isMainWindowKey = { [weak navigation] in
@@ -289,6 +306,8 @@ final class AppSession {
         if case .contacts(let selected, _) = navigation.selection, selected == sessionId {
             navigation.select(nil)
         }
+        // Its events must not ring, even if the app is quit now.
+        await reminders.replan()
         await engine.signOut(sessionId: sessionId).value
         guard removeLocalCopies else { return }
         do {

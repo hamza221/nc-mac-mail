@@ -114,12 +114,18 @@ struct SystemDoorTests {
         let info = try #require(Bundle.main.infoDictionary)
         let types = try #require(info["CFBundleURLTypes"] as? [[String: Any]])
         let schemes = Set(types.flatMap { ($0["CFBundleURLSchemes"] as? [String]) ?? [] })
-        #expect(schemes == ["mailto", "ncmail"])
+        #expect(schemes == ["mailto", "ncmail", "webcal", "webcals"])
         let services = try #require(info["NSServices"] as? [[String: Any]])
-        let message = try #require(services.first?["NSMessage"] as? String)
-        #expect(SystemServicesProvider().responds(to: NSSelectorFromString("\(message):userData:error:")))
-        let menu = services.first?["NSMenuItem"] as? [String: String]
-        #expect(menu?["default"] == "New Nextcloud Mail message with selection")
+        #expect(services.count == 2)
+        for service in services {
+            let message = try #require(service["NSMessage"] as? String)
+            #expect(SystemServicesProvider().responds(to: NSSelectorFromString("\(message):userData:error:")))
+        }
+        let menus = services.compactMap { ($0["NSMenuItem"] as? [String: String])?["default"] }
+        #expect(menus == ["New Nextcloud Mail message with selection", "New Nextcloud Event with Selection"])
+        // Offered for calendar files, never the default (ADR-0222).
+        let documents = try #require(info["CFBundleDocumentTypes"] as? [[String: Any]])
+        #expect(documents.allSatisfy { $0["LSHandlerRank"] as? String == "Alternate" })
     }
 
     @Test func eventsWaitForTheirHandler() {

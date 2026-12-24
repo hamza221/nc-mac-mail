@@ -1988,7 +1988,8 @@ shows next to each inbox, added up. No badge at zero.
 ## System integration (WS-42)
 
 Nothing here draws its own window: every integration ends in a composer or a selection the
-user already knows.
+user already knows. The calendar's share is in
+[a section of its own](#event-reminders-and-the-calendar-in-macos-ws-58), with two small windows.
 
 **Links the app opens.** The app registers `mailto:` and `ncmail:` (Info.plist).
 
@@ -2024,3 +2025,125 @@ link is lost, the composer opens on the next launch.
 
 **Services.** Services ▸ "New Nextcloud Mail message with selection": a new composer with the
 selected text as the body. With nothing selected macOS greys the item out.
+
+## Event reminders and the calendar in macOS (WS-58)
+
+### Reminders
+
+Every reminder of the next 48 hours is handed to macOS, so it comes on time, offline, and after the
+app has quit. At most 64 at once, the earliest first; the rest follow as those pass
+([ADR-0220](../decisions/0220-reminders-ring-for-whom-the-server-rings.md)).
+
+```
+┌──────────────────────────────────────────────┐
+│ ▦  Menu tasting                        now   │
+│    10:00 – 11:00 · Kitchen                   │
+│                                  [Options ▾] │
+└──────────────────────────────────────────────┘
+      Join · Snooze for 10 Minutes · Open · Open Thread · Running Late
+```
+
+- **Title:** the event's. **Text:** when, and where. The day is added when it is not the day the
+  reminder comes. With "Show previews" off, macOS shows "Event reminder".
+- **Join** when the event has a call link. It opens in the browser.
+- **Snooze** rings again after 10 minutes (an option: 5, 10, 15, 30 or 60).
+- **Open**, or clicking the reminder, opens the event.
+- **Open Thread** when a mirrored message carries the event's invitation, or the event was made from
+  a message.
+- **Running Late** when there are other people and the login has a mail account: a new composer to
+  everybody but the user, "Re: Menu tasting", "I am running late and will join as soon as I can."
+  Nothing is sent by itself.
+
+**What does not ring:** a declined or cancelled event, a completed or cancelled task, a muted
+calendar, an email alarm, and calendars the server does not ring for either: subscriptions, a
+delegator's, and those shared without the right to edit. A hidden calendar does ring, as on the web.
+An event in two calendars rings once. The server's own reminder notifications are not shown.
+
+**When the plan changes:** after a sync or an edit that touched an event with a reminder, on waking,
+in another time zone, and every day. An event that moved takes its snoozed reminder away. Signing
+out removes that login's reminders, also the ones already in Notification Centre.
+
+**Off** is an option. It removes what is planned.
+
+### Quiet during meetings
+
+An option, off at first. While an event is running, new mail shows no banner. When it ends there is
+one: "While you were busy", "7 new messages". Meetings back to back count as one. Mail that was read
+or moved in the meantime is not counted, and if nothing is left there is no banner. The Dock badge
+goes on counting.
+
+What makes the user busy: an event with a time, in a shown calendar of their own, or one they
+accepted. Not all-day events, not events shown as free, tentative, declined or unanswered, not
+tasks ([ADR-0221](../decisions/0221-only-a-meeting-you-are-in-holds-mail-back.md)).
+
+### Widgets
+
+Beside Important and Unread:
+
+| Widget | Shows |
+| --- | --- |
+| **Upcoming Events** | The next events of two weeks: a bar in the calendar's colour, title, when. Small 2, medium 3, large 7. "No upcoming events" |
+| **Today** | The next event with its place, then the number of unread messages and the newest ones. Small and medium; small shows the event and the number. "Nothing else today" when the next event is on another day, with that event under it |
+
+An event leaves the widget when it ends, also when the app is not running. Cancelled and declined
+events, tasks and hidden calendars are not there. Clicking an event opens it. macOS hides titles and
+senders in both the old and the new widgets where it hides private content, such as on a locked Mac.
+
+### Spotlight
+
+Events of shown calendars, a year back and a year ahead, by title, place and people. A result opens
+the event. Hiding a calendar or signing out takes its events out of Spotlight.
+
+### Opening an event from outside
+
+From a reminder, a widget, Spotlight or a link: the full calendar opens on the event's day, and the
+event opens as if it had been clicked. A link that names a series without a date opens the next one.
+
+**The web calendar's links** (`…/apps/calendar/edit/…`, `…/apps/calendar/object/…`) in a message open
+the event here when the link is to a signed-in server and the event is on this Mac. Otherwise the
+browser opens, as before.
+
+### Opening a calendar file
+
+`.ics` files can be opened with the app: Finder ▸ Open With, a drop on the Dock icon, or Share. The
+app never makes itself the default for them.
+
+```
+┌ Import Events ───────────────────────────────────────┐
+│ holidays.ics                                         │
+│ Import into  [● Personal                          ▾] │
+│ ──────────────────────────────────────────────────── │
+│ [x] New Year's Day              Fri 1 Jan 2027       │
+│ [x] Stand-up                    Mon 4 Jan, 09:30     │
+│     Repeats                                          │
+│ [ ] Menu tasting                Thu 14 Jan, 10:00    │
+│     Already in this calendar. Importing replaces it. │
+│ ──────────────────────────────────────────────────── │
+│ 2 of 3 selected              [Cancel]   [Import 2]   │
+└──────────────────────────────────────────────────────┘
+```
+
+- An event whose UID a calendar of that login already has starts unselected and says where it is.
+  In the chosen calendar it would be replaced, elsewhere there would be a second copy. The user
+  decides per event.
+- A task needs a calendar that takes tasks; in another one it cannot be selected and says so.
+- "2 of these events have guests. Your server may send them invitations." when that is so.
+- Importing shows progress, can be stopped, and works offline.
+- A file that is not a calendar, is empty, is larger than 10 MB or holds more than 5,000 events says
+  so and imports nothing.
+
+### Subscribing from a link
+
+A `webcal:` or `webcals:` link opens a window with the address, a name (the host, to change) and,
+with several logins, the account. **Subscribe** adds it; nothing happens before that. A link that is
+already subscribed to says so.
+
+### New event from any app
+
+- **Services ▸ New Nextcloud Event with Selection**, for selected text, and for files in Finder.
+- **Share ▸ Nextcloud Event**, for text, a web page or a file.
+
+Text gives the title (its first line), the notes, and the first date found in it. A web page gives
+the title and its address. A `.ics` file opens the import window; another file gives its name, and
+its text if it is a text file. All of it goes to the event editor, and nothing is created before the
+user saves ([ADR-0223](../decisions/0223-a-share-extension-of-its-own-for-events.md)).
