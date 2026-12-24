@@ -145,7 +145,7 @@ private struct SmimeCertificatesSheet: View {
                 TableColumn("") { row in
                     SettingsIconButton(
                         symbol: .trash, label: String(format: String(localized: "Delete %@"), row.name)
-                    ) { model.requestCertificateDeletion(row) }
+                    ) { model.pendingCertificateDeletion = row }
                 }
                 .width(28)
             }
@@ -153,13 +153,13 @@ private struct SmimeCertificatesSheet: View {
                 String(localized: "Delete certificate"),
                 isPresented: Binding(
                     get: { model.pendingCertificateDeletion != nil },
-                    set: { if !$0 { model.cancelCertificateDeletion() } }),
+                    set: { if !$0 { model.pendingCertificateDeletion = nil } }),
                 presenting: model.pendingCertificateDeletion
-            ) { _ in
-                Button(String(localized: "Cancel"), role: .cancel) { model.cancelCertificateDeletion() }
+            ) { row in
+                Button(String(localized: "Cancel"), role: .cancel) {}
                 Button(String(localized: "Delete"), role: .destructive) {
                     Task {
-                        if let message = await model.confirmCertificateDeletion() { status = .failure(message) }
+                        if let message = await model.deleteCertificate(row) { status = .failure(message) }
                     }
                 }
             } message: { row in

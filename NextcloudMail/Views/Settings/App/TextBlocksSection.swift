@@ -53,12 +53,12 @@ struct TextBlocksSection: View {
             String(localized: "Delete text block?"),
             isPresented: Binding(
                 get: { model.pendingTextBlockDeletion != nil },
-                set: { if !$0 { model.cancelTextBlockDeletion() } }),
+                set: { if !$0 { model.pendingTextBlockDeletion = nil } }),
             presenting: model.pendingTextBlockDeletion
-        ) { _ in
-            Button(String(localized: "Cancel"), role: .cancel) { model.cancelTextBlockDeletion() }
+        ) { block in
+            Button(String(localized: "Cancel"), role: .cancel) {}
             Button(String(localized: "Delete"), role: .destructive) {
-                Task { await model.confirmTextBlockDeletion() }
+                Task { await model.deleteTextBlock(block) }
             }
         } message: { block in
             Text(String(format: String(localized: "The text block %@ will be permanently deleted."), block.title))
@@ -93,7 +93,7 @@ struct TextBlocksSection: View {
             ) { editing = .existing(block) }
             SettingsIconButton(
                 symbol: .trash, label: String(format: String(localized: "Delete %@"), block.title)
-            ) { model.requestTextBlockDeletion(block) }
+            ) { model.pendingTextBlockDeletion = block }
         }
     }
 
