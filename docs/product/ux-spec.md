@@ -1875,7 +1875,8 @@ and goes back.
 - The rest of the window is the grid. The toolbar has the view (Day, Week, Month, Year, List,
   List of a Year), previous, today and next, and the title says what is on screen: "11 – 17 January 2027".
 - The first time it opens in the month view, which is the server's default.
-- It is read-only until WS-52. Clicking a day name or a week number goes there.
+- Clicking a day name or a week number goes there. What else can be done is in
+  [Working in the calendar](#working-in-the-calendar-ws-52).
 
 **Going back changes nothing in mail.** Mail stays where it is underneath: the mailbox, the message,
 both scroll positions, the open thread and a half-typed search
@@ -2024,3 +2025,113 @@ link is lost, the composer opens on the next launch.
 
 **Services.** Services ▸ "New Nextcloud Mail message with selection": a new composer with the
 selected text as the body. With nothing selected macOS greys the item out.
+
+## Working in the calendar (WS-52)
+
+The same in the full calendar and in the agenda panel's day, except where it says so.
+
+### Changing events with the pointer
+
+Dragging an event moves it, dragging an end changes its length, dragging over empty time makes a new
+one. The grid's own rules are [above](#calendar-grid-ws-48); this is what happens after the drop.
+
+**Who may.** The web's rule. An event moves when its calendar can be written and the user organises it,
+or nobody does. In a calendar somebody delegated, that person's events move too. Everything else has no
+handles and the pointer does not change: an invitation, a subscription, birthdays, and a series this
+app cannot expand.
+
+**At once, or after a question.** An event nobody else is in, and that does not repeat, moves at once.
+Otherwise a question stands between the drop and the change, and the event is already drawn in its new
+place behind it:
+
+```
+        Move “Menu tasting”?
+  Thursday 14 January, 11:00 to 12:00
+  Sookie St. James and Luke will be emailed,
+  and asked to answer again.
+
+  [ This Event ] [ This and All Future Events ] [ All Events ]   [ Cancel ]
+```
+
+- The scopes are the ones `ICalendar.scopes` offers. The first date of a series offers only all of
+  them, and the question says why. A date that was changed on its own is asked nothing about scope.
+- **All Events** moves every date by the same distance, also when a later date was dragged. A weekly
+  meeting dragged from Monday to Tuesday is on Tuesdays afterwards
+  ([ADR-0205](../decisions/0205-a-dragged-series-moves-as-a-whole.md)).
+- A repetition that cannot follow, such as "the first working day", offers this event alone. On its
+  first date that is nothing, and the app says that it cannot be dragged.
+- Who is emailed: the other attendees by name, up to three, then "and 4 others". Nobody when the event
+  is over, because the server does not write then.
+- Cancel and Escape put the event back.
+
+**Undo.** A line at the bottom of the grid says what happened, “Stand-up” moved to Thu 14 Jan, 10:00,
+with **Undo**, for ten seconds. `⌘Z` and `⇧⌘Z` do the same while the calendar is in front; a change
+made in the agenda panel is on mail's stack
+([ADR-0206](../decisions/0206-a-drag-asks-only-when-others-notice.md)). Undoing "this and future" joins
+the series again. What somebody else changed in between stays.
+
+**When it cannot be saved**, an alert says so and the event is where it was.
+
+**Creating** opens the event editor on the range. While there is no editor nothing opens, and the range
+stays selected.
+
+**Dropping from outside.** A message makes a new event with its subject, its people and a link to it.
+Text makes one with its first line as the title and the rest as notes. A task from the panel gets that
+time as its due time, or that day in the month, the year and the all-day area.
+
+### Tasks
+
+Tasks with a date are among the events, with a box. Completed ones are ticked and struck through.
+They move like events.
+
+**A click** opens the task in the Tasks app in the browser, where the server has it. Return does the
+same. Without it, a click shows the summary.
+
+**Unscheduled tasks.** When there are open tasks without a date, the toolbar has a button for them. It
+opens a panel at the trailing edge of the grid: each task with its calendar's colour, by calendar, then
+by title. Dragging one onto the grid gives it that time and it leaves the panel. The panel closes with
+the last one.
+
+### Deck cards
+
+A Deck board is a calendar and its cards are tasks. A click shows the card: title, due date, board,
+labels, description, and **Open in Deck** and **Show Board** where the server has Deck.
+
+### Searching the calendar
+
+A field in the toolbar, `⌘F` while the calendar is in front. While something is in it:
+
+- the grid shows only what matches, as on the web: **any** of the words, anywhere in the title, place,
+  description, organiser or attendees, whatever the case or accents;
+- a panel at the trailing edge lists every match on this Mac, whatever its date: the next ones first,
+  then the past ones, newest first. A click goes to that day and shows the event.
+
+Escape clears the field. The unscheduled tasks are filtered as well.
+
+**From mail.** Searching **All Mail** (`⌘⇧F`) also lists up to three events above the messages, with
+their next date, and **Show All in Calendar** when there are more. A click opens the calendar there.
+
+### When two changes collide
+
+An event whose change is waiting for the user has a warning sign in the grid and says "Needs your
+decision" to VoiceOver. Its summary has **Choose…**. The footer says "1 calendar change needs your
+decision" with **Review…**, before anything else it could say, and that lists all of them.
+
+| What happened | Shown | Choices |
+| --- | --- | --- |
+| Moved here and elsewhere | Both times, "Yours" and "On the server" | Keep Mine, Use the Server’s |
+| Changed here, deleted elsewhere | Yours | Create Again, Delete |
+| Changed again while saving | Both times | Keep Mine, Use the Server’s |
+| The calendar has this event already | Both times | Update It, Discard Mine |
+| Refused | Yours | Try Again, Discard |
+
+Nothing is chosen by closing the sheet.
+
+### The keyboard
+
+The grid has the keyboard as soon as the full calendar opens, so the arrows work without a click.
+Opening the agenda panel leaves the keyboard in the message list.
+
+### What the styles mean
+
+A button in the toolbar shows the legend of the event styles.
