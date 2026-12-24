@@ -43,7 +43,8 @@ struct SignatureSection: View {
     /// server giving a new alias its real one.
     @State private var identity: Int64?
     @State private var editor = SignatureEditorModel()
-    /// "Signature saved" answers a press of the button, not a save from last week.
+    /// "Signature saved" answers a save this page saw on its way. The store keeps the last
+    /// outcome, and one from last week is not news.
     @State private var savedHere = false
     @State private var confirmsLoss = false
 
@@ -86,6 +87,7 @@ struct SignatureSection: View {
             editor.storedSignatureChanged(to: signature, editorMode: account.editorMode)
         }
         .onChange(of: model.signatureSave) { _, state in
+            if case .pending = state { savedHere = true }
             editor.saveStateChanged(to: state, stored: storedSignature, editorMode: account.editorMode)
         }
         .task(id: aliasRemoteId) { await model.observeSignatureSave(aliasRemoteId: aliasRemoteId) }
@@ -199,7 +201,6 @@ struct SignatureSection: View {
         }
         // Before the write lands, or its own echo from the store would look like someone else's.
         editor.submitted(value)
-        savedHere = true
         if await !model.perform(operation) {
             editor.saveStateChanged(
                 to: .failed(message: nil), stored: storedSignature, editorMode: account.editorMode)
