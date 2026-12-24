@@ -40,6 +40,8 @@ struct CalendarListSync: Sendable {
     func run(
         _ home: Home, pendingWrites: @Sendable () async throws -> [DAVWrite]
     ) async throws -> [Listed] {
+        // Before the queue: a calendar made after this is not missing from the listing, it is new.
+        let removable = Set(try await store.calendars(loginId: loginId).compactMap(\.id))
         // Read on both sides of the request: a write sent while the answer was on its way is in
         // the first only, and the answer may be from before it.
         let before = try await pendingWrites()
@@ -71,9 +73,11 @@ struct CalendarListSync: Sendable {
             return writes.creations.contains(WaitingWrites.path(of: url))
         }
         // The store leaves out what is deleted here.
-        return try await store.syncCalendars(rows + made, loginId: loginId, delegatorURL: delegatorURL)
-            .filter { $0.delegatorURL == delegatorURL && listed.contains($0.url) }
-            .map { Listed(row: $0, syncToken: tokens[$0.url]) }
+        return try await store.syncCalendars(
+            rows + made, loginId: loginId, delegatorURL: delegatorURL, removable: removable
+        )
+        .filter { $0.delegatorURL == delegatorURL && listed.contains($0.url) }
+        .map { Listed(row: $0, syncToken: tokens[$0.url]) }
     }
 
     private func hasRow(_ write: DAVWrite) async throws -> Bool {

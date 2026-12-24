@@ -17,9 +17,11 @@ extension MailStore {
     ///   principal who delegated to it. Only that home's calendars can be deleted, so one home
     ///   that could not be reached does not cost another its events. Pass an empty list to
     ///   forget a delegator.
+    /// - Parameter removable: the calendars that may be deleted for not being listed, read before
+    ///   the server was asked. One made here since then cannot be in its answer. Nil for all.
     @discardableResult
     public func syncCalendars(
-        _ calendars: [CalendarRecord], loginId: Int64, delegatorURL: String? = nil
+        _ calendars: [CalendarRecord], loginId: Int64, delegatorURL: String? = nil, removable: Set<Int64>? = nil
     ) async throws -> [CalendarRecord] {
         try await dbQueue.write { db in
             let listed = Set(calendars.map(\.url))
@@ -29,6 +31,7 @@ extension MailStore {
                 arguments: [loginId, delegatorURL]
             )
             for calendar in known where !listed.contains(calendar.url) {
+                if let removable, let id = calendar.id, !removable.contains(id) { continue }
                 try calendar.delete(db)
             }
             for calendar in calendars {

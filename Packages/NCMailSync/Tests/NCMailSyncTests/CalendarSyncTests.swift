@@ -79,6 +79,25 @@ struct CalendarSyncTests {
         #expect(try await harness.store.calendarObject(calendarId: id, href: href) != nil)
     }
 
+    /// Made after the pass last read the queue, and before it merges the list.
+    @Test func aCalendarMadeWhileTheListIsMergedIsKept() async throws {
+        let (harness, _, queue) = try await queued()
+        let (transport, loginId) = (harness.transport, harness.loginId)
+        let listings = await harness.bodies(H.home).count
+        let sync = harness.calendarSync(pending: {
+            let writes = try await queue.pendingDAVWrites(loginId: loginId)
+            if writes.isEmpty, await transport.requests.filter(H.home.matches).count > listings {
+                try await queue.calendar.createCalendar(CalendarChange(name: "Made meanwhile"), loginId: loginId)
+            }
+            return writes
+        })
+
+        _ = await sync.syncNow()
+
+        #expect(
+            try await harness.store.calendars(loginId: loginId).contains { $0.displayName == "Made meanwhile" })
+    }
+
     @Test func aCalendarDeletedOfflineStaysAway() async throws {
         let (harness, sync, queue) = try await queued()
         let id = try #require(try await harness.calendar().id)

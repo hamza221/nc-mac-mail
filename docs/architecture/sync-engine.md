@@ -421,8 +421,8 @@ forgotten, but only when the server answered the question.
 What the server did not answer becomes nil, or the value that promises nothing. Only "shown" is
 assumed. A waiting write wins over the listing: a calendar made here is kept, one deleted here stays
 away, and an edited property keeps its new value until it was sent. The writes are read before and
-after the listing. The merge itself is a later transaction, so a calendar made in the few
-milliseconds between is not protected.
+after the listing, and only a calendar that was here before both can be deleted for not being
+listed.
 
 **3. Objects.** For every calendar whose listed token differs from the stored one, hidden ones last:
 
