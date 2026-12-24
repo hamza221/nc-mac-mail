@@ -362,27 +362,20 @@ struct ImageResizeTests {
 
     // MARK: - Context menu
 
-    @Test("the context menu offers fractions of the original width, and a reset")
-    func contextMenu() throws {
+    @Test("the image menu offers fractions of the original width, and a reset")
+    func sizeMenuItems() throws {
         let editor = Editor(html: "<p>\(try Self.image(width: 50))</p>")
-        let frame = try #require(editor.view.imageFrame(at: 0))
-        let click = try editor.event(.rightMouseDown, at: CGPoint(x: frame.midX, y: frame.midY))
+        editor.select(0)
+        let menu = NSMenu()
+        menu.items = editor.view.imageSizeMenuItems(at: 0)
+        #expect(menu.items.map(\.title) == ["Image Width", "Reset Image Size"])
+        let widths = try #require(menu.items.first?.submenu)
+        #expect(widths.items.map(\.title) == [0.25, 0.5, 0.75, 1].map { $0.formatted(.percent) })
+        #expect(widths.items.map(\.state) == [.on, .off, .off, .off])
 
-        func item(_ title: String, in menu: NSMenu?) throws -> NSMenuItem {
-            try #require(menu?.items.first { $0.title == title })
-        }
-        func choose(_ item: NSMenuItem) throws {
-            let menu = try #require(item.menu)
-            menu.performActionForItem(at: menu.index(of: item))
-        }
-
-        let widths = try item("Image Width", in: editor.view.menu(for: click)).submenu
-        #expect(widths?.items.map(\.title) == [0.25, 0.5, 0.75, 1].map { $0.formatted(.percent) })
-        #expect(widths?.items.map(\.state) == [.on, .off, .off, .off])
-        try choose(try item(0.75.formatted(.percent), in: widths))
+        widths.performActionForItem(at: 2)
         #expect(editor.document.html() == "<p>\(try Self.image(width: 150))</p>")
-
-        try choose(try item("Reset Image Size", in: editor.view.menu(for: click)))
+        menu.performActionForItem(at: 1)
         #expect(editor.document.html() == "<p>\(try Self.image())</p>")
     }
 }
