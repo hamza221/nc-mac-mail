@@ -265,6 +265,87 @@ struct MailFilterDraftTests {
         #expect(filter.actions[1].value.isEmpty)
         #expect(MailFilterDraft.values(from: " a, b ,,c ") == ["a", "b", "c"])
     }
+
+    // MARK: All incoming messages (nextcloud/mail#13915)
+
+    /// The web's shape for "Perform the actions on all incoming messages", from
+    /// nextcloud/mail#13915 (`FilterValidator`, `UpdateModal.vue`); no live recording.
+    static let allIncoming = #"""
+        [{"id":3,"name":"Everything","enable":true,"operator":"true","priority":10,"tests":[],
+          "actions":[{"type":"fileinto","mailbox":"Archive"}]}]
+        """#
+
+    @Test func readsAndWritesTrueWithNoTests() throws {
+        let filter = try #require(MailFilterDraft.parse(Self.allIncoming)?.first)
+        #expect(filter.operator == .always)
+        #expect(filter.appliesToAll)
+        #expect(filter.conditions.isEmpty)
+        #expect(filter.isValid)
+        let original = try JSONDecoder().decode(AnyJSON.self, from: Data(Self.allIncoming.utf8))
+        #expect(.array([filter.json]) == original)
+    }
+
+    @Test func allIncomingIsOfferedOnlyWhereTheServerCompilesIt() throws {
+        #expect(!AccountFacts(account(rawJSON: #"{"imipCreate":true}"#)).hasMail6)
+        #expect(AccountFacts(account(rawJSON: #"{"saveSentCopy":false}"#)).hasMail6)
+
+        let conditional = try #require(MailFilterDraft.parse(Self.live)?.first)
+        #expect(conditional.offeredOperators(hasMail6: false) == [.all, .any])
+        #expect(conditional.offeredOperators(hasMail6: true) == [.all, .any, .always])
+        let always = try #require(MailFilterDraft.parse(Self.allIncoming)?.first)
+        #expect(always.offeredOperators(hasMail6: false).contains(.always))
+    }
+
+    @Test func anUnknownOperatorRoundTripsAndPickingNoneKeepsIt() throws {
+        let newer = Self.allIncoming.replacingOccurrences(of: #""operator":"true""#, with: #""operator":"noneof""#)
+        var filter = try #require(MailFilterDraft.parse(newer)?.first)
+        #expect(filter.operator == nil)
+        #expect(.array([filter.json]) == (try JSONDecoder().decode(AnyJSON.self, from: Data(newer.utf8))))
+        // The pop-up's own entry for the unknown operator writes nil back.
+        filter.operator = nil
+        #expect(filter.json.objectValue?["operator"] == .string("noneof"))
+        filter.operator = .any
+        #expect(filter.json.objectValue?["operator"] == .string("anyof"))
+    }
+
+    @Test func switchingToAllIncomingDropsConditionsOnlyOnSave() throws {
+        var filter = try #require(MailFilterDraft.parse(Self.live)?.first)
+        filter.operator = .always
+        #expect(filter.conditions.count == 2)
+        let saved = filter.forSaving
+        #expect(saved.conditions.isEmpty)
+        #expect(saved.json.objectValue?["tests"] == .array([]))
+        #expect(saved.json.objectValue?["operator"] == .string("true"))
+        filter.operator = .any
+        #expect(filter.forSaving.conditions.count == 2)
+    }
+
+    @Test func allAndAnyNeedAConditionButAllIncomingNeedsNone() {
+        var filter = MailFilterDraft(
+            name: "Rule", enable: true, operator: .all, priority: 10, conditions: [],
+            actions: [.init(type: "fileinto", fields: ["mailbox": .string("Archive")])])
+        #expect(filter.needsCondition && !filter.isValid)
+        filter.operator = .any
+        #expect(filter.needsCondition && !filter.isValid)
+        filter.operator = .always
+        #expect(!filter.needsCondition && filter.isValid)
+        // A hidden, half-filled condition does not block a save that drops it.
+        filter.conditions = [.init()]
+        #expect(filter.isValid)
+        filter.operator = .all
+        #expect(!filter.needsCondition && !filter.isValid)
+        filter.conditions[0].values = ["Invoice"]
+        #expect(filter.isValid)
+    }
+
+    @Test func onlyAllIncomingWarnsAboutMoveAndStop() throws {
+        var filter = try #require(MailFilterDraft.parse(Self.live)?.first)
+        #expect(!filter.movesEveryMessage && !filter.stopsEveryMessage)
+        filter.operator = .always
+        #expect(filter.movesEveryMessage && filter.stopsEveryMessage)
+        filter.actions.removeAll { $0.kind == .fileInto || $0.kind == .stop }
+        #expect(!filter.movesEveryMessage && !filter.stopsEveryMessage)
+    }
 }
 
 // MARK: - Autoresponder (§8.4)

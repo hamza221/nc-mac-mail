@@ -538,6 +538,7 @@ Where this table disagrees with `plan/API.md`, the table is what the server does
 | `PUT /api/sieve/account/{id}` | `{"sieveEnabled": …}` | |
 | `GET`/`PUT /api/filter/{accountId}` | **500 with an HTML error page** with Sieve off | no message to show |
 | `GET /api/filter/{accountId}` (Sieve on) | **bare** array, `[]` with no filters — no envelope | `Endpoint<[MailFilter]>`; fixture `filters-enabled.json` |
+| `PUT /api/filter/{accountId}` (nextcloud/mail#13915) | `operator` is `allof`, `anyof` or `true`; `true` only with `tests: []` (compiled to `if true`). The new `FilterValidator` answers **422** for any invalid filter in the list (unknown operator, empty name, tests under `true`, …) | read from the PR's `FilterValidator.php` and `UpdateModal.vue`, not recorded; `MailFilterDraft.forSaving` sends `tests: []` for `true` |
 | `POST /api/follow-up/check-message-ids` | envelope `{"wasFollowedUp": [ids]}` | a read; retried |
 | quick actions, action steps | envelope around the object; DELETE `data: null` | |
 | `GET /api/textBlocks`, create, update, `…/{id}/shares` | envelope | |
