@@ -66,6 +66,15 @@ struct CalendarShellRenderingTests {
         }
     }
 
+    @Test func panelWithoutAMessage() async throws {
+        let host = try ShellHost(try await ShellMirror.seed(), size: CGSize(width: 1_440, height: 860))
+        defer { host.close() }
+        #expect(await waitUntil { host.session.calendar.catalog.hasCalendars })
+        try await save(host, "no-message")
+        host.session.calendar.setAgendaOpen(true)
+        try await save(host, "panel-no-message")
+    }
+
     @Test func panelWithInvitation() async throws {
         let host = try await host(try await ShellMirror.seed())
         defer { host.close() }

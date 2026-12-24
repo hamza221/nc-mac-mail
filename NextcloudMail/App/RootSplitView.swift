@@ -232,6 +232,9 @@ struct RootSplitView: View {
                 guard let opened = messageList.focusedMessageId else { return }
                 await session.triage.actions.messageOpened(opened)
             }
+        } else {
+            // The outbox has no detail. Something still has to say where the column is.
+            Color.clear
         }
     }
 }
