@@ -109,6 +109,50 @@ struct FilesListingSyncTests {
         #expect(FilesListingState(record: after).entries?.count == (try FilesFixture.rootResponses()) - 1)
     }
 
+    @Test func uploadingMakesTheFolderAndNeverReplacesAFile() async throws {
+        let harness = try await FilesHarness()
+        let file = harness.staging.appending(path: "f é.txt")
+        try FileManager.default.createDirectory(at: harness.staging, withIntermediateDirectories: true)
+        try Data("hi\n".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: harness.staging) }
+        await harness.transport.stub(.method("MKCOL"), with: .status(201))
+        await harness.transport.stubSequence(.method("PUT"), [.status(412), .status(201)])
+        await harness.transport.stub(
+            .propfind && .pathContains("f é"), with: try .fixture("dav-files-uploaded-ws53.xml", status: 207))
+
+        #expect(await harness.sync.upload(file, toFolder: "/ncmail-ws53-b").isSuccess)
+        let puts = await harness.transport.requests.filter { $0.httpMethod == "PUT" }
+        #expect(puts.map { $0.url?.lastPathComponent } == ["f é.txt", "f é (2).txt"])
+        #expect(puts.allSatisfy { $0.value(forHTTPHeaderField: "If-None-Match") == "*" })
+        let row = try #require(
+            try await harness.store.serverResult(
+                kind: FilesListingSync.uploadKind,
+                key: FilesListingSync.uploadKey(of: file, toFolder: "/ncmail-ws53-b"), loginId: harness.loginId))
+        let entry = try #require(FilesListingSync.uploadedEntry(in: row))
+        #expect(entry.path == "/ncmail-ws53-b/f é.txt")
+        #expect(entry.fileId == 756)
+        #expect(entry.mime == "text/plain")
+        #expect(entry.hasPreview == true)
+    }
+
+    @Test func aFailedUploadSaysSoAndWritesNothing() async throws {
+        let harness = try await FilesHarness()
+        try FileManager.default.createDirectory(at: harness.staging, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: harness.staging) }
+        let file = harness.staging.appending(path: "a.txt")
+        try Data("hi".utf8).write(to: file)
+        await harness.transport.stub(.method("MKCOL"), with: .status(201))
+        await harness.transport.stub(.method("PUT"), with: .status(507))
+        guard case .failure(.server(let status, _)) = await harness.sync.upload(file, toFolder: "/Calendar") else {
+            Issue.record("the upload succeeded")
+            return
+        }
+        #expect(status == 507)
+        #expect(
+            try await harness.store.serverResult(
+                kind: FilesListingSync.uploadKind, key: "/Calendar/a.txt", loginId: harness.loginId) == nil)
+    }
+
     @Test func aFailureWithNothingCachedWritesAFailedRow() async throws {
         let harness = try await FilesHarness()
         await harness.transport.stub(

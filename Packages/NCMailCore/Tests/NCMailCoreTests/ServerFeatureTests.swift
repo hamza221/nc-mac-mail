@@ -46,6 +46,7 @@ private struct Row: Sendable, CustomTestStringConvertible {
         Row(feature: .mutedCalendars, before: ServerVersion(35, 0, 4), since: ServerVersion(36)),
         Row(feature: .extendedDateRange, before: ServerVersion(35, 0, 4), since: ServerVersion(36)),
         Row(feature: .proposals, before: ServerVersion(31, 0, 14), since: ServerVersion(32), app: "calendar"),
+        Row(feature: .eventLinks, before: ServerVersion(31, 0, 14), since: ServerVersion(32), app: "calendar"),
         Row(feature: .appointments, app: "calendar"),
         Row(feature: .savedSettings, app: "calendar"),
         Row(feature: .publicLinkEmail, app: "calendar"),
@@ -148,7 +149,7 @@ struct ServerFeatureTests {
             ServerFeature.allCases.map(\.rawValue) == [
                 "absence", "federatedCalendarSharing", "defaultCalendarAlarms", "invitationForwarding", "delegation",
                 "mutedCalendars", "extendedDateRange", "appointments", "proposals", "savedSettings",
-                "publicLinkEmail", "talk", "talkRoomCreation", "teams", "openInTasks", "openInDeck",
+                "eventLinks", "publicLinkEmail", "talk", "talkRoomCreation", "teams", "openInTasks", "openInDeck",
             ])
     }
 }

@@ -19,6 +19,8 @@ public struct FilesEntry: Codable, Sendable, Hashable, Identifiable {
     /// Unix seconds.
     public var modifiedAt: Int64?
     public var fileId: Int64?
+    /// Whether the server can draw a small picture of it. Nil in a listing from before this was asked.
+    public var hasPreview: Bool?
 
     public var id: String { path }
 
@@ -29,7 +31,8 @@ public struct FilesEntry: Codable, Sendable, Hashable, Identifiable {
         mime: String? = nil,
         size: Int64? = nil,
         modifiedAt: Int64? = nil,
-        fileId: Int64? = nil
+        fileId: Int64? = nil,
+        hasPreview: Bool? = nil
     ) {
         self.path = path
         self.name = name
@@ -38,6 +41,7 @@ public struct FilesEntry: Codable, Sendable, Hashable, Identifiable {
         self.size = size
         self.modifiedAt = modifiedAt
         self.fileId = fileId
+        self.hasPreview = hasPreview
     }
 
     /// Whether Insert image takes it: the web client's five types, at most 10 MB.

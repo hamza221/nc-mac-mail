@@ -27,6 +27,8 @@ public enum ServerFeature: String, Sendable, Hashable, CaseIterable {
     case proposals
     /// Saving view settings in the Calendar app.
     case savedSettings
+    /// The Calendar app's link to an event, which opens it for everybody who has it.
+    case eventLinks
     /// The server sending the link of a published calendar by email.
     case publicLinkEmail
     case talk
@@ -69,6 +71,8 @@ public enum ServerFeature: String, Sendable, Hashable, CaseIterable {
         case .mutedCalendars, .extendedDateRange: ServerVersion(36)
         // Calendar 6.0.0 brought them and needs Nextcloud 32.
         case .proposals: ServerVersion(32)
+        // Calendar 6.4.0 brought them and needs Nextcloud 32.
+        case .eventLinks: ServerVersion(32)
         case .appointments, .savedSettings, .publicLinkEmail, .talk, .talkRoomCreation, .teams, .openInTasks,
             .openInDeck:
             nil
@@ -78,7 +82,7 @@ public enum ServerFeature: String, Sendable, Hashable, CaseIterable {
     /// The app that has to be in the user's app list.
     var app: String? {
         switch self {
-        case .appointments, .proposals, .savedSettings, .publicLinkEmail: "calendar"
+        case .appointments, .proposals, .savedSettings, .publicLinkEmail, .eventLinks: "calendar"
         case .openInTasks: "tasks"
         case .openInDeck: "deck"
         default: nil

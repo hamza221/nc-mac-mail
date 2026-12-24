@@ -129,6 +129,12 @@ extension ICalendar {
                 // With its real first occurrence deleted, the series starts before `slot`.
                 for name in ["DTSTART", "DTEND", "DUE", "RRULE"] { component.restore(name, from: master) }
             }
+            if component.recurrence == nil, series.recurrence != nil {
+                // Somebody who ends the repetition wants one event, not one and the dates that had
+                // been changed.
+                for name in ["EXDATE", "RDATE"] { component.removeProperties(name) }
+                for override in series.overrides { result.replace(override.component, with: nil) }
+            }
             component.record(change, sequence: master.sequence, at: now)
             result.replace(master, with: component)
             return .updated(result)
@@ -149,6 +155,9 @@ extension ICalendar {
             series.filterValues(of: "EXDATE", in: &component) { $0 > slot }
             series.filterValues(of: "RDATE", in: &component) { $0 > slot }
             series.moveSchedule(of: &component, from: slot, before: before)
+            if component.recurrence == nil, before.recurrence != nil {
+                for name in ["EXDATE", "RDATE"] { component.removeProperties(name) }
+            }
             component.addProperty(Self.sibling(of: master))
             for name in ["CREATED", "DTSTAMP", "LAST-MODIFIED"] { component.setProperty(name, to: now) }
             component.setProperty("SEQUENCE", to: "0")
@@ -386,7 +395,7 @@ extension ICalComponent {
     }
 
     /// Everybody but the organiser has to answer again. Without an organiser nobody was invited.
-    fileprivate mutating func resetAnswers(requestingReply: Bool) {
+    mutating func resetAnswers(requestingReply: Bool) {
         guard let organizer = property("ORGANIZER")?.rawValue.lowercased() else { return }
         for index in properties.indices
         where properties[index].isNamed("ATTENDEE") && properties[index].rawValue.lowercased() != organizer {

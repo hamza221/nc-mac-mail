@@ -158,15 +158,15 @@ public struct ICalRecurrenceRule: Sendable, Equatable {
         return setPositions.isEmpty || hasOtherPart
     }
 
+    /// In the order the web client's `ical.js` writes, so that the same choices give the same text.
     public var rawValue: String {
         var parts = ["FREQ=" + frequency.rawValue]
         func add(_ name: String, _ values: [String]) {
             if !values.isEmpty { parts.append(name + "=" + values.joined(separator: ",")) }
         }
         func add(_ name: String, _ values: [Int]) { add(name, values.map(String.init)) }
-        if interval != 1 { add("INTERVAL", [interval]) }
         if let count { add("COUNT", [count]) }
-        if let until { add("UNTIL", [until.raw]) }
+        if interval != 1 { add("INTERVAL", [interval]) }
         add("BYMONTH", months)
         add("BYWEEKNO", weekNumbers)
         add("BYYEARDAY", yearDays)
@@ -176,6 +176,7 @@ public struct ICalRecurrenceRule: Sendable, Equatable {
         add("BYMINUTE", minutes)
         add("BYSECOND", seconds)
         add("BYSETPOS", setPositions)
+        if let until { add("UNTIL", [until.raw]) }
         if let weekStart { add("WKST", [weekStart.code]) }
         return parts.joined(separator: ";")
     }
