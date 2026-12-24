@@ -203,7 +203,7 @@ question worth answering first.
 
 | Work | Limit |
 | --- | --- |
-| Body backfill | 2 per account, 4 total |
+| Body backfill | 4 per account, 4 total; 2 per account once the server has answered 429 or 503 |
 | Envelope pages | 1 per mailbox, 2 per account |
 | Interactive fetch (user opened something) | Unlimited, and it preempts a backfill slot |
 | Mutation drain | 1 per account |

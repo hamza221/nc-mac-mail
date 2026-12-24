@@ -64,7 +64,6 @@ struct BodyBackfillTests {
         try await stubQuietStageOne(transport)
         // The recorder's HTML self-send, which also carries an attachment.
         await transport.stub(MirrorTest.bodyRoute, with: try .fixture("message-body-attachments.json"))
-        await transport.stub(MirrorTest.htmlRoute, with: try .fixture("message-html-plain.html"))
 
         let mirror = try coordinator(store: store, transport: transport, configuration: MirrorTest.configuration())
         await mirror.start()
@@ -85,7 +84,6 @@ struct BodyBackfillTests {
         let transport = FakeTransport()
         try await stubQuietStageOne(transport)
         await transport.stub(MirrorTest.bodyRoute, with: try .fixture("message-body.json"))
-        await transport.stub(MirrorTest.htmlRoute, with: try .fixture("message-html-plain.html"))
 
         // One worker, so the order the requests arrive in is the order the queue handed
         // them out rather than a race between two.
@@ -105,46 +103,27 @@ struct BodyBackfillTests {
         #expect(fetched == seed.messageIds.reversed())
     }
 
-    @Test("an HTML message costs exactly two requests: the body and its sanitised fragment")
-    func anHTMLMessageCostsTwoRequests() async throws {
-        let (store, _) = try await seededStore(messages: 2)
-        let transport = FakeTransport()
-        try await stubQuietStageOne(transport)
-        // `message-body-attachments.json` is the recorder's HTML self-send and
-        // `message-html-plain.html` its fragment, so this is the two-request path.
-        await transport.stub(MirrorTest.bodyRoute, with: try .fixture("message-body-attachments.json"))
-        await transport.stub(MirrorTest.htmlRoute, with: try .fixture("message-html-plain.html"))
-
-        let mirror = try coordinator(store: store, transport: transport, configuration: MirrorTest.configuration())
-        await mirror.start()
-        await mirror.awaitCurrentRun()
-
-        let bodies = await transport.requestPaths.filter { $0.hasSuffix("/body") }.count
-        let fragments = await transport.requestPaths.filter { $0.hasSuffix("/html") }.count
-        #expect(bodies == 2)
-        #expect(fragments == 2)
-    }
-
-    @Test("a plain-text message costs one request: there is no fragment to ask for")
-    func aPlainTextMessageCostsOneRequest() async throws {
+    @Test("a message costs one request, whether it is HTML or plain text", arguments: [true, false])
+    func aMessageCostsOneRequest(isHTML: Bool) async throws {
         let (store, seed) = try await seededStore(messages: 2)
         let transport = FakeTransport()
         try await stubQuietStageOne(transport)
-        // `message-body.json` records a plain-text message, so the mirror skips the
-        // fragment. A stubbed html route that is never asked is the proof.
-        await transport.stub(MirrorTest.bodyRoute, with: try .fixture("message-body.json"))
-        await transport.stub(MirrorTest.htmlRoute, with: try .fixture("message-html-plain.html"))
+        // `message-body-attachments.json` is the recorder's HTML self-send and
+        // `message-body.json` a plain-text message.
+        await transport.stub(
+            MirrorTest.bodyRoute,
+            with: try .fixture(isHTML ? "message-body-attachments.json" : "message-body.json")
+        )
 
         let mirror = try coordinator(store: store, transport: transport, configuration: MirrorTest.configuration())
         await mirror.start()
         await mirror.awaitCurrentRun()
 
-        #expect(await transport.requestPaths.filter { $0.hasSuffix("/body") }.count == 2)
-        #expect(await transport.requestPaths.filter { $0.hasSuffix("/html") }.isEmpty)
+        #expect(await transport.requestPaths.filter { $0.contains("/messages/") }.count == 2)
         let first = try #require(seed.messageIds.first)
-        let stored = try #require(try await store.body(messageId: first))
-        #expect(stored.body.hasHtmlBody == false)
-        #expect(stored.body.plainBody?.isEmpty == false)
+        let stored = try #require(try await store.body(messageId: first)).body
+        #expect(stored.hasHtmlBody == isHTML)
+        #expect((isHTML ? stored.html : stored.plainBody)?.isEmpty == false)
     }
 
     @Test("a relaunch re-fetches no body it already has")
@@ -153,7 +132,6 @@ struct BodyBackfillTests {
         let transport = FakeTransport()
         try await stubQuietStageOne(transport)
         await transport.stub(MirrorTest.bodyRoute, with: try .fixture("message-body.json"))
-        await transport.stub(MirrorTest.htmlRoute, with: try .fixture("message-html-plain.html"))
 
         let already = try #require(seed.messageIds.last)
         try await store.upsert(body: MessageBodyWrite(fetchedAt: 1, plainBody: "kept"), for: already)
@@ -180,7 +158,6 @@ struct BodyBackfillTests {
         let newest = try #require(seed.messageIds.last)
         await transport.stub(.pathContains("/messages/\(newest)/body"), with: .status(404))
         await transport.stub(MirrorTest.bodyRoute, with: try .fixture("message-body.json"))
-        await transport.stub(MirrorTest.htmlRoute, with: try .fixture("message-html-plain.html"))
 
         let mirror = try coordinator(
             store: store,
@@ -272,33 +249,95 @@ struct BodyBackfillTests {
         #expect(record.bodyState == .failed)
     }
 
-    @Test("a body whose html fragment 404s is still stored, from the copy the body carried")
-    func aMissingFragmentDoesNotLoseTheBody() async throws {
-        let (store, seed) = try await seededStore(messages: 1)
+    @Test("a body whose message was deleted on the way does not take the rest of its batch with it")
+    func aDeletedMessageDoesNotSpoilTheBatch() async throws {
+        let (store, seed) = try await seededStore(messages: 3)
         let transport = FakeTransport()
         try await stubQuietStageOne(transport)
-        await transport.stub(MirrorTest.bodyRoute, with: try .fixture("message-body-attachments.json"))
-        await transport.stub(MirrorTest.htmlRoute, with: .status(404))
+        await transport.stub(MirrorTest.bodyRoute, with: try .fixture("message-body.json"))
+        // The clock stands still, so after the first body the rest wait for the end of the
+        // stage and are stored together — by which time the oldest message is gone.
+        let doomed = try #require(seed.messageIds.first)
+        async let stalled = transport.stall(.pathContains("/messages/\(doomed)/body"))
+        await Task.yield()
 
-        let mirror = try coordinator(store: store, transport: transport, configuration: MirrorTest.configuration())
+        let mirror = try coordinator(
+            store: store,
+            transport: transport,
+            configuration: MirrorTest.configuration(bodyConcurrency: 1)
+        )
         await mirror.start()
+        let request = await stalled
+        try await store.deleteMessages(ids: [doomed])
+        request.resume()
         await mirror.awaitCurrentRun()
 
-        let only = try #require(seed.messageIds.first)
-        let stored = try #require(try await store.body(messageId: only))
-        #expect(stored.body.hasHtmlBody)
-        #expect(stored.body.html?.isEmpty == false)
+        for id in seed.messageIds.dropFirst() {
+            #expect(try await store.body(messageId: id) != nil)
+        }
+        #expect(try await store.mirrorProgress(accountId: 1).isComplete)
+    }
+
+    @Test("opening a message whose downloaded body is waiting to be stored stores it at once")
+    func openingAMessageStoresItsWaitingBody() async throws {
+        let (store, seed) = try await seededStore(messages: 3)
+        let transport = FakeTransport()
+        try await stubQuietStageOne(transport)
+        await transport.stub(MirrorTest.bodyRoute, with: try .fixture("message-body.json"))
+        let oldest = try #require(seed.messageIds.first)
+        async let stalled = transport.stall(.pathContains("/messages/\(oldest)/body"))
+        await Task.yield()
+
+        let mirror = try coordinator(
+            store: store,
+            transport: transport,
+            configuration: MirrorTest.configuration(bodyConcurrency: 1)
+        )
+        await mirror.start()
+        let request = await stalled
+        // The newest was stored alone, the middle one is waiting for company.
+        let waiting = seed.messageIds[1]
+        #expect(try await store.body(messageId: waiting) == nil)
+
+        await mirror.prioritise(messageId: waiting)
+        #expect(try await store.body(messageId: waiting) != nil)
+
+        request.resume()
+        await mirror.awaitCurrentRun()
+        #expect(await transport.requestPaths.filter { $0.hasSuffix("/body") }.count == 3)
+    }
+
+    @Test("pausing keeps the bodies that were already downloaded")
+    func pausingKeepsDownloadedBodies() async throws {
+        let (store, seed) = try await seededStore(messages: 3)
+        let transport = FakeTransport()
+        try await stubQuietStageOne(transport)
+        await transport.stub(MirrorTest.bodyRoute, with: try .fixture("message-body.json"))
+        let oldest = try #require(seed.messageIds.first)
+        async let stalled = transport.stall(.pathContains("/messages/\(oldest)/body"))
+        await Task.yield()
+
+        let mirror = try coordinator(
+            store: store,
+            transport: transport,
+            configuration: MirrorTest.configuration(bodyConcurrency: 1)
+        )
+        await mirror.start()
+        _ = await stalled
+        await mirror.pause()
+
+        #expect(try await store.mirrorProgress(accountId: 1).bodiesPresent == 2)
+        #expect(try await store.message(id: oldest)?.bodyState == .missing)
     }
 
     // MARK: - Etiquette
 
-    @Test("never more than two body fetches in flight for one account")
+    @Test("never more body fetches in flight than the account's limit")
     func concurrencyStaysInsideTheBudget() async throws {
         let (store, _) = try await seededStore(messages: 12)
         let transport = FakeTransport()
         try await stubQuietStageOne(transport)
         await transport.stub(MirrorTest.bodyRoute, with: try .fixture("message-body.json"))
-        await transport.stub(MirrorTest.htmlRoute, with: try .fixture("message-html-plain.html"))
 
         let mirror = try coordinator(
             store: store,
@@ -322,13 +361,35 @@ struct BodyBackfillTests {
             MirrorTest.bodyRoute,
             [.retryAfter(30), try .fixture("message-body.json")]
         )
-        await transport.stub(MirrorTest.htmlRoute, with: try .fixture("message-html-plain.html"))
 
         let configuration = MirrorTest.configuration(clock: clock, bodyConcurrency: 2)
         let mirror = try coordinator(store: store, transport: transport, configuration: configuration)
         await mirror.start()
         await mirror.awaitCurrentRun()
 
+        #expect(await mirror.bodyConcurrencyLimit == 1)
+
+        clock.advance(by: configuration.throttleCooldownSeconds)
+        await mirror.releaseThrottleIfExpired()
+        #expect(await mirror.bodyConcurrencyLimit == 2)
+    }
+
+    @Test("a server that complained once is not asked for the full number again")
+    func pressureLowersTheLimitForGood() async throws {
+        let (store, _) = try await seededStore(messages: 2)
+        let transport = FakeTransport()
+        let clock = TestClock()
+        try await stubQuietStageOne(transport)
+        await transport.stubSequence(
+            MirrorTest.bodyRoute,
+            [.retryAfter(30), try .fixture("message-body.json")]
+        )
+
+        let configuration = MirrorTest.configuration(clock: clock, bodyConcurrency: 4)
+        let mirror = try coordinator(store: store, transport: transport, configuration: configuration)
+        #expect(await mirror.bodyConcurrencyLimit == 4)
+        await mirror.start()
+        await mirror.awaitCurrentRun()
         #expect(await mirror.bodyConcurrencyLimit == 1)
 
         clock.advance(by: configuration.throttleCooldownSeconds)
@@ -346,7 +407,7 @@ struct BodyBackfillTests {
         try await MirrorTest.stubQuietMailboxes(transport, except: inboxRemote)
         await transport.stub(MirrorTest.syncRoute(mailboxId: inboxRemote), with: try .fixture("sync-initial.json"))
         await transport.stub(
-            MirrorTest.messagesRoute(mailboxId: inboxRemote), with: try .fixture("messages-inbox-page2.json"))
+            MirrorTest.messagesRoute(mailboxId: inboxRemote), with: try .fixture("messages-inbox-page1.json"))
         await transport.stub(MirrorTest.bodyRoute, with: try .fixture("message-body.json"))
 
         let mirror = try coordinator(
@@ -374,7 +435,6 @@ struct BodyBackfillTests {
         let transport = FakeTransport()
         try await stubQuietStageOne(transport)
         await transport.stub(MirrorTest.bodyRoute, with: try .fixture("message-body.json"))
-        await transport.stub(MirrorTest.htmlRoute, with: try .fixture("message-html-plain.html"))
 
         let mirror = try coordinator(store: store, transport: transport, configuration: MirrorTest.configuration())
         await mirror.apply(conditions: MirrorConditions(isExpensive: true))
@@ -395,7 +455,6 @@ struct BodyBackfillTests {
         let transport = FakeTransport()
         try await stubQuietStageOne(transport)
         await transport.stub(MirrorTest.bodyRoute, with: try .fixture("message-body.json"))
-        await transport.stub(MirrorTest.htmlRoute, with: try .fixture("message-html-plain.html"))
 
         let mirror = try coordinator(store: store, transport: transport, configuration: MirrorTest.configuration())
         await mirror.pause()

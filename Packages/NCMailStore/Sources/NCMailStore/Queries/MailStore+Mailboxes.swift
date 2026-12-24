@@ -148,6 +148,35 @@ extension MailStore {
         }
     }
 
+    /// Records one successful sync: when it ran, the server's counts when it sent them, and
+    /// an end to any run of failures.
+    ///
+    /// One statement, because every write to `mailbox` runs the sidebar's queries again. The
+    /// enumeration columns are not mentioned: stage 1 owns those (ADR-0030).
+    public func recordSyncSuccess(
+        mailboxId: Int64,
+        lastSyncAt: Int64,
+        totalCount: Int? = nil,
+        unreadCount: Int? = nil
+    ) async throws {
+        try await dbQueue.write { db in
+            try db.execute(
+                sql: """
+                    UPDATE mailbox
+                       SET lastSyncAt = :lastSyncAt,
+                           totalCount = coalesce(:total, totalCount),
+                           unreadCount = coalesce(:unread, unreadCount),
+                           syncFailureCount = 0,
+                           lastSyncError = NULL
+                     WHERE id = :id
+                    """,
+                arguments: [
+                    "lastSyncAt": lastSyncAt, "total": totalCount, "unread": unreadCount, "id": mailboxId,
+                ]
+            )
+        }
+    }
+
     /// Stamps a successful stage-0 prime.
     ///
     /// Its own method rather than a column on ``MailboxWrite``: `lastPrimedAt` is mirror

@@ -6,9 +6,8 @@ internal import Foundation
 /// `GET /api/messages/{id}/body`: the parsed message with its attachment list.
 ///
 /// ``body`` is the server's sanitised HTML when ``hasHtmlBody`` is true and
-/// plain text otherwise. It is never raw MIME (ADR-0009). The renderer fetches
-/// the same fragment again from `.../html?plain=true`; this field is what the
-/// store keeps when that call has not run yet.
+/// plain text otherwise. It is never raw MIME (ADR-0009), and it is what the
+/// store keeps: `.../html?plain=true` answers with the same string (ADR-0220).
 ///
 /// `flags` here is an object, the same shape as on the envelope, minus `$junk`
 /// and `$notjunk`.

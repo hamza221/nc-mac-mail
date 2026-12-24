@@ -62,7 +62,9 @@ written down honestly in [security.md](security.md) and
 ## The two-stage backfill
 
 Stage 1 makes the app usable. Stage 2 makes it complete. They run per account, and
-accounts run in parallel with each other.
+accounts run in parallel with each other. Stage 2 starts as soon as the inbox is enumerated
+and runs beside the rest of stage 1, so recent mail is readable offline without waiting for
+every folder ([ADR-0220](../decisions/0220-the-first-mirror-asks-for-everything-once.md)).
 
 Measured on the live account from an empty database, reading the database the way a view's
 `ValueObservation` does: the sidebar has its mailboxes **0.86 s** after sign-in, and the
@@ -81,16 +83,13 @@ So every mailbox starts with:
 
 ```http
 POST /api/mailboxes/{databaseId}/sync
-{"ids": [], "init": true}
+{"ids": [0], "init": true}
 ```
 
-- **200** — primed. `lastPrimedAt` is set. The response also carries envelopes, free:
-  with an empty `ids` the server answers from `findAllIds` rather than the thread-head
-  self-join, so none of them is a thread head standing in for its replies. Measured by WS-04
-  against the live server: mailbox 5, 95 messages, 95 envelopes back. They are stored, and
-  **the cursor is not advanced from them** — stage 1 still reads its own first page, because
-  "all" was measured on 95 messages and nothing promises it at 50,000
-  ([ADR-0030](../decisions/0030-stage-one-owns-its-cursor.md)).
+- **200** — primed. `lastPrimedAt` is set and the response is not read. The `0` is an id no
+  message has: with an empty `ids`, every released server answers from `findAllIds`, the
+  whole mailbox unpaginated, and stage 1 would then download all of it again
+  ([ADR-0220](../decisions/0220-the-first-mirror-asks-for-everything-once.md)).
 - **202 Accepted** with a `fail` envelope — `IncompleteSyncException`: the server is still
   working. Retry with backoff; do not treat as an error.
 - **5xx / timeout** — a large mailbox on a slow IMAP server can take a while. Retry with
@@ -123,6 +122,8 @@ GET /api/messages?mailboxId={id}&view=singleton&limit=100&cursor={oldest dateInt
   nothing downstream would ever look for them
   ([ADR-0030](../decisions/0030-stage-one-owns-its-cursor.md)).
 - A page shorter than `limit` ends the mailbox: set `envelopesComplete = 1`.
+- A server that forgets the mailbox half way through (428 or the 400 above) is primed again
+  and the walk starts over, because it numbers the messages afresh.
 
 **Duplicate `dateInt` values at a page boundary lose a message**, and this document used
 to claim the opposite. The cursor is strictly exclusive, measured on the live server: with
@@ -165,33 +166,33 @@ minutes. This is the fast stage.
 Every message with `bodyState = 'missing'` is a work item. The scheduler picks them
 **newest first, across all mailboxes of the account**, because recency is what people open.
 
-Per message, two requests:
+Per message, one request:
 
 ```http
 GET /api/messages/{id}/body                  → envelope + attachments + smime + dkim + body
-GET /api/messages/{id}/html?plain=true       → the sanitised HTML fragment, no wrapper
 ```
 
-The second is skipped when `hasHtmlBody` is false: a plain-text message's body is already
-in the first response.
-
-`?plain=true` matters. Without it the server wraps the HTML in a document with an iframe
-resizer script and a nonce (`lib/Http/HtmlResponse.php`), which is machinery for an
-`<iframe>` in a browser. We supply our own document shell — see [rendering.md](rendering.md).
+`body` is the sanitised HTML fragment, the same string `/html?plain=true` answers with, or
+the plain text when `hasHtmlBody` is false. We supply our own document shell — see
+[rendering.md](rendering.md).
 
 Then, in one transaction: `messageBody`, the `attachment` rows, the `messageSearch` row,
-`message.bodyState = 'present'`, and the byte count for the storage panel.
+`message.bodyState = 'present'`, and the byte count for the storage panel. The bodies of
+about a second share that transaction (at most 16), because each one makes the app's live
+queries run again. A kill loses those at most, and they are fetched again. Pausing stores
+them first, and a message the user opens is stored at once.
 
 **This stage is expensive on the server.** `GET /body` opens an IMAP connection, fetches
 the message, parses and sanitises it (`MessagesController::getBody`). It is not a database
 read. Four rules follow, and they are not optional:
 
-1. **Bounded concurrency.** Two in-flight body fetches per account, four in total,
+1. **Bounded concurrency.** Four in-flight body fetches per account and four in total,
    configurable downward. Never per-mailbox concurrency on top of that.
 2. **Yield to the user.** Opening a message inserts it at the head of the queue and pauses
    one worker; interactive latency beats throughput every time.
 3. **Back off on pressure.** 429 or 503 → exponential backoff honouring `Retry-After`,
-   and halve the concurrency for the next ten minutes.
+   and one fetch at a time for the next ten minutes. After that the account gets two, not
+   four, until the app is relaunched: four is for servers that have never complained.
 4. **Stop when the machine is not ours to use.** Low Power Mode, or an `NWPath` that is
    `isExpensive` or `isConstrained`, pauses stage 2 (never stage 1, which is cheap and
    makes the app usable). Say so in the progress UI rather than looking stalled.
@@ -374,15 +375,16 @@ For an honest conversation with Nextcloud about whether this is acceptable, and 
 first thing to measure:
 
 - Stage 1: `ceil(messages / 100)` cheap database reads per mailbox, once, plus one
-  `POST /sync {"ids": [], "init": true}` per mailbox to prime.
+  `POST /sync {"ids": [0], "init": true}` per mailbox to prime.
 - Stage 2: one IMAP fetch + parse + sanitise per message, once, at a maximum of four
-  concurrent per client. Plus one `/html?plain=true` per message that has an HTML part —
-  cheap by comparison, since the server has the parsed message by then.
-- Steady state: one `POST /sync` per mailbox per interval, plus one `/body` per message
+  concurrent per client.
+- Steady state: one `POST /sync` per mailbox per interval, an hourly page of envelopes per
+  mailbox, plus one `/body` per message
   actually opened that was not already mirrored (which, once backfill completes, is none).
 
 Measured, on a first full mirror of the live account (155 messages, five subscribed
-mailboxes, WS-04):
+mailboxes, WS-04), when every HTML message still cost a second request, `/html`, and two
+bodies were fetched at a time. Without those requests the same mirror is 167:
 
 | | Measured |
 | --- | --- |

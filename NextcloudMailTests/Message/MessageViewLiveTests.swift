@@ -69,11 +69,7 @@ struct MessageViewLiveTests {
                 })
             for (raw, id) in zip(page, ids) {
                 let body = try await client.get(.messageBody(id: raw.value.id))
-                var html: String?
-                if body.value.hasHtmlBody {
-                    html = String(decoding: try await client.bytes(.messageHTML(id: raw.value.id)).0, as: UTF8.self)
-                }
-                try await store.upsert(body: try MirrorMapping.bodyWrite(body, html: html, fetchedAt: 1), for: id)
+                try await store.upsert(body: try MirrorMapping.bodyWrite(body, fetchedAt: 1), for: id)
             }
             return ids
         }
@@ -238,7 +234,7 @@ struct MessageViewLiveTests {
                 ])
                 let id = try #require(ids.first)
                 let body = try await live.client.get(.messageBody(id: raw.value.id))
-                try await live.store.upsert(body: try MirrorMapping.bodyWrite(body, html: nil, fetchedAt: 1), for: id)
+                try await live.store.upsert(body: try MirrorMapping.bodyWrite(body, fetchedAt: 1), for: id)
                 if mailbox.id == live.inbox.id { opened = id }
             }
             report("conversation \"\(candidate.value.subject ?? "")\": \(counted.count) messages")

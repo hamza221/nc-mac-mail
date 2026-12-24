@@ -12,81 +12,101 @@ extension MailStore {
     /// would be re-fetched forever; `bodyState = 'present'` with no body row would render an
     /// empty message and never correct itself.
     public func upsert(body: MessageBodyWrite, for messageId: Int64) async throws {
-        let indexedText = body.indexedText
-        let byteSize = Int64((body.html?.utf8.count ?? 0) + (body.plainBody?.utf8.count ?? 0))
+        try await upsert(bodies: [(messageId: messageId, body: body)])
+    }
 
+    /// Several bodies in one transaction, all or none.
+    ///
+    /// The live queries that read messages run again once per transaction, not once per
+    /// body, and that is most of what storing a body costs while the app is open.
+    public func upsert(bodies: [(messageId: Int64, body: MessageBodyWrite)]) async throws {
+        guard !bodies.isEmpty else { return }
+        // Outside the transaction: this walks the whole text of every body.
+        let texts = bodies.map(\.body.indexedText)
         try await dbQueue.write { db in
-            try MessageBodyRecord(
-                messageId: messageId,
-                hasHtmlBody: body.hasHtmlBody,
-                html: body.html,
-                plainBody: body.plainBody,
-                signature: body.signature,
-                isSenderTrusted: body.isSenderTrusted,
-                dkimValid: body.dkimValid,
-                smimeJSON: body.smimeJSON,
-                phishingJSON: body.phishingJSON,
-                schedulingJSON: body.schedulingJSON,
-                itinerariesJSON: body.itinerariesJSON,
-                unsubscribeUrl: body.unsubscribeUrl,
-                unsubscribeMailto: body.unsubscribeMailto,
-                isOneClickUnsubscribe: body.isOneClickUnsubscribe,
-                dispositionNotificationTo: body.dispositionNotificationTo,
-                hasAiGeneratedHeader: body.hasAiGeneratedHeader,
-                fetchedAt: body.fetchedAt,
-                byteSize: byteSize,
-                sanitiserGeneration: body.sanitiserGeneration,
-                rawJSON: body.rawJSON
-            ).upsert(db)
-
-            // A queued "always show images from this sender" wins over the fetched value until
-            // it is sent: the body may have been fetched before the server heard, and letting
-            // it say "untrusted" would block the images the reader just allowed. The latest
-            // row for the sender is the intent (offline-queue.md, `trustSender`).
-            try db.execute(
-                sql: """
-                    UPDATE messageBody
-                       SET isSenderTrusted = (
-                            SELECT json_extract(p.payloadJSON, '$.trusted')
-                              FROM pendingOperation p JOIN message m ON m.id = messageBody.messageId
-                             WHERE p.kind = 'trustSender' AND p.accountId = m.accountId
-                               AND lower(json_extract(p.payloadJSON, '$.senderEmail')) = lower(m.fromEmail)
-                             ORDER BY p.id DESC LIMIT 1
-                       )
-                     WHERE messageId = ? AND EXISTS (
-                            SELECT 1
-                              FROM pendingOperation p JOIN message m ON m.id = messageBody.messageId
-                             WHERE p.kind = 'trustSender' AND p.accountId = m.accountId
-                               AND lower(json_extract(p.payloadJSON, '$.senderEmail')) = lower(m.fromEmail)
-                       )
-                    """,
-                arguments: [messageId]
-            )
-
-            for attachment in body.attachments {
-                try AttachmentRecord(
-                    messageId: messageId,
-                    attachmentId: attachment.attachmentId,
-                    isInline: attachment.isInline,
-                    fileName: attachment.fileName,
-                    mime: attachment.mime,
-                    size: attachment.size,
-                    cid: attachment.cid,
-                    disposition: attachment.disposition,
-                    isImage: attachment.isImage,
-                    isCalendarEvent: attachment.isCalendarEvent,
-                    downloadUrl: attachment.downloadUrl,
-                    data: nil,
-                    fetchedAt: nil
-                ).upsert(db)
+            for (entry, text) in zip(bodies, texts) {
+                try Self.store(entry.body, indexedText: text, for: entry.messageId, in: db)
             }
-
-            try SearchIndexWriter.indexBody(messageId: messageId, text: indexedText, in: db)
-            try db.execute(
-                sql: "UPDATE message SET bodyState = 'present' WHERE id = ?",
-                arguments: [messageId]
-            )
         }
+    }
+
+    private static func store(
+        _ body: MessageBodyWrite,
+        indexedText: String,
+        for messageId: Int64,
+        in db: Database
+    ) throws {
+        let byteSize = Int64((body.html?.utf8.count ?? 0) + (body.plainBody?.utf8.count ?? 0))
+        try MessageBodyRecord(
+            messageId: messageId,
+            hasHtmlBody: body.hasHtmlBody,
+            html: body.html,
+            plainBody: body.plainBody,
+            signature: body.signature,
+            isSenderTrusted: body.isSenderTrusted,
+            dkimValid: body.dkimValid,
+            smimeJSON: body.smimeJSON,
+            phishingJSON: body.phishingJSON,
+            schedulingJSON: body.schedulingJSON,
+            itinerariesJSON: body.itinerariesJSON,
+            unsubscribeUrl: body.unsubscribeUrl,
+            unsubscribeMailto: body.unsubscribeMailto,
+            isOneClickUnsubscribe: body.isOneClickUnsubscribe,
+            dispositionNotificationTo: body.dispositionNotificationTo,
+            hasAiGeneratedHeader: body.hasAiGeneratedHeader,
+            fetchedAt: body.fetchedAt,
+            byteSize: byteSize,
+            sanitiserGeneration: body.sanitiserGeneration,
+            rawJSON: body.rawJSON
+        ).upsert(db)
+
+        // A queued "always show images from this sender" wins over the fetched value until
+        // it is sent: the body may have been fetched before the server heard, and letting
+        // it say "untrusted" would block the images the reader just allowed. The latest
+        // row for the sender is the intent (offline-queue.md, `trustSender`).
+        try db.execute(
+            sql: """
+                UPDATE messageBody
+                   SET isSenderTrusted = (
+                        SELECT json_extract(p.payloadJSON, '$.trusted')
+                          FROM pendingOperation p JOIN message m ON m.id = messageBody.messageId
+                         WHERE p.kind = 'trustSender' AND p.accountId = m.accountId
+                           AND lower(json_extract(p.payloadJSON, '$.senderEmail')) = lower(m.fromEmail)
+                         ORDER BY p.id DESC LIMIT 1
+                   )
+                 WHERE messageId = ? AND EXISTS (
+                        SELECT 1
+                          FROM pendingOperation p JOIN message m ON m.id = messageBody.messageId
+                         WHERE p.kind = 'trustSender' AND p.accountId = m.accountId
+                           AND lower(json_extract(p.payloadJSON, '$.senderEmail')) = lower(m.fromEmail)
+                   )
+                """,
+            arguments: [messageId]
+        )
+
+        for attachment in body.attachments {
+            try AttachmentRecord(
+                messageId: messageId,
+                attachmentId: attachment.attachmentId,
+                isInline: attachment.isInline,
+                fileName: attachment.fileName,
+                mime: attachment.mime,
+                size: attachment.size,
+                cid: attachment.cid,
+                disposition: attachment.disposition,
+                isImage: attachment.isImage,
+                isCalendarEvent: attachment.isCalendarEvent,
+                downloadUrl: attachment.downloadUrl,
+                data: nil,
+                fetchedAt: nil
+            ).upsert(db)
+        }
+
+        try SearchIndexWriter.indexBody(messageId: messageId, text: indexedText, in: db)
+        try db.execute(
+            sql: "UPDATE message SET bodyState = 'present' WHERE id = ?",
+            arguments: [messageId]
+        )
     }
 
     /// The body and its attachments, from one read.

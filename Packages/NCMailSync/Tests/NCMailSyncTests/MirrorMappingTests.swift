@@ -213,11 +213,11 @@ struct MirrorMappingTests {
         // sanitised fragment, recorded from the same message.
         let body = try decode(RawBacked<MessageBody>.self, "message-body-attachments.json")
         try #require(body.value.hasHtmlBody, "the recorder's HTML self-send must have an HTML part")
-        let fragment = String(decoding: try FixtureBytes.data("message-html-plain.html"), as: UTF8.self)
-        let write = try MirrorMapping.bodyWrite(body, html: fragment, fetchedAt: 1_700_000_042)
+        let write = try MirrorMapping.bodyWrite(body, fetchedAt: 1_700_000_042)
 
         #expect(write.hasHtmlBody)
-        #expect(write.html == fragment)
+        #expect(write.html == body.value.body)
+        #expect(write.html?.isEmpty == false)
         #expect(write.plainBody == nil)
         #expect(write.fetchedAt == 1_700_000_042)
         #expect(write.sanitiserGeneration == MirrorMapping.sanitiserGeneration)
@@ -232,20 +232,10 @@ struct MirrorMappingTests {
         #expect(write.itinerariesJSON == nil)
     }
 
-    @Test("a body whose html fragment 404'd keeps the copy that came with the body")
-    func bodyMappingFallsBackToTheBodyField() throws {
-        let body = try decode(RawBacked<MessageBody>.self, "message-body-attachments.json")
-        try #require(body.value.hasHtmlBody, "the recorder's HTML self-send must have an HTML part")
-        let write = try MirrorMapping.bodyWrite(body, html: nil, fetchedAt: 1)
-        #expect(write.hasHtmlBody)
-        #expect(write.html == body.value.body)
-        #expect(write.html?.isEmpty == false)
-    }
-
     @Test("attachments carry their cid and disposition through, inline and not")
     func bodyMappingAttachments() throws {
         let body = try decode(RawBacked<MessageBody>.self, "message-body-attachments.json")
-        let write = try MirrorMapping.bodyWrite(body, html: nil, fetchedAt: 1)
+        let write = try MirrorMapping.bodyWrite(body, fetchedAt: 1)
 
         #expect(write.attachments.count == body.value.attachments.count + body.value.inlineAttachments.count)
         let raw = try #require(try rawObject("message-body-attachments.json")["attachments"] as? [[String: Any]])
@@ -265,7 +255,7 @@ struct MirrorMappingTests {
     @Test("the body's rawJSON keeps every unmodelled field and drops the one that is stored twice")
     func bodyRawJSONDropsTheDuplicatedText() throws {
         let body = try decode(RawBacked<MessageBody>.self, "message-body.json")
-        let write = try MirrorMapping.bodyWrite(body, html: "<p>hi</p>", fetchedAt: 1)
+        let write = try MirrorMapping.bodyWrite(body, fetchedAt: 1)
         let parsed = try #require(
             try JSONSerialization.jsonObject(with: Data(write.rawJSON.utf8)) as? [String: Any]
         )
@@ -283,7 +273,7 @@ struct MirrorMappingTests {
     @Test("a body write carries no byteSize, because the store measures what it actually stored")
     func bodyWriteHasNoByteSize() throws {
         let body = try decode(RawBacked<MessageBody>.self, "message-body.json")
-        let write = try MirrorMapping.bodyWrite(body, html: "<p>hi</p>", fetchedAt: 1)
+        let write = try MirrorMapping.bodyWrite(body, fetchedAt: 1)
         // A compile-time fact more than a runtime one: `MessageBodyWrite` has no such
         // property to set, so the storage panel's total cannot drift from the bytes.
         #expect(Mirror(reflecting: write).children.allSatisfy { $0.label != "byteSize" })

@@ -14,11 +14,19 @@ public struct MirrorConfiguration: Sendable {
     public var envelopePageSize: Int
     /// Mailboxes enumerated at once. One page per mailbox, two per account.
     public var mailboxConcurrency: Int
-    /// Body fetches at once, per account. ``MirrorBudget/shared`` caps the total.
+    /// Body fetches at once, per account, for as long as the server has not complained.
+    /// ``MirrorBudget/shared`` caps the total.
     public var bodyConcurrency: Int
+    /// The most body fetches at once after the account's first 429 or 503, until the app is
+    /// relaunched. A server that pushed back once is not asked for the full number again.
+    public var bodyConcurrencyAfterPressure: Int
     /// How many message ids stage 2 claims from the database at a time. Large enough that
     /// the query is not run per message, small enough that a crash re-claims little.
     public var bodyBatchSize: Int
+    /// Downloaded bodies are stored together, at the latest when this many are waiting…
+    public var bodyWriteBatchSize: Int
+    /// …or when the last write is this many seconds old. ADR-0220.
+    public var bodyWriteInterval: Int64
     /// How many times stage 0 re-sends `{"init": true}` after a 202 or a 428 before it
     /// gives the mailbox up for this pass.
     public var primeAttempts: Int
@@ -39,8 +47,11 @@ public struct MirrorConfiguration: Sendable {
     public init(
         envelopePageSize: Int = 100,
         mailboxConcurrency: Int = 2,
-        bodyConcurrency: Int = 2,
+        bodyConcurrency: Int = 4,
+        bodyConcurrencyAfterPressure: Int = 2,
         bodyBatchSize: Int = 50,
+        bodyWriteBatchSize: Int = 16,
+        bodyWriteInterval: Int64 = 1,
         primeAttempts: Int = 5,
         primeBackoff: [Duration] = [.seconds(2), .seconds(5), .seconds(15), .seconds(30)],
         bodyFailureLimit: Int = 3,
@@ -54,7 +65,10 @@ public struct MirrorConfiguration: Sendable {
         self.envelopePageSize = envelopePageSize
         self.mailboxConcurrency = mailboxConcurrency
         self.bodyConcurrency = bodyConcurrency
+        self.bodyConcurrencyAfterPressure = bodyConcurrencyAfterPressure
         self.bodyBatchSize = bodyBatchSize
+        self.bodyWriteBatchSize = bodyWriteBatchSize
+        self.bodyWriteInterval = bodyWriteInterval
         self.primeAttempts = primeAttempts
         self.primeBackoff = primeBackoff
         self.bodyFailureLimit = bodyFailureLimit

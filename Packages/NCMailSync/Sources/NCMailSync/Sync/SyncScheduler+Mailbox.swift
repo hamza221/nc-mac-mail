@@ -6,7 +6,8 @@ internal import NCMailCore
 internal import NCMailNet
 internal import NCMailStore
 
-/// One mailbox, one incremental pass: the bounded window, then the tail scan.
+/// One mailbox, one incremental pass: the bounded window, then the tail scan if there may be
+/// something for it to find.
 ///
 /// The two halves are not alternatives. The window is what makes deletions and flag changes
 /// visible in seconds; the tail scan is what makes replies visible at all, because
@@ -15,12 +16,14 @@ internal import NCMailStore
 /// window alone and a reply to an existing conversation goes missing until the weekly
 /// reconcile, which in a mail client is the worst available bug.
 extension SyncScheduler {
-    func syncOneMailbox(_ mailbox: MailboxRecord, intents: [Int64: PendingIntent]) async {
+    func syncOneMailbox(_ mailbox: MailboxRecord, windowSize: Int, intents: [Int64: PendingIntent]) async {
         guard !shouldStop else { return }
         releaseThrottleIfExpired()
         do {
-            var window = LocalWindow(store: store, mailboxId: mailbox.id)
-            try await window.ensure(depth: configuration.windowSize)
+            var window = LocalWindow(store: store, mailbox: mailbox)
+            try await window.load(depth: windowSize)
+            var mayHideMessages = true
+            var stats: MailboxStats?
 
             if window.rows.isEmpty {
                 // Nothing mirrored for this mailbox yet. Sending `ids: []` would be answered
@@ -32,14 +35,29 @@ extension SyncScheduler {
                     "mailbox \(mailbox.id, privacy: .public) has no mirrored rows; window skipped"
                 )
             } else {
-                try await incremental(mailbox, window: &window, intents: intents)
+                let isWholeMailbox = window.rows.count < windowSize
+                var outcome = try await incremental(mailbox, window: &window, intents: intents)
+                var drift = try await drift(of: mailbox, from: outcome.stats)
+                if drift != .none, !isWholeMailbox, windowSize < configuration.windowSize, mailbox.envelopesComplete {
+                    // Mail marked read or deleted below the small window. The counts are the
+                    // only sign of it, and the sidebar counts these rows (ADR-0060).
+                    try await window.load(depth: configuration.windowSize)
+                    let wider = try await incremental(mailbox, window: &window, intents: intents)
+                    outcome = SyncOutcome(
+                        foundChanges: outcome.foundChanges || wider.foundChanges, stats: wider.stats
+                    )
+                    drift = try await self.drift(of: mailbox, from: outcome.stats)
+                }
+                stats = outcome.stats
+                mayHideMessages = outcome.foundChanges || drift == .total
             }
 
             guard !shouldStop else { return }
-            if sortOrder == .newest {
+            if sortOrder == .newest, mayHideMessages || isTailScanDue(mailbox) {
                 try await tailScan(mailbox, window: &window, intents: intents)
+                guard !shouldStop else { return }
             }
-            await recordSuccess(mailbox)
+            await recordSuccess(mailbox, stats: stats)
         } catch is CancellationError {
             // Quitting, stopping or going offline. Everything written so far is committed.
         } catch MailError.rateLimited(let retryAfter) {
@@ -50,14 +68,46 @@ extension SyncScheduler {
         }
     }
 
+    // MARK: - Whether there is anything to look for
+
+    /// What one `POST /sync` said, once it is applied.
+    private struct SyncOutcome {
+        /// The server named a message the mirror did not have, or one it no longer has.
+        var foundChanges: Bool
+        var stats: MailboxStats?
+    }
+
+    private enum Drift {
+        case none, unread, total
+    }
+
+    /// Where the mirror's own counts and the server's part ways after a sync was applied.
+    ///
+    /// `total` means a message is stored on one side only, and that is the one sign the
+    /// server gives of a thread sibling it left out of `newMessages`. A response without
+    /// counts proves nothing, so it is treated the same.
+    private func drift(of mailbox: MailboxRecord, from stats: MailboxStats?) async throws -> Drift {
+        guard let stats else { return .total }
+        let stored = try await store.storedCounts(mailboxId: mailbox.id)
+        if stored.total != stats.total { return .total }
+        return stored.unread == stats.unread ? .none : .unread
+    }
+
+    /// A sibling that arrives together with a deletion below the window leaves the counts
+    /// equal, so every mailbox is also scanned once in a while with no reason at all.
+    private func isTailScanDue(_ mailbox: MailboxRecord) -> Bool {
+        guard let last = lastTailScan(mailboxId: mailbox.id) else { return true }
+        return configuration.now() - last >= configuration.tailScanInterval
+    }
+
     // MARK: - The bounded window
 
     private func incremental(
         _ mailbox: MailboxRecord,
         window: inout LocalWindow,
         intents: [Int64: PendingIntent]
-    ) async throws {
-        let claimed = Array(window.rows.prefix(configuration.windowSize))
+    ) async throws -> SyncOutcome {
+        let claimed = window.rows
         let response = try await sendSync(
             mailbox,
             ids: claimed.map { Int($0.remoteId) },
@@ -94,9 +144,10 @@ extension SyncScheduler {
             }
         }
 
-        if let stats = response.stats {
-            await writeStats(stats, to: mailbox)
-        }
+        return SyncOutcome(
+            foundChanges: !response.newMessages.isEmpty || !response.vanishedMessages.isEmpty,
+            stats: response.stats
+        )
     }
 
     /// `POST /mailboxes/{id}/sync`, answering a 202 by asking again and a 428 by re-priming.
@@ -153,8 +204,7 @@ extension SyncScheduler {
             body: SyncRequest(ids: [], initialise: true, sortOrder: sortOrder.rawValue)
         )
         countRequest(mailboxId: mailbox.id)
-        var window = LocalWindow(store: store, mailboxId: mailbox.id)
-        try await window.ensure(depth: configuration.windowSize)
+        var window = LocalWindow(store: store, mailbox: mailbox)
         if !response.newMessages.isEmpty {
             try await write(response.newMessages, mailbox: mailbox, window: &window, intents: [:])
         }
@@ -166,8 +216,9 @@ extension SyncScheduler {
     /// Pages `GET /messages?view=singleton` from the newest until an entire page is already
     /// known.
     ///
-    /// This is what catches the thread siblings `newMessages` omits, and in the steady state
-    /// it is exactly one request that finds nothing. The stop condition is "a whole page and
+    /// This is what catches the thread siblings `newMessages` omits. It runs when the sync
+    /// found something or the counts disagree, and otherwise once every
+    /// ``SyncConfiguration/tailScanInterval``, when it is one request that finds nothing. The stop condition is "a whole page and
     /// not one id was new" rather than "the first known id", because the server interleaves
     /// by `sentAt` and one known message says nothing about the next.
     private func tailScan(
@@ -176,12 +227,11 @@ extension SyncScheduler {
         intents: [Int64: PendingIntent]
     ) async throws {
         var cursor: Int64?
-        var depth = 0
         var pages = 0
 
         while pages < max(1, configuration.tailScanPageLimit) {
             try Task.checkCancellation()
-            guard !shouldStop else { break }
+            guard !shouldStop else { return }
 
             let page = try await client.get(
                 .messages(
@@ -194,11 +244,7 @@ extension SyncScheduler {
             pages += 1
             guard !page.isEmpty else { break }
 
-            depth += page.count
-            // Slack, because a local row the server has since dropped pushes everything the
-            // scan is looking for one place deeper than the server's own count suggests.
-            try await window.ensure(depth: depth + configuration.pageSize)
-
+            try await window.lookUp(remoteIds: page.map { Int64($0.value.id) })
             let unknown = page.filter { !window.knows(remoteId: Int64($0.value.id)) }
             if unknown.isEmpty { break }
             try await write(unknown, mailbox: mailbox, window: &window, intents: intents)
@@ -277,6 +323,7 @@ extension SyncScheduler {
                 syncedAt: syncedAt
             )
         }
+        try await window.lookUp(remoteIds: writes.map(\.remoteId))
         let localIds = writes.map { window.localId(forRemote: $0.remoteId) }
         let masked = SyncConflicts.apply(writes, localIds: localIds, intents: intents)
         let written = try await store.upsert(envelopes: masked)
@@ -307,90 +354,54 @@ extension SyncScheduler {
         }
         return written
     }
-
-    /// Writes `stats` onto the mailbox row.
-    ///
-    /// Round-tripped through ``MailboxWrite`` because there is no DAO for two counts, and
-    /// the write deliberately omits every mirror-bookkeeping column (ADR-0023), so
-    /// `envelopeCursor`, `envelopesComplete` and `lastPrimedAt` cannot be rolled back by it.
-    /// A `setMailboxStats` DAO would be one statement instead of fifteen columns; it is in
-    /// the report.
-    private func writeStats(_ stats: MailboxStats, to mailbox: MailboxRecord) async {
-        let write = MailboxWrite(
-            accountId: mailbox.accountId,
-            remoteId: mailbox.remoteId,
-            name: mailbox.name,
-            delimiter: mailbox.delimiter,
-            displayName: mailbox.displayName,
-            specialRole: mailbox.specialRole,
-            specialUseJSON: mailbox.specialUseJSON,
-            attributesJSON: mailbox.attributesJSON,
-            isSubscribed: mailbox.isSubscribed,
-            isSelectable: mailbox.isSelectable,
-            syncInBackground: mailbox.syncInBackground,
-            unreadCount: stats.unread,
-            totalCount: stats.total,
-            cacheBuster: mailbox.cacheBuster,
-            rawJSON: mailbox.rawJSON
-        )
-        _ = try? await store.upsert(mailboxes: [write], accountId: accountId)
-    }
 }
 
-/// What the mirror holds for one mailbox, newest first, read as deep as the caller needs.
+/// What the mirror holds of one mailbox, as far as one pass has had to ask.
 ///
-/// Two jobs. It is the window the sync request claims, and it is the membership test the
-/// tail scan stops on. Both want the same rows in the same order, and reading them once per
-/// pass rather than once per page is the difference between a request per hundred messages
-/// and a query per hundred messages.
-///
-/// It also carries the `remoteId → id` map, which is the only way a `vanishedMessages` entry
-/// — a server id — becomes a row this mirror can delete (ADR-0033).
+/// Two jobs. ``rows`` is the window the sync request claims. The `remoteId → id` map is the
+/// membership test the tail scan stops on, and the only way a `vanishedMessages` entry — a
+/// server id — becomes a row this mirror can delete (ADR-0033). The map is filled a page at a
+/// time through an index, so what it costs follows the messages the server sent and not the
+/// size of the mailbox.
 struct LocalWindow {
     let store: MailStore
     let mailboxId: Int64
+    let accountId: Int64
 
-    private(set) var rows: [MessageRow] = []
+    /// Newest first.
+    private(set) var rows: [MirroredMessage] = []
     private var localByRemote: [Int64: Int64] = [:]
-    private var known: Set<Int64> = []
-    private var isExhausted = false
-    private var loadedDepth = 0
 
-    init(store: MailStore, mailboxId: Int64) {
+    init(store: MailStore, mailbox: MailboxRecord) {
         self.store = store
-        self.mailboxId = mailboxId
+        mailboxId = mailbox.id
+        accountId = mailbox.accountId
     }
 
-    /// Reads at least the `depth` newest rows, or every row there is.
-    mutating func ensure(depth: Int) async throws {
-        guard depth > loadedDepth, !isExhausted else { return }
-        let fetched = try await store.messages(mailboxId: mailboxId, view: .flat, range: 0..<depth)
-        loadedDepth = depth
-        isExhausted = fetched.count < depth
-        rows = fetched
-        localByRemote = Dictionary(fetched.map { ($0.remoteId, $0.id) }, uniquingKeysWith: { first, _ in first })
-        // Union rather than replacement: ids learned from a write since the last read are
-        // still known, and a re-read would otherwise forget them and re-write their page.
-        known.formUnion(fetched.map(\.remoteId))
+    /// Reads the `depth` newest rows, or every row there is.
+    mutating func load(depth: Int) async throws {
+        rows = try await store.mirroredMessages(mailboxId: mailboxId, limit: depth)
+        for row in rows { localByRemote[row.remoteId] = row.id }
+    }
+
+    /// Learns which of `remoteIds` are stored, asking only about the ones not known already.
+    mutating func lookUp(remoteIds: [Int64]) async throws {
+        let unknown = remoteIds.filter { localByRemote[$0] == nil }
+        let found = try await store.localIds(remoteIds: unknown, mailboxId: mailboxId, accountId: accountId)
+        localByRemote.merge(found) { _, new in new }
     }
 
     func localId(forRemote remoteId: Int64) -> Int64? { localByRemote[remoteId] }
 
-    func knows(remoteId: Int64) -> Bool { known.contains(remoteId) }
+    func knows(remoteId: Int64) -> Bool { localByRemote[remoteId] != nil }
 
     mutating func remember(localIds: [Int64], remoteIds: [Int64]) {
-        for (localId, remoteId) in zip(localIds, remoteIds) {
-            localByRemote[remoteId] = localId
-            known.insert(remoteId)
-        }
+        for (localId, remoteId) in zip(localIds, remoteIds) { localByRemote[remoteId] = localId }
     }
 
     mutating func forget(localIds: [Int64]) {
         let gone = Set(localIds)
-        for (remoteId, localId) in localByRemote where gone.contains(localId) {
-            localByRemote.removeValue(forKey: remoteId)
-            known.remove(remoteId)
-        }
+        localByRemote = localByRemote.filter { !gone.contains($0.value) }
         rows.removeAll { gone.contains($0.id) }
     }
 }

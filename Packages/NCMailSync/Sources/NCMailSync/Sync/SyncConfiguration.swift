@@ -15,6 +15,10 @@ public enum SyncWindow {
     /// How many of a mailbox's most recent message ids each incremental sync claims.
     public static let size = 250
 
+    /// The same for a mailbox that is neither an inbox nor on screen. The full window follows
+    /// in the same pass when the server's counts say something outside this one changed.
+    public static let backgroundSize = 50
+
     /// The page size of the tail scan and of a deep reconcile. Clamped server-side to 1...100.
     public static let pageSize = 100
 }
@@ -28,6 +32,9 @@ public struct SyncConfiguration: Sendable {
     /// How many of a mailbox's most recent ids one sync claims. ``SyncWindow/size`` is the
     /// only place the number itself lives; this is how a test shrinks it.
     public var windowSize: Int
+    /// The window of a mailbox that is neither an inbox nor selected, never larger than
+    /// ``windowSize``.
+    public var backgroundWindowSize: Int
     /// Envelopes per tail-scan and per reconcile page. Clamped server-side to 1...100.
     public var pageSize: Int
     /// Seconds between passes of the selected mailbox and of every inbox.
@@ -36,6 +43,8 @@ public struct SyncConfiguration: Sendable {
     public var backgroundInterval: Int64
     /// Seconds between folder-list refreshes. `GET /mailboxes` plus `GET /accounts`.
     public var mailboxListInterval: Int64
+    /// The longest a mailbox goes without a tail scan while nothing about it seems to change.
+    public var tailScanInterval: Int64
     /// Seconds between automatic deep reconciles of one account. A week.
     public var deepReconcileInterval: Int64
     /// How often the periodic loop wakes to ask what is due. Not a sync interval: a pass
@@ -64,10 +73,12 @@ public struct SyncConfiguration: Sendable {
 
     public init(
         windowSize: Int = SyncWindow.size,
+        backgroundWindowSize: Int = SyncWindow.backgroundSize,
         pageSize: Int = SyncWindow.pageSize,
         foregroundInterval: Int64 = 120,
         backgroundInterval: Int64 = 600,
         mailboxListInterval: Int64 = 3600,
+        tailScanInterval: Int64 = 3600,
         deepReconcileInterval: Int64 = 7 * 24 * 3600,
         tick: Duration = .seconds(15),
         mailboxConcurrency: Int = 3,
@@ -80,10 +91,12 @@ public struct SyncConfiguration: Sendable {
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
         self.windowSize = max(1, windowSize)
+        self.backgroundWindowSize = min(max(1, backgroundWindowSize), max(1, windowSize))
         self.pageSize = min(max(pageSize, 1), 100)
         self.foregroundInterval = foregroundInterval
         self.backgroundInterval = backgroundInterval
         self.mailboxListInterval = mailboxListInterval
+        self.tailScanInterval = tailScanInterval
         self.deepReconcileInterval = deepReconcileInterval
         self.tick = tick
         self.mailboxConcurrency = mailboxConcurrency
