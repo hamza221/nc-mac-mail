@@ -99,12 +99,13 @@ struct CalendarRemindersTests {
             let pause = pause
             let reminders = CalendarReminders(
                 store: events.mirror.store,
-                access: SignedInCalendars(catalog: catalog) { [unowned self] in isSignedOut }, center: center,
-                settings: settings, now: { [unowned self] in now },
-                calendar: { [unowned self] in (try? GridFixture(zone: zone).calendar) ?? .current },
+                access: SignedInCalendars(catalog: catalog) { [weak self] in self?.isSignedOut ?? true },
+                center: center,
+                settings: settings, now: { [weak self] in self?.now ?? .distantPast },
+                calendar: { [weak self] in (self?.zone).flatMap { try? GridFixture(zone: $0).calendar } ?? .current },
                 pause: { try await pause.wait($0) })
-            reminders.open = { [unowned self] in opened.append($0) }
-            reminders.openURL = { [unowned self] in urls.append($0) }
+            reminders.open = { [weak self] in self?.opened.append($0) }
+            reminders.openURL = { [weak self] in self?.urls.append($0) }
             return reminders
         }
 

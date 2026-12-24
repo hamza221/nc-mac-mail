@@ -132,9 +132,9 @@ struct EventRoutingTests {
             router.activate = {}
             let now = try GridFixture().date("2027-01-14 10:40")
             router.now = { now }
-            router.openIntake = { [unowned self] in intakes.append($0) }
-            router.openURL = { [unowned self] in browsed.append($0) }
-            router.openCalendarWindow = { [unowned self] in windows.append($0) }
+            router.openIntake = { [weak self] in self?.intakes.append($0) }
+            router.openURL = { [weak self] in self?.browsed.append($0) }
+            router.openCalendarWindow = { [weak self] in self?.windows.append($0) }
             let catalog = shell.catalog
             #expect(await waitUntil { catalog.isLoaded })
         }

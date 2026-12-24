@@ -16,7 +16,9 @@ struct EventFeedTests {
         let shell: CalendarShell
         let inn: Int64
         var isSignedOut = false
-        private(set) lazy var access = SignedInCalendars(catalog: shell.catalog) { [unowned self] in isSignedOut }
+        private(set) lazy var access = SignedInCalendars(catalog: shell.catalog) { [weak self] in
+            self?.isSignedOut ?? true
+        }
 
         init(logins: [String] = ["lorelai"]) async throws {
             mirror = try await CalendarMirrorFixture(logins: logins)

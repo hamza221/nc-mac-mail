@@ -35,10 +35,6 @@ nonisolated struct CalendarFile: Sendable {
 
     static let maximumSize = 10_000_000
     static let maximumItems = 5_000
-    /// A `VALARM` is on the third level. Nothing real goes beyond, and a file that nests a hundred
-    /// thousand components would overflow the stack when it is taken apart.
-    private static let maximumDepth = 8
-
     let items: [Item]
 
     static func read(_ url: URL, timeZone: TimeZone, own: Set<String> = []) throws(Failure) -> CalendarFile {
@@ -53,7 +49,7 @@ nonisolated struct CalendarFile: Sendable {
 
     init(_ data: Data, timeZone: TimeZone, own: Set<String> = []) throws(Failure) {
         guard data.count <= Self.maximumSize else { throw .tooLarge }
-        guard Self.depth(of: data) <= Self.maximumDepth, let calendar = try? ICalendar.parse(data) else {
+        guard let calendar = try? ICalendar.parse(data) else {
             throw .notACalendar
         }
         let parts = CalendarObjects.split(calendar)
@@ -85,50 +81,6 @@ nonisolated struct CalendarFile: Sendable {
             hasGuests: parts.contains { part in
                 ICalEvent(component: part).attendees.contains { !($0.email.map(own.contains) ?? false) }
             })
-    }
-
-    /// How deep components are nested, without building any. It reads names as the parser does: a
-    /// line can be folded anywhere, and a name can have a group before it and parameters after it.
-    private static func depth(of data: Data) -> Int {
-        var depth = 0
-        var deepest = 0
-        var name: [UInt8] = []
-        var isInName = true
-        var isAfterBreak = false
-        func endLine() {
-            if name.elementsEqual("BEGIN".utf8) {
-                depth += 1
-                deepest = max(deepest, depth)
-            } else if name.elementsEqual("END".utf8) {
-                depth -= 1
-            }
-            name.removeAll(keepingCapacity: true)
-            isInName = true
-        }
-        data.withUnsafeBytes { bytes in
-            for byte in bytes {
-                switch byte {
-                case UInt8(ascii: "\n"), UInt8(ascii: "\r"):
-                    isAfterBreak = true
-                    continue
-                case UInt8(ascii: " ") where isAfterBreak, UInt8(ascii: "\t") where isAfterBreak:
-                    isAfterBreak = false
-                    continue
-                default: break
-                }
-                if isAfterBreak { endLine() }
-                isAfterBreak = false
-                guard isInName else { continue }
-                switch byte {
-                case UInt8(ascii: ":"), UInt8(ascii: ";"): isInName = false
-                case UInt8(ascii: "."): name.removeAll(keepingCapacity: true)
-                // Longer than either word is as good as any other name.
-                default: if name.count < 8 { name.append(byte >= 0x61 && byte <= 0x7A ? byte - 0x20 : byte) }
-                }
-            }
-        }
-        endLine()
-        return deepest
     }
 }
 
