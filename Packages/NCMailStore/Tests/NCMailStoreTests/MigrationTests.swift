@@ -151,7 +151,7 @@ struct MigrationTests {
             remoteId: 1, name: "Test", emailAddress: "t@example.invalid", rawJSON: "{}")
         var old = try #require(
             try JSONSerialization.jsonObject(with: JSONEncoder().encode(current)) as? [String: Any])
-        for added in ["saveSentCopy"] { old[added] = nil }
+        for added in ["saveSentCopy", "mailProtocol"] { old[added] = nil }
         let snapshot = try JSONSerialization.data(withJSONObject: ["before": ["rows": ["account": old]]])
         let payloads = [String(decoding: snapshot, as: UTF8.self), #"{"before":{"flags":{}}}"#]
         try await queue.write { db in

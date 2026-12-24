@@ -748,8 +748,13 @@ enum MailStoreMigrations {
 
     /// v6: `account.mailProtocol`, the payload's `protocol` (`imap` or `jmap`, Mail 5.11). A
     /// row a mirror already holds is rewritten with the real value by the next account sync;
-    /// until then IMAP is what every row was read as.
+    /// until then IMAP is what every row was read as. Queued account snapshots get it too, for
+    /// the reason `v5` gives.
     private static let v6 = """
         ALTER TABLE account ADD COLUMN mailProtocol TEXT NOT NULL DEFAULT 'imap';
+
+        UPDATE pendingOperation
+           SET payloadJSON = json_set(payloadJSON, '$.before.rows.account.mailProtocol', 'imap')
+         WHERE json_type(payloadJSON, '$.before.rows.account') = 'object';
         """
 }

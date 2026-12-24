@@ -324,6 +324,21 @@ struct AccountSetupModelTests {
         #expect(rig.model.form.mode == .manual && rig.model.form.isJMAP)
     }
 
+    /// The first click counts at once, so a second one cannot start another flow.
+    @Test func aSecondClickWhileStartingCreatesOneAccount() async throws {
+        let rig = try Rig()
+        rig.transport.on("GET", Self.ispdb, fixture: "autoconfig-ispdb.json")
+        rig.acceptCreate()
+
+        rig.model.submit()
+        #expect(rig.model.isRunning)
+        rig.model.submit()
+        await rig.model.finish()
+
+        #expect(!rig.model.isRunning)
+        #expect(rig.transport.paths("POST").filter(Self.discovery).count == 1)
+    }
+
     // MARK: - Older servers (ADR-0125)
 
     /// A server before Mail 6.0 has no discovery route: the 404 falls back to the lookups it

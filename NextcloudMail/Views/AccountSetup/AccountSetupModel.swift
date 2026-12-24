@@ -141,6 +141,9 @@ final class AccountSetupModel {
 
     func submit() {
         guard !isRunning, form.canSubmit else { return }
+        // Set before the task runs: the flow reads the database first, and a second click
+        // during that read would start a second flow that Cancel could no longer stop.
+        step = form.mode == .auto && !form.isOidcAccount ? .lookingUp : .testingAuthentication
         task = Task { await self.runFlow() }
     }
 
