@@ -133,6 +133,8 @@ old one stays.*
 | [0149](0149-calendar-and-contact-writes-belong-to-the-login.md) | Calendar and contact writes belong to the Nextcloud login, not to a mail account | Accepted |
 | [0150](0150-stable-from-prod-beta-from-main.md) | Stable versions are released from `prod`, betas from `main`; the feed stays on `main`, and version order must match build order | Accepted — refines 0108 |
 | [0151](0151-server-features-come-from-the-version-and-the-app-list.md) | A feature the server lacks is hidden: minimum versions are in code, read from release tags; both are read at setup, at every launch and on request; plain CalDAV needs neither | Accepted |
+| [0175](0175-a-rate-limited-route-carries-its-window.md) | A 429 has no retry time, so the route carries its window; it surfaces at once and is an upper bound | Accepted |
+| [0176](0176-the-calendar-home-is-read-twice.md) | The calendar home is read with and without the webcal header and joined; a property answered 404 is nil and never means "not supported" | Accepted |
 
 ## Which ones matter most
 

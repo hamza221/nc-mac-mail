@@ -56,6 +56,10 @@ is in [upstream-issues.md](upstream-issues.md).
 | 36 | Circles reports a group member as a team; level takes `{level}` | Circles | `nextcloud/circles` | Yes. Draft C-1 |
 | 37 | Web Contacts' shared-items panel needs `related_resources` | Contacts (web) | `nextcloud/contacts` | Optional. Draft K-1 |
 | 41 | OCS serialises an empty map as `[]`; share ids are strings | Server: OCS | `nextcloud/server` | **No.** Same PHP class as finding 7; documented, and a client decodes leniently once |
+| 42 | The Calendar app's settings can be written and never read | Calendar | `nextcloud/calendar` | **Yes.** Not drafted yet |
+| 43 | A 429 does not say when to come back | Server: rate limiting | `nextcloud/server` | **Yes.** Not drafted yet |
+| 44 | A published calendar lists its owner as a sharee | Server: dav (CalDAV) | `nextcloud/server` | Yes, small bug. Not drafted yet |
+| 45 | A cached subscription loses its source, and refuses its first sync | Server: dav (CalDAV) | `nextcloud/server` | Yes. Not drafted yet |
 | 28 | Ten address books an hour, then 429 | Server: dav (CardDAV) | — | **No.** The limit is sensible; it is a note for recorder authors |
 
 Environment limits the v2 runs met, documented and deliberately **not** findings: the test
@@ -798,6 +802,64 @@ The same PHP class as finding 7 in core routes: an empty associative array seria
 JSON array, and the share `id` is a string where every other id is an integer. Recorded,
 decoded leniently, and **not** proposed as an issue: it is long-standing and every Nextcloud
 client already knows it.
+
+---
+
+## Calendar (v3)
+
+**Found by:** WS-46 on 2026-12-24, recording every call the calendar needs. Nextcloud 36.0.0 dev,
+Calendar 6.8.0-dev.1.
+
+### 42. The Calendar app's settings can be written and never read
+
+**Where:** `appinfo/routes.php` has `POST /v1/config/{key}` and nothing else (GET answers 405);
+`lib/Service/CalendarInitialStateService.php` is the only reader, into the page's initial state
+**Kind:** missing API · **Impact:** high for a second client: weekends, week numbers, default
+reminders, time zone and the attachments folder cannot follow the user
+
+A native client can save "show week numbers" and cannot find out whether it is on. It keeps a
+copy of its own and the two drift apart ([ADR-0146](../decisions/0146-calendar-preferences-are-local-and-written-through.md)).
+The same shape as finding 17 in Mail.
+
+**Suggestion:** one read route, `GET /v1/config`, answering the user values
+`CalendarInitialStateService` already collects, under the key names `setConfig` accepts. No new
+storage and no change to the web client. (The initial state calls some of them by other names:
+`view` is saved as `currentView`.)
+
+### 43. A 429 does not say when to come back
+
+**Where:** `lib/private/AppFramework/Middleware/Security/RateLimitingMiddleware.php`,
+`afterException`; fixture `proposals-rate-limited-ws46.txt`
+**Kind:** protocol · **Impact:** medium, every rate-limited route of every app
+
+The answer is an empty 429 with no `Retry-After`. The period is known where the exception is
+thrown. A client has to copy the limits out of each controller's source
+([ADR-0175](../decisions/0175-a-rate-limited-route-carries-its-window.md)).
+
+**Suggestion:** put the period on `RateLimitExceededException` and send it as `Retry-After`.
+
+### 44. A published calendar lists its owner as a sharee
+
+**Where:** `CalDavBackend::setPublishStatus` stores the public link as a `dav_shares` row with the
+owner's principal and access 4; `SharingMapper::getSharesForId` returns every row that is not
+"unshared"; fixture `dav-calendar-home-ws46.xml`
+**Kind:** bug · **Impact:** low, a client that shows `oc:invite` as it comes offers to unshare the
+calendar from its owner
+
+**Suggestion:** leave rows with the public access level out of `getSharesForId`.
+
+### 45. A cached subscription loses its source, and refuses its first sync
+
+**Where:** `apps/dav/lib/CalDAV/CachedSubscription.php`; fixtures `dav-calendar-home-ws46.xml` and
+`dav-calendar-home-subscriptions-ws46.xml`
+**Kind:** protocol · **Impact:** medium for a syncing client
+
+With `X-NC-CalDAV-Webcal-Caching: On`, `cs:source` is 404 and nothing says the calendar is a
+subscription, so a client lists the home twice. Until the server has fetched the source once, an
+initial `sync-collection` answers 403 `InvalidSyncToken`, while PROPFIND lists `sync/1` as the
+current token. `oc:calendar-enabled` in the MKCOL that creates a subscription is dropped.
+
+**Suggestion:** answer `cs:source`, `cs:subscribed` and an empty initial sync.
 
 ---
 
