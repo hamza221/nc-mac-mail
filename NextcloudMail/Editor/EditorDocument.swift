@@ -27,6 +27,14 @@ final class EditorDocument {
     /// The active `@` / `!` / `/` session, nil when none. The emoji session never appears
     /// here: the system palette is its UI ([ADR-0074](../../docs/decisions/0074-editor-triggers.md)).
     var trigger: TriggerSession?
+    /// Counts every change to the content, so a view can tell that something was edited and
+    /// react to typing. ``selection`` cannot serve: it is unchanged by most keystrokes.
+    private(set) var revision = 0
+    /// Counts whole-content replacements, for the source view to reload on.
+    private(set) var replacements = 0
+    /// HTML typed in the source view and not folded into the storage yet. Serialising reads
+    /// it, so saving or sending from the source view keeps what was typed.
+    @ObservationIgnored private var sourceDraft: String?
     /// "The selected image is too large to embed", for the view to alert on.
     var imageError: String?
 
@@ -38,6 +46,7 @@ final class EditorDocument {
 
     /// The web client refuses to embed images over 10 MB; parity keeps outgoing mail sane.
     static let maximumImageBytes = 10 * 1024 * 1024
+    private static let embeddableImageTypes: [UTType] = [.png, .jpeg, .gif, .bmp, .webP]
 
     init(mode: Mode = .rich, baseFont: NSFont = EditorFontMetrics.defaultBaseFont) {
         self.mode = mode
@@ -47,23 +56,42 @@ final class EditorDocument {
     // MARK: - Content in and out
 
     func html() -> String {
-        HTMLSerializer.html(from: storage, baseFont: baseFont)
+        HTMLSerializer.html(from: content, baseFont: baseFont)
     }
 
     func plainText() -> String {
-        PlainTextSerializer.text(from: storage)
+        PlainTextSerializer.text(from: content)
     }
 
     func setHTML(_ html: String) {
-        storage.setAttributedString(HTMLImporter.attributedString(fromHTML: html, baseFont: baseFont))
-        textView?.undoManager?.removeAllActions()
-        refreshSelectionState()
+        replaceContent(with: HTMLImporter.attributedString(fromHTML: html, baseFont: baseFont))
     }
 
     func setPlainText(_ text: String) {
-        storage.setAttributedString(NSAttributedString(string: text, attributes: baseAttributes()))
+        replaceContent(with: NSAttributedString(string: text, attributes: baseAttributes()))
+    }
+
+    private var content: NSAttributedString {
+        sourceDraft.map { HTMLImporter.attributedString(fromHTML: $0, baseFont: baseFont) } ?? storage
+    }
+
+    private func replaceContent(with text: NSAttributedString) {
+        sourceDraft = nil
+        storage.setAttributedString(text)
         textView?.undoManager?.removeAllActions()
+        replacements += 1
+        contentDidChange()
         refreshSelectionState()
+    }
+
+    /// The source view's text, on every keystroke.
+    func sourceDidChange(to html: String) {
+        sourceDraft = html
+        contentDidChange()
+    }
+
+    func contentDidChange() {
+        revision += 1
     }
 
     func baseAttributes() -> [NSAttributedString.Key: Any] {
@@ -98,6 +126,11 @@ final class EditorDocument {
             if found { stop.pointee = true }
         }
         return found
+    }
+
+    /// Sets the mode for content about to be loaded, where there is nothing to strip or keep.
+    func setMode(_ mode: Mode) {
+        self.mode = mode
     }
 
     func enableFormatting() {
@@ -235,7 +268,7 @@ final class EditorDocument {
     /// an embedded `data:` URL. No path here can fetch anything.
     func insertImageFromPanel() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.png, .jpeg, .gif, .bmp, .webP]
+        panel.allowedContentTypes = Self.embeddableImageTypes
         panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
         insertImage(at: url)
@@ -251,7 +284,30 @@ final class EditorDocument {
             return
         }
         let type = UTType(filenameExtension: url.pathExtension) ?? .png
-        let mime = type.preferredMIMEType ?? "image/png"
+        guard Self.embeddableImageTypes.contains(where: type.conforms(to:)) else {
+            imageError = "Could not insert the selected image."
+            return
+        }
+        embed(data, mime: type.preferredMIMEType ?? "image/png")
+    }
+
+    /// Image data off the pasteboard. PNG goes in as it is; anything else (TIFF, which mail
+    /// clients do not show) is converted to it.
+    func insertImage(data: Data) {
+        let isPNG = data.starts(with: [0x89, 0x50, 0x4E, 0x47])
+        guard let png = isPNG ? data : NSBitmapImageRep(data: data)?.representation(using: .png, properties: [:])
+        else {
+            imageError = "Could not insert the selected image."
+            return
+        }
+        guard png.count <= Self.maximumImageBytes else {
+            imageError = "The selected image is too large to embed."
+            return
+        }
+        embed(png, mime: "image/png")
+    }
+
+    private func embed(_ data: Data, mime: String) {
         let src = "data:\(mime);base64,\(data.base64EncodedString())"
         guard let image = NSImage(data: data), image.size.width > 0 else {
             imageError = "Could not insert the selected image."
@@ -475,6 +531,7 @@ final class EditorDocument {
         storage.beginEditing()
         edit(range)
         storage.endEditing()
+        contentDidChange()
         refreshSelectionState()
     }
 
@@ -485,6 +542,7 @@ final class EditorDocument {
             MainActor.assumeIsolated {
                 document.registerAttributeUndo(in: range, actionName: actionName)
                 document.storage.replaceCharacters(in: range, with: before)
+                document.contentDidChange()
                 document.refreshSelectionState()
             }
         }

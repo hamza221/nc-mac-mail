@@ -161,7 +161,8 @@ nonisolated enum EditorColor {
         return String(format: "#%02x%02x%02x", r, g, b)
     }
 
-    /// `#rgb`, `#rrggbb` or `rgb(r, g, b)`, the three shapes mail HTML actually contains.
+    /// Hex, `rgb()`, `hsl()` and a few names: the shapes mail HTML actually contains. Opaque
+    /// colours only; a translucent one has no canonical spelling to come back as.
     static func color(fromCSS value: String) -> NSColor? {
         let text = value.trimmingCharacters(in: .whitespaces).lowercased()
         if text.hasPrefix("#") {
@@ -179,18 +180,55 @@ nonisolated enum EditorColor {
             }
             return NSColor(srgbRed: components[0], green: components[1], blue: components[2], alpha: 1)
         }
-        if text.hasPrefix("rgb("), text.hasSuffix(")") {
-            let numbers = text.dropFirst(4).dropLast()
-                .split(separator: ",")
-                .compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+        guard text.hasSuffix(")"), let open = text.firstIndex(of: "(") else { return named[text] }
+        // `rgb(1, 2, 3)`, `rgb(1 2 3 / 1)` and `rgba(1, 2, 3, 1)` alike.
+        let parts = text[text.index(after: open)...].dropLast()
+            .split(whereSeparator: { $0 == "," || $0 == "/" || $0 == " " }).map(String.init)
+        guard parts.count == 3 || (parts.count == 4 && Double(parts[3]) == 1) else { return nil }
+        switch text[..<open] {
+        case "rgb", "rgba":
+            let numbers = parts.prefix(3).compactMap { Int($0) }
             guard numbers.count == 3, numbers.allSatisfy({ (0...255).contains($0) }) else { return nil }
             return NSColor(
                 srgbRed: CGFloat(numbers[0]) / 255,
                 green: CGFloat(numbers[1]) / 255,
                 blue: CGFloat(numbers[2]) / 255,
                 alpha: 1)
+        case "hsl", "hsla":
+            // CKEditor's colour picker wrote these until Mail 6.
+            guard let hue = Double(parts[0].replacingOccurrences(of: "deg", with: "")),
+                let saturation = percentage(parts[1]), let lightness = percentage(parts[2])
+            else { return nil }
+            return color(hue: hue, saturation: saturation, lightness: lightness)
+        default:
+            return nil
         }
-        return nil
+    }
+
+    private static let named: [String: NSColor] = [
+        "black": NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 1),
+        "white": NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1),
+        "red": NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1),
+        "green": NSColor(srgbRed: 0, green: 128 / 255, blue: 0, alpha: 1),
+        "blue": NSColor(srgbRed: 0, green: 0, blue: 1, alpha: 1),
+        "gray": NSColor(srgbRed: 128 / 255, green: 128 / 255, blue: 128 / 255, alpha: 1),
+        "grey": NSColor(srgbRed: 128 / 255, green: 128 / 255, blue: 128 / 255, alpha: 1),
+    ]
+
+    private static func percentage(_ text: String) -> Double? {
+        guard text.hasSuffix("%"), let value = Double(text.dropLast()), (0...100).contains(value) else { return nil }
+        return value / 100
+    }
+
+    private static func color(hue: Double, saturation: Double, lightness: Double) -> NSColor {
+        let turn = hue.truncatingRemainder(dividingBy: 360)
+        let degrees = turn < 0 ? turn + 360 : turn
+        let amplitude = saturation * min(lightness, 1 - lightness)
+        func channel(_ offset: Double) -> CGFloat {
+            let k = (offset + degrees / 30).truncatingRemainder(dividingBy: 12)
+            return CGFloat(lightness - amplitude * max(-1, min(k - 3, 9 - k, 1)))
+        }
+        return NSColor(srgbRed: channel(0), green: channel(8), blue: channel(4), alpha: 1)
     }
 }
 

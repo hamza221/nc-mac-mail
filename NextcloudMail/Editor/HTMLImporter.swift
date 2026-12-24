@@ -34,6 +34,45 @@ enum HTMLImporter {
         return builder.finish()
     }
 
+    private static let hiddenTags: Set<String> = ["style", "script", "title"]
+
+    // MARK: - What an import drops
+
+    /// Whether importing `html` drops something a reader would see: a table's layout, a
+    /// remote image, styling outside the tag set. The Signature page asks before it saves over
+    /// markup the web client made.
+    static func losesContent(_ html: String) -> Bool {
+        HTMLScanner.tokens(of: html).contains { token in
+            guard case .startTag(let tag) = token else { return false }
+            if tag.name == "img" { return tag["src"]?.hasPrefix("data:") != true || dropsStyle(of: tag) }
+            guard keptTags.contains(tag.name) else { return true }
+            if tag.name == "a", let href = tag["href"], Builder.safeLink(href) == nil { return true }
+            return dropsStyle(of: tag)
+        }
+    }
+
+    /// Kept, or without any effect of their own on how the message looks.
+    private static let keptTags: Set<String> = [
+        "p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "li", "ul", "ol", "blockquote", "br", "strong", "b", "em",
+        "i", "u", "s", "strike", "del", "sub", "sup", "a", "span", "html", "head", "body", "meta", "title",
+    ]
+
+    private static func dropsStyle(of tag: HTMLStartTag) -> Bool {
+        guard let style = tag["style"] else { return false }
+        return Builder.declarations(in: style).contains { name, value in
+            // The web editor writes `margin:0` on every paragraph.
+            if name.hasPrefix("margin") || name.hasPrefix("padding") { return false }
+            switch (tag.name, name) {
+            case ("span", "color"), ("span", "background-color"): return EditorColor.color(fromCSS: value) == nil
+            case ("span", "font-family"): return false
+            case ("span", "font-size"): return Builder.fontSize(fromCSS: value) == nil
+            case ("span", _), ("a", _), ("img", _): return true
+            case (_, "text-align"): return false
+            default: return true
+            }
+        }
+    }
+
     /// The inline formatting in force while tags are open. A stack of these, one snapshot
     /// pushed per recognised start tag, restores exactly on the matching end tag.
     private struct InlineStyle {
@@ -67,10 +106,16 @@ enum HTMLImporter {
         var listStack: [EditorListKind] = []
         /// The alignment class of the open `<figure>`, for the images inside it.
         var figureAlignment: EditorImageAlignment?
+        /// Inside `<style>` and the like, whose text is not content.
+        var hiddenDepth = 0
 
         // MARK: - Tags
 
         mutating func open(_ tag: HTMLStartTag) {
+            if HTMLImporter.hiddenTags.contains(tag.name) {
+                if !tag.isSelfClosing { hiddenDepth += 1 }
+                return
+            }
             switch tag.name {
             case "p", "div":
                 beginBlock(kind: .paragraph, tag: tag)
@@ -80,6 +125,13 @@ enum HTMLImporter {
                 // The name is three characters, the third a digit; the scanner lowercased it.
                 let level = Int(String(tag.name.dropFirst())) ?? 1
                 beginBlock(kind: .heading(level), tag: tag)
+            case "h4", "h5", "h6":
+                // CKEditor's "Heading 3" is an h4; the set stops at h3.
+                beginBlock(kind: .heading(3), tag: tag)
+            case "table", "tr":
+                closeBlock()
+            case "td", "th":
+                separateCell()
             case "li":
                 beginBlock(kind: .listItem(listStack.last ?? .unordered), tag: tag)
             case "ul":
@@ -118,8 +170,12 @@ enum HTMLImporter {
         }
 
         mutating func close(_ name: String) {
+            if HTMLImporter.hiddenTags.contains(name) {
+                hiddenDepth = max(0, hiddenDepth - 1)
+                return
+            }
             switch name {
-            case "p", "div", "h1", "h2", "h3", "li":
+            case "p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "li", "table", "tr":
                 closeBlock()
             case "figure":
                 closeBlock()
@@ -199,7 +255,14 @@ enum HTMLImporter {
 
         // MARK: - Content
 
+        /// A table row becomes one line, so its cells need something between them.
+        mutating func separateCell() {
+            guard let last = current?.content.string.last, !last.isWhitespace else { return }
+            appendRaw(" ")
+        }
+
         mutating func appendText(_ decoded: String) {
+            guard hiddenDepth == 0 else { return }
             // HTML newlines are formatting, not content: a run of them collapses to one
             // space inside a block and to nothing between blocks.
             let normalized = Self.collapseLineWhitespace(decoded)
@@ -285,12 +348,12 @@ enum HTMLImporter {
         // MARK: - Parsing helpers
 
         static func collapseLineWhitespace(_ text: String) -> String {
-            guard text.contains(where: { $0 == "\n" || $0 == "\r" || $0 == "\t" }) else { return text }
+            guard text.contains(where: isLineWhitespace) else { return text }
             var out = ""
             out.reserveCapacity(text.count)
             var inRun = false
             for character in text {
-                if character == "\n" || character == "\r" || character == "\t" {
+                if isLineWhitespace(character) {
                     if !inRun { out.append(" ") }
                     inRun = true
                 } else {
@@ -299,6 +362,11 @@ enum HTMLImporter {
                 }
             }
             return out
+        }
+
+        /// `\r\n` is one `Character`, equal to neither half.
+        static func isLineWhitespace(_ character: Character) -> Bool {
+            character == "\n" || character == "\r" || character == "\r\n" || character == "\t"
         }
 
         /// `color:#f00; font-size: 13px` → ["color": "#f00", "font-size": "13px"].
@@ -330,18 +398,33 @@ enum HTMLImporter {
                     .trimmingCharacters(in: CharacterSet(charactersIn: "'\""))
                 if !family.isEmpty { inline.fontFamily = family }
             }
-            if let value = declarations["font-size"], value.hasSuffix("px"),
-                let size = Int(value.dropLast(2).trimmingCharacters(in: .whitespaces))
-            {
-                inline.fontSize = CGFloat(size)
+            if let value = declarations["font-size"], let size = fontSize(fromCSS: value) {
+                inline.fontSize = size
             }
+        }
+
+        /// Absolute sizes only, in whole px; the relative ones depend on the reader's client.
+        static func fontSize(fromCSS value: String) -> CGFloat? {
+            let text = value.lowercased()
+            let scale: Double
+            if text.hasSuffix("px") {
+                scale = 1
+            } else if text.hasSuffix("pt") {
+                scale = 4.0 / 3.0
+            } else {
+                return nil
+            }
+            guard let number = Double(text.dropLast(2).trimmingCharacters(in: .whitespaces)),
+                (1...200).contains(number)
+            else { return nil }
+            return CGFloat((number * scale).rounded())
         }
 
         /// Only schemes a mail body may carry. Anything else unwraps to plain text, which is
         /// the same fail-safe the message renderer applies.
         static func safeLink(_ href: String?) -> URL? {
             guard let href, let url = URL(string: href), let scheme = url.scheme?.lowercased(),
-                ["http", "https", "mailto"].contains(scheme)
+                ["http", "https", "mailto", "tel"].contains(scheme)
             else { return nil }
             return url
         }

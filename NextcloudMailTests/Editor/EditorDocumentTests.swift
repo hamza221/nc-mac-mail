@@ -350,4 +350,84 @@ struct EditorDocumentTests {
         #expect(view.readSelection(from: pasteboard, type: .rtf))
         #expect(document.html() == "<p><span style=\"font-family:Georgia\"><strong>styled</strong></span></p>")
     }
+
+    // MARK: - The view and its document
+
+    @Test("text longer than the box makes the view grow, so it can be scrolled")
+    func longTextScrolls() {
+        let (_, view) = Self.makeEditor()
+        let scrollView = NSScrollView(frame: CGRect(x: 0, y: 0, width: 400, height: 100))
+        scrollView.documentView = view
+        view.insertText(String(repeating: "line\n", count: 60), replacementRange: view.selectedRange())
+        view.sizeToFit()
+        #expect(view.frame.height > 500)
+    }
+
+    @Test("a replaced view does not detach the one that replaced it")
+    func detachingKeepsTheNewView() {
+        let (document, old) = Self.makeEditor()
+        let coordinator = RichTextEditor.Coordinator(document: document)
+        let new = ComposerTextView.make(document: document)
+        coordinator.detach(old)
+        #expect(document.textView === new)
+    }
+
+    @Test("typing and formatting count as edits; reading does not")
+    func revisions() {
+        let (document, view) = Self.makeEditor(html: "<p>hello</p>")
+        let coordinator = RichTextEditor.Coordinator(document: document)
+        view.delegate = coordinator
+        let loaded = document.revision
+        _ = document.html()
+        view.setSelectedRange(NSRange(location: 0, length: 5))
+        #expect(document.revision == loaded)
+        document.toggleBold()
+        #expect(document.revision > loaded)
+        let bold = document.revision
+        view.insertText("x", replacementRange: NSRange(location: 5, length: 0))
+        #expect(document.revision > bold)
+    }
+
+    @Test("HTML typed in the source view is saved without leaving it")
+    func sourceDraft() {
+        let (document, _) = Self.makeEditor(html: "<p>old</p>")
+        document.sourceDidChange(to: "<b>new</b>")
+        #expect(document.html() == "<p><strong>new</strong></p>")
+        #expect(document.plainText() == "new")
+        document.setHTML("<p>loaded</p>")
+        #expect(document.html() == "<p>loaded</p>")
+    }
+
+    @Test("a picture of the copied text does not win over the text")
+    func officePaste() throws {
+        let (document, view) = Self.makeEditor()
+        var dropped = 0
+        view.onFileDrop = { _ in dropped += 1 }
+        let saved = NSPasteboard.general.string(forType: .string)
+        defer {
+            NSPasteboard.general.clearContents()
+            if let saved { NSPasteboard.general.setString(saved, forType: .string) }
+        }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setData(Data([1]), forType: .png)
+        NSPasteboard.general.setString("<b>Jane</b>", forType: .html)
+        NSPasteboard.general.setString("Jane", forType: .string)
+        view.paste(nil)
+        #expect(document.html() == "<p><strong>Jane</strong></p>")
+        #expect(dropped == 0)
+    }
+
+    @Test("⌘Z belongs to editable text, and to mail actions everywhere else")
+    func undoTarget() {
+        let (_, view) = Self.makeEditor()
+        let window = NSWindow(
+            contentRect: .init(x: 0, y: 0, width: 200, height: 100), styleMask: [], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        #expect(TypingUndo.manager(for: view) != nil)
+        view.isEditable = false
+        #expect(TypingUndo.manager(for: view) == nil)
+        #expect(TypingUndo.manager(for: NSView()) == nil)
+        #expect(TypingUndo.manager(for: nil) == nil)
+    }
 }

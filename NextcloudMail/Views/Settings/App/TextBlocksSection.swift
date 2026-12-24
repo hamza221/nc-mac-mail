@@ -189,9 +189,8 @@ private struct TextBlockEditorSheet: View {
         .frame(minHeight: block == nil ? 360 : 560)
         .onAppear(perform: load)
         .onDisappear { model.clearSharees() }
-        // Typing moves the caret, which is what the document publishes; the plain text is
-        // cheap to read, unlike serialising HTML on every keystroke.
-        .onChange(of: document.selection) { _, _ in
+        // The plain text is cheap to read, unlike serialising HTML on every keystroke.
+        .onChange(of: document.revision) { _, _ in
             hasContent = !document.plainText().trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
     }

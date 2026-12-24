@@ -53,8 +53,10 @@ canonical and every later pass is the identity. The canonical form:
   is decoded for display but never re-encoded, because a PNG round-tripped through
   `NSImage` is not the same bytes. `width` is emitted when known. Only `data:` sources
   import; any other `src` is dropped, which is also the security property: the model cannot
-  hold a fetchable reference. `a[href]` imports only `http`, `https` and `mailto`.
-- Anything outside the tag set imports as its text content — the "accepting the loss" of
+  hold a fetchable reference. `a[href]` imports only `http`, `https`, `mailto` and `tel`.
+- `h4`–`h6` import as `h3`. A table row imports as one line with a space between cells, and
+  the text of `style`, `script` and `title` is dropped.
+- Anything else outside the tag set imports as its text content — the "accepting the loss" of
   ADR-0065's Edit-quoted-text, applied uniformly.
 
 Block identity lives in one custom attribute (`.editorBlock`) rather than being inferred

@@ -34,6 +34,8 @@ final class AccountSettingsModel {
     private(set) var connectionOK: Bool?
     /// User sharees for the delegation search term, as the server answered them.
     private(set) var sharees: [Sharee] = []
+    /// How the last save of the signature on screen went.
+    private(set) var signatureSave = SignatureSaveState.idle
     /// A queued write that could not even be recorded locally — shown once, inline.
     var queueError: String?
 
@@ -135,6 +137,19 @@ final class AccountSettingsModel {
             case .bool(let ok)? = data.objectValue?["ok"]
         else { return nil }
         return ok
+    }
+
+    /// Follows one identity's signature through the queue until cancelled; nil is the
+    /// account's own.
+    func observeSignatureSave(aliasRemoteId: Int64?) async {
+        signatureSave = .idle
+        do {
+            for try await state in store.observeSignatureSave(accountId: accountId, aliasRemoteId: aliasRemoteId) {
+                signatureSave = state
+            }
+        } catch {
+            Self.logger.error("observation stopped: \(String(describing: error), privacy: .public)")
+        }
     }
 
     // MARK: - Derived

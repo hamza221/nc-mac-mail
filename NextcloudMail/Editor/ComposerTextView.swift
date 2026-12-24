@@ -48,6 +48,9 @@ final class ComposerTextView: NSTextView {
         view.isAutomaticLinkDetectionEnabled = false
         view.typingAttributes = document.baseAttributes()
         view.isVerticallyResizable = true
+        // A view built from a container has a zero `maxSize`, and AppKit clamps to it: the
+        // view would stay as tall as its scroll view and long text could not be scrolled to.
+        view.maxSize = CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         view.isHorizontallyResizable = false
         view.autoresizingMask = [.width]
         view.textContainerInset = CGSize(width: 8, height: 8)
@@ -113,9 +116,11 @@ final class ComposerTextView: NSTextView {
             return
         }
         // Files first, then raw images (a screenshot), then markup, then text: the order
-        // decides what a multi-flavour pasteboard becomes.
+        // decides what a multi-flavour pasteboard becomes. Office apps put a picture of the
+        // copied text beside it, so an image counts only when there is no text.
         if types.contains(.fileURL), reportFileURLs(on: pboard) { return }
-        if types.contains(.png) || types.contains(.tiff), reportImageData(on: pboard) { return }
+        let hasText = pboard.string(forType: .string)?.isEmpty == false
+        if !hasText, types.contains(.png) || types.contains(.tiff), reportImageData(on: pboard) { return }
         if types.contains(.html), readSelection(from: pboard, type: .html) { return }
         if types.contains(.rtfd), readSelection(from: pboard, type: .rtfd) { return }
         if types.contains(.rtf), readSelection(from: pboard, type: .rtf) { return }

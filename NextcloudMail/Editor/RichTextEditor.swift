@@ -41,7 +41,7 @@ struct RichTextEditor: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ scrollView: NSScrollView, coordinator: Coordinator) {
-        coordinator.detach()
+        coordinator.detach(scrollView.documentView)
     }
 
     @MainActor
@@ -52,12 +52,14 @@ struct RichTextEditor: NSViewRepresentable {
             self.document = document
         }
 
-        func detach() {
-            document?.textView = nil
+        /// A replacement view for the same document may already have attached itself.
+        func detach(_ view: NSView?) {
+            if document?.textView === view { document?.textView = nil }
             document = nil
         }
 
         func textDidChange(_ notification: Notification) {
+            document?.contentDidChange()
             document?.refreshSelectionState()
         }
 

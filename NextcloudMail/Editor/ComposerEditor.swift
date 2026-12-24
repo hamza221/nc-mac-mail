@@ -40,7 +40,10 @@ struct ComposerEditor: View {
             if showingSource {
                 sourceEditor
             } else {
+                // A text view draws one document's storage for life, so another document
+                // needs another view.
                 RichTextEditor(document: document, onFileDrop: onFileDrop)
+                    .id(ObjectIdentifier(document))
                     .overlay(alignment: .topLeading) { triggerSuggestions }
             }
         }
@@ -53,6 +56,9 @@ struct ComposerEditor: View {
             } else {
                 document.setHTML(sourceText)
             }
+        }
+        .onChange(of: document.replacements) { _, _ in
+            if showingSource { sourceText = document.html() }
         }
         .confirmationDialog("Turn off formatting", isPresented: $confirmingFormattingOff) {
             Button("Turn off and remove formatting", role: .destructive) { document.disableFormatting() }
@@ -97,9 +103,17 @@ struct ComposerEditor: View {
     }
 
     private var sourceEditor: some View {
-        TextEditor(text: $sourceText)
-            .font(.body.monospaced())
-            .accessibilityLabel(Text("HTML source"))
+        TextEditor(
+            text: Binding(
+                get: { sourceText },
+                set: { text in
+                    guard text != sourceText else { return }
+                    sourceText = text
+                    document.sourceDidChange(to: text)
+                })
+        )
+        .font(.body.monospaced())
+        .accessibilityLabel(Text("HTML source"))
     }
 
     // MARK: - Trigger suggestions

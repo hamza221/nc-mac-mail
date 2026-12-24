@@ -1282,7 +1282,8 @@ to verify your signature."
 
 **Signature (§8.3).** Switch "Place signature above quoted text" (queued patch). Identity
 pop-up when the account has ≥ 1 alias. The editor is the composer's (`ComposerEditor`):
-plain when the writing mode is plain and the loaded signature has no image, otherwise rich.
+plain when the writing mode is plain and the loaded signature has no image or formatting,
+otherwise rich. It always saves HTML, as the web client does.
 The box is modest, like the web's: at most 520 pt wide (centred), 180–220 pt tall with the
 text scrolling inside, and its full toolbar scrolls sideways rather than widening the
 Settings window.
@@ -1290,7 +1291,14 @@ Warnings (note cards, live with the content): over 2 MB — "This signature is l
 2 MB, usually because an image is embedded in it. It is added to every message you send and
 may slow down the editor."; images on a plain account — "This signature contains images. New
 messages will use rich text, even though your writing mode is set to plain text." *Save
-signature* (queued, no toast) and *Delete* (only when one exists).
+signature* (queued, enabled once something was edited) and *Delete* (only when one exists).
+An emptied signature is saved as none, and an unedited one is never rewritten. Under the
+box: "Signature saved" once the server has it, a line while a retry is waiting, or the
+server's refusal with the text still in the editor. A signature with tables, remote images or
+styling outside the editor's set shows a warning, and saving an edit of it asks first. When
+the signature changes elsewhere an untouched editor follows it; unsaved text stays, with a
+note. A pasted or dropped image is embedded, since a signature has no attachments
+([ADR-0132](../decisions/0132-the-signature-editor-never-loses-text-silently.md)).
 
 **Default folders (§8.3).** Six `InlineMailboxPicker`s — Drafts, Sent, Deleted (trash),
 Archived, Snoozed, Junk — each saves on change as one `patchAccount` field. Under Sent, the

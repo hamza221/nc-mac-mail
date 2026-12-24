@@ -109,4 +109,58 @@ struct HTMLImporterTests {
     static func unknownMarkup() {
         #expect(imported("<article><section>a</section><footer>b</footer></article>").string == "ab")
     }
+
+    // MARK: - Web-made signatures
+
+    @Test("table cells keep a gap and rows their own line")
+    static func tables() {
+        let table = "<table><tr><td>Jane</td><td>Acme</td></tr><tr><td>Tel</td><td>+49 1</td></tr></table>"
+        #expect(imported(table).string == "Jane Acme\nTel +49 1")
+        #expect(imported("<table><tr><td><p>Jane</p></td><td><p>Acme</p></td></tr></table>").string == "Jane\nAcme")
+    }
+
+    @Test("a style sheet is not text, and CRLF between blocks is not a line")
+    static func invisibleText() {
+        #expect(imported("<style>p{color:red}</style><p>Jane</p>").string == "Jane")
+        #expect(imported("<p>Jane</p>\r\n<p>Acme</p>").string == "Jane\nAcme")
+    }
+
+    @Test(
+        "colours the web client writes survive",
+        arguments: [
+            ("hsl(0, 100%, 50%)", "#ff0000"), ("hsl(120,100%,25%)", "#008000"), ("hsl(240, 75%, 60%)", "#4c4ce6"),
+            ("rgba(1, 2, 3, 1)", "#010203"), ("rgb(255, 0, 0)", "#ff0000"), ("red", "#ff0000"),
+        ])
+    static func colours(css: String, hex: String) throws {
+        #expect(EditorColor.css(from: try #require(EditorColor.color(fromCSS: css))) == hex)
+    }
+
+    @Test(
+        "a colour that cannot be kept is refused", arguments: ["rgba(1, 2, 3, 0.5)", "hsl(0, 5, 5)", "nope", "rgb(1)"])
+    static func refusedColours(css: String) {
+        #expect(EditorColor.color(fromCSS: css) == nil)
+    }
+
+    @Test(
+        "what the editor can show is not reported as lost",
+        arguments: [
+            "<p style=\"margin:0;\">Jane<br><strong>Acme</strong></p>",
+            "<p><span style=\"color:hsl(0, 75%, 60%);font-size:12pt;font-family:Arial, sans-serif\">x</span></p>",
+            "<p style=\"text-align:center\"><a href=\"tel:+491\">call</a></p><ul><li>a</li></ul>",
+            "<p><img src=\"data:image/png;base64,AAAA\"></p>",
+        ])
+    static func lossless(html: String) {
+        #expect(!HTMLImporter.losesContent(html))
+    }
+
+    @Test(
+        "what the editor drops is reported",
+        arguments: [
+            "<table><tr><td>a</td></tr></table>", "<p><img src=\"https://example.com/logo.png\"></p>", "<hr>",
+            "<p style=\"color:red\">x</p>", "<p><span style=\"color:rgba(0,0,0,.5)\">x</span></p>",
+            "<p><font color=\"red\">x</font></p>", "<p><a href=\"sip:x\">x</a></p>",
+        ])
+    static func lossy(html: String) {
+        #expect(HTMLImporter.losesContent(html))
+    }
 }

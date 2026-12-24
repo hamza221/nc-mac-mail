@@ -188,7 +188,7 @@ struct EditorFixedPointTests {
             "<blockquote><blockquote><p>x</p></blockquote></blockquote>",
             becomes: "<blockquote><p>x</p></blockquote>")
         expectIdempotent("<table><tr><td>cell</td></tr></table>", becomes: "<p>cell</p>")
-        expectIdempotent("<h4>too deep</h4>", becomes: "<p>too deep</p>")
+        expectIdempotent("<h4>too deep</h4>", becomes: "<h3>too deep</h3>")
     }
 
     // MARK: - The security edge: nothing fetchable survives import

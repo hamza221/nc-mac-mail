@@ -2104,3 +2104,6 @@ with two lines align oddly against the radio button. What would have helped: an
 `NCChoiceCard(title:badge:caption:isSelected:)` for "pick one of a few, one recommended".
 The JMAP fields in the setup sheet and in Settings needed nothing new: `Form` with
 `TextField`, `SecureField` and a segmented `Picker` worked as is.
+
+### Signature fixes: nothing new
+The status line under the editor is `NCNoteCard`, already covered by its existing entry.
