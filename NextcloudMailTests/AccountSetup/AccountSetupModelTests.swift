@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import Foundation
+import NCMailCore
 import NCMailFixtures
 import NCMailNet
 import NCMailStore
@@ -50,6 +51,18 @@ private final class SetupTransport: MailTransport {
         guard let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil)
         else { throw MailError.transport(URLError(.badServerResponse)) }
         return (body, response)
+    }
+}
+
+/// True for the first request it is asked about only, so one route can answer once.
+nonisolated private final class FirstCall: Sendable {
+    let asked = Mutex(false)
+}
+
+nonisolated private func firstCall(_ once: FirstCall) -> Bool {
+    once.asked.withLock { asked in
+        defer { asked = true }
+        return !asked
     }
 }
 
@@ -137,11 +150,249 @@ struct AccountSetupModelTests {
             model.submit()
             await model.finish()
         }
+
+        /// The JSON body of the account create, if one was sent.
+        func createBody() throws -> [String: Any]? {
+            guard
+                let body = transport.requests.first(where: { $0.url?.path.hasSuffix("/api/accounts") == true })?
+                    .httpBody
+            else { return nil }
+            return try JSONSerialization.jsonObject(with: body) as? [String: Any]
+        }
+
+        /// `POST /api/discovery` answering these candidate lines inside the stream's framing.
+        func discover(_ candidates: [String]) {
+            let lines =
+                [#"{"type":"control","disposition":"start"}"#] + candidates
+                + [#"{"type":"complete","protocol":"jmap","found":true}"#, #"{"type":"control","disposition":"end"}"#]
+            transport.on("POST", { $0.hasSuffix("/api/discovery") }) { Data(lines.joined(separator: "\n").utf8) }
+        }
+
+        /// Waits, boundedly, for the flow to stop at the protocol choice.
+        @MainActor
+        func untilChoosing() async throws {
+            for _ in 0..<400 where model.step != .choosingProtocol {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            try #require(model.step == .choosingProtocol)
+        }
     }
 
     private static let ispdb: @Sendable (String) -> Bool = { $0.contains("/autoconfig/ispdb/") }
     private static let mx: @Sendable (String) -> Bool = { $0.contains("/autoconfig/mx/") }
     private static let probe: @Sendable (String) -> Bool = { $0.hasSuffix("/autoconfig/test") }
+    private static let discovery: @Sendable (String) -> Bool = { $0.hasSuffix("/api/discovery") }
+    private static let accountCreate: @Sendable (String) -> Bool = { $0.hasSuffix("/api/accounts") }
+
+    // Candidate lines in `DiscoveryEvent::jsonSerialize`'s shape (nextcloud/mail main; no
+    // server to record the route from yet).
+    private static let jmapCandidate =
+        #"{"type":"candidate","protocol":"jmap","source":"well-known","config":{"jmap":{"endpoint":"#
+        + #"{"username":"user@example.com","host":"jmap.example.com","port":443,"security":"ssl"},"#
+        + #""path":"/.well-known/jmap","authentication":["password"]}}}"#
+    private static let imapCandidate =
+        #"{"type":"candidate","protocol":"imap","source":"autoconfig","config":{"imap":{"incoming":"#
+        + #"{"username":"user@example.com","host":"imap.example.com","port":993,"security":"ssl"},"#
+        + #""outgoing":{"username":"user@example.com","host":"smtp.example.com","port":587,"security":"tls"}}}}"#
+    private static let imapWithoutSMTP =
+        #"{"type":"candidate","protocol":"imap","source":"guess","config":{"imap":{"incoming":"#
+        + #"{"username":"user@example.com","host":"mx.example.com","port":143,"security":"tls"},"outgoing":null}}}"#
+    private static let oauthOnlyJMAP =
+        #"{"type":"candidate","protocol":"jmap","source":"autoconfig","config":{"jmap":{"endpoint":"#
+        + #"{"username":"user@example.com","host":"jmap.example.com","port":443,"security":"ssl"},"#
+        + #""path":"/.well-known/jmap","authentication":["oauth2"]}}}"#
+
+    // MARK: - Unified discovery (Mail 6.0)
+
+    @Test func aJMAPOnlyDiscoveryCreatesAJMAPAccount() async throws {
+        let rig = try Rig()
+        rig.discover([Self.jmapCandidate])
+        rig.acceptCreate()
+
+        await rig.run()
+
+        #expect(rig.model.steps == [.lookingUp, .testingAuthentication, .loadingAccount])
+        #expect(rig.model.createdAccountId != nil)
+        #expect(rig.transport.paths("GET").filter(Self.ispdb).isEmpty)
+        let sent = try #require(try rig.createBody())
+        #expect(sent["protocol"] as? String == "jmap")
+        #expect(sent["imapHost"] as? String == "jmap.example.com")
+        #expect(sent["imapPort"] as? Int == 443)
+        #expect(sent["imapSslMode"] as? String == "yes")
+        #expect(sent["imapUser"] as? String == "user@example.com")
+        #expect(sent["imapPassword"] as? String == "secret")
+        #expect(sent["path"] as? String == "/.well-known/jmap")
+        #expect(sent.keys.filter { $0.hasPrefix("smtp") }.isEmpty)
+        let asked = try #require(rig.transport.requests.first { $0.url?.path.hasSuffix("/api/discovery") == true })
+        #expect(
+            try JSONDecoder().decode([String: String].self, from: try #require(asked.httpBody))
+                == ["email": "user@example.com"])
+    }
+
+    @Test func bothProtocolsAskWithJMAPRecommendedAndTheChoiceIsCreated() async throws {
+        let rig = try Rig()
+        // The server's order is IMAP first; the form recommends JMAP regardless.
+        rig.discover([Self.imapCandidate, Self.jmapCandidate])
+        rig.acceptCreate()
+
+        rig.model.submit()
+        try await rig.untilChoosing()
+        #expect(rig.model.choices.map(\.mailProtocol) == [.jmap, .imap])
+        #expect(rig.model.chosenProtocol == .jmap)
+        rig.model.chosenProtocol = .imap
+        rig.model.continueWithChoice()
+        await rig.model.finish()
+
+        #expect(rig.model.steps == [.lookingUp, .choosingProtocol, .testingAuthentication, .loadingAccount])
+        #expect(rig.model.choices.isEmpty)
+        let sent = try #require(try rig.createBody())
+        #expect(sent["protocol"] == nil)
+        #expect(sent["imapHost"] as? String == "imap.example.com")
+        #expect(sent["smtpHost"] as? String == "smtp.example.com")
+        #expect(sent["smtpPort"] as? Int == 587)
+        #expect(sent["smtpPassword"] as? String == "secret")
+    }
+
+    @Test func cancellingTheChoiceCreatesNothing() async throws {
+        let rig = try Rig()
+        rig.discover([Self.jmapCandidate, Self.imapCandidate])
+        rig.acceptCreate()
+
+        rig.model.submit()
+        try await rig.untilChoosing()
+        rig.model.cancel()
+        await rig.model.finish()
+
+        #expect(!rig.model.isRunning)
+        #expect(try rig.createBody() == nil)
+        #expect(rig.model.createdAccountId == nil)
+    }
+
+    /// `isUsableCandidate`: IMAP without SMTP, or JMAP that only takes OAuth, needs the user.
+    @Test func nothingUsableOpensManualWithTheFirstCandidate() async throws {
+        let rig = try Rig()
+        rig.discover([Self.imapWithoutSMTP, Self.oauthOnlyJMAP])
+
+        await rig.run()
+
+        #expect(rig.model.feedback == .discoveryFailed)
+        #expect(rig.model.form.mode == .manual)
+        #expect(rig.model.form.mailProtocol == .jmap)
+        #expect(rig.model.form.jmapServer == "https://jmap.example.com/.well-known/jmap")
+        #expect(rig.model.form.jmapPassword == "secret")
+        #expect(try rig.createBody() == nil)
+    }
+
+    @Test func aDiscoveryThatFindsNothingIsDiscoveryFailed() async throws {
+        let rig = try Rig()
+        rig.discover([])
+
+        await rig.run()
+
+        #expect(rig.model.feedback == .discoveryFailed)
+        #expect(rig.model.form.mode == .auto)
+        #expect(rig.transport.paths("GET").filter(Self.ispdb).isEmpty)
+    }
+
+    @Test func aRateLimitedDiscoveryIsDiscoveryUnavailable() async throws {
+        let rig = try Rig()
+        rig.transport.on("POST", Self.discovery, status: 429) { Data() }
+
+        await rig.run()
+
+        #expect(rig.model.feedback == .discoveryRateLimited)
+        #expect(rig.transport.paths("GET").filter(Self.ispdb).isEmpty)
+    }
+
+    @Test func aRefusedJMAPCreateNamesJMAPAndOpensManual() async throws {
+        let rig = try Rig()
+        rig.discover([Self.jmapCandidate])
+        rig.transport.on("POST", Self.accountCreate, status: 400) {
+            // `CouldNotConnectException`'s fail envelope with the service #14216 added.
+            try JSONSerialization.data(withJSONObject: [
+                "status": "fail",
+                "data": [
+                    "error": "AUTHENTICATION_WRONG_PASSWORD", "service": "JMAP", "host": "jmap.example.com",
+                    "port": 443,
+                ],
+            ])
+        }
+
+        await rig.run()
+
+        #expect(rig.model.feedback?.text == "JMAP username or password is wrong")
+        #expect(rig.model.form.mode == .manual && rig.model.form.isJMAP)
+    }
+
+    /// The first click counts at once, so a second one cannot start another flow.
+    @Test func aSecondClickWhileStartingCreatesOneAccount() async throws {
+        let rig = try Rig()
+        rig.transport.on("GET", Self.ispdb, fixture: "autoconfig-ispdb.json")
+        rig.acceptCreate()
+
+        rig.model.submit()
+        #expect(rig.model.isRunning)
+        rig.model.submit()
+        await rig.model.finish()
+
+        #expect(!rig.model.isRunning)
+        #expect(rig.transport.paths("POST").filter(Self.discovery).count == 1)
+    }
+
+    // MARK: - Older servers (ADR-0125)
+
+    /// A server before Mail 6.0 has no discovery route: the 404 falls back to the lookups it
+    /// does have, in the same run, and takes JMAP out of the form.
+    @Test func aServerWithoutDiscoveryFallsBackToTheLookupsAndOffersNoJMAP() async throws {
+        let rig = try Rig()
+        rig.transport.on("GET", Self.ispdb, fixture: "autoconfig-ispdb.json")
+        rig.acceptCreate()
+        #expect(rig.model.form.offersJMAP)
+
+        await rig.run()
+
+        #expect(rig.transport.paths("POST").filter(Self.discovery).count == 1)
+        #expect(rig.model.steps == [.lookingUp, .testingAuthentication, .loadingAccount])
+        #expect(rig.model.form.imapHost == "imap.gmail.com")
+        #expect(!rig.model.form.offersJMAP)
+        #expect(try rig.createBody()?["protocol"] == nil)
+    }
+
+    /// A mirrored payload without `protocol` is a server before Mail 5.11, so discovery is
+    /// not even asked.
+    @Test func anOlderServersAccountSkipsDiscovery() async throws {
+        let rig = try Rig()
+        try await rig.store.upsert(accounts: [
+            AccountWrite(
+                identity: rig.identity, remoteId: 7, name: "Old", emailAddress: "old@example.com", rawJSON: "{}")
+        ])
+        rig.transport.on("GET", Self.ispdb, fixture: "autoconfig-ispdb.json")
+        rig.acceptCreate()
+
+        await rig.run()
+
+        #expect(rig.transport.paths("POST").filter(Self.discovery).isEmpty)
+        #expect(!rig.model.form.offersJMAP)
+        #expect(rig.model.createdAccountId != nil)
+    }
+
+    @Test func aNewerServersAccountKeepsJMAPOffered() async throws {
+        let rig = try Rig()
+        try await rig.store.upsert(accounts: [
+            AccountWrite(
+                identity: rig.identity, remoteId: 7, name: "New", emailAddress: "new@example.com",
+                rawJSON: #"{"protocol":"imap"}"#)
+        ])
+        rig.discover([Self.jmapCandidate])
+        rig.acceptCreate()
+
+        await rig.run()
+
+        #expect(rig.model.form.offersJMAP)
+        #expect(try rig.createBody()?["protocol"] as? String == "jmap")
+    }
+
+    // MARK: - The lookups before Mail 6.0
 
     @Test func autoViaISPDBShowsLookUpThenAuthThenLoading() async throws {
         let rig = try Rig()
@@ -159,8 +410,7 @@ struct AccountSetupModelTests {
         #expect(try await rig.store.account(id: created)?.emailAddress == "user@example.com")
         // The discovered servers went into the request, with Auto's password.
         #expect(rig.model.form.imapHost == "imap.gmail.com" && rig.model.form.smtpPort == 465)
-        let body = try #require(rig.transport.requests.first { $0.httpMethod == "POST" }?.httpBody)
-        let sent = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+        let sent = try #require(try rig.createBody())
         #expect(sent["imapHost"] as? String == "imap.gmail.com")
         #expect(sent["imapPassword"] as? String == "secret")
         #expect(sent["authMethod"] as? String == "password")
@@ -199,7 +449,7 @@ struct AccountSetupModelTests {
 
         #expect(rig.model.steps == [.lookingUp, .checkingConnectivity])
         #expect(rig.model.feedback == .discoveryFailed)
-        #expect(rig.transport.paths("POST").isEmpty)
+        #expect(rig.transport.paths("POST").filter(Self.accountCreate).isEmpty)
         #expect(rig.model.createdAccountId == nil)
     }
 
@@ -258,7 +508,7 @@ struct AccountSetupModelTests {
         await rig.run()
 
         #expect(rig.model.feedback == .passwordRequired)
-        #expect(rig.transport.paths("POST").isEmpty)
+        #expect(rig.transport.paths("POST").filter(Self.accountCreate).isEmpty)
     }
 
     @Test func googleOAuthMintsTheStateAndLoadsOnceTheTestPasses() async throws {
@@ -350,9 +600,10 @@ struct AccountSetupModelTests {
 
         await rig.run()
 
-        // The admin's servers are the configuration: no ISPDB, MX or probe.
+        // The admin's servers are the configuration: no unified discovery, ISPDB, MX or probe.
         #expect(rig.model.steps == [.testingAuthentication, .awaitingConsent, .loadingAccount])
         #expect(!rig.transport.paths("GET").contains { $0.contains("/autoconfig/") })
+        #expect(rig.transport.paths("POST").filter(Self.discovery).isEmpty)
         let authorize = "https://cloud.example.com/index.php/apps/mail/integration/oidc-auth/start"
         #expect(rig.consent.urls.map(\.absoluteString) == ["\(authorize)?providerId=3&state=REDACTED"])
         #expect(rig.consent.connectedWhenAsked == true)
@@ -397,10 +648,40 @@ struct AccountSetupModelTests {
 
         #expect(rig.model.steps == [.lookingUp, .testingAuthentication, .loadingAccount])
         #expect(rig.consent.urls.isEmpty)
-        let body = try #require(rig.transport.requests.first { $0.httpMethod == "POST" }?.httpBody)
-        let sent = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+        let sent = try #require(try rig.createBody())
         #expect(sent["authMethod"] as? String == "password")
         #expect(sent["imapPassword"] as? String == "secret")
+    }
+
+    /// A JMAP candidate an Auto run applied must not outlive the run: once the server is
+    /// known to the admin as an OIDC provider's, the next run signs in through it, without
+    /// discovery and without JMAP.
+    @Test func anOIDCAddressAfterAJMAPRunStillSkipsDiscovery() async throws {
+        let rig = try Rig(consent: .granted)
+        rig.discover([Self.jmapCandidate])
+        let firstCreate = FirstCall()
+        rig.transport.on(
+            "POST", { $0.hasSuffix("/api/accounts") && firstCall(firstCreate) }, status: 500
+        ) { Data() }
+        rig.acceptCreate()
+        rig.transport.on("POST", { $0.hasSuffix("/oauth/state") }, fixture: "oauth-state.json")
+        rig.transport.on("GET", { $0.hasSuffix("/accounts/1/test") }, fixture: "account-test.json")
+
+        await rig.run()
+        #expect(rig.model.feedback == .generic)
+        #expect(rig.model.form.mode == .auto && !rig.model.form.isJMAP)
+
+        rig.model.form.oidcProviders = [Self.corp]
+        #expect(rig.model.form.isOidcAccount)
+        await rig.run()
+
+        #expect(rig.transport.paths("POST").filter(Self.discovery).count == 1)
+        let creates = rig.transport.requests.filter { $0.url?.path.hasSuffix("/api/accounts") == true }
+        let body = try #require(creates.last?.httpBody)
+        let sent = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+        #expect(sent["authMethod"] as? String == "xoauth2")
+        #expect(sent["protocol"] == nil)
+        #expect(rig.model.createdAccountId != nil)
     }
 
     @Test func theWebSetupPageIsOnTheLoginsServer() throws {

@@ -167,6 +167,20 @@ struct TriageV2Tests {
         #expect(color.count == 7 && color.hasPrefix("#") && NCRGB(hex: color) != nil)
     }
 
+    /// A JMAP account's server keeps a keyword as its tag's name, so the attachment keywords
+    /// arrive named `$hasattachment` / `$HasNoAttachment`; neither is a tag to offer
+    /// (nextcloud/mail#14213).
+    @Test("a JMAP account's attachment keywords are not offered as tags")
+    func jmapAttachmentKeywordsAreHidden() {
+        let tags = [
+            TagRecord(id: 1, accountId: 1, remoteId: 1, imapLabel: "$hasattachment", displayName: "$hasattachment"),
+            TagRecord(id: 2, accountId: 1, remoteId: 2, imapLabel: "$hasnoattachment", displayName: "$HasNoAttachment"),
+            TagRecord(id: 3, accountId: 1, remoteId: 3, imapLabel: "receipts", displayName: "Receipts"),
+        ]
+        #expect(TagRules.ordered(tags, setOnAll: []).map(\.displayName) == ["Receipts"])
+        #expect(TagRules.validate("$hasAttachment", among: tags) == .hidden)
+    }
+
     // MARK: - Snooze presets
 
     private static let calendar: Calendar = {

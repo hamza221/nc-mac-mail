@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Hamza Mahjoubi
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import NCMailCore
 import NCMailStore
 import NCMailSync
 import NextcloudUI
@@ -86,6 +87,8 @@ struct AccountSetupFormView: View {
                 NCNoteCard(.info) { Text("To add a mail account, please contact your administrator.") }
                     .padding(theme.metrics.spacing.loose)
                 Spacer()
+            } else if model.step == .choosingProtocol {
+                choiceForm
             } else {
                 Form {
                     Section {
@@ -100,8 +103,15 @@ struct AccountSetupFormView: View {
                     if model.form.mode == .auto {
                         autoSection
                     } else {
-                        serverSection(imap: true)
-                        serverSection(imap: false)
+                        if model.form.offersJMAP {
+                            protocolSection
+                        }
+                        if model.form.isJMAP {
+                            jmapSection
+                        } else {
+                            serverSection(imap: true)
+                            serverSection(imap: false)
+                        }
                     }
                     providerHint
                     webSetupHandoff
@@ -142,6 +152,72 @@ struct AccountSetupFormView: View {
             }
             Toggle(
                 String(localized: "Enable mark as important classification"), isOn: $model.form.classificationEnabled)
+        }
+    }
+
+    /// `AccountFormDiscoveryProgress` once discovery found more than one usable protocol: the
+    /// candidates, the recommended one first and preselected, then "Continue".
+    private var choiceForm: some View {
+        Form {
+            Section {
+                Picker(selection: $model.chosenProtocol) {
+                    ForEach(model.choices, id: \.mailProtocol) { candidate in
+                        VStack(alignment: .leading, spacing: theme.metrics.spacing.tight) {
+                            HStack(spacing: theme.metrics.spacing.tight) {
+                                Text(candidate.mailProtocol.title)
+                                if candidate == model.choices.first {
+                                    NCChip(String(localized: "Recommended"))
+                                }
+                            }
+                            Text(candidate.mailProtocol.hint)
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
+                        .tag(MailProtocol?.some(candidate.mailProtocol))
+                    }
+                } label: {
+                    Text(model.form.emailAddress)
+                }
+                .pickerStyle(.radioGroup)
+            } header: {
+                Text("Setting up your account")
+            } footer: {
+                Text(AccountSetupModel.Step.choosingProtocol.label)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    /// The web shows this choice in Manual mode of a new account only.
+    private var protocolSection: some View {
+        Section {
+            Picker(String(localized: "Mail server protocol"), selection: $model.form.mailProtocol) {
+                Text("IMAP/SMTP").tag(MailProtocol.imap)
+                Text("JMAP").tag(MailProtocol.jmap)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+        }
+    }
+
+    private var jmapSection: some View {
+        Section {
+            TextField(
+                String(localized: "JMAP Server"), text: $model.form.jmapServer,
+                prompt: Text("For example mail.example.com or https://mail.example.com/.well-known/jmap"))
+            if !model.form.jmapServer.trimmingCharacters(in: .whitespaces).isEmpty,
+                JMAPServerLocation(model.form.jmapServer) == nil
+            {
+                Text("Enter a server name or an http(s) address")
+                    .font(.callout)
+                    .foregroundStyle(theme.colors.error.element)
+            }
+            TextField(String(localized: "JMAP User"), text: $model.form.jmapUser)
+            SecureField(String(localized: "JMAP Password"), text: $model.form.jmapPassword)
+            Toggle(
+                String(localized: "Enable mark as important classification"), isOn: $model.form.classificationEnabled)
+        } header: {
+            Text("JMAP Settings")
         }
     }
 
@@ -242,7 +318,11 @@ struct AccountSetupFormView: View {
             Spacer()
             Button(String(localized: "Cancel"), role: .cancel, action: onCancel)
                 .keyboardShortcut(.cancelAction)
-            if model.allowsNewAccounts != false {
+            if model.step == .choosingProtocol {
+                Button(String(localized: "Continue"), action: model.continueWithChoice)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(model.chosenProtocol == nil)
+            } else if model.allowsNewAccounts != false {
                 Button(action: model.submit) {
                     HStack(spacing: theme.metrics.spacing.tight) {
                         if model.isRunning { ProgressView().controlSize(.small) }

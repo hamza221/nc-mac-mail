@@ -156,8 +156,8 @@ enum AccountSettingsGroup: String, CaseIterable, Identifiable, Sendable {
 }
 
 /// The fields of the server's account payload the mirror keeps only in `rawJSON`: the
-/// IMAP/SMTP connection, and which newer settings the server knows.
-/// IMAP/SMTP connection, and whether the server knows the calendar and sent-copy settings.
+/// IMAP/SMTP connection (a JMAP account's endpoint and session `path`), and which newer
+/// settings the server knows.
 struct AccountFacts: Equatable, Sendable {
     var imapHost = ""
     var imapPort = 993
@@ -171,6 +171,7 @@ struct AccountFacts: Equatable, Sendable {
     /// The server could not renew the OAuth token and the user has to sign in at the
     /// provider again (`oauthNeedsReauth`, nextcloud/mail#13317).
     var oauthNeedsReauth = false
+    var path: String?
     var offersImipCreate = false
     /// Mail 6.0 or newer. The server reports no Mail version, so the payload is the evidence:
     /// `saveSentCopy` first shipped in 6.0.0-beta.1, the same release as the `true` filter
@@ -194,10 +195,11 @@ struct AccountFacts: Equatable, Sendable {
         smtpUser = fields["smtpUser"]?.stringValue ?? ""
         authMethod = fields["authMethod"]?.stringValue
         oauthNeedsReauth = fields["oauthNeedsReauth"] == .bool(true)
+        path = fields["path"]?.stringValue
         offersImipCreate = fields["imipCreate"] != nil
         hasMail6 = fields["saveSentCopy"] != nil
         offersSaveSentCopy =
-            hasMail6 && fields["protocol"]?.stringValue != "jmap" && account.provisioningId == nil
+            hasMail6 && account.mailProtocol != .jmap && account.provisioningId == nil
     }
 
     /// An OAuth account (Google, Microsoft, OIDC) signs in with a token; it has no password.

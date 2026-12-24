@@ -2082,3 +2082,15 @@ and button in a `Form` section, because the note card combines its children for
 accessibility and the button inside it would be unreachable — the existing `NCNoteCard`
 entry, met again. The `NCStatusRow(symbol:text:action:)` asked for above would have served
 both.
+
+### No radio card for a recommended choice, so the protocol choice is a plain radio group
+**Workstream:** JMAP accounts (ADR-0125) · **Component:** none (`NCChip` used for the badge) · **Severity:** polish
+**Where:** NextcloudMail/Views/AccountSetup/AccountSetupSheet.swift (`choiceForm`)
+The web's `AccountFormDiscoveryProgress` shows each discovered protocol as a selectable card:
+name, a "Recommended" badge, a hint line, a check or cross. Here it is a `Picker` with
+`.radioGroup` style whose rows are a `VStack` of title, `NCChip("Recommended")` and a secondary
+caption — it works, but the badge is a tag chip doing a status pill's job, and radio rows
+with two lines align oddly against the radio button. What would have helped: an
+`NCChoiceCard(title:badge:caption:isSelected:)` for "pick one of a few, one recommended".
+The JMAP fields in the setup sheet and in Settings needed nothing new: `Form` with
+`TextField`, `SecureField` and a segmented `Picker` worked as is.

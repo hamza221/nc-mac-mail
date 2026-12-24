@@ -59,6 +59,27 @@ struct MirrorMappingTests {
         #expect(parsed["aliases"] != nil)
     }
 
+    /// The recorded payload carries `"protocol": "imap"`; without the key it is a server
+    /// before Mail 5.11, which is IMAP too, and `"jmap"` must reach the mirror as JMAP.
+    @Test("the account kind is IMAP without the field and JMAP when the payload says so")
+    func accountProtocol() async throws {
+        var raw = try #require(try rawObjects("accounts.json").first)
+        let store = try MailStore.inMemory()
+
+        var kinds: [MailProtocol] = []
+        for value in [nil, "jmap", "imap"] as [String?] {
+            raw["protocol"] = value
+            let account = try JSONDecoder().decode(
+                RawBacked<Account>.self, from: try JSONSerialization.data(withJSONObject: raw))
+            let rows = try await store.upsert(accounts: [
+                try MirrorMapping.accountWrite(account, identity: Self.identity)
+            ])
+            kinds.append(try #require(rows.first).mailProtocol)
+        }
+
+        #expect(kinds == [.imap, .jmap, .imap])
+    }
+
     // MARK: - Mailboxes
 
     @Test("subscription and selectability come off the raw IMAP attributes, case-folded")

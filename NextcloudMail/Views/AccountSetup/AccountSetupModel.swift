@@ -24,9 +24,14 @@ final class AccountSetupModel {
         case testingAuthentication
         case awaitingConsent
         case loadingAccount
+        /// Discovery found more than one usable protocol; the flow waits for
+        /// ``AccountSetupModel/continueWithChoice()``.
+        case choosingProtocol
 
         var label: String {
             switch self {
+            case .choosingProtocol:
+                String(localized: "Your mail server supports more than one protocol. Choose how to connect.")
             case .lookingUp: String(localized: "Looking up configuration")
             case .checkingConnectivity: String(localized: "Checking mail host connectivity")
             case .testingAuthentication: String(localized: "Testing authentication")
@@ -57,6 +62,10 @@ final class AccountSetupModel {
     private(set) var createdAccountId: Int64?
     /// nil = unknown, which counts as allowed (server-flags.md).
     private(set) var allowsNewAccounts: Bool?
+    /// The usable candidates while ``Step/choosingProtocol`` waits, recommended (JMAP) first.
+    private(set) var choices: [DiscoveryCandidate] = []
+    /// The protocol picked among ``choices``; preselected to the recommended one.
+    var chosenProtocol: MailProtocol?
 
     var isRunning: Bool { step != nil }
 
@@ -73,6 +82,9 @@ final class AccountSetupModel {
     private let timing: Timing
     private var task: Task<Void, Never>?
     private var loginObservation: Task<Void, Never>?
+    private var choiceContinuation: CheckedContinuation<DiscoveryCandidate?, Never>?
+    /// Set when this server answered `POST /api/discovery` with 404 (ADR-0125).
+    private var discoveryMissing = false
 
     private static let logger = Logger(subsystem: "com.nextcloud.mail.macos", category: "accountSetup")
 
@@ -96,6 +108,7 @@ final class AccountSetupModel {
     /// default) and keeps them current while the sheet is open.
     func start() {
         guard loginObservation == nil else { return }
+        Task { await refreshJMAPOffer() }
         let observation = store.observeLogin(for: identity)
         loginObservation = Task { [weak self] in
             do {
@@ -128,6 +141,9 @@ final class AccountSetupModel {
 
     func submit() {
         guard !isRunning, form.canSubmit else { return }
+        // Set before the task runs: the flow reads the database first, and a second click
+        // during that read would start a second flow that Cancel could no longer stop.
+        step = form.mode == .auto && !form.isOidcAccount ? .lookingUp : .testingAuthentication
         task = Task { await self.runFlow() }
     }
 
@@ -135,6 +151,12 @@ final class AccountSetupModel {
     /// the flow itself as it unwinds.
     func cancel() {
         task?.cancel()
+    }
+
+    /// "Continue" while ``Step/choosingProtocol`` waits: goes on with the picked candidate.
+    func continueWithChoice() {
+        guard let candidate = choices.first(where: { $0.mailProtocol == chosenProtocol }) else { return }
+        resolveChoice(candidate)
     }
 
     /// Awaits the flow `submit()` started — for tests.
@@ -145,7 +167,15 @@ final class AccountSetupModel {
     private func runFlow() async {
         feedback = nil
         steps = []
-        defer { step = nil }
+        defer {
+            // Auto decides the protocol afresh each run. A JMAP candidate left over from a
+            // failed run would otherwise hide an OIDC provider's match for the next address
+            // (JMAP never signs in through one) and leave Connect disabled for it. A refused
+            // connection has switched to Manual first, where the candidate stays to correct.
+            if form.mode == .auto { form.mailProtocol = .imap }
+            step = nil
+        }
+        await refreshJMAPOffer()
 
         if form.mode == .auto {
             if form.isOidcAccount, let oidc = form.oidcProvider {
@@ -165,6 +195,9 @@ final class AccountSetupModel {
         let before = Set((try? await store.accounts(identity: identity))?.map(\.id) ?? [])
         let outcome = await run(.createAccount(form.request))
         if case .failure(let error) = outcome {
+            // The mail server refused what discovery found: the web client opens the Manual
+            // fields, filled with it, for the user to correct.
+            if case .connectFailed = error, form.mode == .auto { form.setMode(.manual) }
             feedback = AccountSetupFeedback(error)
             return
         }
@@ -200,12 +233,102 @@ final class AccountSetupModel {
 
     // MARK: - Discovery
 
-    /// ISPDB for the domain → MX → ISPDB for the MX host's last two labels → port probe on
-    /// the first MX host. Whatever is found goes into the Manual fields. False stops the
-    /// flow with the feedback set.
+    /// The unified IMAP/JMAP discovery where the server has it, else today's lookups.
+    /// Whatever is found goes into the Manual fields. False stops the flow with the
+    /// feedback set.
     private func detectConfiguration() async -> Bool {
         advance(.lookingUp)
         let email = form.emailAddress
+        if form.offersJMAP {
+            switch await run(.discover(email: email)) {
+            case .failure(.notFound):
+                // A server before Mail 6.0: no route, so no JMAP either (ADR-0125).
+                discoveryMissing = true
+                form.offersJMAP = false
+            case .failure(let error):
+                feedback = AccountSetupFeedback(error)
+                return false
+            case .success:
+                return await applyDiscovery(email: email)
+            }
+        }
+        return await detectLegacyConfiguration(email: email)
+    }
+
+    /// `discoverAndSave`: JMAP before IMAP, only candidates an account can be made from
+    /// without more input; none → the first candidate into Manual and "use the manual
+    /// settings"; several → the user picks.
+    private func applyDiscovery(email: String) async -> Bool {
+        let candidates = await discoveredCandidates(email: email)
+        let ordered = MailProtocol.discoveryPreference.flatMap { kind in
+            candidates.filter { $0.mailProtocol == kind }
+        }
+        let usable = ordered.filter(\.isUsable)
+        guard let first = usable.first else {
+            if let fallback = ordered.first {
+                form.apply(fallback)
+                form.setMode(.manual)
+            }
+            feedback = .discoveryFailed
+            return false
+        }
+        guard let chosen = usable.count == 1 ? first : await choose(among: usable) else { return false }
+        form.apply(chosen)
+        return true
+    }
+
+    private func discoveredCandidates(email: String) async -> [DiscoveryCandidate] {
+        guard case .ready(let data) = await payload(kind: SettingsCommands.discoveryKind, key: email),
+            case .array(let entries)? = data.objectValue?["candidates"]
+        else { return [] }
+        let decoder = JSONDecoder()
+        let encoder = JSONEncoder()
+        return entries.compactMap { entry in
+            (try? encoder.encode(entry)).flatMap { try? decoder.decode(DiscoveryCandidate.self, from: $0) }
+        }
+    }
+
+    /// Waits for ``continueWithChoice()``; nil when the flow is cancelled first.
+    private func choose(among candidates: [DiscoveryCandidate]) async -> DiscoveryCandidate? {
+        advance(.choosingProtocol)
+        choices = candidates
+        chosenProtocol = candidates.first?.mailProtocol
+        defer {
+            choices = []
+            chosenProtocol = nil
+        }
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if Task.isCancelled {
+                    continuation.resume(returning: nil)
+                } else {
+                    choiceContinuation = continuation
+                }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.resolveChoice(nil) }
+        }
+    }
+
+    private func resolveChoice(_ candidate: DiscoveryCandidate?) {
+        choiceContinuation?.resume(returning: candidate)
+        choiceContinuation = nil
+    }
+
+    /// ADR-0125: a 404 from the discovery route means a server before Mail 6.0, and so does
+    /// a mirrored account payload without `protocol` (before 5.11); either means no JMAP
+    /// account creation and no unified discovery. A payload *with* `protocol` proves nothing
+    /// (5.11–5.13 have it, not the routes), so without a 404 both are offered — ADR-0078's
+    /// "feature on", with the route's own answer as the final word.
+    private func refreshJMAPOffer() async {
+        let accounts = (try? await store.accounts(identity: identity)) ?? []
+        let predates = discoveryMissing || accounts.contains { AccountFacts.fields($0.rawJSON)["protocol"] == nil }
+        if form.offersJMAP == predates { form.offersJMAP = !predates }
+    }
+
+    /// ISPDB for the domain → MX → ISPDB for the MX host's last two labels → port probe on
+    /// the first MX host — the web client's flow before Mail 6.0, kept for those servers.
+    private func detectLegacyConfiguration(email: String) async -> Bool {
         switch await ispdb(host: form.emailDomain, email: email) {
         case .failure(let error):
             feedback = AccountSetupFeedback(error)

@@ -1,7 +1,7 @@
 -- SPDX-FileCopyrightText: Hamza Mahjoubi
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 --
--- Canonical schema for the local mirror, version 5. Migration
+-- Canonical schema for the local mirror, version 6. Migration
 -- `purgeRemovedSearchPostings` changes no object here; it rebuilds `messageSearch` and
 -- `contactSearch` once (ADR-0105).
 --
@@ -74,6 +74,9 @@ CREATE TABLE account (
     -- v5 (ALTER TABLE, so rendered last): Mail's `saveSentCopy`. 1 = the server files a
     -- copy of each sent message in Sent, as every server did before the setting existed.
     saveSentCopy INTEGER NOT NULL DEFAULT 1,
+    -- v6 (ALTER TABLE, so rendered last): the payload's `protocol`; a payload without
+    -- it comes from a server before Mail 5.11, which only knew IMAP.
+    mailProtocol TEXT NOT NULL DEFAULT 'imap',                -- imap|jmap
     -- One row per Mail account per signed-in login. Two Nextcloud instances that each
     -- have an account id 1 are two rows here, not one overwritten twice.
     UNIQUE (serverURL, loginName, remoteId)

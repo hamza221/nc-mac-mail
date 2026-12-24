@@ -136,6 +136,44 @@ is stored in `account.rawJSON` against future use.
 `aliases` and `isDelegated`. `trashRetentionDays` is null on an account that never set one.
 None of it is modelled; all of it survives in `rawJSON`.
 
+**`protocol` and `path`** (Mail 5.11, `MailAccount::toJson`; recorded as `"imap"` / `null`
+in `accounts.json`): `protocol` is `imap` or `jmap`, absent before 5.11 — read as IMAP.
+`Account.mailProtocol` decodes it and the mirror keeps it in `account.mailProtocol`
+(schema v6). A JMAP account stores its HTTP endpoint in the `imap*` fields —
+`imapSslMode` is then `yes` (HTTPS) or `no` — has no `smtp*` fields, and `path` is its
+session resource's path, null for the server's `/.well-known/jmap`. The JMAP shape is read
+from `SetupService::createNewJmapAccount` and `AccountForm.vue` on nextcloud/mail main, not
+recorded: no fixture server has a JMAP account.
+
+**Creating a JMAP account** (Mail 6.0, nextcloud/mail#14216; source, not recorded):
+`POST /api/accounts` (and `PUT /api/accounts/{id}` for one that exists) with
+`{"protocol":"jmap","accountName","emailAddress","imapHost","imapPort","imapSslMode":"yes"|"no","imapUser","imapPassword","path":…|null,"authMethod":"password","classificationEnabled"}`
+and no SMTP fields. `authMethod` other than `password` is a 422 `INVALID_AUTH_METHOD`; an
+IMAP create without SMTP fields a 422 `SMTP_REQUIRED`. A 5.x server ignores `protocol` and
+treats the request as an IMAP create (ADR-0125).
+
+**Unified discovery** (Mail 6.0, nextcloud/mail#14215; `DiscoveryController`,
+`DiscoveryEvent::jsonSerialize`, `src/service/DiscoveryService.ts`; source, not recorded):
+`POST /api/discovery` with `{"email": …}` answers `application/x-ndjson`, one event per
+line, framed by `{"type":"control","disposition":"start"}` and `…"end"}` (no end event =
+aborted). Between them:
+
+```jsonc
+{"type":"probe","protocol":"jmap","step":"srv","status":"running"}   // step: autoconfig|srv|well-known|guess; status: running|found|none
+{"type":"candidate","protocol":"imap","source":"autoconfig","config":{"imap":{
+  "incoming":{"username":"…","host":"…","port":993,"security":"ssl"},   // security: ssl|tls|none
+  "outgoing":{…}|null}}}                                                // null: no SMTP server found
+{"type":"candidate","protocol":"jmap","source":"well-known","config":{"jmap":{
+  "endpoint":{"username":"…","host":"…","port":443,"security":"ssl"},
+  "path":"/.well-known/jmap","authentication":["password","oauth2"]}}}  // empty when unknown
+{"type":"complete","protocol":"imap","found":true}
+```
+
+At most one candidate per protocol. 403 when new accounts are disabled, 422 for an unusable
+address, rate limited 10 per 10 minutes; a server before 6.0 answers 404. `MailClient.postLines`
+decodes each line as `DiscoveryEvent` (unknown types become `.other`), and the `discover`
+command writes the candidates to a `serverResult` row (`discovery`, keyed by address).
+
 Special mailbox ids may be `null` on a freshly provisioned account — and on an
 established one: the test account has no archive mailbox at all, so `archiveMailboxId` is
 null against a server that has been in use for months. Triage actions that
@@ -147,7 +185,8 @@ a decent empty-state message, not a greyed button with no explanation.
 `error-account-create-wrong-password.json` / `error-account-create-unreachable.json`):
 HTTP 400, `{"status":"fail","data":{"error":"AUTHENTICATION_WRONG_PASSWORD","service":"IMAP","host":"…","port":993}}`.
 `error` is one of `CONNECTION_ERROR`, `AUTHENTICATION`, `AUTHENTICATION_WRONG_PASSWORD`,
-`AUTHENTICATION_DENIED`, `OTHER`; `service` is `IMAP` or `SMTP`. `MailClient` maps it to
+`AUTHENTICATION_DENIED`, `OTHER`; `service` is `IMAP` or `SMTP`, or `JMAP` for a JMAP
+account on Mail 6.0 (source, not recorded). `MailClient` maps it to
 `MailError.connectFailed(service:reason:)`; the setup sheet's §1.5 strings key off both.
 An `authMethod: "xoauth2"` create is not connection-tested: it succeeds, and
 `GET /api/accounts/{id}/test` answers `{"data":false}` until the OAuth token lands.
@@ -546,7 +585,8 @@ Where this table disagrees with `plan/API.md`, the table is what the server does
 | `GET /api/accounts/{id}/quota` | envelope, `{"usage","limit"}` | |
 | `GET /api/accounts/{id}/test` | `{"data": true}` — **no `status` key** | the only envelope without one |
 | `GET/POST/PUT/DELETE /api/accounts/{id}/aliases[/{id}]` | bare alias (array for GET); create is 201; DELETE echoes the deleted alias | a fresh alias has `signature` and `signatureMode` null |
-| `GET /api/autoconfig/ispdb/{host}/{email}`, `/mx/{email}`, `/test` | envelope; ISPDB `{imapConfig, smtpConfig}`, MX `[host]`, test `true` | rate limited |
+| `GET /api/autoconfig/ispdb/{host}/{email}`, `/mx/{email}`, `/test` | envelope; ISPDB `{imapConfig, smtpConfig}`, MX `[host]`, test `true` | rate limited; replaced by `/api/discovery` in the web client from Mail 6.0, still asked of older servers |
+| `POST /api/discovery` | NDJSON event stream, see [Account](#account) | Mail 6.0; source, not recorded; 404 before 6.0 (ADR-0125) |
 | `GET/POST/DELETE /api/delegations/{accountId}[/{userId}]` | bare `[{id, accountId, userId, displayName}]`; POST 201 with one; DELETE `[]` | self-delegation 400 `{"message": …}`, duplicate 409, provisioned 403 |
 | `POST /api/oauth/state` | envelope `{"state": …}` | |
 | `GET /ocs/v2.php/apps/mail/account/list` | OCS, `[{id, email, isDelegated, aliases: [{id, email, name}]}]` | the aliases are trimmed too: `email`, not `alias` |
