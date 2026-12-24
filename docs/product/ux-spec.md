@@ -1318,7 +1318,7 @@ this was built against does not compile it into Sieve.
 **Quick actions (§8.7).** Empty: "No quick actions yet." Rows with *Edit* / *Delete*
 ("Quick action deleted" / "Failed to delete quick action"). *Add quick action* / *Edit*
 opens a sheet: Name; "Do the following actions" — the steps in order; *Add another action*
-menu: Mark as spam, Tag, Remove tags, Move thread, Delete thread, Mark as read, Mark as unread, Mark as
+menu: Mark as spam, Tag, Remove tags (Mail 6.0 or newer), Move thread, Delete thread, Mark as read, Mark as unread, Mark as
 important, Mark as favorite. **Terminal steps** (spam, move, delete) end the run, so: at most
 one, always last; once present the menu offers only non-terminal steps and inserts them
 before it; it cannot be moved. Reorder with ↑/↓ (never past the terminal step). Remove (✕)

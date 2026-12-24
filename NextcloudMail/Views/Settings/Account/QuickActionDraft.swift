@@ -94,6 +94,13 @@ struct QuickActionDraft: Equatable, Sendable {
         hasTerminalStep ? Self.allStepNames.filter { !QuickActionStep.isTerminal($0) } : Self.allStepNames
     }
 
+    /// ``addableStepNames`` less what the server would refuse: Mail before 6.0 has no
+    /// `removeTags` in `AVAILABLE_ACTION_STEPS`, and the refusal arrives from the queue after
+    /// the editor has closed as if it had saved.
+    func offeredStepNames(hasMail6: Bool) -> [String] {
+        addableStepNames.filter { $0 != QuickActionStep.removeTags || hasMail6 }
+    }
+
     /// Appends, or inserts before the terminal step. A second terminal step is refused.
     @discardableResult
     mutating func add(_ name: String) -> Step? {

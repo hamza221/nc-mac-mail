@@ -199,6 +199,14 @@ struct QuickActionDraftTests {
         #expect(draft.canSave)
     }
 
+    @Test func removeTagsIsOfferedOnlyWhereTheServerKnowsIt() {
+        let draft = QuickActionDraft(name: "Untag")
+        #expect(draft.offeredStepNames(hasMail6: true) == QuickActionDraft.allStepNames)
+        #expect(
+            draft.offeredStepNames(hasMail6: false)
+                == QuickActionDraft.allStepNames.filter { $0 != QuickActionStep.removeTags })
+    }
+
     @Test func onlyNewAndChangedStepsAreWritten() {
         let saved = QuickActionDraft(
             remoteId: 9, name: "x",
