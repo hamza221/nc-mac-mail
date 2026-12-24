@@ -1985,3 +1985,9 @@ was not involved.
 **Workstream:** parity main #14432 · **Component:** none · **Severity:** none
 **Where:** NextcloudMail/WebView/MessagePrinter.swift (`MessagePrintDocument.headerBlock`)
 The print header is app-built HTML read from the mirror; the library was not involved.
+
+### Calendar-week date groups: nothing new
+**Workstream:** parity nextcloud/mail#14250 (ADR-0111) · **Component:** none · **Severity:** none
+**Where:** NextcloudMail/Views/MessageList/MessageListSection.swift
+A pure change to the date bucketing in the app target. The section headers are plain
+`Section` titles, so no `NextcloudUI` component was involved.

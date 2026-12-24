@@ -738,11 +738,15 @@ shows (`serverResult` kind `followUp`): a message whose reply has arrived
 (`wasFollowedUp: true`) is dropped from the section before the queued tag removal lands.
 
 **Date groups**, as the web client's `groupEnvelopesByDate`: Last hour, Today, Yesterday,
-Last week (7 days), Last month (one calendar month back), then each earlier month of the
+This week (from the start of the calendar week up to before yesterday), Last week (the
+previous calendar week), Last month (one calendar month back), then each earlier month of the
 current year by name, then each earlier year. A message from a previous year is always in its
 year's group, even when it is only a few weeks old (2 January shows December's mail under
 "2025", not "Last month" — the web's rule, kept for parity). A future date (clock skew) is
-"Last hour". With `oldest` first the groups run in reverse.
+"Last hour". With `oldest` first the groups run in reverse. The week starts on the Mac's first
+weekday (System Settings ▸ General ▸ Language & Region), not the Nextcloud locale's
+(ADR-0111). Early in the week This week is empty and not shown: on its first day yesterday
+belongs to the previous week, and on its second day yesterday is the first day.
 
 **Row adornments**, below the subject line, only when they apply and never in compact mode:
 
