@@ -330,6 +330,30 @@ struct BodyBackfillTests {
         #expect(try await store.message(id: oldest)?.bodyState == .missing)
     }
 
+    @Test("pausing keeps the downloaded bodies even when one of their messages is gone")
+    func pausingKeepsTheRestOfABatch() async throws {
+        let (store, seed) = try await seededStore(messages: 4)
+        let transport = FakeTransport()
+        try await stubQuietStageOne(transport)
+        await transport.stub(MirrorTest.bodyRoute, with: try .fixture("message-body.json"))
+        let oldest = try #require(seed.messageIds.first)
+        async let stalled = transport.stall(.pathContains("/messages/\(oldest)/body"))
+        await Task.yield()
+
+        let mirror = try coordinator(
+            store: store,
+            transport: transport,
+            configuration: MirrorTest.configuration(bodyConcurrency: 1)
+        )
+        await mirror.start()
+        _ = await stalled
+        // The newest is stored; these two are waiting.
+        try await store.deleteMessages(ids: [seed.messageIds[1]])
+        await mirror.pause()
+
+        #expect(try await store.body(messageId: seed.messageIds[2]) != nil)
+    }
+
     // MARK: - Etiquette
 
     @Test("never more body fetches in flight than the account's limit")
@@ -395,6 +419,38 @@ struct BodyBackfillTests {
         clock.advance(by: configuration.throttleCooldownSeconds)
         await mirror.releaseThrottleIfExpired()
         #expect(await mirror.bodyConcurrencyLimit == 2)
+    }
+
+    @Test("an account waiting out Retry-After does not hold up the others")
+    func aThrottledAccountDoesNotBlockTheOthers() async throws {
+        let budget = MirrorBudget(limit: 1)
+        let (store, _) = try await seededStore(messages: 1)
+        let throttled = FakeTransport()
+        try await stubQuietStageOne(throttled)
+        await throttled.stubSequence(
+            MirrorTest.bodyRoute, [.retryAfter(600), try .fixture("message-body.json")])
+        let (waits, waiting) = AsyncStream.makeStream(of: Void.self)
+        var configuration = MirrorTest.configuration(bodyConcurrency: 1)
+        configuration.sleep = { _ in
+            waiting.yield()
+            // Until the run is cancelled.
+            try await Task.sleep(for: .seconds(3_600))
+        }
+        let first = try coordinator(
+            store: store, transport: throttled, configuration: configuration, budget: budget)
+        await first.start()
+        for await _ in waits { break }
+
+        let (otherStore, seed) = try await seededStore(messages: 2)
+        let transport = FakeTransport()
+        try await stubQuietStageOne(transport)
+        await transport.stub(MirrorTest.bodyRoute, with: try .fixture("message-body.json"))
+        let second = try coordinator(
+            store: otherStore, transport: transport, configuration: MirrorTest.configuration(), budget: budget)
+        await second.start()
+        await second.awaitCurrentRun()
+        #expect(try await otherStore.mirrorProgress(accountId: 1).bodiesPresent == seed.messageIds.count)
+        await first.pause()
     }
 
     @Test("Low Power Mode holds stage 2 and lets stage 1 finish")

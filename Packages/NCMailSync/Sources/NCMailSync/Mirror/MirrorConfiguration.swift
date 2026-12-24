@@ -15,7 +15,10 @@ public struct MirrorConfiguration: Sendable {
     /// Mailboxes enumerated at once. One page per mailbox, two per account.
     public var mailboxConcurrency: Int
     /// Body fetches at once, per account, for as long as the server has not complained.
-    /// ``MirrorBudget/shared`` caps the total.
+    ///
+    /// One less than ``MirrorBudget/shared`` allows in total, so an account whose server is
+    /// slow or refusing never holds every slot. It also leaves one of the six connections to
+    /// a host free while two folders are being enumerated.
     public var bodyConcurrency: Int
     /// The most body fetches at once after the account's first 429 or 503, until the app is
     /// relaunched. A server that pushed back once is not asked for the full number again.
@@ -47,7 +50,7 @@ public struct MirrorConfiguration: Sendable {
     public init(
         envelopePageSize: Int = 100,
         mailboxConcurrency: Int = 2,
-        bodyConcurrency: Int = 4,
+        bodyConcurrency: Int = 3,
         bodyConcurrencyAfterPressure: Int = 2,
         bodyBatchSize: Int = 50,
         bodyWriteBatchSize: Int = 16,

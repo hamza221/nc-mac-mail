@@ -186,13 +186,13 @@ them first, and a message the user opens is stored at once.
 the message, parses and sanitises it (`MessagesController::getBody`). It is not a database
 read. Four rules follow, and they are not optional:
 
-1. **Bounded concurrency.** Four in-flight body fetches per account and four in total,
+1. **Bounded concurrency.** Three in-flight body fetches per account and four in total,
    configurable downward. Never per-mailbox concurrency on top of that.
 2. **Yield to the user.** Opening a message inserts it at the head of the queue and pauses
    one worker; interactive latency beats throughput every time.
 3. **Back off on pressure.** 429 or 503 → exponential backoff honouring `Retry-After`,
    and one fetch at a time for the next ten minutes. After that the account gets two, not
-   four, until the app is relaunched: four is for servers that have never complained.
+   three, until the app is relaunched: three is for servers that have never complained.
 4. **Stop when the machine is not ours to use.** Low Power Mode, or an `NWPath` that is
    `isExpensive` or `isConstrained`, pauses stage 2 (never stage 1, which is cheap and
    makes the app usable). Say so in the progress UI rather than looking stalled.

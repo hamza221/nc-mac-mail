@@ -368,7 +368,9 @@ public actor SyncScheduler {
 
     /// The full window where people look, a smaller one everywhere else.
     private func windowSize(for mailbox: MailboxRecord) -> Int {
-        if mailbox.id == selectedMailboxId || mailbox.specialRole?.lowercased() == "inbox" {
+        if mailbox.id == selectedMailboxId || mailbox.specialRole?.lowercased() == "inbox"
+            || metricsStorage.mailboxes[mailbox.id]?.countsDisagree == true
+        {
             return configuration.windowSize
         }
         return configuration.backgroundWindowSize
@@ -486,6 +488,10 @@ public actor SyncScheduler {
         entry.lastTailScanPages = pages
         entry.lastTailScanAt = configuration.now()
         metricsStorage.mailboxes[mailboxId] = entry
+    }
+
+    func noteCounts(mailboxId: Int64, disagree: Bool) {
+        metricsStorage.mailboxes[mailboxId, default: MailboxSyncMetrics()].countsDisagree = disagree
     }
 
     func lastTailScan(mailboxId: Int64) -> Int64? {

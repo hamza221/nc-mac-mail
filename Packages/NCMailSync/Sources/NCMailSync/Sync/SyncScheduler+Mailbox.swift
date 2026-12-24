@@ -48,6 +48,7 @@ extension SyncScheduler {
                     )
                     drift = try await self.drift(of: mailbox, from: outcome.stats)
                 }
+                noteCounts(mailboxId: mailbox.id, disagree: drift != .none)
                 stats = outcome.stats
                 mayHideMessages = outcome.foundChanges || drift == .total
             }

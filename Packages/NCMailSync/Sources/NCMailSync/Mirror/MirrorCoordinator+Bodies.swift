@@ -57,18 +57,21 @@ extension MirrorCoordinator {
             await accountBudget.acquire()
             await globalBudget.acquire()
             let item = canFetchBodies ? await claimNextBody() : nil
-            var body: MessageBodyWrite?
+            var result = BodyFetch.nothing
             if let item {
-                body = await fetchBody(item)
+                result = await fetchBody(item)
                 // Before the slot is free: the next worker may be offered this one again, and
                 // must not take the queue for empty because it still looks claimed.
-                if body == nil { release(item.id) }
+                if case .body = result {} else { release(item.id) }
             }
             await globalBudget.release()
+            // Waited out with the account's slot and without the shared one: this server's
+            // `Retry-After` is no reason to hold up an account on another.
+            if case .throttled(let wait) = result { try? await configuration.sleep(wait) }
             await accountBudget.release()
 
             guard let item else { return }
-            if let body {
+            if case .body(let body) = result {
                 fetchedBodies.append((messageId: item.id, body: body))
                 if isBodyWriteDue { await storeFetchedBodies() }
             }
@@ -112,15 +115,22 @@ extension MirrorCoordinator {
 
     // MARK: - One body
 
-    /// `GET /body`, mapped and ready to store. Nil when there is nothing to store, and the
-    /// failure has been dealt with.
-    private func fetchBody(_ item: BodyBackfillItem) async -> MessageBodyWrite? {
+    private enum BodyFetch {
+        case body(MessageBodyWrite)
+        /// Nothing to store, and the reason has been dealt with.
+        case nothing
+        /// The server asked for a pause before the next request.
+        case throttled(Duration)
+    }
+
+    /// `GET /body`, mapped and ready to store.
+    private func fetchBody(_ item: BodyBackfillItem) async -> BodyFetch {
         let messageId = item.id
         do {
             // The request takes the server's id; the write takes the mirror's. They are not
             // the same number once a second server is signed in (ADR-0033).
             let body = try await client.get(.messageBody(id: Int(item.remoteId)))
-            return try MirrorMapping.bodyWrite(body, fetchedAt: configuration.now())
+            return .body(try MirrorMapping.bodyWrite(body, fetchedAt: configuration.now()))
         } catch is CancellationError {
             // The row stays `missing`; the next run picks it up.
         } catch MailError.unauthorized {
@@ -132,11 +142,12 @@ extension MirrorCoordinator {
             // means the message was deleted elsewhere. Not a lost session, not a sign-out.
             await abandonBody(messageId, why: "forbidden")
         } catch MailError.rateLimited(let retryAfter) {
-            await applyThrottle(retryAfter: retryAfter)
+            await applyThrottle()
+            return .throttled(retryAfter ?? .seconds(1))
         } catch {
             await countBodyFailure(messageId, error)
         }
-        return nil
+        return .nothing
     }
 
     // MARK: - Storing
@@ -159,17 +170,20 @@ extension MirrorCoordinator {
         let batch = fetchedBodies
         fetchedBodies.removeAll(keepingCapacity: true)
         lastBodyWriteAt = configuration.now()
-        let store = store
+        await Task { await self.store(batch) }.value
+        for entry in batch { release(entry.messageId) }
+        await publishProgress()
+    }
+
+    private func store(_ batch: [(messageId: Int64, body: MessageBodyWrite)]) async {
         do {
-            try await Task { try await store.upsert(bodies: batch) }.value
+            try await store.upsert(bodies: batch)
             for entry in batch { bodyFailureCounts[entry.messageId] = nil }
         } catch {
             // One of them cannot be stored, most likely because its message was deleted while
             // it was on its way. The others are not to blame.
             for entry in batch { await storeBody(entry.body, for: entry.messageId) }
         }
-        for entry in batch { release(entry.messageId) }
-        await publishProgress()
     }
 
     private func storeBody(_ body: MessageBodyWrite, for messageId: Int64) async {
@@ -230,14 +244,14 @@ extension MirrorCoordinator {
 
     // MARK: - Etiquette rule 3: back off on pressure
 
-    /// Halves body concurrency for ten minutes and waits out `Retry-After` once more. After
+    /// Halves body concurrency for ten minutes. After
     /// the ten minutes it returns to ``MirrorConfiguration/bodyConcurrencyAfterPressure`` and
     /// not to the full number: that one is only for servers that have never complained.
     ///
     /// `MailClient` has already honoured the header up to three times by the time this
-    /// error escapes it, so the wait here is not the header's first hearing — it is what
-    /// stops the other worker walking straight into the same wall with the next message.
-    private func applyThrottle(retryAfter: Duration?) async {
+    /// error escapes it, so the wait the caller adds is not the header's first hearing — it is
+    /// what stops the other worker walking straight into the same wall with the next message.
+    private func applyThrottle() async {
         let now = configuration.now()
         let until = now + configuration.throttleCooldownSeconds
         if throttledUntil == nil {
@@ -251,7 +265,6 @@ extension MirrorCoordinator {
             )
         }
         throttledUntil = max(throttledUntil ?? until, until)
-        try? await configuration.sleep(retryAfter ?? .seconds(1))
     }
 
     func releaseThrottleIfExpired() async {
@@ -290,9 +303,10 @@ extension MirrorCoordinator {
         inFlightBodyIds.insert(messageId)
 
         await accountBudget.preempt()
-        let body = await fetchBody(item)
+        let result = await fetchBody(item)
+        if case .throttled(let wait) = result { try? await configuration.sleep(wait) }
         await accountBudget.release()
-        if let body { await storeBody(body, for: messageId) }
+        if case .body(let body) = result { await storeBody(body, for: messageId) }
 
         release(messageId)
         await publishProgress()

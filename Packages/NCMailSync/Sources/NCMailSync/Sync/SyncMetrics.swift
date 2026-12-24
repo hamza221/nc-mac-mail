@@ -67,6 +67,9 @@ public struct MailboxSyncMetrics: Sendable, Equatable {
     /// When the last tail scan ran to its end. Nil until the first one of this launch, so a
     /// reply that arrived while the app was closed is looked for at once.
     public var lastTailScanAt: Int64?
+    /// The full window was sent and the server's counts still differ from the mirror's, so a
+    /// background folder starts with the full window until they agree.
+    public var countsDisagree = false
 
     public init() {}
 }

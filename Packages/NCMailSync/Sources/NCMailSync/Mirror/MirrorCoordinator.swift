@@ -20,7 +20,7 @@ public import NCMailStore
 /// happened.
 ///
 /// One coordinator per account. Accounts run in parallel; ``MirrorBudget/shared`` is what
-/// stops four of them asking the server for sixteen bodies at a time.
+/// stops four of them asking the server for twelve bodies at a time.
 public actor MirrorCoordinator {
     let store: MailStore
     let client: MailClient
@@ -80,6 +80,9 @@ public actor MirrorCoordinator {
     var awaitedBodyIds: Set<Int64> = []
     /// Unix seconds.
     var lastBodyWriteAt: Int64 = 0
+    /// Starts one more pass of the body queue in the current run. Nil until the inbox is
+    /// enumerated, and again once the run is over.
+    var bodiesReady: AsyncStream<Void>.Continuation?
     /// What the account's body budget returns to when a cooldown ends.
     var bodyConcurrencyCeiling: Int
     /// Unix seconds. While set, body concurrency is halved (etiquette rule 3).
@@ -204,6 +207,7 @@ public actor MirrorCoordinator {
             await setState(.paused)
         } else if !isUserPaused {
             await start()
+            resumeBodies()
         }
         await publishProgress()
     }
@@ -259,6 +263,7 @@ public actor MirrorCoordinator {
         if runTask == nil, runPauseReason == nil, bodyPauseReason == nil {
             await start()
         }
+        resumeBodies()
         await publishProgress()
     }
 
@@ -319,11 +324,12 @@ public actor MirrorCoordinator {
     /// one pass of the body queue over whatever the database holds by then, so the last pass
     /// starts after the last envelope is stored and nothing is left for the next run.
     private func runStages() async throws {
-        let (signals, bodiesReady) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+        defer { bodiesReady = nil }
+        let (signals, signal) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask(priority: .utility) {
-                defer { bodiesReady.finish() }
-                try await self.runEnvelopeStage(bodiesReady: bodiesReady)
+                defer { signal.finish() }
+                try await self.runEnvelopeStage(signal: signal)
             }
             group.addTask(priority: .utility) {
                 for await _ in signals { try await self.runBodyStage() }
@@ -455,13 +461,13 @@ public actor MirrorCoordinator {
         return index
     }
 
-    private func runEnvelopeStage(bodiesReady: AsyncStream<Void>.Continuation) async throws {
+    private func runEnvelopeStage(signal: AsyncStream<Void>.Continuation) async throws {
         let mailboxes = try await backlogMailboxes()
         if !mailboxes.isEmpty {
             await setState(.envelopes)
             var inboxId = mailboxes.first { $0.specialRole?.lowercased() == "inbox" }?.id
             // An inbox enumerated by an earlier run may still be waiting for its bodies.
-            if inboxId == nil { bodiesReady.yield() }
+            if inboxId == nil { startBodies(signal) }
 
             await withTaskGroup(of: Int64.self) { group in
                 var remaining = mailboxes[...]
@@ -473,7 +479,7 @@ public actor MirrorCoordinator {
                 // the account. `local-mirror.md`: one slow mailbox never blocks the account.
                 while let finished = await group.next() {
                     if finished == inboxId { inboxId = nil }
-                    if inboxId == nil { bodiesReady.yield() }
+                    if inboxId == nil { startBodies(signal) }
                     guard !Task.isCancelled, let next = remaining.popFirst() else { continue }
                     group.addTask(priority: .utility) { await self.mirrorMailbox(next) }
                 }
@@ -481,7 +487,18 @@ public actor MirrorCoordinator {
             try Task.checkCancellation()
         }
         if bodyPauseReason == nil { await setState(.bodies) }
-        bodiesReady.yield()
+        startBodies(signal)
+    }
+
+    private func startBodies(_ signal: AsyncStream<Void>.Continuation) {
+        bodiesReady = signal
+        signal.yield()
+    }
+
+    /// A metered network or Low Power Mode ended the body pass and left the enumeration
+    /// running. Without this the bodies would wait for the next folder to finish.
+    private func resumeBodies() {
+        if bodyPauseReason == nil { bodiesReady?.yield() }
     }
 
     /// - Returns: the mailbox's id, whether or not it could be finished.
@@ -576,8 +593,13 @@ public actor MirrorCoordinator {
                     "mailbox \(mailbox.id, privacy: .public) fell out of the server cache mid-walk; starting over"
                 )
                 hasReprimed = true
-                try await prime(mailbox)
+                // Stored before anything else can fail. A later run that resumed from the old
+                // cursor would skip every message newer than it.
                 cursor = nil
+                try await store.setEnvelopeCursor(
+                    nil, complete: false, mailboxId: mailbox.id, lastSyncAt: configuration.now()
+                )
+                try await prime(mailbox)
                 continue
             }
             let syncedAt = configuration.now()

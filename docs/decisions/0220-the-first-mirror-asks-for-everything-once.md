@@ -27,18 +27,19 @@ fetched at a time, and each held its slot until its own database write had finis
   newer than one that does not exist and finds none; Mail 6.1 returns nothing for a mailbox it had
   not cached, and at most its first page for one it had. The response is ignored.
 - **A mailbox the server forgets mid-walk is walked again from the start.** Its messages get
-  new ids. The full priming response used to cover this by accident.
+  new ids, so the stored cursor is cleared before the mailbox is primed again. The full priming response used to cover this by accident.
 - **Bodies start when the inbox is enumerated**, beside the remaining folders. Each finished
   folder starts one more pass of the queue, and the last starts after the last envelope.
-- **Four bodies at a time per account, until the first 429 or 503.** Then one for the ten
-  minute cooldown and two afterwards, until relaunch. The total stays four.
+- **Three bodies at a time per account, until the first 429 or 503.** Then one for the ten
+  minute cooldown and two afterwards, until relaunch. The total stays four, so no account can
+  hold every slot, and an account waiting out `Retry-After` gives its shared slot back.
 - **The bodies of about a second are stored in one transaction**, at most 16, after their slots
   are free.
 
 ## Consequences
 
 The number of write transactions no longer follows the number of bodies, which is what makes
-four at a time affordable before #41 is done. A killed app loses at most the bodies waiting for
+three at a time affordable before #41 is done. A killed app loses at most the bodies waiting for
 that transaction, and fetches them again. Pausing stores them first. Opening a message that is
 waiting stores it at once.
 
@@ -51,6 +52,11 @@ would otherwise never have taken effect.
 **Trust the priming response when its size equals `stats.total`.** Saves the page walk, but
 keeps the one response of about 50 MB for a 50,000-message folder, and shows nothing until it
 has arrived.
+
+**Four at a time per account**, as the audit suggested. Measured before release: four bodies
+plus two folder pages fill all six connections `URLSession` opens to one host, so a message the
+user opens has to wait for a slow body. And four is the whole shared budget, so one throttled
+account stopped the downloads of every other.
 
 **Keep two at a time until #41 lands**, as the audit suggested. The reason was the write cost,
 and sharing a transaction removes most of it.

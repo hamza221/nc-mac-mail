@@ -41,7 +41,8 @@ equal and waits up to an hour, not until the weekly reconcile. A flag or tag cha
 50 newest messages of a background folder does not change the counts, and waits until the
 folder is opened or the weekly reconcile runs. Read and deleted mail does change them.
 
-A mailbox whose counts never agree with the server's is scanned on every pass, as before.
+A mailbox whose counts never agree with the server's is scanned on every pass, as before. A
+background folder like that starts with the full window, so it does not pay for both.
 
 ## Alternatives considered
 
