@@ -74,6 +74,7 @@ Every brief has the same shape:
 | [WS-49](WS-49-calendar-mirror.md) | Calendar mirror and feature check | v3, 2 |
 | [WS-50](WS-50-calendar-writes.md) | Calendar writes | v3, 2 |
 | [WS-51](WS-51-calendar-shell.md) | Calendar shell | v3, 2 |
+| [WS-56](WS-56-calendar-in-mail.md) | Calendar in mail | v3, 3 |
 
 ## Rules that apply to every brief
 

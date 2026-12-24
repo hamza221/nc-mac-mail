@@ -1941,6 +1941,119 @@ one thing at a time ([ADR-0202](../decisions/0202-a-key-follows-what-the-window-
 While the full calendar covers mail, no mail key works: `⌫` cannot delete a message nobody sees.
 The keys inside the grid are the grid's, once it was clicked or reached with Tab.
 
+## Calendar in mail (WS-56)
+
+What the calendar adds to a message, and the message to the calendar. Everything here is read from
+the mirror, so it works offline. Nothing is created, answered or sent without a click
+([ADR-0148](../decisions/0148-calendar-integrations-suggest-and-never-act.md)).
+
+**When none of it shows.** Without a calendar in any login, mail looks as it always did. With **Show
+the calendar in mail** off ([ADR-0219](../decisions/0219-one-switch-hides-the-calendar-in-mail.md))
+the same is true, and the full calendar stays. The invitation card is part of mail and is there
+either way; only what it says about the user's other events goes.
+
+### Invitation card
+
+The card of [WS-34](#calendar-in-the-message-view-ws-34), which now looks the event up in the login's
+calendars by its UID ([ADR-0215](../decisions/0215-the-card-shows-the-event-the-calendar-has.md)).
+
+```
+┌──────────────────────────────────────────────┐
+│ ⓘ You have been invited to an event          │
+│   Menu tasting                               │
+│   Thu, 14 Jan 2027, 10:00 – 11:00            │
+│   Kitchen · Organizer: Sookie St. James      │
+│   3 people: 1 accepted, 2 have not answered  │
+└──────────────────────────────────────────────┘
+ ⚠ Overlaps “Supplier meeting”
+ [Accept]  Maybe  Decline   Answer for [All dates ▾]   More options
+```
+
+| Situation | What the card says |
+| --- | --- |
+| Not answered, ahead | "You have been invited to an event", the buttons, and "You are free then" or "Overlaps …" |
+| Answered, here, on the web or on a phone | "You accepted / tentatively accepted / declined this invitation". **Change answer** brings the buttons back |
+| This message has a newer version than the last one | "An event you are invited to has changed". The old time or place is struck through beside the new one |
+| The calendar has a newer version than this message | The event as it is now, with this message's time struck through, and "This message is out of date. The event has changed since." An answer is for the event as it is now |
+| Cancelled, by this message or a later one | "This event was cancelled", no buttons |
+| The new time is not in the calendar yet, and an answer was given to the old one | Not answered: an answer to 10:00 is not an answer to 15:00 |
+| The dates are over | The past-dates line of WS-34, no buttons |
+| The server refused the answer | "Your answer could not be saved." with **Try again** and **Discard** |
+
+**Overlaps** names what the user has at that time in any login: at most two titles, then "and 2
+more". Not counted: the event itself, declined, cancelled and free events, tasks, hidden calendars,
+calendars set to never show the user as busy, subscriptions, and calendars of people who delegated
+to the user ([ADR-0216](../decisions/0216-busy-is-what-the-server-calls-busy.md)). For a series the next
+ten dates are looked at: "3 of the next 10 dates overlap, first “Supplier meeting” on Thu 21 Jan".
+
+**Answer for** shows for a series only: **All dates**, or one of the next ten. A date that was
+answered on its own is listed under the event: "Thu 21 Jan: declined".
+
+**Save to** shows only while no calendar has the event. Afterwards the answer goes onto the event
+where it is.
+
+**Who has answered** counts the people on the event. A REPLY message counts for somebody who has no
+answer there yet.
+
+### The panel follows the message
+
+- An invitation, an update, a cancellation or a reply moves the panel to its day: the next date of a
+  series, or the last one when all are over.
+- Otherwise the one date the message names moves it there.
+- An unanswered invitation that no calendar has is drawn dashed among the events of the day.
+- A day the user picked stays until another message is opened. Opening another message of the same
+  thread is not that.
+
+### Date chip
+
+One line under the header, above the message, when the text names one date and the message carries no
+invitation:
+
+`▦ Thu 14 Jan, 10:00 · You are free            Create event`
+
+Clicking the date opens the panel on that day. After the dot: "You are free", "Overlaps “Supplier
+meeting”", or for a day without a time "Nothing planned" or "2 events". **Create event** is there when
+there is an editor. No chip for a date that is over.
+
+**Which date** ([ADR-0217](../decisions/0217-a-date-is-shown-only-when-there-is-one.md)). The subject and
+the sender's own words: not quoted text, not the signature, not links. "Tomorrow" and "Thursday" are
+counted from the day the message was sent. Dates that are still to come are preferred. If two are
+left there is no chip, and also for "03/04/2027", which is two dates.
+
+### Waiting for your answer
+
+On top of the agenda panel, for every login, also for invitations that never arrived by mail: title,
+when, who invites, the login where there is more than one, and what it overlaps with. **Accept**,
+**Maybe**, **Decline**. Clicking the title moves the panel there. The next one first; three are shown,
+and **Show all** the rest. Not there when nothing waits. A row goes when it is answered, wherever that
+was.
+
+### Thread and event
+
+- A conversation of more than one message whose invitation is in a calendar has a line under its
+  subject: "▦ Menu tasting, tomorrow at 10:00". Clicking it opens the panel on that day.
+- The event's summary lists the messages about it, newest first, five at most. Clicking one opens it.
+
+### From a message to an event
+
+These need the editor and are not there without it.
+
+- ⋯ ▸ **Create event**: title from the subject without "Re:", the sender and the To recipients
+  without the user, the date found, and the message it came from. Nobody is invited from a mailing
+  list or a no-reply address
+  ([ADR-0218](../decisions/0218-an-event-from-a-message-starts-in-the-editor.md)).
+- ⋯ ▸ **Reply with meeting**: the same with the opening of the message as description. Where the
+  instance has an LLM, its title and description replace those; the card area says "Generating event
+  details…" for ten seconds at most.
+- **Dropping a message** on the agenda or the grid: Create event, at the time it was dropped on.
+- Composer ▸ … ▸ **Schedule meeting**: the subject, and To and Cc as attendees.
+
+### Contact card
+
+On the popover and in the contact's details: "Next meeting" and "Last meeting" with this person, each
+with title and when, a year either way. Clicking one opens the panel on that day. **Schedule meeting**
+opens the editor with the person invited. The lines are not there when there is no such meeting.
+
 ## Notifications and the Dock badge (WS-41)
 
 Notification Center banners for new mail and for the Mail app's Nextcloud notifications, and

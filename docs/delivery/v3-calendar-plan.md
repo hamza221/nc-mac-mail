@@ -139,7 +139,7 @@ editors is not a state to ship.
 | WS-53 | Event editor: quick popover and full editor | 45, 50, 51 | `Views/EventEditor/**` except `Attendees/**` | XL |
 | WS-54 | Attendees, free/busy, rooms, resources, Talk | 46, 53 | `Views/EventEditor/Attendees/**`, `NCMailSync/Scheduling/**` | L |
 | WS-55 | Calendar management: create, subscribe, share, publish, trash, import, export, delegate | 46, 50, 51 | `Views/CalendarManagement/**` | L |
-| WS-56 | Calendar in mail: invitation card on the mirror, panel follows the message, events from messages, composer and contacts | 49, 50, 51; its create flow also needs 53 | `Views/Calendar/**`, one entry point each in `Views/Message/**`, `Views/Composer/**` and `Views/Contacts/**` | L |
+| [WS-56](briefs/WS-56-calendar-in-mail.md) | Calendar in mail: invitation card on the mirror, panel follows the message, events from messages, composer and contacts | 49, 50, 51; its create flow also needs 53 | `Views/Calendar/**`, one entry point each in `Views/Message/**`, `Views/Composer/**` and `Views/Contacts/**` | L |
 | WS-57 | Appointments and meeting proposals | 46, 48, 53 | `Views/Appointments/**`, `Views/Proposals/**` | L |
 | WS-58 | Reminders, widget, Spotlight, `.ics` and `webcal:` handling | 49, 51 | `Notifications/**`, `System/**`, `NextcloudMailWidgets/**`, `NextcloudMail.xcodeproj/**` | L |
 | WS-59 | Calendar settings, "Check server features" button | 51 | `Views/Settings/Calendar/**` | M |
