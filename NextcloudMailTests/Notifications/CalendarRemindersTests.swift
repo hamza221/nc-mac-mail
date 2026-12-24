@@ -259,7 +259,10 @@ struct CalendarRemindersTests {
             ]).first)
         let inbox = try #require(
             try await store.upsert(
-                mailboxes: [MailboxWrite(accountId: account.id, remoteId: 1, name: "INBOX", displayName: "Inbox", specialRole: "inbox")],
+                mailboxes: [
+                    MailboxWrite(
+                        accountId: account.id, remoteId: 1, name: "INBOX", displayName: "Inbox", specialRole: "inbox")
+                ],
                 accountId: account.id
             ).first)
         let message = try #require(
@@ -270,7 +273,8 @@ struct CalendarRemindersTests {
             body: MessageBodyWrite(
                 fetchedAt: 1, plainBody: "",
                 schedulingJSON:
-                    #"[{"id":"a","messageId":"1","method":"REQUEST","contents":"BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:Tasting\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"}]"#
+                    #"[{"method":"REQUEST","contents":"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\n"#
+                    + #"UID:Tasting\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"}]"#
             ),
             for: message)
         try await f.events.add(

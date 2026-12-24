@@ -124,7 +124,8 @@ struct EventRoutingTests {
             list = MessageListStore(store: mirror.store)
             let composer = composer
             router = SystemRouter(
-                store: mirror.store, navigation: navigation, openComposer: { composer.value.append($0) }, openMessageWindow: { _ in },
+                store: mirror.store, navigation: navigation, openComposer: { composer.value.append($0) },
+                openMessageWindow: { _ in },
                 settle: .milliseconds(10))
             router.messageList = list
             router.calendar = shell

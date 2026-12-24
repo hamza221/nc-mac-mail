@@ -45,6 +45,10 @@ final class SystemIntegration {
         router.openIntake = openIntake
         self.router = router
 
+        // The host of a test run has the installed app's bundle id, and so its Spotlight items, its
+        // widgets and its share inbox. With an empty mirror it would clear them (ADR-0103).
+        guard !NextcloudMailApp.isHostingTests else { return }
+
         // A Share hand-off whose `ncmail://shared/` link was lost (the app was not running
         // and the open failed) is still in the inbox; the composer window for the same
         // request is the same window, so a link that does arrive opens nothing twice.

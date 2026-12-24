@@ -2011,3 +2011,10 @@ VoiceOver the real toggle. What would have helped: an `NCCheckboxToggleStyle(tin
 Menu items are rebuilt only when their menu opens, so a key can run an item of an earlier state
 (ADR-0202). And `popover` in an overlay of a `NavigationSplitView` points one sidebar's width away
 from its view, and at the mirrored place in right to left. An `NSPopover` given the view does not.
+
+### WS-58: nothing new in the library, one trap in SwiftUI
+**Workstream:** WS-58 · **Component:** none (`Link`) · **Severity:** worth knowing
+**Where:** NextcloudMailShared/Widgets/CalendarWidgetViews.swift
+Inside a `Link`, `.primary` and `.secondary` are shades of the link's blue, so the secondary text of a
+row had too little contrast. `Color.primary` and `Color.secondary` are the label colours. The widget
+extension links no package, so it cannot use `NextcloudUI`'s tokens.

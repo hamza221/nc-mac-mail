@@ -103,7 +103,7 @@ struct TodayWidgetView: View {
                     Text("No upcoming events").font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
-                Text(content.unreadCount == 1 ? "1 unread message" : "\(content.unreadCount) unread messages")
+                Text(unread(content.unreadCount))
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
                 ForEach(content.unread.prefix(messageCount)) { message in
@@ -115,6 +115,14 @@ struct TodayWidgetView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private func unread(_ count: Int) -> LocalizedStringKey {
+    switch count {
+    case 0: "No unread messages"
+    case 1: "1 unread message"
+    default: "\(count) unread messages"
     }
 }
 
@@ -133,10 +141,11 @@ struct WidgetEventRow: View {
             // The calendar's colour. VoiceOver reads its name.
             Capsule().fill(Color(hex: row.event.color)).frame(width: Self.barWidth)
             VStack(alignment: .leading) {
-                Text(row.event.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                Text(row.when).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                // `Color` and not the bare styles: those are shades of the link's own blue.
+                Text(row.event.title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary).lineLimit(1)
+                Text(row.when).font(.caption).foregroundStyle(Color.secondary).lineLimit(1)
                 if showsLocation, let location = row.event.location {
-                    Text(location).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(location).font(.caption).foregroundStyle(Color.secondary).lineLimit(1)
                 }
             }
             .privacySensitive()
@@ -164,11 +173,12 @@ struct WidgetMessageRow: View {
         return layout {
             Text(item.sender)
                 .font((isCompact ? Font.caption : .subheadline).weight(item.isUnread ? .semibold : .regular))
+                .foregroundStyle(Color.primary)
                 .lineLimit(1)
                 .layoutPriority(isCompact ? 1 : 0)
             Text(item.subject)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.secondary)
                 .lineLimit(1)
         }
         .privacySensitive()

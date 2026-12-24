@@ -274,15 +274,18 @@ struct CalendarSubscribeView: View {
                     text: String(localized: "Subscribed. The events appear once your server has read the calendar."))
             default:
                 Text("Subscribe to this calendar?").font(.headline)
-                LabeledContent("Address") {
-                    Text(model.address).lineLimit(3).truncationMode(.middle).textSelection(.enabled)
-                }
-                TextField("Name", text: $model.name)
-                if model.logins.count > 1 {
-                    Picker("Account", selection: $model.loginId) {
-                        ForEach(model.logins) { Text(model.title(of: $0)).tag(Optional($0.id)) }
+                Form {
+                    LabeledContent("Address") {
+                        Text(model.address).lineLimit(3).truncationMode(.middle).textSelection(.enabled)
+                    }
+                    TextField("Name", text: $model.name)
+                    if model.logins.count > 1 {
+                        Picker("Account", selection: $model.loginId) {
+                            ForEach(model.logins) { Text(model.title(of: $0)).tag(Optional($0.id)) }
+                        }
                     }
                 }
+                .formStyle(.columns)
                 if model.isKnown { Text("You are already subscribed to this calendar.").font(.callout) }
                 if model.phase == .failed {
                     Text("The subscription could not be added. Try again later.").font(.callout)

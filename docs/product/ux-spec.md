@@ -1988,7 +1988,8 @@ shows next to each inbox, added up. No badge at zero.
 ## System integration (WS-42)
 
 Nothing here draws its own window: every integration ends in a composer or a selection the
-user already knows.
+user already knows. The calendar's share is in
+[a section of its own](#event-reminders-and-the-calendar-in-macos-ws-58), with two small windows.
 
 **Links the app opens.** The app registers `mailto:` and `ncmail:` (Info.plist).
 
@@ -2082,7 +2083,7 @@ Beside Important and Unread:
 | Widget | Shows |
 | --- | --- |
 | **Upcoming Events** | The next events of two weeks: a bar in the calendar's colour, title, when. Small 2, medium 3, large 7. "No upcoming events" |
-| **Today** | The next event with its place, then the number of unread messages and the newest ones. Small shows the event and the number. "Nothing else today" when the next event is on another day, with that event under it |
+| **Today** | The next event with its place, then the number of unread messages and the newest ones. Small and medium; small shows the event and the number. "Nothing else today" when the next event is on another day, with that event under it |
 
 An event leaves the widget when it ends, also when the app is not running. Cancelled and declined
 events, tasks and hidden calendars are not there. Clicking an event opens it. macOS hides titles and
