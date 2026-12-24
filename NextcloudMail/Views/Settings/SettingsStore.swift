@@ -295,7 +295,7 @@ final class SettingsStore {
         let mail = client(for: account).map { OperationDrainer(store: store, client: $0, accountId: account.id) }
         for drainer in [mail, loginDrainer(for: account)].compactMap(\.self) {
             switch decision {
-            case .sendNow: await drainer.drain()
+            case .sendNow: await drainer.drainToEnd()
             case .discard: await drainer.discardAll()
             }
         }

@@ -12,13 +12,17 @@ internal import NCMailStore
 /// edit, a move and another edit are one MOVE and one PUT. The row keeps the first `before` and
 /// ETag, because that is what the server still has.
 ///
-/// A row that may have reached the server is folded only where the result is still right if it
-/// did. An edit can always follow; a second move or a delete of something moved cannot, and
-/// waits its turn as a row of its own.
+/// What a row's earlier attempts may have done is in its ``CalendarProgress``. An edit can always
+/// follow them; a second move or a delete of something moved cannot, and waits its turn as a row
+/// of its own. A text that was replaced before it was ever sent leaves no trace: it is nobody's
+/// business that it existed, and taking it for ours would hide somebody else's equal change.
 enum CalendarCollapse {
     static func collapse(_ rows: [CollapsedOperation]) -> [CollapsedOperation] {
         var state = State()
-        for row in rows { state.add(row) }
+        for var row in rows {
+            row.assumeSentBeforeProgressWasKept()
+            state.add(row)
+        }
         return state.items.compactMap(\.self)
     }
 
@@ -36,7 +40,9 @@ enum CalendarCollapse {
             case .calendarCollectionDelete:
                 deleteCollection(row, href: href)
             case .calendarCollectionUpdate:
-                if let index = owner[href], let earlier = items[index], earlier.kind != .calendarCollectionDelete {
+                if let index = owner[href], let earlier = items[index], earlier.kind != .calendarCollectionDelete,
+                    !earlier.isCleanup
+                {
                     items[index] = earlier.changingCalendar(by: row)
                 } else {
                     append(row)
@@ -82,7 +88,7 @@ enum CalendarCollapse {
                     dav.hrefs.allSatisfy({ $0.hasPrefix(href) })
                 else { continue }
                 if earlier.kind == .calendarCollectionCreate || earlier.kind == .calendarSubscribe,
-                    !earlier.mayHaveBeenSent
+                    !earlier.progress.isCalendarSent
                 {
                     item.sendsNothing = true
                 }
@@ -101,9 +107,19 @@ extension CollapsedOperation {
 
     var isParked: Bool { lastError == DAVWrite.conflictMarker || lastError == CalendarStop.refusedMarker }
 
-    /// Whether the server could have seen this, successfully or not. A claim that was never
-    /// answered counts, because the app may have quit in between.
-    var mayHaveBeenSent: Bool { isInFlight || attempts > 0 || lastError != nil }
+    var progress: CalendarProgress { payload.dav?.progress ?? CalendarProgress() }
+
+    var isCleanup: Bool { payload.dav?.isCleanup ?? false }
+
+    /// Version 1.0 queued answers and imports without keeping progress. One it tried may have
+    /// arrived.
+    fileprivate mutating func assumeSentBeforeProgressWasKept() {
+        guard kind == .calendarAnswer, isInFlight || attempts > 0, var dav = payload.dav, dav.progress == nil,
+            let href = dav.href, let body = dav.body
+        else { return }
+        dav.progress = CalendarProgress(bodies: [href: [body]])
+        payload.dav = dav
+    }
 
     fileprivate func absorbing(_ row: CollapsedOperation) -> CollapsedOperation {
         var item = self
@@ -126,19 +142,19 @@ extension CollapsedOperation {
 
     /// Nil when the later row has to stay on its own.
     fileprivate func changingObject(by row: CollapsedOperation) -> CollapsedOperation? {
-        guard kind.isCalendarObject, kind != .calendarDelete, var mine = payload.dav, let later = row.payload.dav,
-            row.kind != .calendarMove || !mayHaveBeenSent
+        guard kind.isCalendarObject, kind != .calendarDelete, !isCleanup, var mine = payload.dav,
+            let later = row.payload.dav
         else { return nil }
-        var item = absorbing(row)
         let half = mine.created?.firstIndex { $0.href == later.href }
+        if row.kind == .calendarMove {
+            // What was created or moved may be there under the name it had.
+            let isNew = half != nil || !mine.before.existed
+            guard isNew ? !progress.mayHaveSent(later.href) : !progress.isMoved else { return nil }
+        }
+        var item = absorbing(row)
 
         if let body = later.body {
-            if let half {
-                mine.created?[half].body = body
-            } else {
-                if let previous = mine.body { item.earlierBodies.append(previous) }
-                mine.body = body
-            }
+            if let half { mine.created?[half].body = body } else { mine.body = body }
         }
         if let created = later.created { mine.created = (mine.created ?? []) + created }
         if let destination = later.destinationHref, let calendarId = later.destinationCalendarId {
@@ -165,18 +181,19 @@ extension CollapsedOperation {
 
     /// Nil when the deletion has to stay on its own.
     fileprivate func deleting(by row: CollapsedOperation) -> CollapsedOperation? {
-        guard kind.isCalendarObject, kind != .calendarDelete, var mine = payload.dav, let later = row.payload.dav
+        guard kind.isCalendarObject, kind != .calendarDelete, !isCleanup, var mine = payload.dav,
+            let later = row.payload.dav
         else { return nil }
         var item = absorbing(row)
         if let half = mine.created?.firstIndex(where: { $0.href == later.href }) {
-            guard !mayHaveBeenSent else { return nil }
+            guard !progress.mayHaveSent(later.href) else { return nil }
             mine.created?.remove(at: half)
             item.setChange(mine)
             return item
         }
-        guard mine.created?.isEmpty ?? true, mine.destinationHref == nil || !mayHaveBeenSent else { return nil }
+        guard mine.created?.isEmpty ?? true, !progress.isMoved else { return nil }
         item.kind = .calendarDelete
-        item.sendsNothing = !mine.before.existed && !mayHaveBeenSent
+        item.sendsNothing = !mine.before.existed && !progress.mayHaveSent(mine.href)
         mine.destinationHref = nil
         mine.destinationCalendarId = nil
         mine.body = nil

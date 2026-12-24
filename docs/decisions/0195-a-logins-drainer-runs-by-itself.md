@@ -25,6 +25,8 @@ pass, and may have no mail account at all.
   loses nothing.
 - Offline it does not try. A row that was never tried has zero attempts, and that is what lets
   folding say "the server never saw this".
+- One task drains at a time, claimed before anything is awaited, and `stop()` waits for it. That holds
+  for a mail account's drainer too, which sign-out now stops.
 - The footer adds the logins' failures to the accounts', and its Retry reaches both.
 - Signing out asks about the login's rows too, and uses the running drainer for the answer. A second
   one over the same rows would send them twice.

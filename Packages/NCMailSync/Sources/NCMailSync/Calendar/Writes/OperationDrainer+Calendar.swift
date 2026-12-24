@@ -31,13 +31,35 @@ extension OperationDrainer {
     }
 
     /// Sends a calendar row and settles it.
-    func sendCalendar(_ item: CollapsedOperation) async throws {
+    ///
+    /// - Returns: why it was parked, when it was.
+    @discardableResult
+    func sendCalendar(_ item: CollapsedOperation) async throws -> CalendarStop? {
         guard let sender = configuration.calendar else {
             // A wiring fault and not the operation's: it is retried, and seen after five.
             throw MailError.server(status: 503, message: nil)
         }
         guard let write = DAVWrite(item) else { throw MailError.notFound }
-        let sent = try await sender.send(write, earlierBodies: item.earlierBodies)
+        // One row from here on, holding what is being sent. A row queued meanwhile can then be told
+        // from what the server may have seen.
+        if item.absorbedIds.count > 1 {
+            try await store.finish(ids: Array(item.absorbedIds.dropFirst()), applying: [try Self.rewrite(item)])
+        }
+        let store = store
+        let journal = CalendarJournal(write.payload) { payload in
+            var changed = item
+            changed.payload.dav = payload
+            try await store.finish(ids: [], applying: [try Self.rewrite(changed)])
+        }
+        let sent: CalendarWriteSender.Sent
+        do {
+            sent = try await sender.send(write, journal: journal)
+        } catch let stop as CalendarStop {
+            var stopped = item
+            stopped.payload.dav = await journal.payload
+            await park(stopped, stop)
+            return stop
+        }
         var effects = sent.effects
         effects += await rebase(after: sent, finished: item.finishedIds)
         let copied = await releaseOriginal(of: item)
@@ -49,6 +71,18 @@ extension OperationDrainer {
             await configuration.wakeLogin?(partner)
         }
         if item.kind.isCalendarCollection { await configuration.refreshCalendars?([]) }
+        return nil
+    }
+
+    /// The folded write in the oldest of its rows.
+    private static func rewrite(_ item: CollapsedOperation) throws -> LocalEffect {
+        LocalEffect(
+            messageIds: [],
+            rows: [
+                .calendar(
+                    .rewriteOperation(
+                        id: item.id, kind: item.kind.rawValue, payloadJSON: try item.payload.encoded(), unpark: false))
+            ])
     }
 
     /// Rows queued while this one was being sent were made on the old version. Giving them the
@@ -115,20 +149,11 @@ extension OperationDrainer {
     }
 
     /// Keeps the row until the user decides, with the server's version in it.
-    func park(_ item: CollapsedOperation, _ stop: CalendarStop) async {
-        guard var dav = item.payload.dav else { return }
-        dav.conflict = stop
-        var first = OperationPayload.decode("")
-        first.dav = dav
-        guard let json = try? first.encoded() else { return }
-        // The folded payload goes into the oldest row: folding it again with the others gives
-        // the same, and the conflict is found with the operation the user sees.
-        let row = CalendarEffect.rewriteOperation(
-            id: item.id, kind: item.kind.rawValue, payloadJSON: json, unpark: false)
+    private func park(_ item: CollapsedOperation, _ stop: CalendarStop) async {
+        var parked = item
+        parked.payload.dav?.conflict = stop
         do {
-            try await store.finish(
-                ids: Array(item.absorbedIds.dropFirst()),
-                applying: [LocalEffect(messageIds: [], rows: [.calendar(row)])])
+            try await store.finish(ids: Array(item.absorbedIds.dropFirst()), applying: [try Self.rewrite(parked)])
             try await store.reschedule(
                 ids: [item.id], attempts: max(item.attempts, configuration.visibleAfterAttempts),
                 nextAttemptAt: parkedUntil, lastError: stop.marker)

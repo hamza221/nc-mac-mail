@@ -29,14 +29,18 @@ actor FakeCalDAV: MailTransport {
 
     private(set) var objects: [String: Object] = [:]
     private(set) var calendars: Set<String>
+    /// The text properties a PROPPATCH or MKCOL set, by calendar and local name.
+    private(set) var properties: [String: [String: String]] = [:]
     /// `METHOD path`, in order.
     private(set) var log: [String] = []
     private(set) var bodies: [String] = []
     private(set) var headers: [[String: String]] = []
     private var version = 0
-    private var lostAnswers: Set<String> = []
+    private var lostAnswers: [String: Int] = [:]
     private var refusals: [String: Int] = [:]
     private var betweenReadAndWrite: String?
+    private var gate: (method: String, reached: CheckedContinuation<Void, Never>)?
+    private var held: CheckedContinuation<Void, Never>?
     /// The server adds `SCHEDULE-STATUS` to an organiser's object, and then sends no ETag.
     var rewritesOnPut = false
 
@@ -55,12 +59,28 @@ actor FakeCalDAV: MailTransport {
     func remove(_ path: String) { objects[path] = nil }
 
     /// The next request of this method is carried out, and its answer never arrives.
-    func loseAnswer(to method: String) { lostAnswers.insert(method) }
-    /// Every request of this method is answered with a status and not carried out.
+    func loseAnswer(to method: String, after answered: Int = 0) { lostAnswers[method] = answered }
+    /// Every request of this method, or of this `METHOD path`, is answered with a status and not
+    /// carried out.
     func refuse(_ method: String, with status: Int) { refusals[method] = status }
     func accept(_ method: String) { refusals[method] = nil }
     /// Somebody else saves this right after the next time the object is read.
     func changeAfterRead(to text: String) { betweenReadAndWrite = text }
+
+    /// Carries out the next request of this method and keeps its answer until ``release()``,
+    /// whatever happens to the task that sent it. Returns when it has arrived.
+    func hold(_ method: String) async {
+        await withCheckedContinuation { gate = (method, $0) }
+    }
+
+    func waitUntilHolding() async {
+        while gate == nil { await Task.yield() }
+    }
+
+    func release() {
+        held?.resume()
+        held = nil
+    }
 
     func count(_ method: String) -> Int { log.filter { $0.hasPrefix(method + " ") }.count }
     func forget() { (log, bodies, headers) = ([], [], []) }
@@ -72,8 +92,20 @@ actor FakeCalDAV: MailTransport {
         log.append("\(method) \(path)")
         bodies.append(String(decoding: request.httpBody ?? Data(), as: UTF8.self))
         headers.append(request.allHTTPHeaderFields ?? [:])
-        let answer = try refusals[method].map { StubResponse(status: $0) } ?? answer(request, method, path)
-        if lostAnswers.remove(method) != nil { throw URLError(.networkConnectionLost) }
+        let answer =
+            try (refusals["\(method) \(path)"] ?? refusals[method]).map { StubResponse(status: $0) }
+            ?? answer(request, method, path)
+        if let gate, gate.method == method {
+            self.gate = nil
+            await withCheckedContinuation { continuation in
+                held = continuation
+                gate.reached.resume()
+            }
+        }
+        if let answered = lostAnswers[method] {
+            lostAnswers[method] = answered == 0 ? nil : answered - 1
+            if answered == 0 { throw URLError(.networkConnectionLost) }
+        }
         let response = HTTPURLResponse(
             url: url, statusCode: answer.status, httpVersion: "HTTP/1.1", headerFields: answer.headers)
         return (answer.body, try #require(response))
@@ -121,9 +153,13 @@ actor FakeCalDAV: MailTransport {
             objects[destination] = held
             objects[path] = nil
             return StubResponse(status: 201)
+        case "PROPFIND":
+            return listing(of: path)
         case "MKCOL":
+            if !calendars.contains(path) { keepProperties(of: request, at: path) }
             return StubResponse(status: calendars.insert(path).inserted ? 201 : 405)
         case "PROPPATCH":
+            keepProperties(of: request, at: path)
             return try .fixture("dav-calendar-proppatch-ws46.xml", status: calendars.contains(path) ? 207 : 404)
         case "REPORT":
             guard calendars.contains(path) else { return StubResponse(status: 404) }
@@ -131,6 +167,43 @@ actor FakeCalDAV: MailTransport {
         default:
             return StubResponse(status: 405)
         }
+    }
+
+    func setProperty(_ name: String, to value: String, of calendar: String) {
+        properties[calendar, default: [:]][name] = value
+    }
+
+    private static let kept = ["displayname", "calendar-color", "calendar-order", "disable-alarm-notifications"]
+
+    private func keepProperties(of request: URLRequest, at path: String) {
+        let xml = String(decoding: request.httpBody ?? Data(), as: UTF8.self)
+        for name in Self.kept {
+            guard let start = xml.range(of: "\(name)>") ?? xml.range(of: "\(name) [^>]*>", options: .regularExpression),
+                let end = xml.range(of: "</", range: start.upperBound..<xml.endIndex)
+            else { continue }
+            properties[path, default: [:]][name] = String(xml[start.upperBound..<end.lowerBound])
+        }
+    }
+
+    private func listing(of home: String) -> StubResponse {
+        var xml = """
+            <?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:cal="urn:ietf:params:xml:ns:caldav" \
+            xmlns:a="http://apple.com/ns/ical/" xmlns:nc="http://nextcloud.com/ns">
+            """
+        let prefixes = [
+            "displayname": "d", "calendar-color": "a", "calendar-order": "a", "disable-alarm-notifications": "nc",
+        ]
+        for path in calendars where path.hasPrefix(home) {
+            let values = (properties[path] ?? [:]).map { name, value in
+                "<\(prefixes[name] ?? "d"):\(name)>\(value)</\(prefixes[name] ?? "d"):\(name)>"
+            }
+            xml += """
+                <d:response><d:href>\(path)</d:href><d:propstat><d:prop><d:resourcetype><d:collection/>\
+                <cal:calendar/></d:resourcetype>\(values.joined())</d:prop><d:status>HTTP/1.1 200 OK</d:status>\
+                </d:propstat></d:response>
+                """
+        }
+        return StubResponse(status: 207, body: Data((xml + "</d:multistatus>").utf8))
     }
 
     private func report(_ query: String) -> StubResponse {

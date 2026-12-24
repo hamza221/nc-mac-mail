@@ -196,9 +196,16 @@ extension MailStore {
 
     /// Claims rows for a request, so a second drain of the same queue cannot send them
     /// twice.
-    public func markInFlight(ids: [Int64]) async throws {
-        guard !ids.isEmpty else { return }
-        try await dbQueue.write { db in
+    ///
+    /// - Returns: whether all of them are still there. If not, none is claimed.
+    @discardableResult
+    public func markInFlight(ids: [Int64]) async throws -> Bool {
+        guard !ids.isEmpty else { return true }
+        return try await dbQueue.write { db in
+            let count = try Int.fetchOne(
+                db, sql: "SELECT COUNT(*) FROM pendingOperation WHERE id IN \(databaseQuestionMarks(count: ids.count))",
+                arguments: StatementArguments(ids))
+            guard count == ids.count else { return false }
             try db.execute(
                 sql: """
                     UPDATE pendingOperation SET state = 'inFlight'
@@ -206,6 +213,7 @@ extension MailStore {
                     """,
                 arguments: StatementArguments(ids)
             )
+            return true
         }
     }
 

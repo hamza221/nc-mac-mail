@@ -43,6 +43,9 @@ public struct MutationQueueConfiguration: Sendable {
     /// How a login's drainer waits for the next backoff to end.
     public var sleep: @Sendable (Duration) async throws -> Void
 
+    /// `sleep` has its default in here and not in the signature. An async closure as a public
+    /// default argument is compiled into every client module too, with another frame size, and
+    /// the process aborts when the linker mixes the two (swiftlang/swift#92017).
     public init(
         backoffSeconds: [Int64] = [2, 8, 30, 120, 600],
         visibleAfterAttempts: Int = 5,
@@ -53,7 +56,7 @@ public struct MutationQueueConfiguration: Sendable {
         calendar: CalendarWriteSender? = nil,
         refreshCalendars: (@Sendable (Set<Int64>) async -> Void)? = nil,
         wakeLogin: (@Sendable (Int64) async -> Void)? = nil,
-        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+        sleep: (@Sendable (Duration) async throws -> Void)? = nil
     ) {
         self.backoffSeconds = backoffSeconds
         self.visibleAfterAttempts = max(1, visibleAfterAttempts)
@@ -64,7 +67,7 @@ public struct MutationQueueConfiguration: Sendable {
         self.calendar = calendar
         self.refreshCalendars = refreshCalendars
         self.wakeLogin = wakeLogin
-        self.sleep = sleep
+        self.sleep = sleep ?? { try await Task.sleep(for: $0) }
     }
 
     /// Seconds to wait after `attempts` consecutive failures.
