@@ -7,9 +7,10 @@ internal import OSLog
 /// Every number and every clock the queue uses.
 ///
 /// `now` is injected for the reason `SyncConfiguration` injects it: a test that reads the
-/// wall clock flakes, and `docs/architecture/concurrency.md` rules it out. There is no
-/// `sleep` here at all — the drainer never waits, it stamps `nextAttemptAt` and returns, so
-/// a backoff is a column rather than a suspended task that a quit would lose.
+/// wall clock flakes, and `docs/architecture/concurrency.md` rules it out. The
+/// drainer never waits inside a drain: it stamps `nextAttemptAt` and returns, so a backoff is a
+/// column rather than a suspended task that a quit would lose. `sleep` is only how a login's
+/// drainer, which nothing else wakes, finds out that the time has come.
 public struct MutationQueueConfiguration: Sendable {
     /// Seconds to wait after `n` consecutive failures of one operation, indexed from one.
     /// The last entry repeats, which is `offline-queue.md`'s "then every ten minutes".
@@ -27,17 +28,35 @@ public struct MutationQueueConfiguration: Sendable {
     public var forceSync: (@Sendable (Int64) async -> Void)?
     /// Asks for one account to be re-read, for the 403 branch.
     public var refreshAccount: (@Sendable (Int64) async -> Void)?
-    /// Applies, sends and reverts the contact and calendar kinds — the contacts sync
-    /// (WS-24). Without one, those kinds cannot be queued.
+    /// Applies, sends and reverts the contact kinds — the contacts sync (WS-24). Without one,
+    /// those kinds cannot be queued.
     public var dav: (any DAVWriteHandling)?
+    /// Sends the calendar kinds. Only a login's drainer needs one; queueing does not.
+    public var calendar: CalendarWriteSender?
+    /// Asks the calendar sync to read these calendars again, by local id. Empty means the list
+    /// itself changed. The sync leaves alone what a waiting write covers, so when one is
+    /// discarded or given up it has something to catch up on.
+    public var refreshCalendars: (@Sendable (Set<Int64>) async -> Void)?
+    /// Another login's drainer has something to do now: the copy of an event arrived here, and
+    /// the original may be deleted there.
+    public var wakeLogin: (@Sendable (Int64) async -> Void)?
+    /// How a login's drainer waits for the next backoff to end.
+    public var sleep: @Sendable (Duration) async throws -> Void
 
+    /// `sleep` has its default in here and not in the signature. An async closure as a public
+    /// default argument is compiled into every client module too, with another frame size, and
+    /// the process aborts when the linker mixes the two (swiftlang/swift#92017).
     public init(
         backoffSeconds: [Int64] = [2, 8, 30, 120, 600],
         visibleAfterAttempts: Int = 5,
         now: @escaping @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970) },
         forceSync: (@Sendable (Int64) async -> Void)? = nil,
         refreshAccount: (@Sendable (Int64) async -> Void)? = nil,
-        dav: (any DAVWriteHandling)? = nil
+        dav: (any DAVWriteHandling)? = nil,
+        calendar: CalendarWriteSender? = nil,
+        refreshCalendars: (@Sendable (Set<Int64>) async -> Void)? = nil,
+        wakeLogin: (@Sendable (Int64) async -> Void)? = nil,
+        sleep: (@Sendable (Duration) async throws -> Void)? = nil
     ) {
         self.backoffSeconds = backoffSeconds
         self.visibleAfterAttempts = max(1, visibleAfterAttempts)
@@ -45,6 +64,10 @@ public struct MutationQueueConfiguration: Sendable {
         self.forceSync = forceSync
         self.refreshAccount = refreshAccount
         self.dav = dav
+        self.calendar = calendar
+        self.refreshCalendars = refreshCalendars
+        self.wakeLogin = wakeLogin
+        self.sleep = sleep ?? { try await Task.sleep(for: $0) }
     }
 
     /// Seconds to wait after `attempts` consecutive failures.
@@ -105,9 +128,10 @@ public enum OperationError: Error, Sendable, CustomStringConvertible {
     /// Every message id in the action had already gone from the mirror. Nothing was queued,
     /// because there is nothing left to describe.
     case noSuchMessages
-    /// A login-scoped operation named a login with no mail account to queue it under.
-    case noAccountForLogin(loginId: Int64)
-    /// A contact or calendar kind was queued with no ``DAVWriteHandling`` configured.
+    /// A mail preference was set for a login that has no mail account to have preferences for.
+    /// Contacts and calendars need none.
+    case noMailAccount(loginId: Int64)
+    /// A contact kind was queued with no ``DAVWriteHandling`` configured.
     case noDAVHandler
     /// A snooze on an account whose snooze mailbox is not set or not mirrored.
     case noSnoozeMailbox
@@ -118,7 +142,7 @@ public enum OperationError: Error, Sendable, CustomStringConvertible {
         switch self {
         case .accountNotMirrored(let accountId): "accountNotMirrored(account: \(accountId))"
         case .noSuchMessages: "noSuchMessages"
-        case .noAccountForLogin(let loginId): "noAccountForLogin(login: \(loginId))"
+        case .noMailAccount(let loginId): "noMailAccount(login: \(loginId))"
         case .noDAVHandler: "noDAVHandler"
         case .noSnoozeMailbox: "noSnoozeMailbox"
         case .noSuchMailbox: "noSuchMailbox"

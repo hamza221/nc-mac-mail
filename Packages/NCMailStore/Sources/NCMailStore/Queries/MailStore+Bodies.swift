@@ -6,13 +6,14 @@ import GRDB
 
 extension MailStore {
     /// Stores a backfilled body: the body row, its attachments' metadata, the `body` column of
-    /// the search index, and the message's `bodyState`, in one transaction.
+    /// the search index, and the message's `bodyState` and `invitationUID`, in one transaction.
     ///
     /// Four writes that have to land together. A body present with `bodyState = 'missing'`
     /// would be re-fetched forever; `bodyState = 'present'` with no body row would render an
     /// empty message and never correct itself.
     public func upsert(body: MessageBodyWrite, for messageId: Int64) async throws {
         let indexedText = body.indexedText
+        let invitationUID = InvitationUID.first(in: body.schedulingJSON)
         let byteSize = Int64((body.html?.utf8.count ?? 0) + (body.plainBody?.utf8.count ?? 0))
 
         try await dbQueue.write { db in
@@ -83,8 +84,8 @@ extension MailStore {
 
             try SearchIndexWriter.indexBody(messageId: messageId, text: indexedText, in: db)
             try db.execute(
-                sql: "UPDATE message SET bodyState = 'present' WHERE id = ?",
-                arguments: [messageId]
+                sql: "UPDATE message SET bodyState = 'present', invitationUID = ? WHERE id = ?",
+                arguments: [invitationUID, messageId]
             )
         }
     }

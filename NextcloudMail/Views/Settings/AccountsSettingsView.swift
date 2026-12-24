@@ -228,7 +228,9 @@ struct AccountsSettingsView: View {
         queuePrompt = nil
         Task {
             await settingsStore.resolveQueue(for: prompt.account, decision: decision)
-            keepOrRemovePrompt = KeepOrRemovePrompt(account: prompt.account)
+            // Offline, an edit stays unsent, and so does taking back one that may have arrived.
+            // Nothing is dropped without asking about it.
+            beginSignOut(prompt.account)
         }
     }
 

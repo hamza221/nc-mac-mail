@@ -71,6 +71,10 @@ Every brief has the same shape:
 | [WS-46](WS-46-caldav-surface.md) | CalDAV and Calendar app API surface | v3, 1 |
 | [WS-47](WS-47-calendar-store.md) | Calendar store | v3, 1 |
 | [WS-48](WS-48-calendar-grid.md) | Calendar grid | v3, 1 |
+| [WS-49](WS-49-calendar-mirror.md) | Calendar mirror and feature check | v3, 2 |
+| [WS-50](WS-50-calendar-writes.md) | Calendar writes | v3, 2 |
+| [WS-51](WS-51-calendar-shell.md) | Calendar shell | v3, 2 |
+| [WS-58](WS-58-reminders-and-system.md) | Reminders and the calendar in macOS | v3, 3 |
 
 ## Rules that apply to every brief
 

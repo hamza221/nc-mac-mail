@@ -100,12 +100,16 @@ public struct AvatarRecord: Codable, FetchableRecord, PersistableRecord, Sendabl
 /// WS-06 inserts one of these in the same transaction as the local change it describes, which
 /// is the whole of [ADR-0005](../../../../docs/decisions/0005-offline-mutation-queue.md).
 /// `id` is nil before insertion; `didInsert` fills it.
+///
+/// Exactly one of ``accountId`` and ``loginId`` is set, which the table checks: a mail
+/// operation belongs to its mail account, a CardDAV or CalDAV one to the login (ADR-0149).
 public struct PendingOperationRecord: Codable, FetchableRecord, MutablePersistableRecord, Sendable, Equatable {
     public static let databaseTableName = "pendingOperation"
 
     public var id: Int64?
     public var kind: String
-    public var accountId: Int64
+    public var accountId: Int64?
+    public var loginId: Int64?
     public var messageId: Int64?
     public var threadRootId: String?
     public var mailboxId: Int64?
@@ -123,7 +127,8 @@ public struct PendingOperationRecord: Codable, FetchableRecord, MutablePersistab
     public init(
         id: Int64? = nil,
         kind: String,
-        accountId: Int64,
+        accountId: Int64? = nil,
+        loginId: Int64? = nil,
         messageId: Int64? = nil,
         threadRootId: String? = nil,
         mailboxId: Int64? = nil,
@@ -138,6 +143,7 @@ public struct PendingOperationRecord: Codable, FetchableRecord, MutablePersistab
         self.id = id
         self.kind = kind
         self.accountId = accountId
+        self.loginId = loginId
         self.messageId = messageId
         self.threadRootId = threadRootId
         self.mailboxId = mailboxId

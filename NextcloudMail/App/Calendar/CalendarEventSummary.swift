@@ -1,0 +1,107 @@
+// SPDX-FileCopyrightText: Hamza Mahjoubi
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import NextcloudUI
+import SwiftUI
+
+/// An event in short, to read: what a click on it opens until WS-53 puts the editor there.
+struct CalendarEventSummary: View {
+    let item: CalendarGridItem
+    /// Nil for the open message's invitation, which is in no calendar.
+    let entry: CalendarEventEntry?
+    let calendar: Calendar
+    /// The login the calendar belongs to, when there are several.
+    let login: String?
+
+    @Environment(\.locale) private var locale
+    @Environment(\.ncTheme) private var theme
+
+    /// More people than this are a number.
+    private static let shownPeople = 6
+    private static let width: CGFloat = 300
+    private static let descriptionLines = 8
+
+    var body: some View {
+        let labels = CalendarGridLabels(calendar: calendar, locale: locale)
+        VStack(alignment: .leading, spacing: theme.metrics.spacing.standard) {
+            HStack(alignment: .firstTextBaseline, spacing: theme.metrics.spacing.standard) {
+                CalendarEventMarker(item: item)
+                Text(labels.title(item))
+                    .font(.headline)
+                    .strikethrough(item.isStruckThrough)
+            }
+            VStack(alignment: .leading, spacing: theme.metrics.spacing.hairline) {
+                Text(labels.spoken(item.range))
+                if entry?.event.isRecurring == true { Text("Repeats").foregroundStyle(.secondary) }
+                ForEach(states(labels), id: \.self) { Text($0).foregroundStyle(.secondary) }
+            }
+            if let location = item.location { row(String(localized: "Where"), location) }
+            if let name = item.calendarName {
+                row(String(localized: "Calendar"), login.map { "\(name) · \($0)" } ?? name)
+            }
+            if let entry { people(entry.event.details) }
+            if let text = entry?.event.details.description {
+                Text(text)
+                    .lineLimit(Self.descriptionLines)
+                    .textSelection(.enabled)
+            }
+            if let entry, let limit = entry.limit {
+                Text(
+                    CalendarSeriesNotice(id: entry.event.objectId, title: labels.title(item), limit: limit).text
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(width: Self.width, alignment: .leading)
+        .padding(theme.metrics.spacing.comfortable)
+    }
+
+    /// Everything the drawing says with a shape. The people are listed below by name.
+    private func states(_ labels: CalendarGridLabels) -> [String] {
+        var item = item
+        item.hasAttendees = false
+        return labels.states(item)
+    }
+
+    private func row(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(value).textSelection(.enabled)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func people(_ details: CalendarEvent.Details) -> some View {
+        if let organizer = details.organizer, !details.attendees.isEmpty {
+            row(String(localized: "Organized by"), organizer.displayName)
+        }
+        if !details.attendees.isEmpty {
+            VStack(alignment: .leading, spacing: theme.metrics.spacing.hairline) {
+                Text("Attendees").font(.caption).foregroundStyle(.secondary)
+                ForEach(Array(details.attendees.prefix(Self.shownPeople).enumerated()), id: \.offset) { _, person in
+                    HStack {
+                        Text(person.displayName).lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: theme.metrics.spacing.standard)
+                        Text(Self.answer(person.answer)).foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                if details.attendees.count > Self.shownPeople {
+                    Text("and \(details.attendees.count - Self.shownPeople) more").foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private static func answer(_ answer: CalendarEvent.Answer?) -> String {
+        switch answer {
+        case .accepted: String(localized: "Accepted")
+        case .tentative: String(localized: "Maybe")
+        case .declined: String(localized: "Declined")
+        case .needsAction, nil: String(localized: "No answer")
+        }
+    }
+}

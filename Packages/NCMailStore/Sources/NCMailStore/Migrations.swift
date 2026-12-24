@@ -15,7 +15,7 @@ import GRDB
 /// once, by the identity fix in ADR-0033, and only because nothing had shipped: there was
 /// no installed mirror anywhere for a `v2` to migrate.
 enum MailStoreMigrations {
-    static let currentVersion = "v4"
+    static let currentVersion = "calendarRemoval"
 
     static var migrator: DatabaseMigrator {
         var migrator = DatabaseMigrator()
@@ -37,6 +37,20 @@ enum MailStoreMigrations {
         // after `v4` has created `contactSearch`.
         migrator.registerMigration("purgeRemovedSearchPostings") { db in
             try purgeRemovedPostings(db)
+        }
+        // Named, not numbered: open branches already claim `v5` and `v6`. Foreign keys are
+        // checked as it writes rather than afterwards, because the deferred check would read
+        // every row of the mirror for a change that rebuilds one table nothing references.
+        migrator.registerMigration("calendarObjects", foreignKeyChecks: .immediate) { db in
+            try db.execute(sql: calendarColumns)
+            try db.execute(sql: calendarTables)
+            try db.execute(sql: queueOwners)
+            try fillInvitationUIDs(db)
+        }
+        // A calendar deleted here keeps its rows until the server agrees, so Discard brings
+        // every event back (ADR-0197).
+        migrator.registerMigration("calendarRemoval", foreignKeyChecks: .immediate) { db in
+            try db.execute(sql: "ALTER TABLE calendar ADD COLUMN isRemoved INTEGER NOT NULL DEFAULT 0")
         }
         return migrator
     }
@@ -60,6 +74,28 @@ enum MailStoreMigrations {
         try db.execute(sql: "INSERT INTO messageSearch(messageSearch) VALUES ('rebuild')")
         try db.execute(sql: "INSERT INTO contactSearch(contactSearch) VALUES ('rebuild')")
         try db.execute(sql: "PRAGMA secure_delete = \(pageSecureDelete)")
+    }
+
+    /// Fills `message.invitationUID` from the bodies already mirrored (ADR-0180).
+    ///
+    /// In Swift because the UID sits inside an iCalendar text inside JSON, folded and escaped,
+    /// and by the same function a new body goes through, so old and new rows cannot disagree.
+    private static func fillInvitationUIDs(_ db: Database) throws {
+        var found: [(messageId: Int64, uid: String)] = []
+        let rows = try Row.fetchCursor(
+            db,
+            sql: """
+                SELECT messageId, schedulingJSON FROM messageBody
+                 WHERE schedulingJSON IS NOT NULL AND schedulingJSON <> '[]'
+                """
+        )
+        while let row = try rows.next() {
+            guard let uid = InvitationUID.first(in: row["schedulingJSON"]) else { continue }
+            found.append((row["messageId"], uid))
+        }
+        for (messageId, uid) in found {
+            try db.execute(sql: "UPDATE message SET invitationUID = ? WHERE id = ?", arguments: [uid, messageId])
+        }
     }
 
     /// Keep in step with `docs/reference/schema.sql`, statement for statement.
@@ -721,5 +757,164 @@ enum MailStoreMigrations {
     private static let v4 = """
         ALTER TABLE addressBook ADD COLUMN sharedBy TEXT;
         ALTER TABLE calendar ADD COLUMN isDefaultSchedule INTEGER NOT NULL DEFAULT 0;
+        """
+
+    /// `calendarObjects`, part one: what a calendar needs once it has objects under it, and the
+    /// message side of the thread-to-event join.
+    ///
+    /// The server's `calendar-order` gets no column: `calendar.position` has held it since v2.
+    private static let calendarColumns = """
+        ALTER TABLE calendar ADD COLUMN syncToken TEXT;
+        ALTER TABLE calendar ADD COLUMN lastSyncAt INTEGER;
+        ALTER TABLE calendar ADD COLUMN isEnabled INTEGER NOT NULL DEFAULT 1;
+        ALTER TABLE calendar ADD COLUMN sharedBy TEXT;
+        ALTER TABLE calendar ADD COLUMN ownerName TEXT;
+        ALTER TABLE calendar ADD COLUMN delegatorURL TEXT;
+        ALTER TABLE calendar ADD COLUMN canShare INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE calendar ADD COLUMN canPublish INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE calendar ADD COLUMN sharesJSON TEXT NOT NULL DEFAULT '[]';
+        ALTER TABLE calendar ADD COLUMN publishURL TEXT;
+        ALTER TABLE calendar ADD COLUMN sourceURL TEXT;
+        ALTER TABLE calendar ADD COLUMN isTransparent INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE calendar ADD COLUMN defaultAlarmPartDay INTEGER;
+        ALTER TABLE calendar ADD COLUMN defaultAlarmFullDay INTEGER;
+        ALTER TABLE calendar ADD COLUMN isMuted INTEGER NOT NULL DEFAULT 0;
+
+        ALTER TABLE message ADD COLUMN invitationUID TEXT;
+        CREATE INDEX idxMessageInvitation ON message(invitationUID) WHERE invitationUID IS NOT NULL;
+        """
+
+    /// `calendarObjects`, part two: the mirror itself (ADR-0142) and the server snapshot
+    /// (ADR-0151). `ics` is the last column on purpose: everything before it is read without
+    /// walking the overflow pages a long event spills into.
+    private static let calendarTables = """
+        CREATE TABLE calendarObject (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            calendarId  INTEGER NOT NULL REFERENCES calendar(id) ON DELETE CASCADE,
+            href        TEXT    NOT NULL,
+            etag        TEXT,
+            uid         TEXT,
+            component   TEXT    NOT NULL,
+            version     INTEGER NOT NULL DEFAULT 1,
+            summary     TEXT,
+            status      TEXT,
+            firstStart  INTEGER,
+            lastEnd     INTEGER,
+            isAllDay    INTEGER NOT NULL DEFAULT 0,
+            ownPartstat TEXT,
+            ics         TEXT    NOT NULL,
+            UNIQUE (calendarId, href)
+        );
+
+        CREATE INDEX idxCalendarObjectUid ON calendarObject(uid);
+        CREATE INDEX idxCalendarObjectRange ON calendarObject(lastEnd, firstStart);
+
+        CREATE TABLE calendarAttendee (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            objectId    INTEGER NOT NULL REFERENCES calendarObject(id) ON DELETE CASCADE,
+            position    INTEGER NOT NULL,
+            email       TEXT    NOT NULL,
+            name        TEXT,
+            partstat    TEXT,
+            isOrganizer INTEGER NOT NULL DEFAULT 0,
+            UNIQUE (objectId, position)
+        );
+
+        CREATE INDEX idxCalendarAttendeeEmail ON calendarAttendee(email COLLATE NOCASE);
+
+        CREATE VIRTUAL TABLE calendarSearch USING fts5(
+            title,
+            location,
+            description,
+            people,
+            tokenize = 'unicode61 remove_diacritics 2'
+        );
+
+        CREATE TRIGGER calendarSearchDelete AFTER DELETE ON calendarObject BEGIN
+            DELETE FROM calendarSearch WHERE rowid = old.id;
+        END;
+
+        CREATE TABLE serverSnapshot (
+            loginId             INTEGER PRIMARY KEY REFERENCES login(id) ON DELETE CASCADE,
+            serverVersion       TEXT    NOT NULL,
+            appsJSON            TEXT    NOT NULL DEFAULT '[]',
+            capabilitiesJSON    TEXT    NOT NULL DEFAULT '{}',
+            refusedFeaturesJSON TEXT    NOT NULL DEFAULT '[]',
+            checkedAt           INTEGER NOT NULL
+        );
+        """
+
+    /// `calendarObjects`, part three: a queue row belongs to a mail account or to a login,
+    /// never both and never neither (ADR-0149).
+    ///
+    /// SQLite cannot relax `NOT NULL` in place, so the old table is set aside, the new one is
+    /// created under the real name (renaming the new one into place would leave a quoted name
+    /// in `sqlite_master`), and every row is copied with its id, state, attempts, wait and
+    /// error, so order and parked conflicts survive.
+    ///
+    /// A DAV row goes to the login its payload names. One whose payload cannot be read, or
+    /// names a login that is gone, goes to the login of the account it was queued under, which
+    /// is created first when the mirror has none: a row that failed to copy would fail the
+    /// migration, and with it the launch. The id counter is carried over so that an id is
+    /// never handed out twice.
+    private static let queueOwners = """
+        INSERT OR IGNORE INTO login (serverURL, loginName)
+            SELECT DISTINCT a.serverURL, a.loginName
+              FROM pendingOperation p JOIN account a ON a.id = p.accountId
+             WHERE p.kind IN (\(davKinds));
+
+        ALTER TABLE pendingOperation RENAME TO pendingOperationBefore;
+
+        CREATE TABLE pendingOperation (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            kind         TEXT    NOT NULL,
+            accountId    INTEGER REFERENCES account(id) ON DELETE CASCADE,
+            loginId      INTEGER REFERENCES login(id) ON DELETE CASCADE,
+            messageId    INTEGER,
+            threadRootId TEXT,
+            mailboxId    INTEGER,
+            payloadJSON  TEXT    NOT NULL,
+            createdAt    INTEGER NOT NULL,
+            baseSyncedAt INTEGER NOT NULL,
+            state        TEXT    NOT NULL DEFAULT 'pending',
+            attempts     INTEGER NOT NULL DEFAULT 0,
+            nextAttemptAt INTEGER,
+            lastError    TEXT,
+            CHECK ((accountId IS NULL) <> (loginId IS NULL))
+        );
+
+        INSERT INTO pendingOperation (
+                id, kind, accountId, loginId, messageId, threadRootId, mailboxId, payloadJSON,
+                createdAt, baseSyncedAt, state, attempts, nextAttemptAt, lastError)
+            SELECT id, kind, CASE WHEN owner IS NULL THEN accountId END, owner, messageId, threadRootId,
+                   mailboxId, payloadJSON, createdAt, baseSyncedAt, state, attempts, nextAttemptAt, lastError
+              FROM (
+                SELECT p.*,
+                       CASE WHEN p.kind IN (\(davKinds)) THEN coalesce(
+                           (SELECT l.id FROM login l
+                             WHERE l.id = CASE WHEN json_valid(p.payloadJSON)
+                                               THEN json_extract(p.payloadJSON, '$.dav.loginId') END),
+                           (SELECT l.id FROM login l JOIN account a
+                                ON a.serverURL = l.serverURL AND a.loginName = l.loginName
+                             WHERE a.id = p.accountId)
+                       ) END AS owner
+                  FROM pendingOperationBefore p
+              )
+             ORDER BY id;
+
+        DELETE FROM sqlite_sequence WHERE name = 'pendingOperation';
+        INSERT INTO sqlite_sequence (name, seq)
+            SELECT 'pendingOperation', seq FROM sqlite_sequence WHERE name = 'pendingOperationBefore';
+        DROP TABLE pendingOperationBefore;
+
+        CREATE INDEX idxPendingReady   ON pendingOperation(state, nextAttemptAt);
+        CREATE INDEX idxPendingMessage ON pendingOperation(messageId);
+        """
+
+    /// Every CardDAV and CalDAV kind that could be waiting when this migration was written.
+    /// Frozen here: a kind added later is queued under a login from the start.
+    private static let davKinds = """
+        'contactPut', 'contactDelete', 'addressBookCreate', 'addressBookUpdate', 'addressBookDelete', \
+        'addressBookShare', 'calendarPut', 'contactFavorite', 'contactSocialAvatar'
         """
 }

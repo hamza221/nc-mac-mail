@@ -73,7 +73,8 @@ extension MailStore {
     /// Removes an account and everything that hangs off it.
     ///
     /// The foreign keys cascade to mailboxes, messages, addresses, bodies, attachments, tags
-    /// and queued operations; the `messageSearch` trigger takes the index rows with them.
+    /// and the mail operations queued for it; the `messageSearch` trigger takes the index rows
+    /// with them. Queued contact and calendar edits belong to the login and stay (ADR-0149).
     /// `avatar` is shared across accounts and no cascade reaches it, so the rows no remaining
     /// message names go in the same transaction. The caller is expected to call ``vacuum()``
     /// afterwards, which is what makes the removal physical, and a separate call because it
@@ -128,8 +129,7 @@ extension MailStore {
     ///
     /// - FTS5 `rebuild` rewrites each search index from its table's own content. A delete or
     ///   a cleared body only appends a marker that hides the old postings from queries; the
-    ///   postings stay in `messageSearch_data` and `contactSearch_data`, live pages that
-    ///   `VACUUM` would copy. `optimize` is not enough: measured, it left removed words in the
+    ///   postings stay in the index's own `…_data` table, live pages that `VACUUM` would copy. `optimize` is not enough: measured, it left removed words in the
     ///   merged segment.
     /// - `VACUUM` copies only live pages into a new file, so freed pages holding old rows,
     ///   bodies and index segments are not carried over.
@@ -143,6 +143,7 @@ extension MailStore {
         try await dbQueue.writeWithoutTransaction { db in
             try db.execute(sql: "INSERT INTO messageSearch(messageSearch) VALUES ('rebuild')")
             try db.execute(sql: "INSERT INTO contactSearch(contactSearch) VALUES ('rebuild')")
+            try db.execute(sql: "INSERT INTO calendarSearch(calendarSearch) VALUES ('rebuild')")
             try db.execute(sql: "VACUUM")
             try db.execute(sql: "PRAGMA wal_checkpoint(TRUNCATE)")
         }

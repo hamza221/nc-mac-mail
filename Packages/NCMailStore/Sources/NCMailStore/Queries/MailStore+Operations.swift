@@ -148,7 +148,8 @@ extension MailStore {
         }
     }
 
-    /// Every row of `accountId`, in `id` order, whatever its state.
+    /// Every row a mail account owns, in `id` order, whatever its state. A login's contact and
+    /// calendar writes are not among them: ``pendingOperations(loginId:)``.
     public func pendingOperations(accountId: Int64) async throws -> [PendingOperationRecord] {
         try await dbQueue.read { db in
             try PendingOperationRecord.fetchAll(
@@ -159,11 +160,52 @@ extension MailStore {
         }
     }
 
-    /// Claims rows for a request, so a second drain of the same account cannot send them
+    /// Every row a login owns, in `id` order, whatever its state: its contact and calendar
+    /// writes (ADR-0149).
+    public func pendingOperations(loginId: Int64) async throws -> [PendingOperationRecord] {
+        try await dbQueue.read { db in
+            try PendingOperationRecord.fetchAll(
+                db,
+                sql: "SELECT * FROM pendingOperation WHERE loginId = ? ORDER BY id",
+                arguments: [loginId]
+            )
+        }
+    }
+
+    /// A login's rows whose payload holds one of `names`, in `id` order. What a sent write asks
+    /// about the object it wrote, for every object of an import: reading and decoding the whole
+    /// queue each time would make that quadratic.
+    public func pendingOperations(loginId: Int64, mentioning names: [String]) async throws -> [PendingOperationRecord] {
+        guard !names.isEmpty else { return [] }
+        return try await dbQueue.read { db in
+            let matches = names.map { _ in "instr(payloadJSON, ?) > 0" }.joined(separator: " OR ")
+            return try PendingOperationRecord.fetchAll(
+                db, sql: "SELECT * FROM pendingOperation WHERE loginId = ? AND (\(matches)) ORDER BY id",
+                arguments: [loginId] + StatementArguments(names))
+        }
+    }
+
+    /// ``pendingOperations(loginId:)``, live. A view that marks an event in conflict reads it
+    /// through `CalendarConflict.all(in:)`.
+    public func observePendingOperations(loginId: Int64) -> StoreObservation<[PendingOperationRecord]> {
+        observation { db in
+            try PendingOperationRecord.fetchAll(
+                db, sql: "SELECT * FROM pendingOperation WHERE loginId = ? ORDER BY id", arguments: [loginId])
+        }
+    }
+
+    /// Claims rows for a request, so a second drain of the same queue cannot send them
     /// twice.
-    public func markInFlight(ids: [Int64]) async throws {
-        guard !ids.isEmpty else { return }
-        try await dbQueue.write { db in
+    ///
+    /// - Returns: whether all of them are still there. If not, none is claimed.
+    @discardableResult
+    public func markInFlight(ids: [Int64]) async throws -> Bool {
+        guard !ids.isEmpty else { return true }
+        return try await dbQueue.write { db in
+            let count = try Int.fetchOne(
+                db, sql: "SELECT COUNT(*) FROM pendingOperation WHERE id IN \(databaseQuestionMarks(count: ids.count))",
+                arguments: StatementArguments(ids))
+            guard count == ids.count else { return false }
             try db.execute(
                 sql: """
                     UPDATE pendingOperation SET state = 'inFlight'
@@ -171,6 +213,7 @@ extension MailStore {
                     """,
                 arguments: StatementArguments(ids)
             )
+            return true
         }
     }
 

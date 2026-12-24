@@ -89,7 +89,7 @@ struct AccountEngineLiveTests {
         let calendars = try await eventually { try await store.calendars(loginId: loginId) }
         #expect(engine.outbox(accountId: account.id) != nil)
         #expect(engine.serverResults(sessionId: session.id) != nil)
-        #expect(engine.contactsQueue(sessionId: session.id) != nil)
+        #expect(engine.loginQueue(sessionId: session.id) != nil)
         #expect(engine.settingsCommands(sessionId: session.id) != nil)
 
         // Sign-out: everything stops, then the login row — and its contacts with it — goes.

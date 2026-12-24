@@ -35,7 +35,7 @@ app runs on (Mail 5.7 already needs Nextcloud 32). No app is needed.
 
 | Feature | Since | Read in | Without it |
 | --- | --- | --- | --- |
-| A person's absence | 28.0.0 | `out_of_office` routes. From 31 the `dav.absence-supported` capability also says whether it is switched on, and is used when present | No "is away" line |
+| A person's absence | 28.0.0 | `out_of_office` routes. From 31 the `dav.absence-supported` capability is there exactly when it is switched on, so from 31 it is required (read in v30.0.0 and v31.0.0) | No "is away" line |
 | Sharing with people on other servers | 32.0.0 | `CalendarFederationConfig`, `RemoteUserPrincipalBackend` | They are not suggested |
 | Default reminders per calendar | 34.0.0 | Stored by `CalDavBackend` | The app's own default is used |
 | Invitation forwarding switch | 34.0.0 | `TipBroker` | No switch |
@@ -50,11 +50,15 @@ Read the two rows for 36 again when 36.0.0 is published.
 | Feature | Check | Without it |
 | --- | --- | --- |
 | Appointments | `calendar` in the user's app list. In the app since 3.0.0 | No appointments section |
-| Meeting proposals | `calendar` in the app list. In the app since 6.0.0, which needs Nextcloud 32. Older app versions answer 404 to the first list request, which hides the section | No proposals section |
+| Meeting proposals | `calendar` in the app list. In the app since 6.0.0, which needs Nextcloud 32, so nothing older is asked. Older app versions answer 404 to the first list request, which hides the section | No proposals section |
 | Saving view settings, sending a public link by email | `calendar` in the app list | Settings stay on this Mac; "Copy link" and our own composer |
-| Talk conversations | Capability `spreed`, and its `conversations.can-create` for a new one | No Talk button |
+| Talk conversations | Capability `spreed`, and its `config.conversations.can-create` for a new one | No Talk button |
 | Teams as attendees and sharees | Capability `circles` | Teams are not suggested |
 | "Open in Tasks" and "Open in Deck" | `tasks`, `deck` in the app list | Tasks still show, without the link |
+
+The table in code is `ServerFeature` in `NCMailCore/Models/Calendar`. Its raw values are stored,
+so a case is never renamed. The app list is `GET /ocs/v2.php/core/navigation/apps`, which holds
+only apps with a page of their own: Teams and Talk are recognised by their capability.
 
 ## Adding a row
 

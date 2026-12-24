@@ -69,10 +69,15 @@ protocol MailNotificationCenter: AnyObject {
     func removeDelivered(identifiers: [String])
 }
 
-/// `UNUserNotificationCenter`, behind ``MailNotificationCenter``.
+/// `UNUserNotificationCenter`, behind ``MailNotificationCenter`` and ``ReminderCenter``: an app has
+/// one, with one delegate and one set of categories.
 @MainActor
-final class SystemNotificationCenter: MailNotificationCenter {
+final class SystemNotificationCenter: MailNotificationCenter, ReminderCenter {
     private var delegate: Delegate?
+    private var snoozeMinutes = 10
+    private var reminderHandler: (@MainActor (EventReminderResponse) async -> Void)?
+    /// Responses that came before the handler.
+    private var waitingResponses: [EventReminderResponse] = []
     nonisolated private static let logger = Logger(subsystem: "com.nextcloud.mail.macos", category: "notifications")
 
     private nonisolated enum UserInfoKey {
@@ -80,6 +85,7 @@ final class SystemNotificationCenter: MailNotificationCenter {
         static let accountId = "accountId"
         static let mailboxId = "mailboxId"
         static let link = "link"
+        static let reminder = "reminder"
     }
 
     private nonisolated enum ActionId {
@@ -89,11 +95,13 @@ final class SystemNotificationCenter: MailNotificationCenter {
     }
 
     func activate(onResponse: @escaping @Sendable (MailNotificationResponse) async -> Void) {
+        // The host of a test run builds this too. It must not ask the user for anything (ADR-0103).
+        guard !NextcloudMailApp.isHostingTests else { return }
         let center = UNUserNotificationCenter.current()
-        let delegate = Delegate(onResponse: onResponse)
+        let delegate = Delegate(onResponse: onResponse) { [weak self] in await self?.received($0) }
         self.delegate = delegate
         center.delegate = delegate
-        center.setNotificationCategories(Self.categories())
+        center.setNotificationCategories(Self.categories(snoozeMinutes: snoozeMinutes))
         Task {
             do {
                 let granted = try await center.requestAuthorization(options: [.alert, .sound])
@@ -130,9 +138,123 @@ final class SystemNotificationCenter: MailNotificationCenter {
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: identifiers)
     }
 
+    // MARK: Reminders
+
+    func pendingReminders() async -> [EventReminder] {
+        await UNUserNotificationCenter.current().pendingNotificationRequests()
+            .compactMap { Self.reminder(in: $0.content.userInfo) }
+    }
+
+    func deliveredReminders() async -> [EventReminder] {
+        await UNUserNotificationCenter.current().deliveredNotifications()
+            .compactMap { Self.reminder(in: $0.request.content.userInfo) }
+    }
+
+    func schedule(_ reminder: EventReminder) async {
+        do {
+            try await UNUserNotificationCenter.current().add(try Self.request(for: reminder))
+        } catch {
+            Self.logger.error("reminder not scheduled: \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    func removePending(identifiers: [String]) {
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: identifiers)
+    }
+
+    func setSnooze(minutes: Int) {
+        guard minutes != snoozeMinutes else { return }
+        snoozeMinutes = minutes
+        guard delegate != nil else { return }
+        UNUserNotificationCenter.current().setNotificationCategories(Self.categories(snoozeMinutes: minutes))
+    }
+
+    func onReminderResponse(_ handler: @escaping @MainActor (EventReminderResponse) async -> Void) {
+        reminderHandler = handler
+        let waiting = waitingResponses
+        waitingResponses = []
+        guard !waiting.isEmpty else { return }
+        Task {
+            for response in waiting { await handler(response) }
+        }
+    }
+
+    private func received(_ response: EventReminderResponse) async {
+        if let reminderHandler { await reminderHandler(response) } else { waitingResponses.append(response) }
+    }
+
+    /// The moment is given in UTC, so it stays the same moment when the Mac changes its zone.
+    nonisolated static func request(for reminder: EventReminder) throws -> UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        content.title = reminder.title
+        content.body = reminder.body
+        content.sound = .default
+        content.threadIdentifier = "event-\(reminder.occurrence.objectId)"
+        content.categoryIdentifier = reminderCategory(reminder.actions)
+        content.userInfo = [UserInfoKey.reminder: try JSONEncoder().encode(reminder)]
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = .gmt
+        let moment = utc.dateComponents(
+            [.calendar, .timeZone, .year, .month, .day, .hour, .minute, .second], from: reminder.fireDate)
+        return UNNotificationRequest(
+            identifier: reminder.identifier, content: content,
+            trigger: UNCalendarNotificationTrigger(dateMatching: moment, repeats: false))
+    }
+
+    nonisolated static func reminder(in userInfo: [AnyHashable: Any]) -> EventReminder? {
+        (userInfo[UserInfoKey.reminder] as? Data).flatMap { try? JSONDecoder().decode(EventReminder.self, from: $0) }
+    }
+
+    nonisolated static func reminderResponse(
+        actionIdentifier: String, userInfo: [AnyHashable: Any]
+    ) -> EventReminderResponse? {
+        guard let reminder = reminder(in: userInfo) else { return nil }
+        if actionIdentifier == UNNotificationDefaultActionIdentifier {
+            return EventReminderResponse(action: .open, reminder: reminder)
+        }
+        return EventReminder.Action.allCases.first { reminderAction($0) == actionIdentifier }
+            .map { EventReminderResponse(action: $0, reminder: reminder) }
+    }
+
+    private nonisolated static func reminderAction(_ action: EventReminder.Action) -> String {
+        "event.\(action.rawValue)"
+    }
+
+    /// A category is a fixed list of actions, so there is one for every list a reminder can have.
+    private nonisolated static func reminderCategory(_ actions: [EventReminder.Action]) -> String {
+        "event." + actions.map(\.rawValue).joined(separator: ".")
+    }
+
+    private static func reminderCategories(snoozeMinutes: Int) -> [UNNotificationCategory] {
+        let optional: [EventReminder.Action] = [.join, .openThread, .runningLate]
+        return (0..<1 << optional.count).map { bits in
+            let left = Set(optional.indices.filter { bits & 1 << $0 == 0 }.map { optional[$0] })
+            let actions = EventReminder.Action.allCases.filter { !left.contains($0) }
+            return UNNotificationCategory(
+                identifier: reminderCategory(actions),
+                actions: actions.map { action in
+                    let title =
+                        switch action {
+                        case .join: String(localized: "Join")
+                        case .snooze: String(localized: "Snooze for \(snoozeMinutes) Minutes")
+                        case .open: String(localized: "Open")
+                        case .openThread: String(localized: "Open Thread")
+                        case .runningLate: String(localized: "Running Late")
+                        }
+                    // Join goes to the browser and Snooze nowhere.
+                    return UNNotificationAction(
+                        identifier: reminderAction(action), title: title,
+                        options: action == .join || action == .snooze ? [] : [.foreground])
+                },
+                intentIdentifiers: [], hiddenPreviewsBodyPlaceholder: String(localized: "Event reminder"), options: [])
+        }
+    }
+
+    // MARK: Categories and responses
+
     /// With "Show previews" off the system shows the placeholder instead of title and body;
     /// `hiddenPreviewsShowTitle` is deliberately not set, because the title is the sender.
-    private static func categories() -> Set<UNNotificationCategory> {
+    static func categories(snoozeMinutes: Int) -> Set<UNNotificationCategory> {
         let archive = UNNotificationAction(
             identifier: ActionId.archive, title: String(localized: "Archive"), options: [])
         let markRead = UNNotificationAction(
@@ -151,12 +273,13 @@ final class SystemNotificationCenter: MailNotificationCenter {
                 options: []
             )
         }
-        return [
-            category(.message, [archive, markRead, reply]),
-            category(.messageWithoutArchive, [markRead, reply]),
-            category(.summary, []),
-            category(.server, []),
-        ]
+        return Set(
+            [
+                category(.message, [archive, markRead, reply]),
+                category(.messageWithoutArchive, [markRead, reply]),
+                category(.summary, []),
+                category(.server, []),
+            ] + reminderCategories(snoozeMinutes: snoozeMinutes))
     }
 
     /// Reads the response into a value on whatever queue the system calls back on, then
@@ -183,9 +306,14 @@ final class SystemNotificationCenter: MailNotificationCenter {
 
     private nonisolated final class Delegate: NSObject, UNUserNotificationCenterDelegate {
         let onResponse: @Sendable (MailNotificationResponse) async -> Void
+        let onReminder: @Sendable (EventReminderResponse) async -> Void
 
-        init(onResponse: @escaping @Sendable (MailNotificationResponse) async -> Void) {
+        init(
+            onResponse: @escaping @Sendable (MailNotificationResponse) async -> Void,
+            onReminder: @escaping @Sendable (EventReminderResponse) async -> Void
+        ) {
             self.onResponse = onResponse
+            self.onReminder = onReminder
         }
 
         /// Frontmost or not, a banner that was asked for is shown: the suppression rule
@@ -201,10 +329,15 @@ final class SystemNotificationCenter: MailNotificationCenter {
             _ center: UNUserNotificationCenter,
             didReceive response: UNNotificationResponse
         ) async {
+            let info = response.notification.request.content.userInfo
+            if let reminder = SystemNotificationCenter.reminderResponse(
+                actionIdentifier: response.actionIdentifier, userInfo: info)
+            {
+                return await onReminder(reminder)
+            }
             guard
                 let value = SystemNotificationCenter.response(
-                    actionIdentifier: response.actionIdentifier,
-                    userInfo: response.notification.request.content.userInfo)
+                    actionIdentifier: response.actionIdentifier, userInfo: info)
             else { return }
             await onResponse(value)
         }

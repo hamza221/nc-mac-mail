@@ -68,54 +68,79 @@ public struct ICalAttendee: Sendable, Equatable {
     public var responseComment: String? { property.parameter("X-RESPONSE-COMMENT")?.values.first }
 }
 
-/// DTSTART/DTEND/DUE in their three shapes: UTC (`…Z`), zoned (`TZID=`), or a
-/// bare date. The raw text always survives; `date` is best-effort and nil for
-/// a floating time, whose wall-clock meaning this app must not guess.
+/// DTSTART/DTEND/DUE in the four shapes RFC 5545 has: UTC (`…Z`), zoned (`TZID=`), floating
+/// (a clock reading with no zone), or a bare date. The raw text always survives.
 public struct ICalDateTime: Sendable, Equatable {
     public var raw: String
     public var timeZoneID: String?
     public var isDateOnly: Bool
 
     init(property: DirectoryProperty) {
-        raw = property.rawValue
-        timeZoneID = property.parameter("TZID")?.values.first
-        isDateOnly =
-            property.parameter("VALUE")?.values.first?.caseInsensitiveCompare("DATE") == .orderedSame
-            || (!raw.contains("T") && raw.count == 8)
+        self.init(
+            raw: property.rawValue,
+            timeZoneID: property.parameter("TZID")?.values.first,
+            isDateOnly: property.parameter("VALUE")?.values.first?.caseInsensitiveCompare("DATE") == .orderedSame)
     }
 
-    /// An absolute point in time, when one is defined: UTC forms always, zoned
-    /// forms when the TZID is an Olson identifier the system knows. A date-only
-    /// value answers midnight in the zone (or UTC without one).
-    public var date: Date? {
-        var calendar = Foundation.Calendar(identifier: .gregorian)
-        let zone: TimeZone?
-        if raw.hasSuffix("Z") {
-            zone = TimeZone(secondsFromGMT: 0)
-        } else if let timeZoneID {
-            zone = TimeZone(identifier: timeZoneID)
-        } else if isDateOnly {
-            zone = TimeZone(secondsFromGMT: 0)
-        } else {
-            zone = nil  // floating
-        }
-        guard let zone else { return nil }
-        calendar.timeZone = zone
+    init(raw: String, timeZoneID: String? = nil, isDateOnly: Bool = false) {
+        self.raw = raw
+        self.timeZoneID = timeZoneID
+        self.isDateOnly = isDateOnly || (raw.utf8.count == 8 && !raw.contains("T"))
+    }
 
-        let digits = raw.hasSuffix("Z") ? String(raw.dropLast()) : raw
-        let parts = digits.split(separator: "T", maxSplits: 1)
-        guard let datePart = parts.first, datePart.count == 8,
-            let year = Int(datePart.prefix(4)),
-            let month = Int(datePart.dropFirst(4).prefix(2)),
-            let day = Int(datePart.suffix(2))
-        else { return nil }
-        var components = DateComponents(year: year, month: month, day: day)
-        if parts.count == 2, parts[1].count >= 6 {
-            components.hour = Int(parts[1].prefix(2))
-            components.minute = Int(parts[1].dropFirst(2).prefix(2))
-            components.second = Int(parts[1].dropFirst(4).prefix(2))
+    /// An instant, written in UTC.
+    public static func utc(_ date: Date) -> ICalDateTime {
+        ICalDateTime(raw: CivilTime.dateTimeText(CivilTime.seconds(date)) + "Z")
+    }
+
+    /// An instant, written as the clock in `zone` shows it. This is what an event that repeats
+    /// must use: a series in UTC moves by an hour when the clocks change.
+    public static func zoned(_ date: Date, in zone: TimeZone) -> ICalDateTime {
+        let wall = ICalZone.system(zone).wall(at: CivilTime.seconds(date))
+        return ICalDateTime(raw: CivilTime.dateTimeText(wall), timeZoneID: zone.identifier)
+    }
+
+    /// The clock reading of `date` in `zone`, tied to no zone: 07:30 wherever one wakes up.
+    public static func floating(_ date: Date, in zone: TimeZone) -> ICalDateTime {
+        ICalDateTime(raw: zoned(date, in: zone).raw)
+    }
+
+    /// The calendar day `date` falls on in `zone`.
+    public static func allDay(_ date: Date, in zone: TimeZone) -> ICalDateTime {
+        ICalDateTime(raw: String(zoned(date, in: zone).raw.prefix(8)), isDateOnly: true)
+    }
+
+    /// This value as a `DTSTART`, `DTEND`, `DUE`… line.
+    public func property(_ name: String) -> DirectoryProperty {
+        var parameters: [DirectoryParameter] = []
+        if isDateOnly { parameters.append(DirectoryParameter(name: "VALUE", values: ["DATE"])) }
+        if let timeZoneID { parameters.append(DirectoryParameter(name: "TZID", values: [timeZoneID])) }
+        return DirectoryProperty(name: name, parameters: parameters, value: raw)
+    }
+
+    /// The clock reading, in seconds as if it were UTC. Nil when the text is not a time.
+    var wall: Int? {
+        CivilTime.parse(raw).map { isDateOnly ? $0.wall - CivilTime.floorMod($0.wall, 86_400) : $0.wall }
+    }
+
+    /// An absolute point in time, when this value alone defines one: UTC forms always, zoned
+    /// forms when the system knows the TZID. A date-only value answers midnight in its zone (or
+    /// UTC without one), and a floating time answers nil. `ICalendar.date(of:displayZone:)`
+    /// resolves the rest, because it can see the object's `VTIMEZONE`s and the reader's zone.
+    public var date: Date? {
+        guard let wall else { return nil }
+        let zone: ICalZone
+        if raw.hasSuffix("Z") {
+            zone = .utc
+        } else if let timeZoneID {
+            guard let known = TimeZone(identifier: timeZoneID) else { return nil }
+            zone = .system(known)
+        } else if isDateOnly {
+            zone = .utc
+        } else {
+            return nil
         }
-        return calendar.date(from: components)
+        return Date(timeIntervalSince1970: TimeInterval(zone.instant(ofWall: wall)))
     }
 }
 
@@ -177,6 +202,10 @@ public struct ICalEvent: Sendable, Equatable {
     public var start: ICalDateTime? { component.property("DTSTART").map(ICalDateTime.init) }
     public var end: ICalDateTime? { component.property("DTEND").map(ICalDateTime.init) }
     public var recurrenceRule: String? { component.property("RRULE")?.rawValue }
+    public var recurrence: ICalRecurrence? {
+        get { component.recurrence }
+        set { component.recurrence = newValue }
+    }
     public var organizer: ICalAttendee? { component.property("ORGANIZER").map(ICalAttendee.init) }
     public var attendees: [ICalAttendee] { component.properties("ATTENDEE").map(ICalAttendee.init) }
     /// The event-level copy of a participation comment (the web client writes
@@ -217,17 +246,7 @@ public struct ICalEvent: Sendable, Equatable {
         }
     }
 
-    static func utcTimestamp(_ date: Date) -> String {
-        utcFormatter.string(from: date)
-    }
-
-    private static let utcFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
-        return formatter
-    }()
+    static func utcTimestamp(_ date: Date) -> String { ICalDateTime.utc(date).raw }
 }
 
 /// A VTODO, as a value. The accessors mirror `ICalEvent` where VTODO shares
@@ -253,6 +272,11 @@ public struct ICalTodo: Sendable, Equatable {
     public var uid: String? { component.property("UID")?.decodedValue() }
     public var summary: String? { component.property("SUMMARY")?.decodedValue() }
     public var status: String? { component.property("STATUS")?.rawValue }
+    public var start: ICalDateTime? { component.property("DTSTART").map(ICalDateTime.init) }
+    public var recurrence: ICalRecurrence? {
+        get { component.recurrence }
+        set { component.recurrence = newValue }
+    }
     public var due: ICalDateTime? { component.property("DUE").map(ICalDateTime.init) }
     public var percentComplete: Int? {
         component.property("PERCENT-COMPLETE").flatMap { Int($0.rawValue) }

@@ -22,7 +22,9 @@ import SwiftUI
 @MainActor
 @Observable
 final class AppSession {
-    private(set) var accounts: [AccountSession]
+    private(set) var accounts: [AccountSession] {
+        didSet { calendar.catalog.watch(accounts.map { ($0.id, $0.identity) }) }
+    }
     private(set) var theme: NCTheme
     let status = AppStatus()
     let navigation: NavigationState
@@ -54,8 +56,13 @@ final class AppSession {
     /// `⌘F` is a `Commands` body outside the window, and it has to move the caret in the
     /// field the column is drawing.
     let search: SearchModel
+    /// The calendars, today, the agenda panel and the full calendar of the main window (WS-51).
+    let calendar: CalendarShell
     /// WS-41's new-mail banners, Mail-app Nextcloud notifications and the Dock badge.
     let notifier: MailNotifier
+    /// Event reminders, and the options WS-59 shows (WS-58).
+    let reminders: CalendarReminders
+    let signedInCalendars: SignedInCalendars
     /// The mirror on disk could not be opened, so this session runs on an empty in-memory
     /// one that is lost at quit. `RootSplitView` offers the recovery: delete the file and
     /// download everything again.
@@ -72,17 +79,33 @@ final class AppSession {
     private var wakeObserver: (any NSObjectProtocol)?
     nonisolated private static let logger = Logger(subsystem: "com.nextcloud.mail.macos", category: "session")
 
-    init(store: MailStore, initialTheme: NCTheme, mirrorIsTemporary: Bool = false) {
+    /// - Parameter accounts: signed-in logins to show without starting anything for them, which is
+    ///   how a test gets the main window. The app reads them from the Keychain in ``start()``.
+    init(
+        store: MailStore, initialTheme: NCTheme, mirrorIsTemporary: Bool = false, accounts: [AccountSession] = []
+    ) {
         self.store = store
         self.mirrorIsTemporary = mirrorIsTemporary
         theme = initialTheme
         navigation = NavigationState(store: store)
-        accounts = []
+        calendar = CalendarShell(store: store)
+        self.accounts = accounts
+        calendar.catalog.watch(accounts.map { ($0.id, $0.identity) })
         hasStoredAccounts = AppSession.storedAccountCount() > 0
         engine = AccountEngine(store: store, status: status)
         triage = TriageContext(store: store)
         search = SearchModel(store: store)
-        notifier = MailNotifier(store: store, center: SystemNotificationCenter())
+        let center = SystemNotificationCenter()
+        notifier = MailNotifier(store: store, center: center)
+        let isSignedOut = SignedOutCheck()
+        signedInCalendars = SignedInCalendars(catalog: calendar.catalog) { isSignedOut.session?.needsSignIn ?? false }
+        reminders = CalendarReminders(store: store, access: signedInCalendars, center: center)
+        isSignedOut.session = self
+    }
+
+    /// Lets a part that is built in `init` ask the session it is built for.
+    private final class SignedOutCheck {
+        weak var session: AppSession?
     }
 
     /// Deletes the unreadable mirror and starts the app again, so the next launch opens a new
@@ -128,6 +151,11 @@ final class AppSession {
             await self?.engine.saveStartMailbox(selection)
         }
         connectTriage()
+        connectCalendar()
+        // Before the Keychain is read, which can wait for the user: the window comes up where it
+        // was left.
+        await calendar.load()
+        await navigation.restoreCalendar()
         notifier.start(navigation: navigation, queue: { [engine] in engine.mutationQueue(accountId: $0) })
         networkMonitor.start { [weak self] conditions in
             guard let self else { return }
@@ -170,6 +198,22 @@ final class AppSession {
         triage.canPrintMessage = { [weak self] in self?.printer.canPrint ?? false }
         triage.actions.wakeDrainer = { [weak self] accountId in
             self?.engine.wakeDrainer(accountId: accountId)
+        }
+    }
+
+    /// The calendar's hooks into the engines and into mail.
+    private func connectCalendar() {
+        calendar.visibility = CalendarVisibilityQueue(engine: engine)
+        calendar.writer = { [engine] in engine.loginQueue(sessionId: $0)?.calendar }
+
+        reminders.start()
+        let quiet = MeetingQuiet(store: store, catalog: calendar.catalog, settings: reminders.settings)
+        notifier.busyUntil = { await quiet.busyUntil() }
+
+        // Behind the calendar no mailbox is on screen, so new mail in the selected one is news.
+        let isMainWindowKey = notifier.isMainWindowKey
+        notifier.isMainWindowKey = { [weak navigation] in
+            navigation?.isShowingCalendar != true && isMainWindowKey()
         }
     }
 
@@ -258,9 +302,12 @@ final class AppSession {
         if expiredAccount?.id == sessionId {
             expiredAccount = nil
         }
+        if accounts.isEmpty { navigation.setShowingCalendar(false) }
         if case .contacts(let selected, _) = navigation.selection, selected == sessionId {
             navigation.select(nil)
         }
+        // Its events must not ring, even if the app is quit now.
+        await reminders.replan()
         await engine.signOut(sessionId: sessionId).value
         guard removeLocalCopies else { return }
         do {

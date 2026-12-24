@@ -3,44 +3,6 @@
 
 internal import GRDB
 
-// MARK: - Calendars
-
-extension MailStore {
-    /// Replaces one login's calendar list with what CalDAV just enumerated. Calendars carry
-    /// no mirror bookkeeping — they are listed, not synced — so a plain replace is safe.
-    public func replaceCalendars(_ calendars: [CalendarRecord], loginId: Int64) async throws {
-        try await dbQueue.write { db in
-            try db.execute(sql: "DELETE FROM calendar WHERE loginId = ?", arguments: [loginId])
-            for calendar in calendars {
-                var row = calendar
-                row.id = nil
-                row.loginId = loginId
-                try row.insert(db)
-            }
-        }
-    }
-
-    public func calendars(loginId: Int64) async throws -> [CalendarRecord] {
-        try await dbQueue.read { db in
-            try CalendarRecord.fetchAll(
-                db,
-                sql: "SELECT * FROM calendar WHERE loginId = ? ORDER BY position, displayName COLLATE NOCASE",
-                arguments: [loginId]
-            )
-        }
-    }
-
-    public func observeCalendars(loginId: Int64) -> StoreObservation<[CalendarRecord]> {
-        observation { db in
-            try CalendarRecord.fetchAll(
-                db,
-                sql: "SELECT * FROM calendar WHERE loginId = ? ORDER BY position, displayName COLLATE NOCASE",
-                arguments: [loginId]
-            )
-        }
-    }
-}
-
 // MARK: - Teams
 
 extension MailStore {

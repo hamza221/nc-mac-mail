@@ -1975,3 +1975,46 @@ unreachable (see the existing `NCNoteCard` entry). What would have helped: a com
 `NCStatusRow(symbol:text:action:)` that both the status footer and this line could use.
 The settings section needed nothing from the library: `Form` with `Picker`, `Toggle` and
 `LabeledContent` worked as is.
+
+### WS-46: nothing from NextcloudUI; a DAV name with an unknown namespace was sent as `DAV:`
+**Workstream:** WS-46 · **Component:** `NCMailNet`, this repository's own · **Severity:** bug, fixed
+**Where:** Packages/NCMailNet/Sources/NCMailNet/DAV/DAVRequestBodies.swift (`tag(for:)`)
+The request builder knew six namespaces and wrote every other one with the `d:` prefix. Apple's,
+where calendar colour and order live, was not among the six, so `CalendarListSync` asked for
+`DAV:calendar-color`, which no server has. The decoding tests passed because the recorder spells
+the namespace right on its own. Apple's namespace is known now. The lesson is for tests: when a
+request is built from names, assert the request as well as the answer.
+
+### No token for a colour the user picked
+**Workstream:** WS-48 · **Component:** `NCDynamicColor`, `NCContrast` · **Severity:** polish
+**Where:** NextcloudMail/CalendarGrid/Views/CalendarEventAppearance.swift (`CalendarEventInk`)
+A calendar's colour can be pale yellow. With Increase Contrast it has to be darkened, or lightened
+in dark mode, until it can be seen against the page. `NCDynamicColor` takes four values but does not
+derive them, and `NCContrast` only picks black or white. We wrote a `ShapeStyle` that mixes until
+`NCContrast.meets`. What would have helped: `NCDynamicColor(legible: NCRGB)`. `NCRGB`, `mixed(with:)`
+and `NCContrast` made that a few lines, and the tokens needed nothing else.
+
+### WS-49: nothing new
+**Workstream:** WS-49 · **Component:** none
+Nothing on screen, so nothing from `NextcloudUI`.
+
+### No checkbox in a colour of its own
+**Workstream:** WS-51 · **Component:** none (`Toggle` with `.checkbox`) · **Severity:** polish
+**Where:** NextcloudMail/Views/CalendarSidebar/CalendarSidebar.swift (`CalendarToggleStyle`)
+A calendar list is a column of checkboxes, each in its calendar's colour. The system's checkbox takes
+the window's accent and not a tint per row, so we drew one, with `accessibilityRepresentation` giving
+VoiceOver the real toggle. What would have helped: an `NCCheckboxToggleStyle(tint: NCRGB)`.
+
+### SwiftUI, not the library: menus are stale, a popover over a split view is misplaced
+**Workstream:** WS-51 · **Component:** SwiftUI on macOS 26 · **Severity:** worth knowing
+**Where:** NextcloudMail/Commands/CalendarCommands.swift, NextcloudMail/App/Calendar/EventPopover.swift
+Menu items are rebuilt only when their menu opens, so a key can run an item of an earlier state
+(ADR-0202). And `popover` in an overlay of a `NavigationSplitView` points one sidebar's width away
+from its view, and at the mirrored place in right to left. An `NSPopover` given the view does not.
+
+### WS-58: nothing new in the library, one trap in SwiftUI
+**Workstream:** WS-58 · **Component:** none (`Link`) · **Severity:** worth knowing
+**Where:** NextcloudMailShared/Widgets/CalendarWidgetViews.swift
+Inside a `Link`, `.primary` and `.secondary` are shades of the link's blue, so the secondary text of a
+row had too little contrast. `Color.primary` and `Color.secondary` are the label colours. The widget
+extension links no package, so it cannot use `NextcloudUI`'s tokens.

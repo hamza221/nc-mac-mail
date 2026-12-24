@@ -62,13 +62,18 @@ struct NextcloudMailApp: App {
         // declines links the same way, or SwiftUI hands the URL to the next one in line.
         .handlesExternalEvents(matching: [])
         .commands {
-            MailCommands(context: session.triage)
-            SearchCommands(model: session.search)
+            MailCommands(context: session.triage, shell: session.calendar)
+            SearchCommands(model: session.search, navigation: session.navigation)
             UpdateCommands(updater: updater)
         }
         KeyboardShortcutsWindow()
         ComposerScene(session: session)
         MessageWindowScene(session: session)
+        CalendarWindowScene(session: session)
+        CalendarIntakeScene(session: session)
+        #if DEBUG
+        CalendarGridPlaygroundScene()
+        #endif
         Settings {
             SettingsScene()
                 .environment(session)

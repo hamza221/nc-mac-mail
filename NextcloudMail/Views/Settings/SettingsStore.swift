@@ -49,6 +49,11 @@ final class SettingsStore {
     /// stops that login's engines (`AppSession.signedOut(account:removeLocalCopies:)`).
     var signedOut: (@MainActor (AccountRecord, _ removeLocalCopies: Bool) async -> Void)?
 
+    /// The running drainer of a login's contact and calendar writes, by session id. Signing out
+    /// ends the login, so its waiting work is part of the question. Unlike the mail account's
+    /// this has to be the engine's own: it runs by itself, and a second one would send twice.
+    var loginDrainer: (@MainActor (_ sessionId: String) -> OperationDrainer?)?
+
     private static let logger = Logger(subsystem: "com.nextcloud.mail.macos", category: "settings")
 
     init(store: MailStore, sessions: [AccountSession]) {
@@ -256,11 +261,25 @@ final class SettingsStore {
         case discard
     }
 
-    /// `drainer.summary().queued`, this workstream's brief in exactly those words. A fresh
+    /// What waits for this mail account and for its login. `drainer.summary().queued`: a fresh
     /// `OperationDrainer` answers truthfully regardless of whether it is the same instance
     /// that queued the rows: the summary is a database read, collapsed the same way any
     /// drainer would collapse it.
     func pendingQueueCount(for account: AccountRecord) async -> Int {
+        await mailQueueCount(for: account) + loginQueueCount(for: account)
+    }
+
+    private func loginDrainer(for account: AccountRecord) -> OperationDrainer? {
+        loginDrainer?(AccountSession.identifier(server: account.serverURL, loginName: account.loginName))
+    }
+
+    private func loginQueueCount(for account: AccountRecord) async -> Int {
+        if let drainer = loginDrainer(for: account) { return await drainer.summary().queued }
+        guard let loginId = (try? await store.login(for: account.identity))?.id else { return 0 }
+        return (try? await store.pendingOperations(loginId: loginId))?.count ?? 0
+    }
+
+    private func mailQueueCount(for account: AccountRecord) async -> Int {
         guard let client = client(for: account) else {
             // No live client this launch to build a drainer with. The queue table itself
             // still answers, uncollapsed; a raw count is the honest fallback rather than
@@ -273,11 +292,12 @@ final class SettingsStore {
 
     /// **Send now** or **Discard**, then the answer honoured before sign-out proceeds.
     func resolveQueue(for account: AccountRecord, decision: QueueDecision) async {
-        guard let client = client(for: account) else { return }
-        let drainer = OperationDrainer(store: store, client: client, accountId: account.id)
-        switch decision {
-        case .sendNow: await drainer.drain()
-        case .discard: await drainer.discardAll()
+        let mail = client(for: account).map { OperationDrainer(store: store, client: $0, accountId: account.id) }
+        for drainer in [mail, loginDrainer(for: account)].compactMap(\.self) {
+            switch decision {
+            case .sendNow: await drainer.drainToEnd()
+            case .discard: await drainer.discardAll()
+            }
         }
     }
 

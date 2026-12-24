@@ -49,6 +49,7 @@ is in [upstream-issues.md](upstream-issues.md).
 | 24 | A trusted address hides while its domain is trusted | Mail: Sieve and settings | `nextcloud/mail` | Yes, small. Draft M-12 |
 | 40 | The OAuth done page can only talk to a browser opener | Mail: account setup | `nextcloud/mail` | Feature request. Draft M-13 |
 | 34 | A PUT refused for a UID conflict has already sent the REPLY | Server: dav (CalDAV) | `nextcloud/server` | **Yes, bug.** Draft S-1 |
+| 50 | The server's expansion of a series drops parts of the rule | Server: dav (sabre/vobject) | `sabre-io/vobject` | **Yes, bug.** Not drafted yet |
 | 35 | The REPLY drops the attendee's comment | Server: dav (CalDAV) | `nextcloud/server` | **Yes, bug.** Draft S-2 |
 | 26 | "Recently contacted" refuses `sync-collection` | Server: contactsinteraction | `nextcloud/server` | Yes. Draft S-3 |
 | 39 | A vCard 4.0 PUT is served as 3.0 under a strong ETag | Server: dav (CardDAV) | `nextcloud/server` | Yes. Draft S-3 |
@@ -56,6 +57,10 @@ is in [upstream-issues.md](upstream-issues.md).
 | 36 | Circles reports a group member as a team; level takes `{level}` | Circles | `nextcloud/circles` | Yes. Draft C-1 |
 | 37 | Web Contacts' shared-items panel needs `related_resources` | Contacts (web) | `nextcloud/contacts` | Optional. Draft K-1 |
 | 41 | OCS serialises an empty map as `[]`; share ids are strings | Server: OCS | `nextcloud/server` | **No.** Same PHP class as finding 7; documented, and a client decodes leniently once |
+| 42 | The Calendar app's settings can be written and never read | Calendar | `nextcloud/calendar` | **Yes.** Not drafted yet |
+| 43 | A 429 does not say when to come back | Server: rate limiting | `nextcloud/server` | **Yes.** Not drafted yet |
+| 44 | A published calendar lists its owner as a sharee | Server: dav (CalDAV) | `nextcloud/server` | Yes, small bug. Not drafted yet |
+| 45 | A cached subscription loses its source, and refuses its first sync | Server: dav (CalDAV) | `nextcloud/server` | Yes. Not drafted yet |
 | 28 | Ten address books an hour, then 429 | Server: dav (CardDAV) | — | **No.** The limit is sensible; it is a note for recorder authors |
 
 Environment limits the v2 runs met, documented and deliberately **not** findings: the test
@@ -688,6 +693,49 @@ CN only. The organiser never sees "See you there" for a same-server invitation.
 
 **Suggestion:** carry `X-RESPONSE-COMMENT` (and COMMENT, per RFC 5546 §3.2.3) into the REPLY.
 
+### 50. The server's expansion of a series drops parts of the rule
+
+**Where:** `sabre/vobject` 4.6.1, `lib/Recur/RRuleIterator.php`, `EventIterator.php`,
+`RDateIterator.php`, `TimeZoneUtil.php`; used by `<c:expand>`, time-range queries, free/busy and
+reminders
+**Kind:** correctness · **Impact:** high for the series concerned: occurrences missing or invented
+**Found by:** WS-45, live 2026-12-24 on Nextcloud 36.0.0 dev. Every row is a pair of fixtures,
+`ical-series-<name>.ics` and `.expanded.ics`. We follow the RFC in all of them
+([ADR-0170](../decisions/0170-the-rfc-wins-where-the-server-drops-part-of-a-series.md)).
+
+| Fixture | The server | RFC 5545 |
+| --- | --- | --- |
+| `rfc-dates-and-rule` | With an `RDATE`, the `RRULE` is ignored: 2 occurrences | 5 |
+| `rfc-date-period` | `RDATE;VALUE=PERIOD`: the PUT answers 500 | An occurrence with its own length |
+| `rfc-monthly-in-months` | `MONTHLY;BYMONTH=1,6` happens every month | Twice a year |
+| `rfc-weekly-in-month` | `WEEKLY;BYMONTH=6` goes on into July | June only |
+| `rfc-daily-on-month-days` | `DAILY;BYMONTHDAY=1,15` happens daily | Twice a month |
+| `rfc-yearly-day-without-month` | `YEARLY;BYDAY=1MO,-1MO` is once a year on `DTSTART`'s date | First and last Monday |
+| `rfc-yearly-twentieth-monday` | `BYDAY=20MO`: the PUT answers 500 | Valid; the RFC's own example |
+| `rfc-unsupported-rule` | `RSCALE`/`SKIP` (RFC 7529): the PUT answers 500 | Not RFC 5545; we show it once |
+| `rfc-yearly-month-day-overflow` | The 31st in February becomes 3 March, and the next months are lost | February is skipped |
+| `rfc-day-366` | In a year of 365 days, day 366 is 1 January of the next | Skipped |
+| `rfc-week-number-default-day` | `BYWEEKNO` without `BYDAY` means Monday | `DTSTART`'s weekday |
+| `rfc-last-week-number` | `BYWEEKNO=-1` is one week too early | The last week |
+| `rfc-daily-workdays-gap` | After the skipped hour, a daily `BYDAY` series stays an hour late | Back to its time the next day |
+| `rfc-repeated-hour` | 02:30 on the autumn night is the second one in the zones tried east of Greenwich and in London, the first in the US ones | Always the first (§3.3.5) |
+| `rfc-minutely` | `MINUTELY;COUNT=5` is `DTSTART` five times | Five times, 30 minutes apart |
+| `rfc-secondly` | Runs into the limit of 3,500 occurrences and answers 500 | |
+| `rfc-zero-length-at-start` | An event without length at the very start of the range is left out | Included (RFC 4791 §9.9) |
+| `rfc-custom-zone` | A `VTIMEZONE` with a name of its own is read as UTC | Its own offsets |
+| `rfc-this-and-future` | `RANGE=THISANDFUTURE` moves one occurrence | It and all later ones |
+
+Smaller ones, without a row: `<c:expand>` returns no `VTODO`; an object with only overrides gets a
+new `RECURRENCE-ID` on the first of them (`override-without-series`); and the limit of 3,500 also
+answers 500 for a plain hourly event asked about two years on.
+
+Two are not about rules. Where the RFC drops an occurrence in the hour that spring skips, the
+server moves it an hour later; we do as the server does. And creating the eleventh calendar in an
+hour answers 429, like address books (finding 28), so recorders should reuse one.
+
+**Suggestion:** the first row alone is worth an issue at `sabre-io/vobject`: one extra date makes a
+whole series disappear from free/busy. A refusal of a rule should be a 4xx, not a 500.
+
 ### 27. The default scheduling calendar is on the principal, and the birthday calendar does not say it is read-only
 
 **Where (added at curation, Mail 5.12.0-rc.1 / Nextcloud 36.0.0 dev):** `apps/dav/lib/CalDAV/Calendar.php:375-376` (read-only only from the `{http://owncloud.org/ns}read-only` calendar info key, which the birthday calendar does not set)
@@ -798,6 +846,90 @@ The same PHP class as finding 7 in core routes: an empty associative array seria
 JSON array, and the share `id` is a string where every other id is an integer. Recorded,
 decoded leniently, and **not** proposed as an issue: it is long-standing and every Nextcloud
 client already knows it.
+
+---
+
+## Calendar (v3)
+
+**Found by:** WS-46 on 2026-12-24, recording every call the calendar needs. Nextcloud 36.0.0 dev,
+Calendar 6.8.0-dev.1.
+
+### 42. The Calendar app's settings can be written and never read
+
+**Where:** `appinfo/routes.php` has `POST /v1/config/{key}` and nothing else (GET answers 405);
+`lib/Service/CalendarInitialStateService.php` is the only reader, into the page's initial state
+**Kind:** missing API · **Impact:** high for a second client: weekends, week numbers, default
+reminders, time zone and the attachments folder cannot follow the user
+
+A native client can save "show week numbers" and cannot find out whether it is on. It keeps a
+copy of its own and the two drift apart ([ADR-0146](../decisions/0146-calendar-preferences-are-local-and-written-through.md)).
+The same shape as finding 17 in Mail.
+
+**Suggestion:** one read route, `GET /v1/config`, answering the user values
+`CalendarInitialStateService` already collects, under the key names `setConfig` accepts. No new
+storage and no change to the web client. (The initial state has other names for
+them: `initial_view` for `view`.)
+
+### 43. A 429 does not say when to come back
+
+**Where:** `lib/private/AppFramework/Middleware/Security/RateLimitingMiddleware.php`,
+`afterException`; fixture `proposals-rate-limited-ws46.txt`
+**Kind:** protocol · **Impact:** medium, every rate-limited route of every app
+
+The answer is an empty 429 with no `Retry-After`. The period is known where the exception is
+thrown. A client has to copy the limits out of each controller's source
+([ADR-0175](../decisions/0175-a-rate-limited-route-carries-its-window.md)).
+
+**Suggestion:** put the period on `RateLimitExceededException` and send it as `Retry-After`.
+
+### 44. A published calendar lists its owner as a sharee
+
+**Where:** `CalDavBackend::setPublishStatus` stores the public link as a `dav_shares` row with the
+owner's principal and access 4; `SharingMapper::getSharesForId` returns every row that is not
+"unshared"; fixture `dav-calendar-home-ws46.xml`
+**Kind:** bug · **Impact:** low, a client that shows `oc:invite` as it comes offers to unshare the
+calendar from its owner
+
+**Suggestion:** leave rows with the public access level out of `getSharesForId`.
+
+### 45. A cached subscription syncs from another calendar's change log, and loses its source
+
+**Where:** `apps/dav/lib/CalDAV/CachedSubscription.php`, `getChanges`, which calls
+`Sabre\CalDAV\Calendar::getChanges` and so `CalDavBackend::getChangesForCalendar` without
+`CALENDAR_TYPE_SUBSCRIPTION`; fixtures `dav-subscription-sync-refused-ws49.xml`,
+`dav-subscription-etags-ws49.xml`, `dav-calendar-home-ws46.xml` and
+`dav-calendar-home-subscriptions-ws46.xml`
+**Kind:** bug · **Impact:** high for a syncing client: subscriptions never sync, or sync the wrong
+names
+**Found by:** WS-46; the cause by WS-49, live 2026-12-24
+
+With `X-NC-CalDAV-Webcal-Caching: On`, `sync-collection` on subscription 5 reads the changes of
+*calendar* 5. Where that calendar does not exist the answer is 403 `InvalidSyncToken`, also when the
+subscription is filled: PROPFIND listed its objects at the same moment. Where it exists, its file
+names are answered under the subscription's address, whoever owns it. (WS-46 took the 403 for "not
+fetched yet".)
+
+In the same mode `cs:source` is 404 and nothing says the calendar is a subscription, so a client
+lists the home twice. `oc:calendar-enabled` in the MKCOL that creates a subscription is dropped.
+
+**Suggestion:** override `getChanges` to pass the calendar type, as `getChildren` and the other
+methods of that class do. Answer `cs:source` and `cs:subscribed`.
+
+### 51. A pruned change log is answered as if it were complete
+
+**Where:** `CalDavBackend::pruneOutdatedSyncTokens` and `getChangesForCalendar`, and the same pair in
+`CardDavBackend`; `PruneOutdatedSyncTokensJob`
+**Kind:** correctness · **Impact:** medium: a client that was away keeps deleted events for good
+**Found by:** WS-49, read in source
+
+The job deletes change rows older than `syncTokensRetentionDays` (60 by default, 7 at least) beyond
+the newest 10,000. A token from before gets a 207 with the rows that are left. RFC 6578 §3.2 has an
+answer for this, 403 with `valid-sync-token`, which makes a client start over. A token higher than
+the calendar's own, from a calendar deleted and made again, is answered with "no changes" in the
+same way.
+
+**Suggestion:** return null from `getChangesForCalendar` when the token is below the lowest change
+kept or above the current one. Sabre turns that into the 403.
 
 ---
 

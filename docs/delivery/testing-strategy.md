@@ -153,6 +153,11 @@ and *bob*, the personal calendar a *standup* event, and some calendar in the hom
 *task*/*todo* object; they exist on the test server precisely so the script can re-record
 them.
 
+Recurrence has its own recorder, `Scripts/record-recurrence-fixtures.sh`, with the same three
+arguments. It writes every scratch series (`ical-series-*.ics`) next to the server's own
+expansion (`*.expanded.ics`), and `ICalOracleTests` compares ours with it (ADR-0143, ADR-0170). The
+committed files are replaced only when the whole run succeeded.
+
 `FakeTransport`'s matchers speak DAV and multipart for the same routes:
 `.propfind`/`.report`/`.mkcol`/`.proppatch`, `.depth(_:)`, `.header(_:_:)` and
 `.header(_:contains:)`, `.bodyContains(_:)` for pinning a stub to one XML report, and

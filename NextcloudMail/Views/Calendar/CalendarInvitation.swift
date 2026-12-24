@@ -120,22 +120,4 @@ struct CalendarInvitation: Equatable, Identifiable {
         component.addProperty(DirectoryProperty(name: "DTSTART", value: String(value)))
         return ICalEvent(component: component).start?.date
     }
-
-    /// The object to `calendarPut` for the user's answer: the attached copy without METHOD,
-    /// the user's PARTSTAT on their ATTENDEE line in every VEVENT of the object (a series
-    /// and its overrides), RSVP cleared, and the comment as `X-RESPONSE-COMMENT` plus
-    /// COMMENT — what the web card writes. Nil when the user is not on the invitation.
-    func answer(_ partstat: ICalPartstat, comment: String?, addresses: Set<String>) -> ICalendar? {
-        guard let email = me(in: addresses)?.email else { return nil }
-        let trimmed = comment?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let note = (trimmed?.isEmpty ?? true) ? nil : trimmed
-        var answered = CalendarObjects.storable(calendar)
-        for index in answered.root.components.indices
-        where answered.root.components[index].name.caseInsensitiveCompare("VEVENT") == .orderedSame {
-            var event = ICalEvent(component: answered.root.components[index])
-            event.setParticipation(of: email, to: partstat, comment: note)
-            answered.root.components[index] = event.component
-        }
-        return answered
-    }
 }

@@ -1,0 +1,78 @@
+// SPDX-FileCopyrightText: Hamza Mahjoubi
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import Foundation
+import NCMailStore
+import NextcloudUI
+
+/// What the interface knows about one calendar: the row's facts, with its name and colour ready
+/// to draw.
+///
+/// Not the row itself. That also carries sync bookkeeping, which changes on every pass and would
+/// redraw every calendar surface each time.
+nonisolated struct CalendarInfo: Identifiable, Hashable, Sendable {
+    /// The groups of the calendar list, in their order.
+    enum Group: Hashable, Sendable {
+        case own
+        case shared
+        /// The name of whoever delegated to the login.
+        case delegated(String)
+        case subscription
+    }
+
+    let id: Int64
+    let loginId: Int64
+    let name: String
+    let color: NCRGB
+    let isShown: Bool
+    let group: Group
+    /// Who owns it, when that is not the login.
+    let ownerName: String?
+
+    init?(_ record: CalendarRecord) {
+        guard let id = record.id else { return nil }
+        self.id = id
+        loginId = record.loginId
+        let name = record.displayName ?? Self.lastPart(of: record.url)
+        self.name = name
+        color = Self.color(record.color) ?? NCUsernameColor.rgb(for: name)
+        isShown = record.isEnabled
+        let owner = record.ownerName ?? record.sharedBy.map(Self.lastPart)
+        group =
+            if let delegator = record.delegatorURL {
+                .delegated(Self.lastPart(of: delegator))
+            } else if record.sourceURL != nil {
+                .subscription
+            } else if record.sharedBy != nil {
+                .shared
+            } else {
+                .own
+            }
+        ownerName = group == .own ? nil : owner
+    }
+
+    /// `#RRGGBBAA` and digits without a `#` are out there as well; the web client reads all of
+    /// them and ignores the alpha.
+    private static func color(_ raw: String?) -> NCRGB? {
+        guard let raw else { return nil }
+        let digits = raw.hasPrefix("#") ? raw.dropFirst() : raw[...]
+        return NCRGB(hex: String(digits.count == 8 ? digits.prefix(6) : digits))
+    }
+
+    private static func lastPart(of path: String) -> String {
+        let last = path.split(separator: "/").last.map(String.init) ?? path
+        return last.removingPercentEncoding ?? last
+    }
+}
+
+/// One Nextcloud login with its calendars, in the server's order.
+nonisolated struct CalendarLogin: Identifiable, Hashable, Sendable {
+    /// `AccountSession.id`.
+    let id: String
+    let loginName: String
+    /// The host, to tell two logins of the same name apart.
+    let host: String
+    var calendars: [CalendarInfo] = []
+    /// The user's addresses, lowercased: which attendee is "me".
+    var addresses: Set<String> = []
+}

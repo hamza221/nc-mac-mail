@@ -58,7 +58,7 @@ scrub_identity() {
     args=(-E
         -e "s#$host#cloud.example.com#g"
         -e "s#/(addressbooks/users|calendars|files|principals/users)/$LOGIN([/<])#/\1/user\2#g"
-        -e "s#>principals/users/$LOGIN<#>principals/users/user<#g")
+        -e "s#>(principal:)?principals/users/$LOGIN<#>\1principals/users/user<#g")
     [ -n "$MAIL_DOMAIN" ] && args+=(
         -e "s#[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.)?$MAIL_DOMAIN#user@example.com#g"
         -e "s#([A-Za-z0-9-]+\.)*$MAIL_DOMAIN#example.com#g")
@@ -299,7 +299,371 @@ rawdav() {
 
 urlencode() { jq -rn --arg v "$1" '$v|@uri'; }
 
+# --- Calendar (WS-46) ------------------------------------------------------
+# Every calendar call against two scratch calendars, a scratch subscription, one scratch
+# appointment configuration and scratch proposals, all deleted at the end. Shares and
+# delegation go to the server's own users, email only to the login's own address (ADR-0080).
+#
+# The server allows ten calendar creations an hour and ten appointment creations per twenty
+# minutes for each user. One run spends three and one. On its own, without touching mail:
+#
+#   NCMAIL_FIXTURES_ONLY=calendar Scripts/record-fixtures.sh http://… user password
+
+cal_dav() {
+    # $1 "body" or "headers", $2 output file, $3 method, $4 url, $5 body, $6 content type, $7.. extra headers
+    local mode="$1" out="$OUT/$2" name="$2" method="$3" url="$4" body="$5" type="$6" tmp head status
+    shift 6
+    tmp="$(mktemp)"; head="$(mktemp)"
+    local args=(-sS -D "$head" -o "$tmp" -w '%{http_code}' -X "$method" -u "$LOGIN:$PASSWORD" \
+        -H 'User-Agent: Nextcloud Mail (macOS)/fixtures')
+    [ -n "$body" ] && args+=(-H "Content-Type: $type" --data-binary "$body")
+    while [ $# -gt 0 ]; do args+=(-H "$1"); shift; done
+    status="$(curl "${args[@]}" "$url" || true)"
+    cp "$tmp" "$LAST_RAW"
+    if [ "$mode" = headers ]; then
+        scrub_identity < "$head" | tr -d '\r' | grep -viE '^(set-cookie|x-request-id|x-debug-token|x-user-id|server-timing):' > "$out" || true
+    else
+        scrub_identity < "$tmp" > "$out"
+    fi
+    printf '  %-44s HTTP %s  %s\n' "$name" "$status" "$(wc -c < "$out" | tr -d ' ') bytes"
+    rm -f "$tmp" "$head"
+}
+
+record_calendar() {
+    local stamp dav home a b sub xml ics webcal gone props principal self second third
+    # Six digits keep a calendar's name under the 24 characters scrub_tracking replaces.
+    stamp="$(($(date +%s) % 1000000))"
+    dav="$SERVER/remote.php/dav"
+    home="$dav/calendars/$LOGIN"
+    principal="$dav/principals/users/$LOGIN"
+    a="$home/ncmail-ws46-a-$stamp"
+    b="$home/ncmail-ws46-b-$stamp"
+    sub="$home/ncmail-ws46-sub-$stamp"
+    xml='application/xml; charset=utf-8'
+    ics='text/calendar; charset=utf-8'
+    webcal='X-NC-CalDAV-Webcal-Caching: On'
+    gone='X-NC-CalDAV-No-Trashbin: 1'
+    local ns='xmlns:d="DAV:" xmlns:cal="urn:ietf:params:xml:ns:caldav" xmlns:cs="http://calendarserver.org/ns/" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.com/ns" xmlns:ic="http://apple.com/ns/ical/" xmlns:s="http://sabredav.org/ns"'
+    # The login's own address and two other accounts of this server.
+    self="$(rawdav PROPFIND "$principal/" 0 "<d:propfind $ns><d:prop><s:email-address/></d:prop></d:propfind>" | sed -n 's#.*<s:email-address>\([^<]*\)<.*#\1#p')"
+    second="$(rawget "$SERVER/ocs/v2.php/cloud/users" | jq -r --arg me "$LOGIN" '[.ocs.data.users[]? | select(. != $me)][0] // empty')"
+    third="$(rawget "$SERVER/ocs/v2.php/cloud/users" | jq -r --arg me "$LOGIN" '[.ocs.data.users[]? | select(. != $me)][1] // empty')"
+    [ -n "$self" ] && [ -n "$second" ] && [ -n "$third" ] || { echo "calendar: needs an address and two other users" >&2; return 1; }
+
+    # Whatever happens below, nothing scratch stays behind.
+    calendar_cleanup() {
+        local url
+        for url in "$a" "$b" "$sub"; do
+            curl -sS -o /dev/null -X DELETE -u "$LOGIN:$PASSWORD" -H "$gone" -H "$webcal" "$url/" || true
+        done
+    }
+    trap calendar_cleanup EXIT
+
+    ws46_event() {
+        # $1 uid
+        printf 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//WS46//EN\r\nBEGIN:VEVENT\r\nUID:%s\r\nDTSTAMP:20261224T100000Z\r\nDTSTART:20270114T090000Z\r\nDTEND:20270114T100000Z\r\nSUMMARY:WS46 fixture event\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n' "$1"
+    }
+    local create='<d:mkcol '"$ns"'><d:set><d:prop><d:resourcetype><d:collection/><cal:calendar/></d:resourcetype><d:displayname>WS46 %s</d:displayname><ic:calendar-color>#0082c9</ic:calendar-color><oc:calendar-enabled>1</oc:calendar-enabled><cal:supported-calendar-component-set><cal:comp name="VEVENT"/><cal:comp name="VTODO"/></cal:supported-calendar-component-set></d:prop></d:set></d:mkcol>'
+
+    echo "-- Calendar: collections"
+    # shellcheck disable=SC2059
+    cal_dav headers dav-calendar-create-ws46.txt MKCOL "$a/" "$(printf "$create" A)" "$xml"
+    # shellcheck disable=SC2059
+    rawdav MKCOL "$b/" '' "$(printf "$create" B)" >/dev/null
+    cal_dav headers dav-calendar-subscribe-ws46.txt MKCOL "$sub/" '<d:mkcol '"$ns"'><d:set><d:prop><d:resourcetype><d:collection/><cs:subscribed/></d:resourcetype><d:displayname>WS46 Subscription</d:displayname><ic:calendar-color>#dd2200</ic:calendar-color><oc:calendar-enabled>1</oc:calendar-enabled><cs:source><d:href>https://holidays.example.org/ws46.ics</d:href></cs:source></d:prop></d:set></d:mkcol>' "$xml"
+
+    echo "-- Calendar: objects"
+    cal_dav headers dav-object-create-ws46.txt PUT "$a/one.ics" "$(ws46_event "ws46-one-$stamp")" "$ics" 'If-None-Match: *'
+    cal_dav body dav-error-object-exists-ws46.xml PUT "$a/one.ics" "$(ws46_event "ws46-one-$stamp")" "$ics" 'If-None-Match: *'
+    cal_dav headers dav-object-move-ws46.txt MOVE "$a/one.ics" '' '' "Destination: $b/one.ics" 'Overwrite: F'
+
+    echo "-- Calendar: trash bin"
+    rawdav PUT "$a/two.ics" '' "$(ws46_event "ws46-two-$stamp")" "$ics" >/dev/null
+    rawdav DELETE "$a/two.ics" >/dev/null
+    local query='<cal:calendar-query '"$ns"'><d:prop><d:getetag/><cal:calendar-data/><nc:calendar-uri/><nc:source-calendar-uri/><nc:calendar-owner-principal-uri/><nc:deleted-at/><nc:delegator/></d:prop><cal:filter><cal:comp-filter name="VCALENDAR"/></cal:filter></cal:calendar-query>'
+    cal_dav body dav-trash-objects-ws46.xml REPORT "$home/trashbin/objects/" "$query" "$xml" 'Depth: 1'
+    local trashed
+    trashed="$(python3 -c '
+import sys, xml.etree.ElementTree as E
+for r in E.parse(sys.argv[1]).getroot():
+    if sys.argv[2] in E.tostring(r, encoding="unicode"): print(r.findtext("{DAV:}href"))
+' "$LAST_RAW" "ws46-two-$stamp" | head -1)"
+    if [ -n "$trashed" ]; then
+        cal_dav headers dav-trash-restore-ws46.txt MOVE "$SERVER$trashed" '' '' "Destination: $home/trashbin/restore/file" 'Overwrite: F'
+        rawdav DELETE "$a/two.ics" >/dev/null
+        cal_dav headers dav-trash-delete-ws46.txt DELETE "$SERVER$trashed" '' ''
+    fi
+
+    echo "-- Calendar: home, with every property set on one calendar"
+    local tz='BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//WS46//EN
+BEGIN:VTIMEZONE
+TZID:Europe/Berlin
+BEGIN:STANDARD
+DTSTART:19701025T030000
+TZOFFSETFROM:+0200
+TZOFFSETTO:+0100
+END:STANDARD
+END:VTIMEZONE
+END:VCALENDAR'
+    cal_dav body dav-calendar-proppatch-ws46.xml PROPPATCH "$a/" '<d:propertyupdate '"$ns"'><d:set><d:prop><ic:calendar-order>7</ic:calendar-order><oc:calendar-enabled>0</oc:calendar-enabled><cal:schedule-calendar-transp><cal:transparent/></cal:schedule-calendar-transp><cal:calendar-timezone>'"$tz"'</cal:calendar-timezone><nc:default-alarm-part-day>-900</nc:default-alarm-part-day><nc:default-alarm-full-day>32400</nc:default-alarm-full-day><nc:disable-alarm-notifications>1</nc:disable-alarm-notifications></d:prop></d:set></d:propertyupdate>' "$xml"
+    cal_dav headers dav-calendar-share-ws46.txt POST "$a/" "<oc:share $ns><oc:set><d:href>principal:principals/users/$second</d:href></oc:set></oc:share>" "$xml"
+    rawdav POST "$a/" '' "<oc:share $ns><oc:set><d:href>principal:principals/users/$third</d:href><oc:read-write/></oc:set></oc:share>" >/dev/null
+    cal_dav headers dav-calendar-publish-ws46.txt POST "$a/" "<cs:publish-calendar $ns/>" "$xml"
+    cal_dav body dav-calendar-publish-url-ws46.xml PROPFIND "$a/" "<d:propfind $ns><d:prop><cs:publish-url/></d:prop></d:propfind>" "$xml" 'Depth: 0'
+    local token
+    token="$(sed -n 's#.*/public-calendars/\([A-Za-z0-9]*\)<.*#\1#p' "$LAST_RAW")"
+    rawdav DELETE "$b/" >/dev/null
+    props='<d:resourcetype/><d:displayname/><d:sync-token/><cs:getctag/><d:current-user-privilege-set/><cal:supported-calendar-component-set/><cal:schedule-calendar-transp/><cal:calendar-timezone/><ic:calendar-color/><ic:calendar-order/><oc:calendar-enabled/><oc:read-only/><oc:owner-principal/><oc:invite/><cs:allowed-sharing-modes/><cs:publish-url/><cs:source/><nc:owner-displayname/><nc:default-alarm-part-day/><nc:default-alarm-full-day/><nc:disable-alarm-notifications/><nc:trash-bin-retention-duration/><nc:deleted-at/>'
+    cal_dav body dav-calendar-home-ws46.xml PROPFIND "$home/" "<d:propfind $ns><d:prop>$props</d:prop></d:propfind>" "$xml" 'Depth: 1' "$webcal"
+    # The same home without the header, where a subscription still knows its source.
+    cal_dav body dav-calendar-home-subscriptions-ws46.xml PROPFIND "$home/" "<d:propfind $ns><d:prop><d:resourcetype/><cs:source/><ic:refreshrate/></d:prop></d:propfind>" "$xml" 'Depth: 1' 'X-NC-CalDAV-Webcal-Caching: Off'
+    cal_dav headers dav-calendar-restore-ws46.txt MOVE "$b/" '' '' "Destination: $home/trashbin/restore/file" 'Overwrite: F'
+    cal_dav headers dav-calendar-delete-permanently-ws46.txt DELETE "$b/" '' '' "$gone"
+    # Idempotent: on a login that has the birthday calendar already it only regenerates it.
+    cal_dav headers dav-birthday-enable-ws46.txt POST "$home/" "<nc:enable-birthday-calendar $ns/>" "$xml"
+
+    echo "-- Calendar: principals and delegation"
+    local who='<d:displayname/><d:principal-URL/><cal:calendar-user-type/><cal:calendar-user-address-set/><s:email-address/><nc:language/><cal:calendar-home-set/><cal:schedule-inbox-URL/><cal:schedule-outbox-URL/><cal:schedule-default-calendar-URL/><nc:room-type/><nc:room-seating-capacity/><nc:room-building-name/><nc:room-building-address/><nc:room-building-story/><nc:room-building-room-number/><nc:room-features/>'
+    cal_dav body dav-principal-ws46.xml PROPFIND "$principal/" "<d:propfind $ns><d:prop>$who</d:prop></d:propfind>" "$xml" 'Depth: 0'
+    cal_dav body dav-principal-search-ws46.xml REPORT "$dav/" "<d:principal-property-search $ns test=\"anyof\"><d:property-search><d:prop><d:displayname/><s:email-address/></d:prop><d:match>$second</d:match></d:property-search><d:prop>$who</d:prop><d:apply-to-principal-collection-set/></d:principal-property-search>" "$xml" 'Depth: 0'
+    cal_dav body dav-room-search-ws46.xml REPORT "$dav/" "<d:principal-property-search $ns test=\"allof\"><d:property-search><d:prop><nc:room-seating-capacity/></d:prop><d:match>4</d:match></d:property-search><d:prop>$who</d:prop><d:apply-to-principal-collection-set/></d:principal-property-search>" "$xml" 'Depth: 0'
+    # Rooms need a room backend. Without one these are an empty answer and an empty collection.
+    cal_dav body dav-principal-rooms-ws46.xml PROPFIND "$dav/principals/calendar-rooms/" "<d:propfind $ns><d:prop>$who</d:prop></d:propfind>" "$xml" 'Depth: 1'
+    local members='<d:propfind '"$ns"'><d:prop><d:group-member-set/></d:prop></d:propfind>'
+    if rawdav PROPFIND "$principal/calendar-proxy-write/" 0 "$members" | grep -q '<d:group-member-set>'; then
+        echo "  (delegation skipped, the login already has delegates and the recorder will not replace them)"
+    else
+        cal_dav body dav-delegates-set-ws46.xml PROPPATCH "$principal/calendar-proxy-write/" "<d:propertyupdate $ns><d:set><d:prop><d:group-member-set><d:href>/remote.php/dav/principals/users/$second/</d:href></d:group-member-set></d:prop></d:set></d:propertyupdate>" "$xml"
+        cal_dav body dav-delegates-ws46.xml PROPFIND "$principal/calendar-proxy-write/" "$members" "$xml" 'Depth: 0'
+        # Nobody may ask whose delegate someone else is: 403 inside the 207.
+        cal_dav body dav-delegators-forbidden-ws46.xml PROPFIND "$dav/principals/users/$second/" "<d:propfind $ns><d:prop><d:group-membership/></d:prop></d:propfind>" "$xml" 'Depth: 0'
+        cal_dav body dav-delegates-cleared-ws46.xml PROPPATCH "$principal/calendar-proxy-write/" "<d:propertyupdate $ns><d:set><d:prop><d:group-member-set/></d:prop></d:set></d:propertyupdate>" "$xml"
+    fi
+
+    # The other direction needs somebody to delegate to this login, so it needs their password.
+    if [ -n "${NCMAIL_FIXTURE_SECOND_PASSWORD:-}" ]; then
+        second_group() {
+            curl -sS -o /dev/null -X PROPPATCH -u "$second:$NCMAIL_FIXTURE_SECOND_PASSWORD" -H "Content-Type: $xml" \
+                "$dav/principals/users/$second/calendar-proxy-write/" \
+                --data-binary "<d:propertyupdate $ns><d:set><d:prop><d:group-member-set>$1</d:group-member-set></d:prop></d:set></d:propertyupdate>"
+        }
+        second_group "<d:href>/remote.php/dav/principals/users/$LOGIN/</d:href>"
+        cal_dav body dav-delegators-ws46.xml PROPFIND "$principal/" "<d:propfind $ns><d:prop><d:group-membership/></d:prop></d:propfind>" "$xml" 'Depth: 0'
+        second_group ''
+    else
+        echo "  (delegators skipped, set NCMAIL_FIXTURE_SECOND_PASSWORD to the password of $second)"
+    fi
+
+    echo "-- Calendar: free/busy"
+    # The scratch calendar was made transparent above, which would hide its event from free/busy.
+    rawdav PROPPATCH "$a/" '' "<d:propertyupdate $ns><d:set><d:prop><cal:schedule-calendar-transp><cal:opaque/></cal:schedule-calendar-transp></d:prop></d:set></d:propertyupdate>" >/dev/null
+    rawdav PUT "$a/busy.ics" '' "$(ws46_event "ws46-busy-$stamp")" "$ics" >/dev/null
+    cal_dav body dav-freebusy-ws46.xml POST "$home/outbox/" "$(printf 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//WS46//EN\r\nMETHOD:REQUEST\r\nBEGIN:VFREEBUSY\r\nUID:ws46-freebusy\r\nDTSTAMP:20261224T100000Z\r\nDTSTART:20270114T000000Z\r\nDTEND:20270115T000000Z\r\nORGANIZER:mailto:%s\r\nATTENDEE:mailto:%s\r\nATTENDEE:mailto:nobody@unknown.example\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n' "$self" "$self")" "$ics"
+
+    echo "-- Calendar app"
+    local app="$SERVER/index.php/apps/calendar/v1" proposal="$SERVER/ocs/v2.php/calendar/proposal" id appointment draft
+    fetch server-apps-ws46.json "$SERVER/ocs/v2.php/core/navigation/apps"
+    fetch server-capabilities-ws46.json "$SERVER/ocs/v2.php/cloud/capabilities"
+    appointment="$(jq -nc --arg uri "$(basename "$a")" '{name:"WS46 appointment",description:"Recorded",location:"Room 1",visibility:"PRIVATE",targetCalendarUri:$uri,calendarFreeBusyUris:["personal"],availability:{timezoneId:"Europe/Berlin",slots:{MO:[{start:1790000000,end:1790028800}],TU:[],WE:[],TH:[],FR:[],SA:[],SU:[]}},start:null,end:null,length:1800,increment:900,preparationDuration:300,followupDuration:0,timeBeforeNextSlot:0,dailyMax:4,futureLimit:5184000,createTalkRoom:false}')"
+    post appointment-created-ws46.json "$app/appointment_configs" "$appointment"
+    id="$(jq -r '.data.id // empty' < "$LAST_RAW" 2>/dev/null || true)"
+    if [ -n "$id" ]; then
+        req PUT appointment-updated-ws46.json "$app/appointment_configs/$id" "$(printf '%s' "$appointment" | jq -c '.name = "WS46 renamed" | .location = null | .dailyMax = null')"
+        fetch appointments-ws46.json "$app/appointment_configs"
+        req PUT appointment-invalid-ws46.json "$app/appointment_configs/$id" "$(printf '%s' "$appointment" | jq -c '.length = 0')"
+        req DELETE appointment-deleted-ws46.json "$app/appointment_configs/$id"
+    fi
+    # firstRun is the one setting whose write changes nothing: the server stores a fixed "no".
+    post calendar-setting-saved-ws46.json "$app/config/firstRun" '{"value":"no"}'
+    [ -n "$token" ] && post calendar-link-sent-ws46.json "$app/public/sendmail" "{\"recipient\":\"$self\",\"token\":\"$token\"}"
+    draft="$(jq -nc --arg to "$self" '{proposal:{"@type":"MeetingProposal",id:null,uuid:null,title:"WS46 proposal",description:"Recorded",location:"Room 1",duration:30,responseNotify:false,participants:[{"@type":"MeetingProposalParticipant",id:null,name:"Self",address:$to,attendance:"R",status:"P",realm:"I"}],dates:[{"@type":"MeetingProposalDate",id:null,date:"2027-01-14T09:00:00.000Z"},{"@type":"MeetingProposalDate",id:null,date:"2027-01-15T09:00:00.000Z"}]}}')"
+    post proposal-created-ws46.json "$proposal/create" "$draft"
+    id="$(jq -r '.id // empty' < "$LAST_RAW" 2>/dev/null || true)"
+    if [ -n "$id" ]; then
+        # Votes come from the participant's own link, as they would on the web.
+        quiet POST "$proposal/response" "$(jq -c '{response:{"@type":"MeetingProposalResponse",token:.participants[0].token,dates:[.dates[] | {"@type":"MeetingProposalResponseDate",id,date,vote:"Y"}]}}' < "$LAST_RAW")"
+        post proposal-modified-ws46.json "$proposal/modify" "$(jq -c '{proposal:(. | del(.votes) | .title = "WS46 proposal, renamed")}' < "$LAST_RAW")"
+        post proposals-ws46.json "$proposal/list" '{}'
+        post proposal-deleted-ws46.json "$proposal/destroy" "{\"id\":$id}"
+    fi
+    id="$(curl -sS -u "$LOGIN:$PASSWORD" -H 'OCS-APIRequest: true' -H 'Accept: application/json' -H 'Content-Type: application/json' -d "$draft" "$proposal/create" | tee "$LAST_RAW" | jq -r '.id // empty' 2>/dev/null || true)"
+    if [ -n "$id" ]; then
+        local converting
+        converting="$(jq -c '{proposalId:.id,dateId:.dates[0].id,options:{timezone:"Europe/Berlin",attendancePreset:true}}' < "$LAST_RAW")"
+        post proposal-convert-missing-date-ws46.json "$proposal/convert" "{\"proposalId\":$id,\"dateId\":0,\"options\":{}}"
+        post proposal-converted-ws46.json "$proposal/convert" "$converting"
+    fi
+    # Converting writes the meeting into the primary calendar; take it out for good.
+    calendar_purge_events "$home" 'WS46 proposal'
+    # Ten a minute: the eleventh list is a real 429, whose headers are the finding (no Retry-After).
+    local i
+    for i in 1 2 3 4 5 6 7 8 9 10; do quiet POST "$proposal/list" '{}'; done
+    cal_dav headers proposals-rate-limited-ws46.txt POST "$proposal/list" '{}' 'application/json' 'OCS-APIRequest: true' 'Accept: application/json'
+
+    echo "-- Talk (whatever the server answers, a missing app included)"
+    if jq -e '.ocs.data.capabilities.spreed' >/dev/null < "$OUT/server-capabilities-ws46.json"; then
+        fetch talk-rooms-ws46.json "$SERVER/ocs/v2.php/apps/spreed/api/v4/room?noStatusUpdate=1"
+        post talk-room-created-ws46.json "$SERVER/ocs/v2.php/apps/spreed/api/v4/room" '{"roomType":3,"roomName":"WS46 fixture room"}'
+        token="$(jq -r '.ocs.data.token // empty' < "$LAST_RAW")"
+        if [ -n "$token" ]; then
+            post talk-participant-added-ws46.json "$SERVER/ocs/v2.php/apps/spreed/api/v4/room/$token/participants" "{\"newParticipant\":\"$second\",\"source\":\"users\"}"
+            quiet DELETE "$SERVER/ocs/v2.php/apps/spreed/api/v4/room/$token"
+        fi
+    else
+        cal_dav headers talk-missing-ws46.txt GET "$SERVER/ocs/v2.php/apps/spreed/api/v4/room" '' '' 'OCS-APIRequest: true' 'Accept: application/json'
+    fi
+
+    cal_dav headers dav-calendar-unshare-ws46.txt POST "$a/" "<oc:share $ns><oc:remove><d:href>principal:principals/users/$second</d:href></oc:remove></oc:share>" "$xml"
+    cal_dav headers dav-calendar-unpublish-ws46.txt POST "$a/" "<cs:unpublish-calendar $ns/>" "$xml"
+    calendar_cleanup
+    trap - EXIT
+}
+
+# Deletes every object in the primary calendar and the schedule inbox whose text contains $2,
+# then its trash entry.
+calendar_purge_events() {
+    # $1 calendar home, $2 text
+    local query href
+    query='<cal:calendar-query xmlns:d="DAV:" xmlns:cal="urn:ietf:params:xml:ns:caldav"><d:prop><cal:calendar-data/></d:prop><cal:filter><cal:comp-filter name="VCALENDAR"/></cal:filter></cal:calendar-query>'
+    for collection in personal inbox trashbin/objects; do
+        rawdav REPORT "$1/$collection/" 1 "$query" | python3 -c '
+import sys, xml.etree.ElementTree as E
+for r in E.fromstring(sys.stdin.read()):
+    if sys.argv[1] in E.tostring(r, encoding="unicode"): print(r.findtext("{DAV:}href"))
+' "$2" | while IFS= read -r href; do rawdav DELETE "$SERVER$href" >/dev/null; done
+    done
+}
+
 echo "Recording fixtures into $OUT"
+
+# --- Calendar mirror (WS-49) -----------------------------------------------
+# One scratch calendar as a syncing client meets it, before and after changes; a subscription to
+# it; and the home of somebody who delegated to the login. Spends two of the ten calendar
+# creations an hour.
+#
+#   NCMAIL_FIXTURES_ONLY=calendar-mirror NCMAIL_FIXTURE_SECOND_PASSWORD=… \
+#   NCMAIL_FIXTURE_SQL='docker exec -i master-database-mysql-1 mariadb -unextcloud -pnextcloud nextcloud' \
+#     Scripts/record-fixtures.sh http://… user password
+#
+# NCMAIL_FIXTURE_SQL is a command that reads SQL. The server refuses a PUT it cannot parse, so a
+# damaged object, which real databases do hold, can only be made there. The answers are the
+# server's own.
+
+record_calendar_mirror() {
+    local dav="$SERVER/remote.php/dav" xml='application/xml; charset=utf-8' ics='text/calendar; charset=utf-8'
+    local home="$dav/calendars/$LOGIN" principal="$dav/principals/users/$LOGIN"
+    local a="$home/ncmail-ws49-a" sub="$home/ncmail-ws49-sub" path="/remote.php/dav/calendars/$LOGIN/ncmail-ws49-a"
+    local webcal='X-NC-CalDAV-Webcal-Caching: On' gone='X-NC-CalDAV-No-Trashbin: 1'
+    local ns='xmlns:d="DAV:" xmlns:cal="urn:ietf:params:xml:ns:caldav" xmlns:cs="http://calendarserver.org/ns/" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.com/ns" xmlns:ic="http://apple.com/ns/ical/" xmlns:s="http://sabredav.org/ns"'
+    local second=alice self published token
+    self="$(rawdav PROPFIND "$principal/" 0 "<d:propfind $ns><d:prop><s:email-address/></d:prop></d:propfind>" | sed -n 's#.*<s:email-address>\([^<]*\)<.*#\1#p')"
+    [ -n "$self" ] || { echo "calendar mirror: the login needs an address" >&2; return 1; }
+
+    mirror_cleanup() {
+        local url
+        for url in "$sub" "$a"; do
+            curl -sS -o /dev/null -X DELETE -u "$LOGIN:$PASSWORD" -H "$gone" -H "$webcal" "$url/" || true
+        done
+        [ -z "${NCMAIL_FIXTURE_SECOND_PASSWORD:-}" ] || second_delegates ''
+    }
+    second_delegates() {
+        curl -sS -o /dev/null -X PROPPATCH -u "$second:$NCMAIL_FIXTURE_SECOND_PASSWORD" -H "Content-Type: $xml" \
+            "$dav/principals/users/$second/calendar-proxy-write/" \
+            --data-binary "<d:propertyupdate $ns><d:set><d:prop><d:group-member-set>$1</d:group-member-set></d:prop></d:set></d:propertyupdate>"
+    }
+    trap mirror_cleanup EXIT
+
+    # $1 name, $2 lines of the component(s)
+    mirror_put() {
+        rawdav PUT "$a/$1.ics" '' "$(printf 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//WS49//EN\r\n%b\r\nEND:VCALENDAR\r\n' "$2")" "$ics" >/dev/null
+    }
+    # $1 fixture, $2 collection, $3.. object paths
+    mirror_multiget() {
+        local out="$1" url="$2" hrefs=''
+        shift 2
+        while [ $# -gt 0 ]; do hrefs="$hrefs<d:href>$1</d:href>"; shift; done
+        cal_dav body "$out" REPORT "$url/" "<cal:calendar-multiget $ns><d:prop><d:getetag/><cal:calendar-data/></d:prop>$hrefs</cal:calendar-multiget>" "$xml" 'Depth: 1' "$webcal"
+    }
+    # $1 fixture, $2 collection, $3 token
+    mirror_sync() {
+        cal_dav body "$1" REPORT "$2/" "<d:sync-collection $ns><d:sync-token>$3</d:sync-token><d:sync-level>1</d:sync-level><d:prop><d:getetag/></d:prop></d:sync-collection>" "$xml" 'Depth: 0' "$webcal"
+    }
+    local props='<d:resourcetype/><d:displayname/><d:sync-token/><d:current-user-privilege-set/><cal:supported-calendar-component-set/><cal:schedule-calendar-transp/><cal:calendar-timezone/><ic:calendar-color/><ic:calendar-order/><oc:calendar-enabled/><oc:read-only/><oc:owner-principal/><nc:owner-displayname/><oc:invite/><cs:allowed-sharing-modes/><cs:publish-url/><nc:default-alarm-part-day/><nc:default-alarm-full-day/><nc:disable-alarm-notifications/><nc:trash-bin-retention-duration/><nc:deleted-at/>'
+    # $1 fixture infix, $2 home
+    mirror_home() {
+        cal_dav body "dav-$1-ws49.xml" PROPFIND "$2/" "<d:propfind $ns><d:prop>$props</d:prop></d:propfind>" "$xml" 'Depth: 1' "$webcal"
+        cal_dav body "dav-$1-subscriptions-ws49.xml" PROPFIND "$2/" "<d:propfind $ns><d:prop><d:resourcetype/><cs:source/><ic:refreshrate/></d:prop></d:propfind>" "$xml" 'Depth: 1' 'X-NC-CalDAV-Webcal-Caching: Off'
+    }
+
+    echo "-- Calendar mirror: first sync"
+    rawdav MKCOL "$a/" '' "<d:mkcol $ns><d:set><d:prop><d:resourcetype><d:collection/><cal:calendar/></d:resourcetype><d:displayname>WS49 scratch</d:displayname><ic:calendar-color>#0082c9</ic:calendar-color><cal:supported-calendar-component-set><cal:comp name=\"VEVENT\"/><cal:comp name=\"VTODO\"/></cal:supported-calendar-component-set></d:prop></d:set></d:mkcol>" >/dev/null
+    mirror_put single 'BEGIN:VEVENT\r\nUID:ws49-single\r\nDTSTAMP:20261224T100000Z\r\nDTSTART:20270114T090000Z\r\nDTEND:20270114T100000Z\r\nSUMMARY:WS49 single\r\nLOCATION:Room 1\r\nEND:VEVENT'
+    mirror_put series "BEGIN:VEVENT\\r\\nUID:ws49-series\\r\\nDTSTAMP:20261224T100000Z\\r\\nDTSTART:20270104T080000Z\\r\\nDTEND:20270104T083000Z\\r\\nRRULE:FREQ=WEEKLY;COUNT=10\\r\\nSUMMARY:WS49 series\\r\\nEND:VEVENT\\r\\nBEGIN:VEVENT\\r\\nUID:ws49-series\\r\\nRECURRENCE-ID:20270111T080000Z\\r\\nDTSTAMP:20261224T100000Z\\r\\nDTSTART:20270111T120000Z\\r\\nDTEND:20270111T123000Z\\r\\nSUMMARY:WS49 series, moved once\\r\\nEND:VEVENT"
+    mirror_put allday "BEGIN:VEVENT\\r\\nUID:ws49-allday\\r\\nDTSTAMP:20261224T100000Z\\r\\nDTSTART;VALUE=DATE:20270120\\r\\nDTEND;VALUE=DATE:20270121\\r\\nSUMMARY:WS49 all day\\r\\nORGANIZER:mailto:$self\\r\\nATTENDEE;PARTSTAT=ACCEPTED:mailto:$self\\r\\nEND:VEVENT"
+    mirror_put task 'BEGIN:VTODO\r\nUID:ws49-task\r\nDTSTAMP:20261224T100000Z\r\nDUE:20270115T170000Z\r\nSUMMARY:WS49 task\r\nEND:VTODO'
+    rawdav POST "$a/" '' "<cs:publish-calendar $ns/>" >/dev/null
+    published="$(rawdav PROPFIND "$a/" 0 "<d:propfind $ns><d:prop><cs:publish-url/></d:prop></d:propfind>" | sed -n 's#.*\(/public-calendars/[A-Za-z0-9]*\)<.*#\1#p')"
+    # The server fetches it at once, so this subscription is a filled one.
+    rawdav MKCOL "$sub/" '' "<d:mkcol $ns><d:set><d:prop><d:resourcetype><d:collection/><cs:subscribed/></d:resourcetype><d:displayname>WS49 subscription</d:displayname><cs:source><d:href>$dav$published?export</d:href></cs:source></d:prop></d:set></d:mkcol>" >/dev/null
+    mirror_home calendar-home "$home"
+    mirror_sync dav-calendar-sync-initial-ws49.xml "$a" ''
+    token="$(sed -n 's#.*<d:sync-token>\([^<]*\)</d:sync-token>.*#\1#p' "$LAST_RAW")"
+    mirror_multiget dav-calendar-multiget-ws49.xml "$a" "$path/single.ics" "$path/series.ics" "$path/allday.ics" "$path/task.ics"
+
+    echo "-- Calendar mirror: subscription"
+    mirror_sync dav-subscription-sync-refused-ws49.xml "$sub" ''
+    cal_dav body dav-subscription-etags-ws49.xml PROPFIND "$sub/" "<d:propfind $ns><d:prop><d:getetag/><d:sync-token/></d:prop></d:propfind>" "$xml" 'Depth: 1' "$webcal"
+    # shellcheck disable=SC2046 # one argument per object
+    mirror_multiget dav-subscription-multiget-ws49.xml "$sub" $(grep -o '<d:href>[^<]*\.ics</d:href>' "$LAST_RAW" | sed 's#</*d:href>##g')
+
+    echo "-- Calendar mirror: after an edit, a delete and a new event"
+    mirror_put series 'BEGIN:VEVENT\r\nUID:ws49-series\r\nDTSTAMP:20261224T110000Z\r\nDTSTART:20270104T090000Z\r\nDTEND:20270104T093000Z\r\nRRULE:FREQ=WEEKLY\r\nSUMMARY:WS49 series, renamed\r\nSEQUENCE:1\r\nEND:VEVENT'
+    rawdav DELETE "$a/allday.ics" >/dev/null
+    mirror_put added 'BEGIN:VEVENT\r\nUID:ws49-added\r\nDTSTAMP:20261224T110000Z\r\nDTSTART:20270116T090000Z\r\nDTEND:20270116T100000Z\r\nSUMMARY:WS49 added\r\nEND:VEVENT'
+    mirror_home calendar-home-changed "$home"
+    mirror_sync dav-calendar-sync-incremental-ws49.xml "$a" "$token"
+    mirror_sync dav-calendar-sync-full-ws49.xml "$a" ''
+    # allday.ics is asked for as a client does that listed it just before it was deleted.
+    mirror_multiget dav-calendar-multiget-changed-ws49.xml "$a" "$path/series.ics" "$path/added.ics" "$path/allday.ics"
+
+    if [ -n "${NCMAIL_FIXTURE_SQL:-}" ]; then
+        echo "-- Calendar mirror: damaged objects"
+        printf "UPDATE oc_calendarobjects o JOIN oc_calendars c ON c.id = o.calendarid SET o.calendardata = LEFT(o.calendardata, 120) WHERE c.uri = 'ncmail-ws49-a' AND o.calendartype = 0 AND o.uri = 'single.ics';" | $NCMAIL_FIXTURE_SQL
+        mirror_multiget dav-calendar-multiget-cut-ws49.xml "$a" "$path/single.ics" "$path/series.ics" "$path/task.ics" "$path/added.ics"
+        printf "UPDATE oc_calendarobjects o JOIN oc_calendars c ON c.id = o.calendarid SET o.calendardata = REPLACE(o.calendardata, 'WS49 task', CONCAT('WS49', CHAR(11), 'task')) WHERE c.uri = 'ncmail-ws49-a' AND o.calendartype = 0 AND o.uri = 'task.ics';" | $NCMAIL_FIXTURE_SQL
+        mirror_multiget dav-calendar-multiget-not-xml-ws49.xml "$a" "$path/series.ics" "$path/task.ics"
+        mirror_multiget dav-calendar-multiget-series-ws49.xml "$a" "$path/series.ics"
+        mirror_multiget dav-calendar-multiget-task-not-xml-ws49.xml "$a" "$path/task.ics"
+    else
+        echo "  (damaged objects skipped, set NCMAIL_FIXTURE_SQL)"
+    fi
+
+    if [ -n "${NCMAIL_FIXTURE_SECOND_PASSWORD:-}" ]; then
+        echo "-- Calendar mirror: a delegator's home"
+        second_delegates "<d:href>/remote.php/dav/principals/users/$LOGIN/</d:href>"
+        cal_dav body dav-delegator-principal-ws49.xml PROPFIND "$dav/principals/users/$second/" "<d:propfind $ns><d:prop><d:displayname/><cal:calendar-user-type/><cal:calendar-user-address-set/><s:email-address/><cal:calendar-home-set/></d:prop></d:propfind>" "$xml" 'Depth: 0'
+        mirror_home delegator-home "$dav/calendars/$second"
+        second_delegates ''
+        cal_dav body dav-delegators-none-ws49.xml PROPFIND "$principal/" "<d:propfind $ns><d:prop><d:group-membership/></d:prop></d:propfind>" "$xml" 'Depth: 0'
+    else
+        echo "  (delegator skipped, set NCMAIL_FIXTURE_SECOND_PASSWORD to the password of $second)"
+    fi
+    mirror_cleanup
+    trap - EXIT
+}
+
+if [ "${NCMAIL_FIXTURES_ONLY:-}" = calendar-mirror ]; then
+    record_calendar_mirror
+    echo "done"
+    exit 0
+fi
+
+if [ "${NCMAIL_FIXTURES_ONLY:-}" = calendar ]; then
+    record_calendar
+    exit 0
+fi
 
 fetch capabilities.json "$SERVER/ocs/v2.php/cloud/capabilities"
 fetch accounts.json "$API/accounts"
@@ -1164,6 +1528,9 @@ fi
 fetch shares-mine-ws37.json "$OCSAPI/apps/files_sharing/api/v1/shares"
 fetch shares-with-me-ws37.json "$OCSAPI/apps/files_sharing/api/v1/shares?shared_with_me=true"
 [ -n "$WS37_SHARE" ] && quiet DELETE "$OCSAPI/apps/files_sharing/api/v1/shares/$WS37_SHARE"
+
+record_calendar
+record_calendar_mirror
 
 echo
 echo "Done. Before committing:"

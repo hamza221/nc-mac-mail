@@ -8,8 +8,7 @@ import OSLog
 /// AppKit's doors into the app that SwiftUI's `App` has no API for, all posting a
 /// ``SystemLink`` to ``SystemEvents``:
 ///
-/// - URLs the app is asked to open — `mailto:` and `ncmail:`, registered in
-///   `System/Info.plist`. Implementing `application(_:open:)` alone does not stop SwiftUI
+/// - URLs and calendar files the app is asked to open — registered in `System/Info.plist`. Implementing `application(_:open:)` alone does not stop SwiftUI
 ///   opening a second main window for each URL; the main `WindowGroup`'s
 ///   `.handlesExternalEvents(matching: [])` does.
 /// - A Spotlight result (`CSSearchableItemActionType`).
@@ -55,14 +54,39 @@ final class SystemAppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-/// Services ▸ "New Nextcloud Mail message with selection" (`NSServices` in
-/// `System/Info.plist`, message `newMessageWithSelection`): the selected text becomes the
-/// body of a new message.
+/// The Services menu (`NSServices` in `System/Info.plist`): the selected text becomes the body of a
+/// new message, or it, or a file selected in Finder, becomes an event.
 final class SystemServicesProvider: NSObject {
     private let post: @MainActor (SystemLink) -> Void
+    /// macOS lists the service whether or not there is an editor, so then it says so.
+    private let canCreateEvents: @MainActor () -> Bool
 
-    init(post: @escaping @MainActor (SystemLink) -> Void = { SystemEvents.shared.post($0) }) {
+    init(
+        post: @escaping @MainActor (SystemLink) -> Void = { SystemEvents.shared.post($0) },
+        canCreateEvents: @escaping @MainActor () -> Bool = { SystemIntegration.shared.canCreateEvents }
+    ) {
         self.post = post
+        self.canCreateEvents = canCreateEvents
+    }
+
+    @objc func newEventWithSelection(
+        _ pasteboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>
+    ) {
+        let files = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+        let calendars = (files as? [URL] ?? []).compactMap(SystemLink.init(url:))
+        if !calendars.isEmpty { return calendars.forEach(post) }
+        guard canCreateEvents() else {
+            error.pointee = String(localized: "Nextcloud Mail cannot create events yet.") as NSString
+            return
+        }
+        if let file = (files as? [URL])?.first { return post(.newEvent(EventText(file: file))) }
+        guard let text = pasteboard.string(forType: .string),
+            !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else {
+            error.pointee = String(localized: "There is no text to make an event from.") as NSString
+            return
+        }
+        post(.newEvent(EventText(text: text)))
     }
 
     @objc func newMessageWithSelection(

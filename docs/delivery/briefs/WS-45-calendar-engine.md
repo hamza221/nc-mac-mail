@@ -53,7 +53,7 @@ scope, produce the right object or objects.
 
 ## Out of scope
 
-Fetching, storing, any view. Recording needs a recorder section: ask for it in WS-46.
+Fetching, storing, any view. The recorder is `Scripts/record-recurrence-fixtures.sh`.
 
 ## Report
 

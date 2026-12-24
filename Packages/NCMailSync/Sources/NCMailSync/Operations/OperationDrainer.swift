@@ -7,7 +7,7 @@ public import NCMailStore
 
 /// Replays the queue to the server, one operation at a time, for ever.
 ///
-/// One in flight per account and in `id` order, because mail actions are causally ordered —
+/// One in flight per queue and in `id` order, because mail actions are causally ordered —
 /// star, then move, then delete — and parallelising them buys milliseconds while risking a
 /// wrong final state.
 ///
@@ -18,12 +18,21 @@ public import NCMailStore
 ///
 /// Like every other type in this package it returns `Void` and tells nobody anything. What
 /// changed, changed in the database.
+///
+/// A mail account has one, and so does a login, for its contact and calendar writes (ADR-0149).
+/// Each reads only the rows its owner has, so no row has two senders. A mail account's is driven
+/// by its sync. A login has nothing that drains before each pass, so its drainer is an engine of
+/// its own: ``start()``, ``stop()``, ``apply(conditions:)``.
 public actor OperationDrainer: OperationDraining {
     // Internal rather than private: `OperationDrainer+V2.swift` sends the v2 kinds.
     let store: MailStore
-    let client: MailClient
-    let accountId: Int64
     let configuration: MutationQueueConfiguration
+    private let owner: Owner
+
+    private enum Owner {
+        case account(Int64, MailClient)
+        case login(Int64)
+    }
 
     /// One pass at a time. A second `wake` during a pass sets ``wantsAnotherPass`` rather
     /// than starting a second drain, which is how "one in flight per account" survives an
@@ -32,6 +41,17 @@ public actor OperationDrainer: OperationDraining {
     private var wantsAnotherPass = false
     private var subscribers: [UUID: AsyncStream<PendingSummary>.Continuation] = [:]
     private var lastSummary = PendingSummary()
+    /// Rows with a request out. They cannot be discarded: the server may be acting on them.
+    private var sending: Set<Int64> = []
+    private var isRunning = false
+    private var isOffline = false
+    private var isStopped = false
+    /// Nothing is sent, and nothing counts as a failed attempt.
+    private var isPaused: Bool { isOffline || isStopped }
+    /// The one task that drains, from the moment somebody asks for it until it is done. Whoever
+    /// asks in between joins it, so there is never a second for ``stop()`` to miss.
+    private var draining: Task<Void, Never>?
+    private var nextWake: Task<Void, Never>?
     /// So a 403 is reported once per account rather than once per operation.
     private var hasReportedForbidden = false
 
@@ -42,17 +62,113 @@ public actor OperationDrainer: OperationDraining {
         configuration: MutationQueueConfiguration = MutationQueueConfiguration()
     ) {
         self.store = store
-        self.client = client
-        self.accountId = accountId
+        owner = .account(accountId, client)
         self.configuration = configuration
     }
+
+    /// The drainer of a login's contact and calendar writes. They are sent by the handlers in
+    /// `configuration`, which hold the login's DAV client.
+    public init(store: MailStore, loginId: Int64, configuration: MutationQueueConfiguration) {
+        self.store = store
+        owner = .login(loginId)
+        self.configuration = configuration
+    }
+
+    var loginId: Int64? {
+        if case .login(let id) = owner { id } else { nil }
+    }
+
+    /// Throws on a login's drainer, whose rows never name a mail account.
+    var accountId: Int64 {
+        get throws { try mailOwner.0 }
+    }
+
+    var client: MailClient {
+        get throws { try mailOwner.1 }
+    }
+
+    private var mailOwner: (Int64, MailClient) {
+        get throws {
+            guard case .account(let id, let client) = owner else { throw MailError.notFound }
+            return (id, client)
+        }
+    }
+
+    private var ownerLabel: String {
+        switch owner {
+        case .account(let id, _): "account \(id)"
+        case .login(let id): "login \(id)"
+        }
+    }
+
+    private func pendingRows() async -> [PendingOperationRecord] {
+        let rows =
+            switch owner {
+            case .account(let id, _): try? await store.pendingOperations(accountId: id)
+            case .login(let id): try? await store.pendingOperations(loginId: id)
+            }
+        return rows ?? []
+    }
+
+    // MARK: - Running on its own
+
+    /// Sends what is waiting, and from then on whatever becomes ready, without anything else
+    /// having to ask.
+    ///
+    /// Tell it the network's state first: offline it only counts what waits.
+    public func start() async {
+        guard !isRunning else { return }
+        isRunning = true
+        isStopped = false
+        await summary()
+        wake()
+    }
+
+    /// Nothing is sent once this returns, whoever asks. A request that was out is cancelled and its
+    /// row waits for the next start.
+    public func stop() async {
+        isRunning = false
+        isStopped = true
+        nextWake?.cancel()
+        draining?.cancel()
+        await draining?.value
+    }
+
+    /// Offline, rows wait without counting attempts. Coming back sends them.
+    public func apply(conditions: MirrorConditions) {
+        let wasPaused = isPaused
+        isOffline = conditions.isOffline
+        if isRunning, wasPaused, !isPaused { wake() }
+    }
+
+    /// One task until the next backoff ends. It holds nothing: the time is in the row, so a quit
+    /// only means the next launch looks again.
+    private func scheduleNextWake() async {
+        nextWake?.cancel()
+        nextWake = nil
+        guard isRunning, !isPaused else { return }
+        let now = configuration.now()
+        // A parked row waits for the user and not for a clock.
+        let times = await pendingRows().filter {
+            $0.lastError == nil || !Self.parkedMarkers.contains($0.lastError ?? "")
+        }
+        .compactMap(\.nextAttemptAt)
+        guard let next = times.min(), isRunning else { return }
+        let sleep = configuration.sleep
+        nextWake = Task { [weak self] in
+            guard (try? await sleep(.seconds(max(1, next - now)))) != nil else { return }
+            await self?.wake()
+        }
+    }
+
+    private static let parkedMarkers = [DAVWrite.conflictMarker, CalendarStop.refusedMarker]
 
     // MARK: - Surfacing
 
     /// The queue depth and the failures, republished after every change.
     ///
     /// `offline-queue.md` derives the count from a database observation. This publishes it
-    /// from the drainer instead, because `NCMailStore` exposes `pendingOperations(accountId:)`
+    /// from the drainer instead, because `NCMailStore` exposes the queue
     /// as a read and not as a `StoreObservation`. The values are identical; only the delivery
     /// differs, and the document says so.
     ///
@@ -80,7 +196,7 @@ public actor OperationDrainer: OperationDraining {
     /// The summary as the database has it right now. Also refreshes what subscribers see.
     @discardableResult
     public func summary() async -> PendingSummary {
-        let rows = (try? await store.pendingOperations(accountId: accountId)) ?? []
+        let rows = await pendingRows()
         return publish(OperationCollapse.collapse(rows))
     }
 
@@ -119,7 +235,7 @@ public actor OperationDrainer: OperationDraining {
     /// Collapsed first, so star-unstar-star answers the final state rather than three
     /// intents, and merged across rows so one message yields one intent.
     public func pendingIntents() async -> [PendingIntent] {
-        let rows = (try? await store.pendingOperations(accountId: accountId)) ?? []
+        let rows = await pendingRows()
         var byMessage: [Int64: [String: Bool]] = [:]
         for item in OperationCollapse.collapse(rows) {
             guard !item.payload.flags.isEmpty, let messageId = item.messageId else { continue }
@@ -137,17 +253,46 @@ public actor OperationDrainer: OperationDraining {
     /// network being gone, or the session having expired. None of those is an error here:
     /// the rows keep their state and the next wake tries again.
     public func drain() async {
+        guard let task = drainingTask() else { return }
+        await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+    }
+
+    /// Runs what waits and returns when nothing is being sent any more, also when that was under
+    /// way already. Not for anything a pass itself calls: it would wait for itself.
+    public func drainToEnd() async {
+        wake()
+        await draining?.value
+    }
+
+    /// The task to join, claimed before anything is awaited. Nil when there is nothing to wait
+    /// for: paused, or a pass is under way and another was noted to follow. That one is not
+    /// waited for because it can be the caller itself, which asked for a sync that drains first.
+    private func drainingTask() -> Task<Void, Never>? {
+        guard !isPaused else { return nil }
         guard !isDraining else {
             wantsAnotherPass = true
-            return
+            return nil
         }
-        isDraining = true
-        defer { isDraining = false }
+        if let draining { return draining }
+        let task = Task { await runPasses() }
+        draining = task
+        return task
+    }
 
+    private func runPasses() async {
+        isDraining = true
         repeat {
             wantsAnotherPass = false
             await onePass()
-        } while wantsAnotherPass && !Task.isCancelled
+            // Inside the loop: something asked for while the clock is set still gets its pass.
+            if !wantsAnotherPass { await scheduleNextWake() }
+        } while wantsAnotherPass && !Task.isCancelled && !isPaused
+        isDraining = false
+        draining = nil
     }
 
     /// One collapse, then one request per work item, in order.
@@ -159,19 +304,33 @@ public actor OperationDrainer: OperationDraining {
     /// an operation queued during the pass wakes the drainer, which runs another pass, and
     /// the only thing it misses is the chance to fold into an item already being sent.
     private func onePass() async {
-        let rows = (try? await store.pendingOperations(accountId: accountId)) ?? []
+        let rows = await pendingRows()
         var work = OperationCollapse.collapse(rows)
+        if loginId != nil, await releaseAbandonedCopies(work) { work = OperationCollapse.collapse(await pendingRows()) }
         publish(work)
 
         var index = 0
-        while index < work.count, !Task.isCancelled {
+        while index < work.count, !Task.isCancelled, !isPaused {
             let item = work[index]
-            guard item.nextAttemptAt.map({ $0 <= configuration.now() }) ?? true else {
+            guard item.nextAttemptAt.map({ $0 <= configuration.now() }) ?? true, !isHeld(item, behind: work[..<index])
+            else {
                 index += 1
                 continue
             }
+            if item.sendsNothing {
+                if await finishWithoutSending(item) { work.remove(at: index) } else { index += 1 }
+                publish(work)
+                continue
+            }
+            sending.formUnion(item.absorbedIds)
+            defer { sending.subtract(item.absorbedIds) }
             do {
-                try await store.markInFlight(ids: item.absorbedIds)
+                guard try await store.markInFlight(ids: item.absorbedIds) else {
+                    // Discarded since this pass began, wholly or in part. The next one reads again.
+                    work.remove(at: index)
+                    wantsAnotherPass = true
+                    continue
+                }
             } catch {
                 OperationLog.queue.error("queue claim failed: \(describeOperation(error), privacy: .public)")
                 return
@@ -203,8 +362,16 @@ public actor OperationDrainer: OperationDraining {
         do {
             // A create answers with the server's id, which goes over its placeholder in the
             // same transaction that clears the row (ADR-0081).
-            let effects = try await send(item)
-            try await store.finish(ids: item.absorbedIds, applying: effects)
+            if item.kind.isCalendar {
+                if try await sendCalendar(item) != nil {
+                    return Outcome(
+                        resolved: false, attempts: max(item.attempts, configuration.visibleAfterAttempts),
+                        carryOn: true)
+                }
+            } else {
+                let effects = try await send(item)
+                try await store.finish(ids: item.absorbedIds, applying: effects)
+            }
             OperationLog.queue.info(
                 """
                 operation \(item.id, privacy: .public) \(item.kind.rawValue, privacy: .public) sent, \
@@ -212,6 +379,22 @@ public actor OperationDrainer: OperationDraining {
                 """
             )
             return Outcome(resolved: true, attempts: item.attempts, carryOn: true)
+        } catch DAVError.server(429, _, _) where item.kind.isCalendar {
+            // One limit is about one kind of request; the other rows may go on.
+            var outcome = await handle(.rateLimited(retryAfter: Self.patience(for: item.kind)), for: item)
+            outcome.carryOn = true
+            return outcome
+        } catch let error as DAVError {
+            guard let error = Self.mailError(for: error) as? MailError else {
+                await park(item)
+                return Outcome(
+                    resolved: false, attempts: max(item.attempts, configuration.visibleAfterAttempts), carryOn: true)
+            }
+            if case .transport = error, Task.isCancelled {
+                await releaseClaim(item)
+                return Outcome(resolved: false, attempts: item.attempts, carryOn: false)
+            }
+            return await handle(error, for: item)
         } catch let error as MailError {
             // A cancelled request surfaces as a transport failure, because that is what the
             // client saw. It is not the operation's fault and must not count against it.
@@ -252,9 +435,9 @@ public actor OperationDrainer: OperationDraining {
             await resolve(item, applying: [])
             if !hasReportedForbidden {
                 hasReportedForbidden = true
-                OperationLog.queue.error("account \(self.accountId, privacy: .public) refused an operation (403)")
+                OperationLog.queue.error("\(self.ownerLabel, privacy: .public) refused an operation (403)")
             }
-            await configuration.refreshAccount?(accountId)
+            if let accountId = try? accountId { await configuration.refreshAccount?(accountId) }
             return Outcome(resolved: true, attempts: item.attempts, carryOn: true)
 
         case .server(let status, _) where status == 409 || status == 412:
@@ -284,7 +467,7 @@ public actor OperationDrainer: OperationDraining {
             // Signing in again belongs to the login flow. Nothing is counted against the
             // operation, because the operation is not what is wrong.
             try? await store.reschedule(ids: item.absorbedIds, attempts: nil, nextAttemptAt: nil, lastError: nil)
-            OperationLog.queue.error("account \(self.accountId, privacy: .public) queue paused: unauthorized")
+            OperationLog.queue.error("\(self.ownerLabel, privacy: .public) queue paused: unauthorized")
             return Outcome(resolved: false, attempts: item.attempts, carryOn: false)
 
         default:
@@ -435,7 +618,7 @@ public actor OperationDrainer: OperationDraining {
     /// The attempt counts stay. A retry that fails again should not have quietly reset the
     /// indicator the user pressed it from.
     public func retryAll() async {
-        let rows = (try? await store.pendingOperations(accountId: accountId)) ?? []
+        let rows = await pendingRows()
         let ids = rows.compactMap(\.id)
         guard !ids.isEmpty else { return }
         try? await store.reschedule(ids: ids, attempts: nil, nextAttemptAt: nil, lastError: nil)
@@ -454,31 +637,71 @@ public actor OperationDrainer: OperationDraining {
     /// sync brings the message back, because the server was never told. `offline-queue.md`
     /// records that exception.
     public func discard(operationId: Int64) async {
-        let rows = (try? await store.pendingOperations(accountId: accountId)) ?? []
+        let rows = await pendingRows()
         guard let item = OperationCollapse.collapse(rows).first(where: { $0.absorbedIds.contains(operationId) })
         else { return }
 
-        await resolve(item, applying: reversal(of: item))
-        await revertDAV(item)
+        await revert(item)
         OperationLog.queue.info(
             "operation \(item.id, privacy: .public) discarded, \(item.absorbedIds.count, privacy: .public) row(s)"
         )
         await summary()
     }
 
-    /// Drops every queued operation for this account and reverts each one.
+    /// Drops every queued operation of this owner and reverts each one.
     ///
     /// The **Discard** answer to signing out with a non-empty queue
     /// ([offline-queue.md](../../../../docs/architecture/offline-queue.md#sign-out-and-pending-work)).
     /// Newest first, so a message moved twice ends up where it started rather than where the
     /// first of the two moves left it.
+    ///
+    /// Returns when nothing is being sent any more. What the discarded writes had done on the
+    /// server is taken back by then, while there is still somebody signed in to do it. Offline
+    /// that stays queued, and counts as unsent; discarding once more, with nothing else left,
+    /// drops it.
     public func discardAll() async {
-        let rows = (try? await store.pendingOperations(accountId: accountId)) ?? []
-        for item in OperationCollapse.collapse(rows).reversed() {
-            await resolve(item, applying: reversal(of: item))
-            await revertDAV(item)
+        let work = OperationCollapse.collapse(await pendingRows())
+        if !work.isEmpty, work.allSatisfy(\.isCleanup), draining == nil {
+            for item in work { await resolve(item, applying: []) }
+        } else {
+            await discardEdits(work)
+            await drainToEnd()
+            // One that was being sent could not be discarded, and may have failed since.
+            await discardEdits(OperationCollapse.collapse(await pendingRows()))
+            await drainToEnd()
         }
         await summary()
+    }
+
+    private func discardEdits(_ rows: [CollapsedOperation]) async {
+        var work = rows
+        while let item = work.last(where: { !$0.isCleanup }) {
+            await revert(item)
+            // Read again: discarding the deletion of a calendar brings back what waited in it.
+            let left = OperationCollapse.collapse(await pendingRows())
+            guard left != work else { break }
+            work = left
+        }
+    }
+
+    private func revert(_ item: CollapsedOperation) async {
+        guard item.kind.isCalendar else {
+            await resolve(item, applying: reversal(of: item))
+            await revertDAV(item)
+            return
+        }
+        guard sending.isDisjoint(with: item.absorbedIds) else { return }
+        do {
+            let work = OperationCollapse.collapse(await pendingRows())
+            let gone = try await CalendarDiscard(store: store, now: configuration.now()).run(item, among: work)
+            let ids = gone.compactMap(\.payload.dav).flatMap { [$0.calendarId, $0.destinationCalendarId] }
+            // The server may have changed the object meanwhile, and the sync left it alone.
+            await configuration.refreshCalendars?(Set(ids.compactMap(\.self)))
+            // What it may have left on the server is taken back there.
+            if isRunning { wake() }
+        } catch {
+            OperationLog.queue.error("discard failed: \(describeOperation(error), privacy: .public)")
+        }
     }
 
     /// The effects that put the mirror back to ``OperationPayload/before``.
@@ -521,13 +744,7 @@ public actor OperationDrainer: OperationDraining {
     /// Called after a commit, a reconnect, or a sync pass. Starts a drain if one is not
     /// already running, and marks one to follow if it is.
     public func wake() {
-        guard !isDraining else {
-            wantsAnotherPass = true
-            return
-        }
-        Task { [weak self] in
-            await self?.drain()
-        }
+        _ = drainingTask()
     }
 }
 

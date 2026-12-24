@@ -49,7 +49,23 @@ struct KeyboardShortcutRow: Identifiable, Equatable, Sendable {
                 spoken: NCKeyboardShortcutGlyphs.accessibilityDescription(for: command.shortcut)
             )
         }
-        return bound + composer + platform
+        let calendar = CalendarCommand.allCases.compactMap { command in
+            command.shortcut.map { shortcut in
+                KeyboardShortcutRow(
+                    id: command.id,
+                    keys: NCKeyboardShortcutGlyphs.string(for: shortcut),
+                    action: String(localized: "In the calendar: \(command.title(in: nil))"),
+                    spoken: NCKeyboardShortcutGlyphs.accessibilityDescription(for: shortcut)
+                )
+            }
+        }
+        let toggle = KeyboardShortcutRow(
+            id: "calendar.toggle",
+            keys: NCKeyboardShortcutGlyphs.string(for: CalendarCommand.toggleShortcut),
+            action: String(localized: "Calendar, and back to mail"),
+            spoken: NCKeyboardShortcutGlyphs.accessibilityDescription(for: CalendarCommand.toggleShortcut)
+        )
+        return bound + composer + [toggle] + calendar + platform
     }
 
     static let platform: [KeyboardShortcutRow] = [

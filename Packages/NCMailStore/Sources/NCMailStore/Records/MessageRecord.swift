@@ -46,6 +46,9 @@ public struct MessageRecord: Codable, FetchableRecord, PersistableRecord, Sendab
     public var syncedAt: Int64
     public var bodyState: BodyState
     public var rawJSON: String
+    /// The UID of the invitation the message carries, which is how it finds its event
+    /// (ADR-0180). Written with the body, and kept when the body is removed to save space.
+    public var invitationUID: String?
 }
 
 /// The flags a stored envelope carries, one property per column.

@@ -37,7 +37,7 @@ public final class MailStore: Sendable {
             storeLog.error("mirror unreadable at open, result code \(error.resultCode.rawValue, privacy: .public)")
             throw MailStoreError.unreadable(resultCode: error.resultCode.rawValue, message: error.message ?? "")
         }
-        storeLog.info("mirror opened, schema v\(MailStoreMigrations.currentVersion, privacy: .public)")
+        storeLog.info("mirror opened, schema \(MailStoreMigrations.currentVersion, privacy: .public)")
     }
 
     private init(queue: DatabaseQueue) throws {

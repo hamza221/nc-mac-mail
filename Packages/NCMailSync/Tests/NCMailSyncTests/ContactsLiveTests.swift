@@ -138,7 +138,6 @@ struct ContactsLiveTests {
         let (store, folder) = try live.store()
         defer { try? FileManager.default.removeItem(at: folder) }
 
-        // The queue stores login-scoped rows under the login's first mail account.
         let mail = MailClient(server: live.server, credentials: live.credentials, clientVersion: "ws24-live")
         let identity = ServerIdentity(serverURL: live.server, loginName: live.user)
         _ = try await MirrorCoordinator.discoverAccounts(store: store, client: mail, identity: identity)
@@ -181,8 +180,7 @@ struct ContactsLiveTests {
 
         // Reconnect: the drainer sends, meets the 412, reapplies EMAIL and NOTE onto the web
         // copy and lands it.
-        let accountId = try await queue.queueAccountId(loginId: loginId)
-        let drainer = OperationDrainer(store: store, client: mail, accountId: accountId, configuration: configuration)
+        let drainer = OperationDrainer(store: store, loginId: loginId, configuration: configuration)
         let started = ContinuousClock.now
         await drainer.drain()
         let drainElapsed = ContinuousClock.now - started
