@@ -1,0 +1,76 @@
+<!--
+SPDX-FileCopyrightText: Hamza Mahjoubi
+SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+
+# Calendar in mail: the integration catalogue
+
+*Every place in this app where knowing the calendar makes mail better. Most of it does not
+exist in the Nextcloud web apps. The web's own features are in
+[parity.md](parity.md#calendar); the rules are [ADR-0148](../decisions/0148-calendar-integrations-suggest-and-never-act.md).*
+
+Found by walking the app's surfaces one by one. The hook column names the code each one
+attaches to, checked at `0d66998`. A workstream is done with a row when its status says so,
+with evidence, as in the parity matrix.
+
+## Reading mail
+
+| # | Integration | What the user gets | Hook | Workstream | Milestone | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| I1 | Agenda panel follows the message | Opening an invitation, or a message that names a date, moves the panel to that day | `RootSplitView`, `MessageView` | WS-51, WS-56 | M18 | Planned |
+| I2 | Date chip under the header | "Thu 14 Jan, 10:00 · you are free". Click for that day; creating the event from it follows in M19. The message body is never altered | `MessageBanners`; `NSDataDetector` on the mirrored text | WS-56 | M18 | Planned |
+| I3 | Invitation state in the message list | A chip with the time and Needs answer, Accepted or Overlaps; answer from the hover menu | `MessageListRow`; `schedulingJSON` joined to `calendarObject` by UID | WS-61 | M19 | Planned |
+| I4 | Waiting for your answer | All open invitations of every account at the top of the agenda panel, including those that never arrived by mail | `calendarObject` where your answer is NEEDS-ACTION | WS-56 | M18 | Planned |
+| I5 | Thread and event know each other | The thread header shows "Menu tasting, tomorrow 10:00"; the event lists its mail thread | Same UID join; needs an indexed UID column filled from `schedulingJSON` | WS-47, WS-56 | M18 | Planned |
+| I6 | What changed | A rescheduled meeting shows the old time struck through beside the new one | The earlier message with the same UID and a lower `SEQUENCE` | WS-56 | M19 | Planned |
+| I7 | Who has answered | REPLY messages are summed up on the event: "4 accepted, 1 declined" | `calendarAttendee` | WS-56 | M19 | Planned |
+
+## Handling mail
+
+| # | Integration | What the user gets | Hook | Workstream | Milestone | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| I8 | Snooze until an event | "After Board meeting, 15:00", and for an invitation "The morning of the event" | `SnoozePresets`, which already takes its clock and calendar as input | WS-61 | M19 | Planned |
+| I9 | Plan time for this message | Puts a block with a link to the message in your next free gap; the same as dropping the message on the agenda | `TriageContextMenu`, `MessageDragPayload` | WS-61 | M19 | Planned |
+| I10 | Reply with meeting, with real free times | The existing action, starting from times that suit everyone the server can check | WS-34's meeting sheet, replaced by the editor | WS-54, WS-56 | M20 | Planned |
+| I11 | Keep files with the meeting | Attach a message's files to the event it is about | `MessageAttachmentsView`, WS-33's Files actions | WS-61 | M20 | Planned |
+
+## Writing mail
+
+| # | Integration | What the user gets | Hook | Workstream | Milestone | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| I12 | Agenda while writing | The same panel beside the composer | `ComposerScene` | WS-61 | M19 | Planned |
+| I13 | Insert free times | Pick slots in the panel; they are written into the text, with the time zone | `ComposerEditor` | WS-61 | M19 | Planned |
+| I14 | Clash hint | You write "Thursday at 10": a quiet line says "You have Supplier then" | `ComposerWarning`, as an inline hint; it never blocks sending | WS-61 | M19 | Planned |
+| I15 | Recipient is away | "Sookie is away until 12 January", with the replacement the server names | `outOfOffice/{userId}/now` as a `serverResult` row; same-server users only | WS-61 | M20 | Planned |
+| I16 | Offer a booking link or a proposal | Insert an appointment link, or start a meeting proposal with the recipients | WS-57's appointments and proposals | WS-57, WS-61 | M20 | Planned |
+| I17 | Send later, around meetings | "Before your meeting with Sookie, Thu 09:00" when a recipient is in an upcoming event | `SendLaterPreset` | WS-61 | M19 | Planned |
+
+## People
+
+| # | Integration | What the user gets | Hook | Workstream | Milestone | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| I18 | Next and last meeting on the contact card | With "Schedule meeting" beside Reply | `ContactCardPopover`, `ContactDetailView`; `calendarAttendee` | WS-56 | M19 | Planned |
+| I19 | Meet with a team | New event with every member invited | `TeamDetailView` | WS-61 | M20 | Planned |
+| I20 | Birthdays | A birthday in the agenda opens the contact, with "Write" | Birthday calendar joined to `contact` | WS-61 | M20 | Planned |
+
+## The Mac
+
+| # | Integration | What the user gets | Hook | Workstream | Milestone | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| I21 | Reminder actions | Join, Open thread, and "Running late", which opens a reply to all attendees | `MailNotificationCenter` | WS-58 | M20 | Planned |
+| I22 | Quiet during meetings | Optional: new-mail banners wait until the current event ends, then arrive as one summary | `MailNotifier`, which already gates and summarises | WS-58 | M20 | Planned |
+| I23 | Today widget | Next event and unread mail together | `WidgetSnapshot` | WS-58 | M20 | Planned |
+| I24 | One search | ⌘⇧F and Spotlight find mail, people and events | `SearchModel`, `SpotlightIndexer` | WS-52, WS-58 | M19 | Planned |
+| I25 | New event from any app | Services menu and Share extension: selected text or a file becomes an event | `NSServices`, `SharedInbox` | WS-58 | M20 | Planned |
+| I26 | Away means away | An all-day "away" event offers to set the autoresponder for the same days; setting the autoresponder offers the event | `OutOfOfficeDraft`; `followSystem` accounts already use the server's absence | WS-61 | M20 | Planned |
+
+## Looked at and left out
+
+- **A "create event" step in quick actions.** The server owns the list of steps
+  (`QuickActionStep`); a step it does not know cannot be saved. Worth proposing upstream.
+- **Underlining dates inside the message.** The message web view shows the sender's document
+  and runs no scripts. The chip under the header does the same job without touching it.
+- **Adding events by itself** when a message looks like a booking. A wrong event is worse than
+  one click. Itinerary cards keep their Import button.
+- **Showing why a colleague is busy.** Free/busy tells busy or free, and that is all we show.
+- **Setting the user's status during meetings.** The server already does it.

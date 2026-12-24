@@ -89,3 +89,59 @@ Nextcloud Contacts app.
 | C11 | Shared items | WS-37 | System-address-book cards (not the login's own): the user shares between the login and that user, both directions, from the files_sharing listings (`sharedItems` server-result row; `TeamsFetcherTests.sharedItems`, `incomingShare`, `TeamsListingTests.sharedItemsApplyToOtherUsersOfTheSystemAddressBook`, `sharedItemsReadTheirRow`; live 0.64 s). Web Contacts' Talk/Calendar/Deck panels come from the `related_resources` app, absent on a default server (server-findings 37), so Files only | Done |
 | C12 | Organisation chart | WS-37 | Web Contacts' `X-MANAGERSNAME;UID=` (not ORG/RELATED, as the plan guessed; the server writes it from the profile's Manager field, verified live), per address book: card section (reports to, direct reports) and an indented chart sheet. Missing managers head their own chart; cycles are cut (`OrgChartTests`, 11 cases; 2,000 cards parsed and built in 36 ms) | Done |
 | C13 | Mail↔Contacts integration (autocomplete, sender cards, add to contact, recent mail with a contact, contact photos as avatars) | WS-26 and WS-24 | WS-24: contact photos are written into `avatar` ahead of server avatars (`initialRoundWritesCardsEmailsAndContactPhotos`, live `twoThousandContactsMirrorInUnderAMinute`). WS-26: local-first autocomplete per ADR-0072 (`RecipientSuggestionProviderTests`, `RecipientRankingTests`; 10,000 contacts worst 20.5 ms), sender cards and offline add to contact (live `ContactCardLiveTests`), recent mail with a contact (`RecentMailList`, `PeopleQueryTests.recentMailFindsAnyHeaderNewestFirst`, `RecentMailItemTests`) | Done |
+
+## Calendar
+
+Source: `nextcloud/calendar` main at `49f09b9` (2026-12-22, 6.8.0-dev.1), read in source. Scope:
+[ADR-0140](../decisions/0140-v3-calendar-parity-scope.md). Plan:
+[v3-calendar-plan.md](../delivery/v3-calendar-plan.md). What goes beyond the web, inside mail, is in
+[calendar-integrations.md](calendar-integrations.md).
+
+| § | Area | Owner | Native mapping / note | Status |
+| --- | --- | --- | --- | --- |
+| K1 | Day, week, month, year and list views; rolling-year list | WS-48, WS-52 | `timeGridDay`, `timeGridWeek`, `dayGridMonth`, `multiMonthYear`, `listMonth`, `listRollingYear` | Planned |
+| K2 | Navigation: previous, next, today, date picker, click a day or week number | WS-51, WS-52 | Now-indicator; the grid rolls over at midnight | Planned |
+| K3 | Weekends, week numbers, event limit with "+N more", density (5 to 60 min) | WS-48, WS-59 | ADR-0146 | Planned |
+| K4 | Event styling: colour, free, tentative, invited, declined, all declined, cancelled, past, attendees icon; legend | WS-48, WS-52 | Never by colour alone; accessibility label with title and time | Planned |
+| K5 | Create by dragging a range; drag to move; resize from both ends | WS-48, WS-52 | Attendees cannot move an organiser's event; a move resets answers to NEEDS-ACTION as the web does | Planned |
+| K6 | Search in the calendar | WS-52 | Any term matches title, location, description, organiser or attendee, as on the web | Planned |
+| K7 | Tasks in the calendar, completed tasks, unscheduled-tasks panel, drag a task onto the grid | WS-52 | Click opens the Tasks app in the browser, as on the web | Planned |
+| K8 | Deck calendars and card popover | WS-52 | Popover from the mirrored task; "Open in Deck". The web's richer popover needs the reference API, a `serverResult` row | Planned |
+| K9 | Display time zone, automatic or fixed | WS-45, WS-59 | Includes custom `VTIMEZONE`s | Planned |
+| K10 | Quick editor with "More details"; full editor; setting to skip the quick one | WS-53 | Popover or agenda panel; sheet for the full editor | Planned |
+| K11 | Title, calendar picker, start, end, time zones per end, all-day | WS-53 | Changing calendar is a `MOVE` (ADR-0144) | Planned |
+| K12 | Location and description with links; location suggestions | WS-53 | Suggestions from contact addresses in the mirror | Planned |
+| K13 | Status, When shared (visibility), Show as free or busy, categories, custom colour | WS-53 | Default categories as on the web, plus new ones | Planned |
+| K14 | Repeat: daily to yearly, interval, weekdays, by date or "on the first Monday", months, end by date or count; summary; unsupported-rule notice | WS-45, WS-53 | ADR-0143 | Planned |
+| K15 | Scopes: this occurrence, this and future, entire series, for update and delete | WS-45, WS-50, WS-53 | Same permissions table as `EditorMixin.canUpdate` and `canDelete` | Planned |
+| K16 | Reminders: relative, all-day at a time, on a date; notification, email, audio; several per event | WS-53 | Other clients' alarm types kept | Planned |
+| K17 | Attachments from Files or this Mac, with the shared-access prompt | WS-53 | WS-33's picker; attachments folder setting | Planned |
+| K18 | Duplicate, export event, copy link, delete | WS-53 | The copied link is the web's, so it works for anyone | Planned |
+| K19 | Read-only, attendee and cancelled event states | WS-53 | "Changes are not sent to the organiser" notice | Planned |
+| K20 | Attendees: users, contacts, groups, teams, any address; roles; request reply; statuses | WS-54 | Local contacts first (ADR-0072), then the server | Planned |
+| K21 | Accept, decline, tentative in the event | WS-54 | Same write as the mail card | Planned |
+| K22 | Free/busy view and time suggestions | WS-54 | `serverResult` rows; unknown is shown as unknown | Planned |
+| K23 | Rooms and resources: search, filters, capacity, availability | WS-54 | Hidden when the server has none. The dev server has no room backend; the audit needs one | Planned |
+| K24 | Add a Talk conversation, new or existing; keep its participants in step | WS-54 | Hidden without `spreed` in the capabilities. Not installed on the dev server | Planned |
+| K25 | Invitation forwarding switch | WS-54 | `X-NC-INVITATION-FORWARDING` | Planned |
+| K26 | Calendar list: show and hide, reorder, mine, shared, Deck, tasks, delegated | WS-51, WS-55 | `oc:calendar-enabled`, `calendar-order` | Planned |
+| K27 | New calendar, with or without tasks | WS-55 | Queued | Planned |
+| K28 | Subscribe from a link; public holiday calendars; the server's custom list | WS-55 | Holiday list bundled by the web app; the custom list is page state only, so it needs an API or is excluded by a new ADR | Planned |
+| K29 | Edit calendar: name, colour, never show me as busy, mute reminders, default reminders | WS-55 | DAV properties; shown only when the server answers them | Planned |
+| K30 | Share with users, groups, teams, federated users; read or edit; unshare; unshare from me | WS-55 | Commands (ADR-0068) | Planned |
+| K31 | Publish: public link, email it, subscription link, embed code, internal link | WS-55 | `publish-calendar` and `publish-url` | Planned |
+| K32 | Delete with undo; export; import `.ics` with a target per file | WS-55 | Import is queued writes with progress | Planned |
+| K33 | Trash bin: restore, delete permanently, empty, retention notice | WS-55 | Listed by REPORT; PROPFIND answers 501 | Planned |
+| K34 | Birthday calendar on and off | WS-59 | Delete it, or `enable-birthday-calendar` on the home | Planned |
+| K35 | Delegation: add viewer or editor, revoke; delegated calendars | WS-55, WS-49 | Delegated homes are other users' homes and are mirrored too | Planned |
+| K36 | Appointments: create, edit, delete, preview, copy link; every option of the form | WS-57 | The booking page itself opens in the browser | Planned |
+| K37 | Meeting proposals: create, edit, delete, response matrix, pick a date | WS-57 | Rate limit 10 a minute, so refresh on open only | Planned |
+| K38 | Settings: default calendar, availability link, CalDAV URLs, reminders, attachments folder, all of the above | WS-59 | ADR-0146 | Planned |
+| K39 | Shortcuts: views, previous, next, today, new, save, delete, duplicate | WS-51, WS-53 | Web letters where they do not clash; every one a menu item | Planned |
+| K40 | Reminders as notifications, with Join and Snooze | WS-58 | ADR-0147 | Planned |
+| K41 | Upcoming events widget | WS-58 | The web's dashboard widget, through the snapshot file (ADR-0071) | Planned |
+| K42 | Open `.ics` files, `webcal:` links and calendar event links | WS-58 | The web's link previews are for Text and Talk; here a link opens the event | Planned |
+| K43 | Accessibility and right-to-left in the grid and editor | WS-48, WS-53, WS-60 | Keyboard selection of a time range, VoiceOver by day | Planned |
+| K44 | Server features by version and app: check at setup, every 30 days, and from a button in Settings | WS-49, WS-59 | Not on the web. Missing features are hidden (ADR-0151) | Planned |
+| K45 | Booking, public, embedded and proposal-answer pages for visitors | Excluded (ADR-0140) | Links are created, copied and opened in the browser | Excluded (ADR-0140) |
+| K46 | Admin settings, audit log, user migration | Excluded (ADR-0140) | — | Excluded (ADR-0140) |
