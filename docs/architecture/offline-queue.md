@@ -200,9 +200,10 @@ is parked with a reason. `CalendarConflict.all(in:)` over `store.observePendingO
 lists it with both versions, and `queue.calendar.resolve(_:loginId:keeping:)` ends it
 ([ADR-0198](../decisions/0198-a-refused-calendar-write-waits-for-the-user.md)).
 
-Measured against the dev server (`CalendarWritesLiveTests`): a create with three edits folded in
-1.0 s, an update 2.3 s, a merged 412 3.8 s, "this and future" 2.3 s, a move with two edits 1.9 s, an
-answer onto scheduling's copy 3.7 s. A `MOVE` keeps the ETag and tells no attendee.
+Measured against the dev server (`CalendarWritesLiveTests`), idle and with other work on it: a
+create with three edits folded in 0.5 to 1.0 s, an update 0.5 to 2.3 s, a merged 412 1.5 to 3.8 s,
+"this and future" 0.9 to 2.3 s, a move with two edits 1.0 to 1.9 s, an answer onto scheduling's copy
+2.1 to 3.7 s. A `MOVE` keeps the ETag and tells no attendee.
 
 ## Settings commands (ADR-0068)
 
