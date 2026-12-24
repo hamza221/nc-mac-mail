@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Hamza Mahjoubi
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import NextcloudUI
+import AppKit
 import SwiftUI
 
 /// Every shortcut, in the menu bar, with its key beside it.
@@ -37,13 +37,13 @@ struct MailCommands: Commands {
 
         // ⌘N replaces File ▸ New Window: a second main window is not something this app
         // offers, and ⌘N is New Message in every Mac mail client.
+        //
+        // The composer's items sit in the same group: macOS shows nothing placed in
+        // `.saveItem` in an app without documents, so there Send and Save Draft had no menu
+        // item and no key. All three are live only while a composer window is key.
         CommandGroup(replacing: .newItem) {
             NewMessageMenuItem(context: context)
-        }
-
-        // ⌘S is Save Draft rather than the document Save the template offers; Send sits
-        // beside it. All four are live only while a composer window is key.
-        CommandGroup(replacing: .saveItem) {
+            Divider()
             ComposerMenuItems(commands: [.saveDraft])
             Divider()
             ComposerMenuItems(commands: [.send, .sendNow])
@@ -51,6 +51,14 @@ struct MailCommands: Commands {
 
         CommandGroup(replacing: .printItem) {
             item(.printMessage)
+        }
+
+        // Before the group rather than replacing it: Enter Full Screen is in there too.
+        CommandGroup(before: .sidebar) {
+            Button(ShortcutCommand.toggleSidebar.title) {
+                NSApp.sendAction(#selector(NSSplitViewController.toggleSidebar(_:)), to: nil, from: nil)
+            }
+            .commandShortcut(.toggleSidebar)
         }
 
         CommandGroup(replacing: .help) {
@@ -69,7 +77,7 @@ struct MailCommands: Commands {
             item(.unread)
             item(.important)
             Divider()
-            TriageMoreItems(context: context)
+            TriageMoreItems(context: context, bindsKeys: true)
             Divider()
             item(.markAllRead)
             item(.refresh)
@@ -97,7 +105,7 @@ struct MailCommands: Commands {
         Button(title ?? action.title) {
             Task { await context.perform(action) }
         }
-        .triageShortcut(action)
+        .commandShortcut(.triage(action))
         .disabled(!context.isEnabled(action))
     }
 }

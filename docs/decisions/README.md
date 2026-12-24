@@ -122,6 +122,7 @@ old one stays.*
 | [0108](0108-in-app-updates-use-sparkle-outside-ncmailnet.md) | In-app updates use Sparkle 2, outside NCMailNet, with a stable and a beta channel | Accepted |
 | [0109](0109-the-horizontal-split-is-a-proportional-swiftui-split.md) | The horizontal split is a proportional SwiftUI split (half and half, kept on resize, remembered per Mac), not `VSplitView` | Accepted |
 | [0150](0150-stable-from-prod-beta-from-main.md) | Stable versions are released from `prod`, betas from `main`; the feed stays on `main`, and version order must match build order | Accepted — refines 0108 |
+| [0159](0159-shortcuts-are-configurable-and-unique.md) | Shortcuts are configurable, kept per Mac, and never shared by two commands | Accepted — extends 0049 |
 
 ## Which ones matter most
 

@@ -20,10 +20,10 @@ struct SearchCommands: Commands {
         // next to the rest of the finding, rather than in a menu of our own invention.
         CommandGroup(after: .textEditing) {
             Button("Search Mail") { model.requestFocus() }
-                .keyboardShortcut("f", modifiers: .command)
+                .commandShortcut(.triage(.search))
                 .accessibilityLabel(Text("Search mail in this mailbox"))
             Button("Search All Mail") { model.searchAllMail() }
-                .keyboardShortcut("f", modifiers: [.command, .shift])
+                .commandShortcut(.triage(.searchAllMail))
                 .accessibilityLabel(Text("Search mail in every mailbox and account"))
         }
     }

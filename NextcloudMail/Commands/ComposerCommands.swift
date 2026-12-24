@@ -50,7 +50,7 @@ enum ComposerCommand: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    var shortcut: NCKeyboardShortcut {
+    var defaultShortcut: NCKeyboardShortcut {
         switch self {
         case .newMessage: NCKeyboardShortcut("n")
         case .send: NCKeyboardShortcut("d", modifiers: [.command, .shift])
@@ -81,7 +81,7 @@ struct ComposerMenuItems: View {
     var body: some View {
         ForEach(commands) { command in
             Button(command.title) { run(command) }
-                .keyboardShortcut(command.shortcut.keyEquivalent, modifiers: command.shortcut.modifiers)
+                .commandShortcut(.composer(command))
                 .disabled(!isEnabled(command))
         }
     }
@@ -122,7 +122,6 @@ struct NewMessageMenuItem: View {
             }
             Task { await context.perform(.compose) }
         }
-        .keyboardShortcut(
-            ComposerCommand.newMessage.shortcut.keyEquivalent, modifiers: ComposerCommand.newMessage.shortcut.modifiers)
+        .commandShortcut(.composer(.newMessage))
     }
 }
