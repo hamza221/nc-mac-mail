@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # ADR-0049: `↑` and `↓` stay with the list; every other key is a menu item
 
-**Status:** Accepted
+**Status:** Accepted; `←` and `→` superseded by [ADR-0132](0132-the-signature-editor-never-loses-text-silently.md)
 **Date:** 2026-09-23
 **Decided by:** WS-10, writing the command menu
 

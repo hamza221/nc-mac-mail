@@ -92,6 +92,9 @@ struct MessageListView: View {
             }
         }
         .onCommand(#selector(NSText.selectAll(_:))) { model.selectAll() }
+        .onKeyPress(keys: [.leftArrow, .rightArrow], phases: [.down, .repeat]) { press in
+            step(press)
+        }
         .safeAreaInset(edge: .top, spacing: 0) {
             if model.selection.count > 1 {
                 BulkSelectionHeader(model: model, triage: triage)
@@ -108,6 +111,16 @@ struct MessageListView: View {
         // goes; the model counts views and stops only when the last has gone.
         .onAppear { model.attach() }
         .onDisappear { model.detach() }
+    }
+
+    /// `←` and `→`, bound here rather than in the menu bar so that they reach text fields.
+    private func step(_ press: KeyPress) -> KeyPress.Result {
+        let action: TriageAction = press.key == .leftArrow ? .previousMessage : .nextMessage
+        guard press.modifiers.isDisjoint(with: [.command, .option, .control, .shift]),
+            let triage, triage.isEnabled(action)
+        else { return .ignored }
+        Task { await triage.perform(action) }
+        return .handled
     }
 
     @ToolbarContentBuilder

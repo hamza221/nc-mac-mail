@@ -32,7 +32,7 @@ struct KeyboardShortcutRow: Identifiable, Equatable, Sendable {
     /// Everything the window lists: every action this app binds, then the keys the platform
     /// binds for it.
     ///
-    /// The second group is not decoration. `↑`, `↓`, `⇧`-click and `Space` are in
+    /// The second group is not decoration. `↑`, `↓`, `←`, `→`, `⇧`-click and `Space` are in
     /// [ux-spec.md](../../docs/product/ux-spec.md#keyboard)'s table and they work, but they
     /// are `List`'s and the WebView's rather than ours, so they have no menu item to be
     /// discovered from and this is the only place they are written down
@@ -58,6 +58,12 @@ struct KeyboardShortcutRow: Identifiable, Equatable, Sendable {
             keys: "\u{2191}  \u{2193}",
             action: String(localized: "Move the selection in the list"),
             spoken: String(localized: "Up arrow, down arrow")
+        ),
+        KeyboardShortcutRow(
+            id: "list.step",
+            keys: "\u{2190}  \u{2192}",
+            action: String(localized: "Previous or next message in the list"),
+            spoken: String(localized: "Left arrow, right arrow")
         ),
         KeyboardShortcutRow(
             id: "list.extend",

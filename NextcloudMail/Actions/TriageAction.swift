@@ -105,13 +105,14 @@ enum TriageAction: String, CaseIterable, Identifiable, Sendable {
         case .junk: NCKeyboardShortcut("j", modifiers: [])
         case .delete: NCKeyboardShortcut(.delete, modifiers: [])
         case .refresh: NCKeyboardShortcut("r", modifiers: [])
-        case .previousMessage: NCKeyboardShortcut(.leftArrow, modifiers: [])
-        case .nextMessage: NCKeyboardShortcut(.rightArrow, modifiers: [])
         case .printMessage: NCKeyboardShortcut("p")
         case .search: NCKeyboardShortcut("f")
         case .searchAllMail: NCKeyboardShortcut("f", modifiers: [.command, .shift])
         // §2.6 lists `C`; the web never bound it. ⌘N is File ▸ New Message (`ComposerCommand`).
         case .compose: NCKeyboardShortcut("c", modifiers: [])
+        // `←` and `→` are the message list's own: a menu item would take them from every text
+        // field in the app (ADR-0132).
+        case .previousMessage, .nextMessage: nil
         case .move, .important, .markAllRead, .editTags, .snooze, .unsnooze, .quickAction, .forwardAsAttachment,
             .editAsNew:
             nil

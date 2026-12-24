@@ -17,11 +17,12 @@ struct TriageCommandsTests {
         let bound = TriageAction.allCases.compactMap { action in
             action.shortcut.map { NCKeyboardShortcutGlyphs.string(for: $0) }
         }
-        // ux-spec.md#keyboard, minus the rows the platform owns: ↑, ↓, ⇧-click, Space and
-        // ⌘, all belong to `List`, the WebView and the system.
+        // ux-spec.md#keyboard, minus the rows that are not menu items: ↑, ↓, ⇧-click, Space
+        // and ⌘, belong to `List`, the WebView and the system, and ← and → to the message
+        // list, because a menu item would take them from every text field (ADR-0132).
         // Shift before Command: Apple's canonical modifier order is Control, Option, Shift,
         // Command, so `⌘⇧F` in the specification's prose renders as `⇧⌘F` on the key cap.
-        #expect(Set(bound) == ["A", "S", "U", "J", "\u{232B}", "R", "\u{2190}", "\u{2192}", "⌘P", "⌘F", "⇧⌘F", "C"])
+        #expect(Set(bound) == ["A", "S", "U", "J", "\u{232B}", "R", "⌘P", "⌘F", "⇧⌘F", "C"])
         #expect(bound.count == Set(bound).count)
     }
 
