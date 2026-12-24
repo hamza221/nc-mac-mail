@@ -55,6 +55,8 @@ make build       # every package, warnings as errors
 make test        # every package's tests
 make build-app   # xcodebuild the app target
 make app         # build it and launch it
+make dev         # Debug build signed into http://nextcloud.local as admin, launched
+make test-live   # every package's live tests against the same server
 make lint        # swift format --strict, then swiftlint --strict
 make format      # apply formatting in place
 ```
@@ -70,6 +72,11 @@ Two toolchain traps, both already handled for you:
 - The Makefile passes `SUPPRESS_WARNINGS=NO`, because Xcode otherwise hides warnings in
   this project's own packages; two GRDB warnings come along as the price
   ([ADR-0016](docs/decisions/0016-warnings-as-errors-at-the-build-command.md)).
+
+`make dev`, `make test-live` and `make test-app-live` take `DEV_SERVER`, `DEV_USER` and
+`DEV_PASSWORD` (e.g. `make dev DEV_SERVER=http://nextcloud2.local`). The live targets write to
+that server: send mail, create and delete folders. See
+[ADR-0110](docs/decisions/0110-debug-builds-sign-into-the-dev-server.md).
 
 The committed project signs ad hoc so it builds on any Mac and on CI with no Apple
 account; for a locally signed build and the sandbox details, see

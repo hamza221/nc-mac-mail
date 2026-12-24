@@ -78,7 +78,7 @@ final class AppSession {
         theme = initialTheme
         navigation = NavigationState(store: store)
         accounts = []
-        hasStoredAccounts = AppSession.storedAccountCount() > 0
+        hasStoredAccounts = DevAccount.credentials != nil || AppSession.storedAccountCount() > 0
         engine = AccountEngine(store: store, status: status)
         triage = TriageContext(store: store)
         search = SearchModel(store: store)
@@ -94,7 +94,7 @@ final class AppSession {
     /// once-in-a-lifetime event.
     func deleteMirrorAndRelaunch() {
         do {
-            try MailStore.deleteDatabase(at: try MailStore.defaultDatabaseURL())
+            try MailStore.deleteDatabase(at: try DevAccount.databaseURL())
         } catch {
             Self.logger.error("could not delete the unreadable mirror: \(String(describing: error), privacy: .public)")
             return
@@ -142,7 +142,7 @@ final class AppSession {
             MainActor.assumeIsolated { self?.engine.systemDidWake() }
         }
         observeTheme()
-        accounts = await AppSession.accountsFromKeychain()
+        accounts = await DevAccount.accounts { await AppSession.accountsFromKeychain() }
         // Now what was actually readable replaces the attributes-only guess from `init`: an
         // item whose consent prompt was denied leaves no account, and that user has to see
         // the sign-in screen rather than three empty columns with nothing behind them.
