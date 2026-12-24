@@ -8,7 +8,7 @@ internal import NCMailStore
 ///
 /// Every local change here is a `LocalEffect` — message columns, or `RowEffect`s for the
 /// settings tables — so `MailStore.enqueue(_:applying:)` writes it in the same transaction as
-/// the queue row (ADR-0005). The DAV kinds are the exception: their local change is the
+/// the queue row (ADR-0005). The contact kinds are the exception: their local change is the
 /// contacts sync's own write, applied by `perform` right after.
 ///
 /// Settings rows are named by server id, and a create gets a negative placeholder that the
@@ -557,14 +557,13 @@ extension MutationQueue {
                 )
             }
 
-        // MARK: Contacts and calendars
+        // MARK: Contacts
         case .contactPut(let payload): return [davUnit(.contactPut, payload)]
         case .contactDelete(let payload): return [davUnit(.contactDelete, payload)]
         case .addressBookCreate(let payload): return [davUnit(.addressBookCreate, payload)]
         case .addressBookUpdate(let payload): return [davUnit(.addressBookUpdate, payload)]
         case .addressBookDelete(let payload): return [davUnit(.addressBookDelete, payload)]
         case .addressBookShare(let payload): return [davUnit(.addressBookShare, payload)]
-        case .calendarPut(let payload): return [davUnit(.calendarPut, payload)]
         case .contactFavorite(let payload): return [davUnit(.contactFavorite, payload)]
         case .contactSocialAvatar(let payload):
             return [davUnit(.contactSocialAvatar, payload)]
@@ -677,7 +676,7 @@ extension MutationQueue {
                 createdAt: now,
                 baseSyncedAt: now
             ),
-            // The handler applies the contact/calendar change; there is no message effect.
+            // The handler applies the change; there is no message effect.
             effect: LocalEffect(messageIds: []),
             dav: dav
         )

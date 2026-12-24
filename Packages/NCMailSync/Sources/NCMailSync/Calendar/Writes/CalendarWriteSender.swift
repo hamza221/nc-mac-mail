@@ -1,0 +1,398 @@
+// SPDX-FileCopyrightText: Hamza Mahjoubi
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+internal import Foundation
+internal import NCMailCore
+public import NCMailNet
+public import NCMailStore
+internal import OSLog
+
+/// Sends one folded calendar write and answers with what it leaves in the mirror (ADR-0144).
+///
+/// Every step can be repeated. The app may quit between two requests, and an answer can get
+/// lost after the server acted, so each step first accepts the state it would have left behind.
+///
+/// What a retry cannot fix throws a ``CalendarStop``, and the drainer parks the row.
+public struct CalendarWriteSender: Sendable {
+    private let store: MailStore
+    private let client: DAVClient
+
+    public init(store: MailStore, client: DAVClient) {
+        self.store = store
+        self.client = client
+    }
+
+    /// The server's copy of an object.
+    struct Copy: Equatable {
+        var text: String
+        var etag: String?
+
+        /// The server leaves out the carriage returns when an object is read back, and its ETag
+        /// is that of the bytes with them (measured).
+        func isText(_ other: String) -> Bool {
+            text.utf8.lazy.filter { $0 != 0x0D }.elementsEqual(other.utf8.lazy.filter { $0 != 0x0D })
+        }
+    }
+
+    /// What a write that succeeded changes here.
+    struct Sent {
+        var effects: [CalendarEffect] = []
+        /// By href: what is there now, and the text the user's next edit was made on.
+        var stored: [String: (copy: Copy, sent: String)] = [:]
+        /// Objects the server keeps at another path than the one we chose.
+        var renamed: [String: String] = [:]
+    }
+
+    func send(_ write: DAVWrite, earlierBodies: [String]) async throws -> Sent {
+        do {
+            switch write.kind {
+            case .calendarDelete: return try await delete(write)
+            case .calendarCollectionCreate, .calendarSubscribe: return try await createCalendar(write)
+            case .calendarCollectionUpdate: return try await updateCalendar(write)
+            case .calendarCollectionDelete: return try await deleteCalendar(write)
+            default: return try await change(write, earlierBodies: earlierBodies)
+            }
+        } catch let error as DAVError {
+            throw Self.stop(for: error) ?? error
+        }
+    }
+
+    /// The answers that stay the same however often one asks.
+    private static func stop(for error: DAVError) -> CalendarStop? {
+        switch error {
+        case .forbidden, .notFound, .collectionConflict, .propertyUpdateFailed, .uidConflict:
+            CalendarStop(reason: .refused)
+        case .preconditionFailed:
+            CalendarStop(reason: .changedAgain)
+        // 423 and 429 pass with time.
+        case .server(let status, _, _) where (400..<500).contains(status) && status != 423 && status != 429:
+            CalendarStop(reason: .refused)
+        case .server(507, _, _):
+            CalendarStop(reason: .refused)
+        case .unauthorized, .server, .transport, .invalidResponse:
+            nil
+        }
+    }
+
+    // MARK: - Objects
+
+    private func change(_ write: DAVWrite, earlierBodies: [String]) async throws -> Sent {
+        let payload = write.payload
+        guard let href = payload.href, let calendarId = payload.calendarId else { throw DAVError.notFound }
+        let own = await store.calendarOwnAddresses(loginId: payload.loginId)
+        var sent = Sent()
+
+        // The new series before the shortened one: stopping in between shows a meeting twice,
+        // and never loses it.
+        for object in payload.created ?? [] {
+            let copy = try await create(object.href, body: object.body, earlierBodies: [])
+            sent.settle(object.href, calendarId: object.calendarId, copy: copy, sent: object.body, own: own)
+        }
+        guard payload.before.existed else {
+            guard let body = payload.body else { throw DAVError.notFound }
+            if write.kind == .calendarAnswer {
+                try await answer(
+                    body, at: href, calendarId: calendarId, attendee: payload.attendee, earlierBodies: earlierBodies,
+                    own: own, into: &sent)
+            } else {
+                let copy = try await create(href, body: body, earlierBodies: earlierBodies)
+                sent.settle(href, calendarId: calendarId, copy: copy, sent: body, own: own)
+            }
+            return sent
+        }
+
+        var current = href
+        if let destination = payload.destinationHref {
+            try await move(href, to: destination)
+            current = destination
+        }
+        if let body = payload.body {
+            let copy = try await update(
+                current, body: body, base: payload.before.body, etag: payload.etag, earlierBodies: earlierBodies)
+            sent.settle(current, calendarId: payload.currentCalendarId ?? calendarId, copy: copy, sent: body, own: own)
+        }
+        return sent
+    }
+
+    /// PUT for a name nobody has. Something being there means an earlier attempt arrived,
+    /// because the name is ours and random.
+    private func create(_ href: String, body: String, earlierBodies: [String]) async throws -> Copy {
+        do {
+            let etag = try await put(body, at: href, createOnly: true)
+            return await stored(body, etag: etag, at: href)
+        } catch DAVError.preconditionFailed {
+            guard let server = try await fetch(href) else { throw DAVError.preconditionFailed }
+            return try await reconcile(
+                body, onto: server, at: href, base: earlierBodies.first ?? body, earlierBodies: earlierBodies)
+        } catch DAVError.uidConflict(let existing) {
+            let server = try await fetch(existing)
+            throw CalendarStop(
+                reason: .duplicate, serverHref: existing, serverBody: server?.text, serverETag: server?.etag)
+        }
+    }
+
+    private func update(
+        _ href: String, body: String, base: String?, etag: String?, earlierBodies: [String]
+    ) async throws -> Copy {
+        // Without an ETag there is no way to tell what would be overwritten, or whether the
+        // object still exists: ask first.
+        if let etag {
+            do {
+                let new = try await put(body, at: href, ifMatch: etag)
+                return await stored(body, etag: new, at: href)
+            } catch DAVError.preconditionFailed {
+                CalendarWriteLog.writes.info("412, merging")
+            }
+        }
+        guard let server = try await fetch(href) else { throw CalendarStop(reason: .deleted) }
+        return try await reconcile(body, onto: server, at: href, base: base ?? body, earlierBodies: earlierBodies)
+    }
+
+    /// Our changes onto the server's copy, and one PUT with its ETag.
+    private func reconcile(
+        _ body: String, onto server: Copy, at href: String, base: String, earlierBodies: [String]
+    ) async throws -> Copy {
+        guard let mine = try? ICalendar.parse(body), let theirs = try? ICalendar.parse(server.text),
+            let before = try? ICalendar.parse(base)
+        else { throw DAVError.invalidResponse("calendar object does not parse") }
+        let outcome = CalendarMerge.merge(
+            mine: mine, onto: theirs, base: before, sent: earlierBodies.compactMap { try? ICalendar.parse($0) })
+        guard case .merged(let merged) = outcome else {
+            throw CalendarStop(reason: .time, serverBody: server.text, serverETag: server.etag)
+        }
+        // An earlier attempt arrived and only its answer was lost. Another PUT is another email.
+        if CalendarMerge.haveSameContent(merged, theirs) { return server }
+        let text = merged.text
+        do {
+            let etag = try await put(text, at: href, ifMatch: server.etag)
+            return await stored(text, etag: etag, at: href)
+        } catch DAVError.preconditionFailed {
+            throw CalendarStop(reason: .changedAgain, serverBody: server.text, serverETag: server.etag)
+        }
+    }
+
+    /// The answer to an invitation the mirror has no copy of.
+    ///
+    /// The server's own scheduling may have delivered the event already, under a name of its
+    /// own. The PUT then answers 409 naming that copy, and the answer goes onto it (ADR-0093).
+    private func answer(
+        _ body: String, at href: String, calendarId: Int64, attendee: String?, earlierBodies: [String],
+        own: Set<String>, into sent: inout Sent
+    ) async throws {
+        let existing: String
+        do {
+            let etag = try await put(body, at: href, createOnly: true)
+            sent.settle(
+                href, calendarId: calendarId, copy: await stored(body, etag: etag, at: href), sent: body, own: own)
+            return
+        } catch DAVError.preconditionFailed {
+            guard let server = try await fetch(href) else { throw DAVError.preconditionFailed }
+            let copy = try await reconcile(
+                body, onto: server, at: href, base: earlierBodies.first ?? body, earlierBodies: earlierBodies)
+            sent.settle(href, calendarId: calendarId, copy: copy, sent: body, own: own)
+            return
+        } catch DAVError.uidConflict(let href) {
+            existing = href
+        }
+
+        CalendarWriteLog.writes.info("answer: the calendar has the event already, updating it")
+        let server = try await fetch(existing)
+        var text = body
+        if let server, let attendee, let ours = try? ICalendar.parse(body), let theirs = try? ICalendar.parse(server.text)
+        {
+            text = CalendarAnswer.carry(from: ours, to: theirs, for: attendee).text
+        }
+        let copy: Copy
+        do {
+            let etag = try await put(text, at: existing, ifMatch: server?.etag)
+            copy = await stored(text, etag: etag, at: existing)
+        } catch DAVError.uidConflict, DAVError.preconditionFailed {
+            throw CalendarStop(
+                reason: .changedAgain, serverHref: existing, serverBody: server?.text, serverETag: server?.etag)
+        }
+        // The mirror may have received the server's copy meanwhile; there must be one row.
+        sent.effects += [
+            .deleteObject(calendarId: calendarId, href: existing),
+            .moveObject(fromCalendarId: calendarId, fromHref: href, toCalendarId: calendarId, toHref: existing),
+        ]
+        sent.settle(existing, calendarId: calendarId, copy: copy, sent: body, own: own)
+        sent.renamed[href] = existing
+    }
+
+    private func move(_ href: String, to destination: String) async throws {
+        do {
+            try await client.move(client.resolve(href: href), to: client.resolve(href: destination))
+        } catch DAVError.preconditionFailed {
+            // The destination is taken. Its name is ours, so an earlier attempt arrived — unless
+            // the object is still in its old place as well.
+            guard try await fetch(href) == nil else { throw DAVError.preconditionFailed }
+        } catch DAVError.notFound {
+            guard try await fetch(destination) != nil else { throw CalendarStop(reason: .deleted) }
+        }
+    }
+
+    private func delete(_ write: DAVWrite) async throws -> Sent {
+        guard let href = write.payload.href else { throw DAVError.notFound }
+        let url = client.resolve(href: href)
+        do {
+            try await client.delete(url, ifMatch: write.payload.etag)
+        } catch DAVError.notFound {
+            return Sent()
+        } catch DAVError.preconditionFailed {
+            // Also the answer for an object that is gone (measured).
+            guard let server = try await fetch(href) else { return Sent() }
+            // The copy in the other login does not have what changed here since.
+            if write.payload.transfer != nil {
+                throw CalendarStop(reason: .changedAgain, serverBody: server.text, serverETag: server.etag)
+            }
+            // The user wants it gone; that somebody reworded it in between changes nothing.
+            CalendarWriteLog.writes.notice("deleting a newer version than the one that was shown")
+            do {
+                try await client.delete(url, ifMatch: server.etag)
+            } catch DAVError.notFound {
+                return Sent()
+            } catch DAVError.preconditionFailed {
+                throw CalendarStop(reason: .changedAgain, serverBody: server.text, serverETag: server.etag)
+            }
+        }
+        return Sent()
+    }
+
+    // MARK: - Calendars
+
+    private func createCalendar(_ write: DAVWrite) async throws -> Sent {
+        guard let href = write.payload.href else { throw DAVError.notFound }
+        let url = client.resolve(href: href)
+        var change = write.payload.calendarChange ?? CalendarChange()
+        let name = change.name ?? ""
+        do {
+            if let source = write.payload.sourceURL {
+                guard let source = URL(string: source) else { throw CalendarStop(reason: .refused) }
+                // Whether it is shown is dropped here by the server and set below (measured).
+                try await client.subscribe(url, name: name, color: change.color, source: source, order: change.order)
+            } else {
+                try await client.createCalendar(
+                    url, name: name, color: change.color, components: write.payload.components ?? ["VEVENT"],
+                    order: change.order)
+                if change.isEnabled == true { change.isEnabled = nil }
+            }
+            (change.name, change.color, change.order) = (nil, nil, nil)
+        } catch DAVError.collectionConflict(405, _) {
+            // It exists: an earlier attempt arrived. Its properties may have changed since.
+        }
+        try await set(change, on: url)
+        return Sent()
+    }
+
+    private func updateCalendar(_ write: DAVWrite) async throws -> Sent {
+        guard let href = write.payload.href, let change = write.payload.calendarChange else { return Sent() }
+        do {
+            try await set(change, on: client.resolve(href: href))
+        } catch DAVError.notFound {
+            // Deleted elsewhere: the next list pass takes it away here.
+        }
+        return Sent()
+    }
+
+    private func set(_ change: CalendarChange, on url: URL) async throws {
+        var set: [DAVProposedProperty] = []
+        var remove: [DAVQualifiedName] = []
+        if let name = change.name { set.append(.init(.displayname, name)) }
+        if let color = change.color { set.append(.init(.calendarColor, color)) }
+        if let order = change.order { set.append(.init(.calendarOrder, String(order))) }
+        if let isEnabled = change.isEnabled { set.append(.calendarEnabled(isEnabled)) }
+        if let isTransparent = change.isTransparent { set.append(.transparent(isTransparent)) }
+        if let isMuted = change.isMuted { set.append(.muted(isMuted)) }
+        for (name, reminder) in [
+            (DAVQualifiedName.defaultAlarmPartDay, change.defaultAlarmPartDay),
+            (.defaultAlarmFullDay, change.defaultAlarmFullDay),
+        ] {
+            switch reminder {
+            case .seconds(let seconds): set.append(.init(name, String(seconds)))
+            case .some(.none): remove.append(name)
+            case nil: break
+            }
+        }
+        guard !set.isEmpty || !remove.isEmpty else { return }
+        try await client.proppatch(url, set: set, remove: remove)
+    }
+
+    private func deleteCalendar(_ write: DAVWrite) async throws -> Sent {
+        guard let href = write.payload.href else { throw DAVError.notFound }
+        do {
+            try await client.delete(client.resolve(href: href))
+        } catch DAVError.notFound {
+            // Gone already.
+        }
+        return Sent(effects: write.payload.calendarId.map { [.deleteCalendar(calendarId: $0)] } ?? [])
+    }
+
+    // MARK: - Requests
+
+    private func put(
+        _ body: String, at href: String, ifMatch: String? = nil, createOnly: Bool = false
+    ) async throws -> String? {
+        try await client.put(
+            client.resolve(href: href), data: Data(body.utf8), contentType: "text/calendar; charset=utf-8",
+            ifMatch: ifMatch, createOnly: createOnly)
+    }
+
+    /// The server's copy; nil when the object, or its calendar, is gone.
+    private func fetch(_ href: String) async throws -> Copy? {
+        let collection = client.resolve(href: href).deletingLastPathComponent()
+        do {
+            return try await client.calendarMultiget(collection, hrefs: [href])
+                .first { $0.calendarData != nil }
+                .flatMap { resource in resource.calendarData.map { Copy(text: $0, etag: resource.etag) } }
+        } catch DAVError.notFound {
+            return nil
+        }
+    }
+
+    /// What the server has after a PUT. It sends no ETag when it changed the object itself,
+    /// which scheduling does, so the text has to be read back then. That failing does not undo
+    /// the write: no ETag makes the next sync read the object.
+    private func stored(_ body: String, etag: String?, at href: String) async -> Copy {
+        if let etag { return Copy(text: body, etag: etag) }
+        return (try? await fetch(href)) ?? Copy(text: body, etag: nil)
+    }
+}
+
+extension CalendarWriteSender.Sent {
+    fileprivate mutating func settle(
+        _ href: String, calendarId: Int64, copy: CalendarWriteSender.Copy, sent: String, own: Set<String>
+    ) {
+        stored[href] = (copy, sent)
+        guard let row = CalendarObjectWrite(ics: copy.text, href: href, etag: copy.etag, ownAddresses: own) else {
+            return
+        }
+        effects.append(.settleObject(row, calendarId: calendarId, sent: sent))
+    }
+}
+
+extension CalendarObjectWrite {
+    init?(ics: String, href: String, etag: String?, ownAddresses: Set<String>) {
+        guard let calendar = try? ICalendar.parse(ics) else { return nil }
+        self.init(calendar: calendar, ics: ics, href: href, etag: etag, ownAddresses: ownAddresses)
+    }
+}
+
+extension ICalendar {
+    var text: String { String(decoding: serialize(), as: UTF8.self) }
+}
+
+extension MailStore {
+    /// The login's own calendar-user addresses as the calendar sync last read them. Empty before
+    /// its first pass: an object written until then does not know the user's own answer.
+    func calendarOwnAddresses(loginId: Int64) async -> Set<String> {
+        guard let text = try? await metaValue(forKey: Self.calendarOwnAddressesKey(loginId: loginId)),
+            let addresses = try? JSONDecoder().decode([String].self, from: Data(text.utf8))
+        else { return [] }
+        return Set(addresses)
+    }
+}
+
+/// Counts, kinds and row ids only: never a title, a time, an address or a path.
+enum CalendarWriteLog {
+    static let writes = Logger(subsystem: "com.nextcloud.mail.macos", category: "calendar-writes")
+}

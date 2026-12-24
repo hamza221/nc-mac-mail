@@ -24,7 +24,8 @@ public enum CalendarEffect: Sendable, Equatable {
     case deleteCalendar(calendarId: Int64)
     /// Queues another write, for one that has to follow from the outcome of this one.
     case insertOperation(PendingOperationRecord)
-    /// Replaces what a waiting row will send. `unpark` also clears its wait and its error.
+    /// Replaces what a waiting row will send. `unpark` also clears its wait and its error, and
+    /// leaves one attempt: the row has been tried, which folding has to know.
     case rewriteOperation(id: Int64, kind: String, payloadJSON: String, unpark: Bool)
 }
 
@@ -66,7 +67,7 @@ extension MailStore {
             try db.execute(
                 sql: """
                     UPDATE pendingOperation
-                       SET state = 'pending', attempts = 0, nextAttemptAt = NULL, lastError = NULL
+                       SET state = 'pending', attempts = 1, nextAttemptAt = NULL, lastError = NULL
                      WHERE id = ?
                     """,
                 arguments: [id])

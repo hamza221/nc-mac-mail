@@ -23,14 +23,43 @@ struct CollapsedOperation: Sendable, Equatable {
     var nextAttemptAt: Int64?
     /// True while a request for one of the absorbed rows is outstanding.
     var isInFlight: Bool
+    /// What the drain sorts by. The oldest row, except for a calendar object that was moved: it
+    /// goes where the move was, which may be after the calendar it moves to was created.
+    var order: Int64
+    /// Rows this makes pointless without folding them in: everything still waiting inside a
+    /// calendar that is being deleted.
+    var supersededIds: [Int64] = []
+    /// Bodies that were replaced by a later edit. One of them may have reached the server.
+    var earlierBodies: [String] = []
+    /// Every DAV path the folded rows touch.
+    var hrefs: Set<String> = []
+    /// The rows cancel each other out: created and deleted before the server heard of it.
+    var sendsNothing = false
 
     /// The id the popover and ``OperationDrainer/discard(operationId:)`` use, and the id the
     /// drain orders by: the oldest row of the fold, so "order across messages is preserved"
     /// means what it says.
     var id: Int64 { absorbedIds.first ?? 0 }
+
+    /// Nil for a row whose kind this build does not know.
+    init?(_ row: PendingOperationRecord) {
+        guard let id = row.id, let kind = OperationKind(rawValue: row.kind) else { return nil }
+        self.kind = kind
+        messageId = row.messageId
+        threadRootId = row.threadRootId
+        payload = OperationPayload.decode(row.payloadJSON)
+        absorbedIds = [id]
+        attempts = row.attempts
+        lastError = row.lastError
+        nextAttemptAt = row.nextAttemptAt
+        isInFlight = row.state == .inFlight
+        order = id
+        hrefs = payload.dav?.hrefs ?? []
+    }
 }
 
-/// The collapsing rules from `offline-queue.md`, as a pure function over rows.
+/// The collapsing rules from `offline-queue.md`, as a pure function over rows. Calendar rows have
+/// their own, in ``CalendarCollapse``.
 ///
 /// Pure on purpose. The rules are the part of this workstream most likely to be argued about
 /// later, and a function with no store and no clock in it can be tested by listing rows and
@@ -52,29 +81,20 @@ enum OperationCollapse {
         case unique(Int64)
     }
 
-    /// - Parameter rows: the account's queue, any order.
+    /// - Parameter rows: one owner's queue, any order.
     /// - Returns: the work to do, oldest first.
     static func collapse(_ rows: [PendingOperationRecord]) -> [CollapsedOperation] {
         var stacks: [Subject: [CollapsedOperation]] = [:]
+        var calendar: [CollapsedOperation] = []
 
         for row in rows.sorted(by: { ($0.id ?? 0) < ($1.id ?? 0) }) {
-            guard
-                let id = row.id,
-                let kind = OperationKind(rawValue: row.kind),
-                let subject = subject(of: row, kind: kind)
-            else { continue }
-
-            let item = CollapsedOperation(
-                kind: kind,
-                messageId: row.messageId,
-                threadRootId: row.threadRootId,
-                payload: OperationPayload.decode(row.payloadJSON),
-                absorbedIds: [id],
-                attempts: row.attempts,
-                lastError: row.lastError,
-                nextAttemptAt: row.nextAttemptAt,
-                isInFlight: row.state == .inFlight
-            )
+            guard let item = CollapsedOperation(row) else { continue }
+            let kind = item.kind
+            if kind.isCalendar {
+                calendar.append(item)
+                continue
+            }
+            guard let subject = subject(of: row, kind: kind) else { continue }
             var stack = stacks[subject] ?? []
 
             if kind.isTerminal {
@@ -83,7 +103,7 @@ enum OperationCollapse {
                 // the delete inherits their ids — and their snapshot, so a discard goes back
                 // to where the user started rather than to the middle of their triage pass.
                 var folded = item
-                folded.absorbedIds = stack.flatMap(\.absorbedIds) + [id]
+                folded.absorbedIds = stack.flatMap(\.absorbedIds) + item.absorbedIds
                 folded.attempts = max(item.attempts, stack.map(\.attempts).max() ?? 0)
                 folded.isInFlight = item.isInFlight || stack.contains { $0.isInFlight }
                 for earlier in stack.reversed() {
@@ -105,7 +125,8 @@ enum OperationCollapse {
             stacks[subject] = stack
         }
 
-        return stacks.values.flatMap { $0 }.sorted { $0.id < $1.id }
+        return (stacks.values.flatMap { $0 } + CalendarCollapse.collapse(calendar))
+            .sorted { ($0.order, $0.id) < ($1.order, $1.id) }
     }
 
     /// Folds `item` into `last` when the rules allow, answering whether it did.

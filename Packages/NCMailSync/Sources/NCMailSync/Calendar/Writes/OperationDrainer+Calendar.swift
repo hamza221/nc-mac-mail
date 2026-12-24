@@ -1,0 +1,142 @@
+// SPDX-FileCopyrightText: Hamza Mahjoubi
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+internal import NCMailNet
+internal import NCMailStore
+
+/// The calendar rows of a login's drainer: what makes one wait, what a success leaves behind,
+/// and what parks it.
+extension OperationDrainer {
+    /// Whether `item` cannot go yet: something about the same object, or the calendar it is in,
+    /// is still waiting before it, or it deletes an event whose copy has not arrived elsewhere.
+    func isHeld(_ item: CollapsedOperation, behind earlier: ArraySlice<CollapsedOperation>) -> Bool {
+        guard item.kind.isCalendar else { return false }
+        if let transfer = item.payload.dav?.transfer, item.kind == .calendarDelete, !transfer.isCopied { return true }
+        return earlier.contains { item.mustFollow($0) }
+    }
+
+    /// An event was on its way to a login that has been removed since, and its copy with it. The
+    /// original stays where it is.
+    func releaseAbandonedCopies(_ work: [CollapsedOperation]) async -> Bool {
+        var released = false
+        for item in work where item.kind == .calendarDelete {
+            guard let transfer = item.payload.dav?.transfer, !transfer.isCopied,
+                let logins = try? await store.logins(), !logins.contains(where: { $0.id == transfer.partnerLoginId })
+            else { continue }
+            released = (try? await CalendarDiscard(store: store, now: configuration.now()).run(item, among: work)) != nil
+                || released
+        }
+        return released
+    }
+
+    /// Sends a calendar row and settles it.
+    func sendCalendar(_ item: CollapsedOperation) async throws {
+        guard let sender = configuration.calendar else {
+            // A wiring fault and not the operation's: it is retried, and seen after five.
+            throw MailError.server(status: 503, message: nil)
+        }
+        guard let write = DAVWrite(item) else { throw MailError.notFound }
+        let sent = try await sender.send(write, earlierBodies: item.earlierBodies)
+        var effects = sent.effects
+        effects += await rebase(after: sent, finished: item.finishedIds)
+        let copied = await releaseOriginal(of: item)
+        effects += copied
+        try await store.finish(
+            ids: item.finishedIds,
+            applying: [LocalEffect(messageIds: [], rows: effects.map(RowEffect.calendar))])
+        if !copied.isEmpty, let partner = item.payload.dav?.transfer?.partnerLoginId {
+            await configuration.wakeLogin?(partner)
+        }
+        if item.kind.isCalendarCollection { await configuration.refreshCalendars?([]) }
+    }
+
+    /// Rows queued while this one was being sent were made on the old version. Giving them the
+    /// new ETag spares each a 412. Where the server's text is not what we sent, they keep the old
+    /// one: the 412 is what brings them its changes.
+    private func rebase(after sent: CalendarWriteSender.Sent, finished: [Int64]) async -> [CalendarEffect] {
+        guard let loginId, let rows = try? await store.pendingOperations(loginId: loginId) else { return [] }
+        return rows.compactMap { row in
+            guard let id = row.id, !finished.contains(id), let kind = OperationKind(rawValue: row.kind),
+                kind.isCalendarObject
+            else { return nil }
+            var payload = OperationPayload.decode(row.payloadJSON)
+            guard var dav = payload.dav, let href = dav.href else { return nil }
+            let now = sent.renamed[href] ?? href
+            guard let stored = sent.stored[now] else { return nil }
+            dav.href = now
+            if stored.copy.isText(stored.sent) {
+                dav.etag = stored.copy.etag
+                dav.before.etag = stored.copy.etag
+            }
+            guard dav != payload.dav else { return nil }
+            payload.dav = dav
+            guard let json = try? payload.encoded() else { return nil }
+            return .rewriteOperation(id: id, kind: row.kind, payloadJSON: json, unpark: false)
+        }
+    }
+
+    /// The copy arrived, so the original may be deleted.
+    private func releaseOriginal(of item: CollapsedOperation) async -> [CalendarEffect] {
+        guard item.kind != .calendarDelete || item.sendsNothing, let transfer = item.payload.dav?.transfer,
+            let rows = try? await store.pendingOperations(loginId: transfer.partnerLoginId)
+        else { return [] }
+        return rows.compactMap { row in
+            var payload = OperationPayload.decode(row.payloadJSON)
+            guard let id = row.id, payload.dav?.transfer?.token == transfer.token else { return nil }
+            payload.dav?.transfer?.isCopied = true
+            guard let json = try? payload.encoded() else { return nil }
+            return .rewriteOperation(id: id, kind: row.kind, payloadJSON: json, unpark: false)
+        }
+    }
+
+    /// Rows that cancel each other out: nothing to send, and still something to tell the other
+    /// half of a copy.
+    func finishWithoutSending(_ item: CollapsedOperation) async -> Bool {
+        var effects = await releaseOriginal(of: item)
+        if item.kind == .calendarCollectionDelete, let id = item.payload.dav?.calendarId {
+            effects.append(.deleteCalendar(calendarId: id))
+        }
+        do {
+            try await store.finish(
+                ids: item.finishedIds,
+                applying: [LocalEffect(messageIds: [], rows: effects.map(RowEffect.calendar))])
+            return true
+        } catch {
+            OperationLog.queue.error("queue cleanup failed: \(describeOperation(error), privacy: .public)")
+            return false
+        }
+    }
+
+    /// Keeps the row until the user decides, with the server's version in it.
+    func park(_ item: CollapsedOperation, _ stop: CalendarStop) async {
+        guard var dav = item.payload.dav else { return }
+        dav.conflict = stop
+        var first = OperationPayload.decode("")
+        first.dav = dav
+        guard let json = try? first.encoded() else { return }
+        // The folded payload goes into the oldest row: folding it again with the others gives
+        // the same, and the conflict is found with the operation the user sees.
+        let row = CalendarEffect.rewriteOperation(id: item.id, kind: item.kind.rawValue, payloadJSON: json, unpark: false)
+        do {
+            try await store.finish(
+                ids: Array(item.absorbedIds.dropFirst()), applying: [LocalEffect(messageIds: [], rows: [.calendar(row)])])
+            try await store.reschedule(
+                ids: [item.id], attempts: max(item.attempts, configuration.visibleAfterAttempts),
+                nextAttemptAt: parkedUntil, lastError: stop.marker)
+        } catch {
+            OperationLog.queue.error("parking failed: \(describeOperation(error), privacy: .public)")
+        }
+        OperationLog.queue.error(
+            """
+            operation \(item.id, privacy: .public) \(item.kind.rawValue, privacy: .public) parked: \
+            \(stop.reason.rawValue, privacy: .public)
+            """
+        )
+    }
+
+    /// How long the server wants to be left alone. It never says (ADR-0175); creating calendars
+    /// is limited to ten an hour.
+    static func patience(for kind: OperationKind) -> Duration {
+        kind == .calendarCollectionCreate || kind == .calendarSubscribe ? .seconds(3600) : .seconds(60)
+    }
+}

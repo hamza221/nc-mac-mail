@@ -224,6 +224,12 @@ extension MailStore {
         }
     }
 
+    public func calendarObject(id: Int64) async throws -> CalendarObjectRecord? {
+        try await dbQueue.read { db in
+            try CalendarObjectRecord.fetchOne(db, sql: "SELECT * FROM calendarObject WHERE id = ?", arguments: [id])
+        }
+    }
+
     /// The people on one object, in the order the iCalendar text lists them.
     public func calendarAttendees(objectId: Int64) async throws -> [CalendarAttendeeRecord] {
         try await dbQueue.read { db in

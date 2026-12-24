@@ -172,6 +172,15 @@ extension MailStore {
         }
     }
 
+    /// ``pendingOperations(loginId:)``, live. A view that marks an event in conflict reads it
+    /// through `CalendarConflict.all(in:)`.
+    public func observePendingOperations(loginId: Int64) -> StoreObservation<[PendingOperationRecord]> {
+        observation { db in
+            try PendingOperationRecord.fetchAll(
+                db, sql: "SELECT * FROM pendingOperation WHERE loginId = ? ORDER BY id", arguments: [loginId])
+        }
+    }
+
     /// Claims rows for a request, so a second drain of the same queue cannot send them
     /// twice.
     public func markInFlight(ids: [Int64]) async throws {
