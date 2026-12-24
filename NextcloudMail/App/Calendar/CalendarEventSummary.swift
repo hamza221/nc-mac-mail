@@ -15,8 +15,8 @@ struct CalendarEventSummary: View {
     /// False for a task without a date.
     var isDated = true
     var links: [Link] = []
-    /// Opens the choice for a change that waits for one. Nil when none does.
-    var decide: (() -> Void)?
+    /// The change of it that waits for the user, and the way to the choice.
+    var conflict: (explanation: String, decide: () -> Void)?
 
     /// A page of another app on the server.
     struct Link: Identifiable {
@@ -42,12 +42,11 @@ struct CalendarEventSummary: View {
                     .font(.headline)
                     .strikethrough(item.isStruckThrough)
             }
-            if let decide {
+            if let conflict {
                 NCNoteCard(.warning) {
                     HStack {
-                        Text("This event was also changed on the server, or your change was not accepted.")
-                            .fixedSize(horizontal: false, vertical: true)
-                        Button("Choose…", action: decide)
+                        Text(conflict.explanation).fixedSize(horizontal: false, vertical: true)
+                        Button("Choose…", action: conflict.decide)
                     }
                 }
             }
@@ -87,10 +86,12 @@ struct CalendarEventSummary: View {
         .padding(theme.metrics.spacing.comfortable)
     }
 
-    /// Everything the drawing says with a shape. The people are listed below by name.
+    /// Everything the drawing says with a shape. The people are listed below by name, and a conflict
+    /// has its own note above.
     private func states(_ labels: CalendarGridLabels) -> [String] {
         var item = item
         item.hasAttendees = false
+        item.needsDecision = false
         return labels.states(item)
     }
 

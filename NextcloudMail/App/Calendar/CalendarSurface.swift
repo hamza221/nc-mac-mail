@@ -181,7 +181,7 @@ struct CalendarSurface: View {
                 CalendarEventSummary(
                     item: item, entry: entry, calendar: shell.clock.calendar, login: login(of: item),
                     links: entry.map { shell.links(for: $0) { openURL($0) } } ?? [],
-                    decide: item.needsDecision ? { decide(entry) } : nil)
+                    conflict: conflict(of: entry))
             }
         }
         .frame(width: frame.width, height: frame.height)
@@ -189,9 +189,15 @@ struct CalendarSurface: View {
         .accessibilityHidden(true)
     }
 
-    private func decide(_ entry: CalendarEventEntry?) {
-        opened = nil
-        deciding = entry?.event.objectId
+    private func conflict(of entry: CalendarEventEntry?) -> (String, () -> Void)? {
+        guard let id = entry?.event.objectId, let waiting = shell.conflicts.item(objectId: id) else { return nil }
+        return (
+            CalendarConflictText(waiting.conflict).explanation,
+            {
+                opened = nil
+                deciding = id
+            }
+        )
     }
 
     private var openedItem: CalendarGridItem? {

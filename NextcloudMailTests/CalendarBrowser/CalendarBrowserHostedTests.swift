@@ -279,4 +279,48 @@ struct CalendarBrowserHostedTests {
         try await browser.host.settle()
         #expect(grid() < wide)
     }
+
+    @Test("an event in conflict says so, and its summary leads to the choice")
+    func conflict() async throws {
+        let fixture = try await CalendarEditingFixture()
+        try await fixture.mirror.add("a", Self.hour + ["SUMMARY:Tasting"], to: fixture.calendar)
+        let browser = try await BrowserHost(fixture)
+        defer { browser.host.close() }
+        try await browser.drag(browser.point(3, hour: 11), to: browser.point(4, hour: 11))
+        #expect(await eventually { try await fixture.rows().count == 1 })
+        try await CalendarConflictsTests.park(
+            fixture.mirror.store, login: fixture.login, reason: .time,
+            server: CalendarConflictsTests.object([
+                "DTSTART:20270112T080000Z", "DTEND:20270112T100000Z", "SUMMARY:Tasting",
+            ]))
+        let conflicts = fixture.shell.conflicts
+        #expect(await waitUntil { conflicts.items.count == 1 })
+        try await Task.sleep(for: .seconds(NSEvent.doubleClickInterval))
+        fixture.shell.view.selection = nil
+        try await browser.host.settle()
+        try await browser.host.click(browser.point(4, hour: 11))
+        #expect(await waitUntil { (browser.host.window.childWindows ?? []).count == 1 })
+
+        try await conflicts.resolve(try #require(conflicts.items.first), keeping: .theirs)
+        #expect(await eventually { try await fixture.starts("Tasting") == ["2027-01-12 09:00"] })
+        #expect(await waitUntil { conflicts.items.isEmpty })
+    }
+
+    @Test("the display options reach the grid: a week number is there, and leads to its week")
+    func weekNumbers() async throws {
+        let fixture = try await CalendarEditingFixture()
+        fixture.shell.display.showsWeekNumbers = true
+        let browser = try await BrowserHost(fixture, mode: .month)
+        defer { browser.host.close() }
+        // At the top of the third of five rows: the week of the 11th.
+        let header: CGFloat = 28
+        let row = (BrowserHost.size.height - header) / 5
+        try await browser.host.click(
+            NSPoint(
+                x: CalendarGridMetrics.weekNumberGutter / 2,
+                y: BrowserHost.size.height - header - 2 * row - CalendarGridMetrics.dayNumberHeight / 2))
+        try await browser.host.settle()
+        #expect(fixture.shell.view.mode == .week)
+        #expect(fixture.shell.clock.day(of: fixture.shell.view.anchor) == CivilDay(year: 2027, month: 1, day: 11))
+    }
 }

@@ -36,8 +36,22 @@ struct CalendarBrowserRenderingTests {
 
     private func save(_ host: ShellHost, _ name: String, window: NSWindow? = nil) async throws {
         try await host.settle(.seconds(1))
+        window?.orderBack(nil)
         try #require(try host.image(of: window).representation(using: .png, properties: [:]))
             .write(to: folder.appending(path: "\(name).png"))
+    }
+
+    /// The summary of an event. It closes by itself when another window opens, also one of the user's,
+    /// so more than one try may be needed.
+    private func savePopover(_ host: ShellHost, _ name: String, of id: CalendarGridItem.ID) async throws {
+        let view = host.session.calendar.view
+        for _ in 0..<5 where host.window.childWindows?.isEmpty ?? true {
+            view.selection = nil
+            try await host.settle()
+            view.selection = .item(id)
+            try await host.settle(.milliseconds(800))
+        }
+        try await save(host, name, window: try #require(host.window.childWindows?.first))
     }
 
     private static func day(_ offset: Int) -> String {
@@ -171,9 +185,8 @@ struct CalendarBrowserRenderingTests {
             sheet.close()
             await changes.answer(question, nil)
 
-            shell.view.selection = .item(try await entry("Paint the lobby", shell, mirror).1.id)
-            try await host.settle(.seconds(1))
-            try await save(host, "deck-card\(suffix)", window: try #require(host.window.childWindows?.first))
+            try await savePopover(
+                host, "deck-card\(suffix)", of: try await entry("Paint the lobby", shell, mirror).1.id)
             shell.view.selection = nil
 
             // Only the look of it; nothing is queued from here.
@@ -208,9 +221,7 @@ struct CalendarBrowserRenderingTests {
             #expect(await waitUntil { conflicts.items.count == 1 })
             try await save(host, "conflict-window\(suffix)")
             let (_, now) = try await entry("Town meeting", shell, mirror)
-            shell.view.selection = .item(now.id)
-            try await host.settle(.seconds(1))
-            try await save(host, "conflict-summary\(suffix)", window: try #require(host.window.childWindows?.first))
+            try await savePopover(host, "conflict-summary\(suffix)", of: now.id)
             let sheet = try ShellHost(mirror, size: CGSize(width: 520, height: 420), look: look, takesClicks: true) {
                 _ in
                 AnyView(CalendarConflictSheet(conflicts: conflicts, clock: shell.clock))
