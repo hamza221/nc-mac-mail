@@ -30,23 +30,33 @@ final class GridHost {
         }
     }
 
-    private struct Root: View {
+    /// Reads the model below the environment, as the app does.
+    private struct Caller: View {
         @Bindable var model: Model
         let now: Date
-        let locale: Locale
-        let isRightToLeft: Bool
-        let isIncreasedContrast: Bool
 
         var body: some View {
             CalendarGridView(
                 mode: model.mode, date: model.date, items: model.items, configuration: model.configuration, now: now,
                 selection: $model.selection, onIntent: { model.intents.append($0) }
             )
-            .ncTheme(.nextcloud)
-            .environment(\.locale, locale)
-            .environment(\.layoutDirection, isRightToLeft ? .rightToLeft : .leftToRight)
-            // SwiftUI takes this from System Settings and not from the window's appearance.
-            .environment(\._colorSchemeContrast, isIncreasedContrast ? .increased : .standard)
+        }
+    }
+
+    private struct Root: View {
+        let model: Model
+        let now: Date
+        let locale: Locale
+        let isRightToLeft: Bool
+        let isIncreasedContrast: Bool
+
+        var body: some View {
+            Caller(model: model, now: now)
+                .ncTheme(.nextcloud)
+                .environment(\.locale, locale)
+                .environment(\.layoutDirection, isRightToLeft ? .rightToLeft : .leftToRight)
+                // SwiftUI takes this from System Settings and not from the window's appearance.
+                .environment(\._colorSchemeContrast, isIncreasedContrast ? .increased : .standard)
         }
     }
 

@@ -52,6 +52,8 @@ final class CalendarGridInteraction {
     private(set) var draggedItemID: CalendarGridItem.ID?
     /// The end of an event under the pointer, for the resize pointer.
     private(set) var hoveredEnd: Edge?
+    /// The event under the pointer, for its tooltip.
+    private(set) var hoveredItem: CalendarGridItem?
     /// Which way the time axis should scroll: the pointer is dragging near an end of it.
     var autoscroll: CGFloat = 0
 
@@ -144,6 +146,8 @@ final class CalendarGridInteraction {
     }
 
     func hover(_ hit: CalendarGridHit?) {
+        let item: CalendarGridItem? = if case .item(let item, _) = hit { item } else { nil }
+        if hoveredItem?.id != item?.id { hoveredItem = item }
         var end: Edge?
         if case .item(let item, let edge?) = hit {
             // An event on the axis has a top and a bottom, a bar two sides.

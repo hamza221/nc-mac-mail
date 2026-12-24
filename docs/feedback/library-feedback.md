@@ -1975,3 +1975,12 @@ unreachable (see the existing `NCNoteCard` entry). What would have helped: a com
 `NCStatusRow(symbol:text:action:)` that both the status footer and this line could use.
 The settings section needed nothing from the library: `Form` with `Picker`, `Toggle` and
 `LabeledContent` worked as is.
+
+### No token for a colour the user picked
+**Workstream:** WS-48 · **Component:** `NCDynamicColor`, `NCContrast` · **Severity:** polish
+**Where:** NextcloudMail/CalendarGrid/Views/CalendarEventAppearance.swift (`CalendarEventInk`)
+A calendar's colour can be pale yellow. With Increase Contrast it has to be darkened, or lightened
+in dark mode, until it can be seen against the page. `NCDynamicColor` takes four values but does not
+derive them, and `NCContrast` only picks black or white. We wrote a `ShapeStyle` that mixes until
+`NCContrast.meets`. What would have helped: `NCDynamicColor(legible: NCRGB)`. `NCRGB`, `mixed(with:)`
+and `NCContrast` made that a few lines, and the tokens needed nothing else.

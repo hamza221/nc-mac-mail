@@ -1748,7 +1748,7 @@ rows grow to show everything and the month scrolls.
 - More events than fit in a month cell or the all-day area (five rows, three in compact day)
   become **+N more**, which opens a popover listing that whole day.
 - On a daylight-saving day the axis keeps its 24 hours. The hour that does not exist is hatched;
-  the hour that happens twice is drawn once, and the event's own times say which.
+  the hour that happens twice is drawn once.
 - The current time is a red line with a dot in today's column. It moves every minute, and today
   moves at midnight.
 
@@ -1768,7 +1768,7 @@ rows grow to show everything and the month scrolls.
 | Task, completed task | Empty or ticked box; completed is struck through | "task", "completed task" |
 | Past | Fainter fill, title in regular weight | — (the date is read) |
 
-Timed events of one day in a month cell have a marker instead of a fill: a solid dot, a hollow bar
+A timed event that crosses midnight is a bar over both days in a month. One within a day has a marker instead of a fill: a solid dot, a hollow bar
 for free, a ring for the outlined styles, a dashed ring for proposed. With Increase Contrast every
 event gets a full border in its colour, darkened or lightened until it reaches 3:1 against the
 page, and the fill gets paler; the bars, outlines and glyphs stay, so the styles are still told

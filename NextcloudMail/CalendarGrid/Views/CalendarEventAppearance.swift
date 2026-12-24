@@ -171,11 +171,20 @@ struct CalendarEventTitle: View {
 
     var body: some View {
         // One text with the glyphs in it, not a stack: in a narrow event the title wraps under
-        // the glyphs instead of being squeezed beside them.
+        // the glyphs instead of being squeezed beside them. Without glyphs it stays a plain
+        // text, because an interpolated one costs several times as much to lay out.
         let title = Text(title).strikethrough(item.isStruckThrough)
-        glyphs.reduce(Text(verbatim: "")) { Text("\($0)\(Text($1.tabImage).font(.caption2)) ") }
-            .appending(title)
-            .fontWeight(isPast ? .regular : theme.typography.element)
+        let glyphs = glyphs.map { Text($0.tabImage).font(.caption2) }
+        Group {
+            switch glyphs.count {
+            case 0: title
+            case 1: Text("\(glyphs[0]) \(title)")
+            case 2: Text("\(glyphs[0]) \(glyphs[1]) \(title)")
+            // Four is not reached: tasks have no attendees.
+            default: Text("\(glyphs[0]) \(glyphs[1]) \(glyphs[2]) \(title)")
+            }
+        }
+        .fontWeight(isPast ? .regular : theme.typography.element)
     }
 
     private var glyphs: [MailSymbol] {
@@ -188,8 +197,4 @@ struct CalendarEventTitle: View {
         if item.hasAttendees, item.kind == .event { glyphs.append(.eventAttendees) }
         return glyphs
     }
-}
-
-extension Text {
-    fileprivate func appending(_ other: Text) -> Text { Text("\(self)\(other)") }
 }

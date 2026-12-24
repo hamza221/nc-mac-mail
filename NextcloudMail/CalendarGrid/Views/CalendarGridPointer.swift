@@ -69,7 +69,7 @@ struct CalendarGridPointer<Surface: CalendarGridSurface>: ViewModifier {
                 case .ended: interaction.hover(nil)
                 }
             }
-            .modifier(ResizePointer(interaction: interaction))
+            .modifier(HoverFeedback(interaction: interaction, labels: context.labels))
             .modifier(CalendarGridDrop(context: context, leading: leading, surface: surface))
     }
 
@@ -114,12 +114,16 @@ struct CalendarGridPointer<Surface: CalendarGridSurface>: ViewModifier {
     }
 }
 
-/// The pointer over an end of an event. Its own modifier, so that only it observes the hover.
-private struct ResizePointer: ViewModifier {
+/// The tooltip of the event under the pointer, and the resize pointer over its ends. Its own
+/// modifier, so that only it observes the hover.
+private struct HoverFeedback: ViewModifier {
     let interaction: CalendarGridInteraction
+    let labels: CalendarGridLabels
 
     func body(content: Content) -> some View {
-        content.pointerStyle(style)
+        content
+            .pointerStyle(style)
+            .help(interaction.isDragging ? "" : interaction.hoveredItem.map(labels.summary) ?? "")
     }
 
     private var style: PointerStyle? {

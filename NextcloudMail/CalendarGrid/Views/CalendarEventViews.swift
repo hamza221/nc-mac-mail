@@ -168,8 +168,9 @@ struct DayRowEventView: View, Equatable {
     }
 }
 
-/// What every drawing of an event has in common: how it is read, that it dims while it is being
-/// dragged, and its tooltip.
+/// What every drawing of an event has in common: how it is read, and that it dims while it is
+/// being dragged. The tooltip is not here: one per event was a quarter of the time a busy week took
+/// to open, so the surface has one for whatever is under the pointer.
 struct CalendarEventElement: ViewModifier {
     let item: CalendarGridItem
     let isSelected: Bool
@@ -179,7 +180,6 @@ struct CalendarEventElement: ViewModifier {
     func body(content: Content) -> some View {
         content
             .opacity(interaction.draggedItemID == item.id ? 0.4 : 1)
-            .help(labels.summary(item))
             .calendarGridSelectionAnchor(isSelected)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(labels.spoken(item))

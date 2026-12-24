@@ -133,6 +133,7 @@ struct ListGridView: View {
             CalendarEventElement(
                 item: item, isSelected: isSelected, labels: context.labels, interaction: context.interaction)
         )
+        .help(context.labels.summary(item))
         .onTapGesture(count: 2) { context.interaction.send(.open(item.id)) }
         // Simultaneous, or a single click would wait to see whether a second one follows.
         .simultaneousGesture(TapGesture().onEnded { context.interaction.select(.item(item.id)) })
