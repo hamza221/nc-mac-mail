@@ -82,6 +82,23 @@ struct HTMLImporterTests {
         #expect(attachment.image != nil)
     }
 
+    @Test("a figure's alignment class lands on the image and draws as its paragraph's alignment")
+    static func figureAlignment() throws {
+        let src =
+            "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+        let string = imported(
+            "<p>a</p><figure class=\"image image-style-block-align-right\"><img src=\"\(src)\"></figure>")
+        #expect(string.string == "a\n\u{FFFC}")
+        let image = try #require(string.attribute(.editorImage, at: 2, effectiveRange: nil) as? EditorImage)
+        #expect(image.alignment == .right)
+        let style = try #require(string.attribute(.paragraphStyle, at: 2, effectiveRange: nil) as? NSParagraphStyle)
+        #expect(style.alignment == .right)
+        #expect(string.figureAlignment(at: 2) == .right)
+
+        let bare = imported("<figure class=\"image\"><img src=\"\(src)\"></figure>")
+        #expect((bare.attribute(.editorImage, at: 0, effectiveRange: nil) as? EditorImage)?.alignment == nil)
+    }
+
     @Test("whitespace-only text between blocks is dropped; inside a block it is content")
     static func whitespace() {
         #expect(imported("<p>a</p>   \n   <p>b</p>").string == "a\nb")

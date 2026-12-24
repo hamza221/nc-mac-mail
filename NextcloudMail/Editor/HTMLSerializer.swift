@@ -88,6 +88,14 @@ enum HTMLSerializer {
     private static func element(
         for paragraph: Paragraph, in text: NSAttributedString, metrics: EditorFontMetrics
     ) -> String {
+        if paragraph.contentRange.length == 1,
+            let alignment = text.figureAlignment(at: paragraph.contentRange.location),
+            let image = text.attribute(.editorImage, at: paragraph.contentRange.location, effectiveRange: nil)
+                as? EditorImage
+        {
+            return figure(image, alignment: alignment)
+        }
+
         let tag: String
         switch paragraph.block.kind {
         case .paragraph: tag = "p"
@@ -110,6 +118,22 @@ enum HTMLSerializer {
         }
 
         return "<\(tag)\(attributes)>" + inlineContent(of: paragraph, in: text, metrics: metrics) + "</\(tag)>"
+    }
+
+    /// An aligned block image, spelt exactly as the web composer sends it (nextcloud/mail#13509):
+    /// the CKEditor class that reopening reads, plus inline styles because mail clients drop
+    /// classes. The paragraph's own alignment and inline formatting have no place in it.
+    private static func figure(_ image: EditorImage, alignment: EditorImageAlignment) -> String {
+        "<figure class=\"image \(alignment.rawValue)\" style=\"\(alignment.figureStyle)\">"
+            + imageTag(image, style: alignment.imageStyle) + "</figure>"
+    }
+
+    private static func imageTag(_ image: EditorImage, style: String? = nil) -> String {
+        var img = "<img"
+        if let style { img += " style=\"\(style)\"" }
+        img += " src=\"\(HTMLEntities.escapeAttribute(image.src))\""
+        if let width = image.width { img += " width=\"\(width)\"" }
+        return img + ">"
     }
 
     // MARK: - Inline runs
@@ -173,9 +197,7 @@ enum HTMLSerializer {
             let runText = (text.string as NSString).substring(with: range)
             if let image = attrs[.editorImage] as? EditorImage {
                 transition(to: wrappers(for: attrs, expected: expected))
-                var img = "<img src=\"\(HTMLEntities.escapeAttribute(image.src))\""
-                if let width = image.width { img += " width=\"\(width)\"" }
-                out += img + ">"
+                out += imageTag(image)
                 return
             }
             // A stray attachment character with no image payload is display-only.

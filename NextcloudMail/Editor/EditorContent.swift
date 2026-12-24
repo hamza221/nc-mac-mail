@@ -34,6 +34,67 @@ nonisolated enum EditorListKind: Hashable, Sendable {
 nonisolated struct EditorImage: Hashable, Sendable {
     var src: String
     var width: Int?
+    /// Set only on an image that stands alone in its paragraph does it reach the HTML, as a
+    /// `<figure>`; next to text the image is inline and, as on the web, unaligned.
+    var alignment: EditorImageAlignment?
+}
+
+/// The three image styles the web composer offers (nextcloud/mail#13509). The raw value is
+/// CKEditor's class on the `<figure>`: it is what reopening a draft reads the alignment
+/// from, in either client, so it stays next to the inline styles that mail clients honour.
+nonisolated enum EditorImageAlignment: String, CaseIterable, Hashable, Sendable {
+    case left = "image-style-block-align-left"
+    case center = "image-style-align-center"
+    case right = "image-style-block-align-right"
+
+    /// The web's image toolbar tooltips, as menu items.
+    var title: String {
+        switch self {
+        case .left: String(localized: "Left Aligned Image")
+        case .center: String(localized: "Centred Image")
+        case .right: String(localized: "Right Aligned Image")
+        }
+    }
+
+    /// How the image's paragraph draws in the editor.
+    var textAlignment: NSTextAlignment {
+        switch self {
+        case .left: .left
+        case .center: .center
+        case .right: .right
+        }
+    }
+
+    /// The figure's inline style, byte for byte what the web's `ImageDowncastPlugin` writes.
+    var figureStyle: String {
+        "margin-left:\(marginLeft);margin-right:\(marginRight);text-align:\(cssTextAlign);"
+    }
+
+    /// The img's inline style: auto margins only move a block element, and this is what
+    /// keeps the alignment in clients that drop `<figure>`.
+    var imageStyle: String {
+        "display:block;margin-left:\(marginLeft);margin-right:\(marginRight);"
+    }
+
+    init?(_ alignment: NSTextAlignment) {
+        switch alignment {
+        case .left: self = .left
+        case .center: self = .center
+        case .right: self = .right
+        default: return nil
+        }
+    }
+
+    private var marginLeft: String { self == .left ? "0" : "auto" }
+    private var marginRight: String { self == .right ? "0" : "auto" }
+
+    private var cssTextAlign: String {
+        switch self {
+        case .left: "left"
+        case .center: "center"
+        case .right: "right"
+        }
+    }
 }
 
 extension NSAttributedString.Key {
@@ -41,6 +102,23 @@ extension NSAttributedString.Key {
     static let editorBlock = NSAttributedString.Key("NCMEditorBlock")
     /// Value: ``EditorImage``, on the attachment character it describes.
     static let editorImage = NSAttributedString.Key("NCMEditorImage")
+}
+
+extension NSAttributedString {
+    /// The alignment of the image at `location` when it is a block image — the only
+    /// content of a plain (not heading, not list) paragraph — and so serialises as an
+    /// aligned `<figure>`. nil for an unaligned image, an inline one, or no image.
+    func figureAlignment(at location: Int) -> EditorImageAlignment? {
+        guard location >= 0, location < length,
+            let image = attribute(.editorImage, at: location, effectiveRange: nil) as? EditorImage,
+            let alignment = image.alignment,
+            (attribute(.editorBlock, at: location, effectiveRange: nil) as? EditorBlock ?? .paragraph).kind
+                == .paragraph
+        else { return nil }
+        let text = string as NSString
+        let paragraph = text.substring(with: text.paragraphRange(for: NSRange(location: location, length: 0)))
+        return paragraph == "\u{FFFC}" || paragraph == "\u{FFFC}\n" ? alignment : nil
+    }
 }
 
 /// The fonts the fixed tag set implies, derived from one base font.

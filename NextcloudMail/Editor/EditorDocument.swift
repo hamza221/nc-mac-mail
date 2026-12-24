@@ -267,6 +267,85 @@ final class EditorDocument {
         insertFragment(fragment)
     }
 
+    /// Aligns the selected image, or clears its alignment with nil — the web's image
+    /// toolbar (nextcloud/mail#13509). As CKEditor turns an inline image into a block one,
+    /// aligning splits the image out of any text around it into a paragraph of its own,
+    /// which is what serialises as a `<figure>`; the paragraph draws with the alignment.
+    func setImageAlignment(_ alignment: EditorImageAlignment?) {
+        guard mode == .rich, let textView else { return }
+        let selected = textView.selectedRange()
+        guard selected.length == 1,
+            var image = storage.attribute(.editorImage, at: selected.location, effectiveRange: nil) as? EditorImage
+        else { return }
+        image.alignment = alignment
+
+        let location = selected.location
+        let string = storage.string as NSString
+        let paragraph = string.paragraphRange(for: NSRange(location: location, length: 0))
+        let hasSeparator = paragraph.length > 0 && string.character(at: NSMaxRange(paragraph) - 1) == 0x0A
+        let contentEnd = NSMaxRange(paragraph) - (hasSeparator ? 1 : 0)
+        let before = NSRange(location: paragraph.location, length: location - paragraph.location)
+        let after = NSRange(location: location + 1, length: contentEnd - location - 1)
+        let original = storage.attributes(at: location, effectiveRange: nil)
+        let oldBlock = original[.editorBlock] as? EditorBlock ?? .paragraph
+        let oldStyle = original[.paragraphStyle] as? NSParagraphStyle
+
+        // Clearing leaves the text where it is: an unaligned image is fine inline.
+        let standsAlone = before.length == 0 && after.length == 0
+        if alignment == nil, !standsAlone || oldBlock.kind != .paragraph {
+            let range = NSRange(location: location, length: 1)
+            editAttributes(in: range, name: "Image Alignment") {
+                storage.addAttribute(.editorImage, value: image, range: $0)
+            }
+            return
+        }
+
+        let block = EditorBlock(kind: .paragraph, isQuoted: oldBlock.isQuoted)
+        let style = NSMutableParagraphStyle()
+        style.setParagraphStyle(EditorPresentation.paragraphStyle(for: block, merging: oldStyle))
+        style.alignment = alignment?.textAlignment ?? .natural
+        let imageAttributes: [NSAttributedString.Key: Any] = [
+            .font: metrics.font(for: block), .editorBlock: block, .paragraphStyle: style,
+        ]
+
+        let replacement = NSMutableAttributedString()
+        if before.length > 0 {
+            // The text before ends in a new separator that carries its paragraph, as the
+            // importer's separators do.
+            replacement.append(storage.attributedSubstring(from: before))
+            var separator: [NSAttributedString.Key: Any] = [.font: metrics.font(for: oldBlock), .editorBlock: oldBlock]
+            separator[.paragraphStyle] = oldStyle
+            replacement.append(NSAttributedString(string: "\n", attributes: separator))
+        }
+        let imageStart = paragraph.location + replacement.length
+        let figure = NSMutableAttributedString(attributedString: storage.attributedSubstring(from: selected))
+        figure.addAttributes(imageAttributes, range: NSRange(location: 0, length: 1))
+        figure.addAttribute(.editorImage, value: image, range: NSRange(location: 0, length: 1))
+        replacement.append(figure)
+        if after.length > 0 || hasSeparator {
+            replacement.append(NSAttributedString(string: "\n", attributes: imageAttributes))
+        }
+        if after.length > 0 {
+            // The text after keeps the original separator, attributes and all.
+            replacement.append(
+                storage.attributedSubstring(
+                    from: NSRange(location: after.location, length: NSMaxRange(paragraph) - after.location)))
+        }
+
+        guard textView.shouldChangeText(in: paragraph, replacementString: replacement.string) else { return }
+        storage.replaceCharacters(in: paragraph, with: replacement)
+        textView.didChangeText()
+        textView.undoManager?.setActionName("Image Alignment")
+        textView.setSelectedRange(NSRange(location: imageStart, length: 1))
+        refreshSelectionState()
+    }
+
+    /// The menu items' action: choosing the alignment the image already has clears it, so
+    /// three checkable items cover both setting and clearing.
+    func toggleImageAlignment(_ alignment: EditorImageAlignment) {
+        setImageAlignment(selection.imageAlignment == alignment ? nil : alignment)
+    }
+
     // MARK: - Find and replace
 
     func showFindAndReplace() {
@@ -344,6 +423,12 @@ final class EditorDocument {
         state.isStruck = (attrs[.strikethroughStyle] as? Int ?? 0) != 0
         state.script = attrs[.superscript] as? Int ?? 0
         state.hasLink = attrs[.link] != nil
+        if range.length == 1, range.location < storage.length,
+            storage.attribute(.editorImage, at: range.location, effectiveRange: nil) != nil
+        {
+            state.isImageSelected = true
+            state.imageAlignment = storage.figureAlignment(at: range.location)
+        }
         state.textColor = attrs[.foregroundColor] as? NSColor
         state.backgroundColor = attrs[.backgroundColor] as? NSColor
         let block = attrs[.editorBlock] as? EditorBlock ?? .paragraph
@@ -489,6 +574,16 @@ final class EditorDocument {
                 }
                 change(style)
                 storage.addAttribute(.paragraphStyle, value: style, range: paragraph)
+                // An aligned figure draws with its paragraph's alignment but serialises the
+                // image's, so text alignment applied to it moves the image too.
+                if storage.figureAlignment(at: paragraph.location) != nil,
+                    var image = storage.attribute(.editorImage, at: paragraph.location, effectiveRange: nil)
+                        as? EditorImage
+                {
+                    image.alignment = EditorImageAlignment(style.alignment)
+                    storage.addAttribute(
+                        .editorImage, value: image, range: NSRange(location: paragraph.location, length: 1))
+                }
                 location = NSMaxRange(paragraph)
             }
         }
@@ -554,4 +649,8 @@ struct EditorSelectionState: Equatable {
     var textColor: NSColor?
     var backgroundColor: NSColor?
     var hasLink = false
+    /// Exactly one image is selected, so the image alignment commands apply.
+    var isImageSelected = false
+    /// The selected image's alignment as it will be sent; nil when it goes out unaligned.
+    var imageAlignment: EditorImageAlignment?
 }
