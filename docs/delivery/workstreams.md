@@ -123,6 +123,9 @@ STANDING          WS-43 feedback v2 (∞)   WS-44 parity audit (lands last)
 WS-45 to WS-61 deliver the calendar. Their table, dependencies and ownership are in
 [v3-calendar-plan.md](v3-calendar-plan.md#workstreams); the rules below apply to them too.
 
+WS-62 to WS-69 complete contacts, the same way:
+[v3-contacts-plan.md](v3-contacts-plan.md#workstreams).
+
 ## File ownership
 
 One rule: **an agent edits only what its workstream owns.** Anything else is a request to
