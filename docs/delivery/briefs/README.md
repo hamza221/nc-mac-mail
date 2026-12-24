@@ -71,6 +71,9 @@ Every brief has the same shape:
 | [WS-46](WS-46-caldav-surface.md) | CalDAV and Calendar app API surface | v3, 1 |
 | [WS-47](WS-47-calendar-store.md) | Calendar store | v3, 1 |
 | [WS-48](WS-48-calendar-grid.md) | Calendar grid | v3, 1 |
+| [WS-62](WS-62-contact-format-and-store.md) | Contact format and store | v3 contacts, 1 |
+| [WS-63](WS-63-contact-card-and-editor.md) | Contact card and editor | v3 contacts, 1 |
+| [WS-64](WS-64-contact-groups-and-list.md) | Contact groups and list | v3 contacts, 1 |
 
 ## Rules that apply to every brief
 
