@@ -823,8 +823,8 @@ The same shape as finding 17 in Mail.
 
 **Suggestion:** one read route, `GET /v1/config`, answering the user values
 `CalendarInitialStateService` already collects, under the key names `setConfig` accepts. No new
-storage and no change to the web client. (The initial state calls some of them by other names:
-`view` is saved as `currentView`.)
+storage and no change to the web client. (The initial state has other names for
+them: `initial_view` for `view`.)
 
 ### 43. A 429 does not say when to come back
 
