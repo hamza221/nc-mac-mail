@@ -321,8 +321,26 @@ final class ComposerTextView: NSTextView {
     /// The image character whose glyph is under the pointer: the insertion index lands on
     /// either side of it depending on which half was clicked, so both neighbours are asked.
     func imageRange(under event: NSEvent) -> NSRange? {
+        imageRange(at: convert(event.locationInWindow, from: nil))
+    }
+
+    func imageRange(at point: CGPoint) -> NSRange? {
         guard let storage = textStorage else { return nil }
-        let point = convert(event.locationInWindow, from: nil)
+        if document?.dialect == .web {
+            // In a table AppKit's insertion index can name the neighbouring cell. A signature
+            // holds few images, so asking each for its frame is cheap.
+            var found: NSRange?
+            storage.enumerateAttribute(.editorImage, in: NSRange(location: 0, length: storage.length)) {
+                value, range, stop in
+                guard value != nil else { return }
+                for location in range.location..<NSMaxRange(range)
+                where imageFrame(at: location)?.contains(point) == true {
+                    found = NSRange(location: location, length: 1)
+                    stop.pointee = true
+                }
+            }
+            return found
+        }
         let index = characterIndexForInsertion(at: point)
         for candidate in [index, index - 1] where candidate >= 0 && candidate < storage.length {
             guard storage.attribute(.editorImage, at: candidate, effectiveRange: nil) != nil else { continue }
