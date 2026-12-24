@@ -61,6 +61,16 @@ struct MessageListView: View {
                     proxy.scrollTo(id)
                     model.focusReturnId = nil
                 }
+                // Only the first plain arrow after Close message: `List` would start from its
+                // top. Every other press stays with the list (ADR-0049).
+                .onKeyPress(keys: [.upArrow, .downArrow]) { press in
+                    guard model.closedMessageId != nil,
+                        press.modifiers.isDisjoint(with: [.command, .option, .control, .shift])
+                    else { return .ignored }
+                    model.step(press.key == .downArrow ? 1 : -1)
+                    if let id = model.focusedMessageId { proxy.scrollTo(id) }
+                    return .handled
+                }
         }
     }
 

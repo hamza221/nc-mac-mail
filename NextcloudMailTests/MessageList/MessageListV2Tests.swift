@@ -163,6 +163,29 @@ struct MessageListV2Tests {
         #expect(model.rows == rowsBefore)
     }
 
+    @Test("after Close message the arrows carry on from the closed row, until the list changes")
+    func arrowsResumeFromTheClosedRow() async throws {
+        let mirror = try await MessageListMirror.seed()
+        try await mirror.addMessages(sentAt: (1...4).map { Self.base + $0 })
+        try await mirror.finishEnumerating()
+        let model = MessageListStore(store: mirror.store)
+        model.show(.mailbox(mirror.mailboxId), view: .flat)
+        #expect(await waitUntil { model.rows.count == 4 })
+        let ids = model.rows.map(\.id)
+
+        for (closed, offset, expected) in [(2, 1, 3), (2, -1, 1), (3, 1, 3), (0, -1, 0)] {
+            model.selection = [ids[closed]]
+            model.closeMessage()
+            model.step(offset)
+            #expect(model.selection == [ids[expected]])
+            #expect(model.closedMessageId == nil)
+        }
+
+        model.closeMessage()
+        model.show(.mailbox(mirror.mailboxId), view: .threaded)
+        #expect(model.closedMessageId == nil)
+    }
+
     @Test("Close message with several rows selected leaves them selected")
     func closeMessageIgnoresMultiSelection() async throws {
         let mirror = try await MessageListMirror.seed()

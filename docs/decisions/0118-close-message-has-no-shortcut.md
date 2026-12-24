@@ -36,6 +36,7 @@ does not change that.
 
 - No new key to learn or to conflict with, and the web's behaviour is matched exactly.
 - SwiftUI's `List` cannot place the table's keyboard cursor on a row without selecting it.
-  So "focus returns to the row" means the list has focus and the row is scrolled into view.
-  The next `↓` starts from the top of the list, not from the closed row.
+  So "focus returns to the row" means the list has focus, the row is scrolled into view and
+  the store remembers it (`closedMessageId`). The next plain `↑` / `↓` / `←` / `→` moves from
+  that row, not from the top of the list; after that every arrow is the list's again.
 - If users ask for a key, give it a menu item under Message with a free key, not `Esc`.

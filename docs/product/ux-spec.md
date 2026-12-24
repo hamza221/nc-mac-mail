@@ -712,7 +712,8 @@ Extends [Message list](#message-list); where the two disagree, this section is c
 
 In both splits the message pane has a **Close message** button (×) beside the thread subject
 (nextcloud/mail#13912). It clears the selection, so the pane shows "No message selected",
-and gives keyboard focus back to the list, scrolled to the closed row. It marks nothing. It
+and gives keyboard focus back to the list, scrolled to the closed row; the next arrow key
+moves from that row. It marks nothing. It
 has no shortcut ([ADR-0118](../decisions/0118-close-message-has-no-shortcut.md)). The list
 layout has Back instead, and a message window closes as a window.
 
