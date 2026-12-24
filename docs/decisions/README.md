@@ -128,6 +128,7 @@ old one stays.*
 | [0117](0117-the-thread-mailbox-icon-shows-on-every-message.md) | The thread view's mailbox icon shows on every message; the thread stays one mailbox | Accepted |
 | [0118](0118-close-message-has-no-shortcut.md) | Close message is a button in the splits' message pane with no shortcut and no menu item; Esc and ⌘W keep their meanings | Accepted |
 | [0120](0120-all-incoming-filters-hide-conditions-and-drop-them-on-save.md) | "All incoming messages" filters hide their conditions and drop them on save; unknown filter operators are kept raw | Accepted |
+| [0123](0123-an-uninvited-recipient-answers-as-the-receiving-account.md) | Someone an invitation does not list answers it as the mail account it arrived in, added as ATTENDEE to every VEVENT; "Send a reply" off is `Schedule-Reply: F` on the queued put | Accepted |
 | [0150](0150-stable-from-prod-beta-from-main.md) | Stable versions are released from `prod`, betas from `main`; the feed stays on `main`, and version order must match build order | Accepted — refines 0108 |
 
 ## Which ones matter most

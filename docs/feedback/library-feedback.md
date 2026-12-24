@@ -2049,3 +2049,12 @@ the chevron, `NCCounterBubble` and the menu around it. The web hit the same wall
 #13736 replaced `NcAppNavigationCaption` with its own list item for exactly this reason. What
 would have helped: an `NCNavigationCaption(title:isExpanded:action:)` variant with an optional
 leading disclosure binding, a title action, and a `count:` like `NCNavigationItem`'s.
+
+### Invitation options: nothing new
+**Workstream:** parity "main #14578, #14577" (ADR-0123) · **Component:** `NCNoteCard` · **Severity:** none
+**Where:** NextcloudMail/Views/Calendar/CalendarCards.swift (`InvitationCard`)
+The "Send a reply to the organizer" switch, the read-only "Save to" row for a single calendar,
+and "More options" / "Fewer options" are a plain `Toggle`, a `LabeledContent` and a `Button`
+next to the card. They sit outside it for the reason in the existing `NCNoteCard` entry.
+`NCNoteCard`'s title wraps the long "not on the guest list" sentence with no change. Nothing
+new was needed from the library.
