@@ -16,10 +16,17 @@ import SwiftUI
 ///
 /// ```swift
 /// WindowGroup { RootSplitView() … }
-///     .commands { MailCommands(context: session.triage) }
+///     .commands { MailCommands(context: session.triage, shell: session.calendar) }
 /// ```
+///
+/// The third menu follows the window: Message while mail shows, Calendar while a calendar does.
+/// There is one item per key, and ``MenuRouter`` decides what it does when it fires
+/// ([ADR-0202](../../docs/decisions/0202-a-key-follows-what-the-window-shows.md)).
 struct MailCommands: Commands {
     let context: TriageContext
+    let shell: CalendarShell
+
+    private var router: MenuRouter { MenuRouter(context: context, shell: shell) }
 
     var body: some Commands {
         // Replacing rather than adding: the standard Edit ▸ Undo drives
@@ -29,16 +36,17 @@ struct MailCommands: Commands {
         CommandGroup(replacing: .undoRedo) {
             Button(String(localized: "Undo")) { context.actions.undo() }
                 .keyboardShortcut("z")
-                .disabled(!context.actions.canUndo)
+                .disabled(!context.actions.canUndo || !router.isMailVisible)
             Button(String(localized: "Redo")) { context.actions.redo() }
                 .keyboardShortcut("z", modifiers: [.command, .shift])
-                .disabled(!context.actions.canRedo)
+                .disabled(!context.actions.canRedo || !router.isMailVisible)
         }
 
         // ⌘N replaces File ▸ New Window: a second main window is not something this app
         // offers, and ⌘N is New Message in every Mac mail client.
         CommandGroup(replacing: .newItem) {
             NewMessageMenuItem(context: context)
+            NewCalendarWindowMenuItem(shell: shell)
         }
 
         // ⌘S is Save Draft rather than the document Save the template offers; Send sits
@@ -57,7 +65,55 @@ struct MailCommands: Commands {
             KeyboardShortcutsHelpButton()
         }
 
-        CommandMenu(String(localized: "Message")) {
+        // View, above the toolbar's and the sidebar's own items.
+        CommandGroup(before: .toolbar) {
+            CalendarViewMenuItems(context: context, shell: shell)
+            Divider()
+        }
+
+        CommandMenu(router.calendar == nil ? Text("Message") : Text("Calendar")) {
+            ContextMenuItems(router: router)
+        }
+
+        CommandMenu(String(localized: "Format")) {
+            ComposerMenuItems(commands: [.heading1, .heading2, .heading3])
+        }
+
+        // Only when something can answer them. `.searchable` binds `⌘F` itself, so offering a
+        // second binding here while WS-11's field is on screen would leave one of the two
+        // dead and no way to tell which.
+        if context.search != nil {
+            CommandGroup(after: .textEditing) {
+                item(.search)
+                item(.searchAllMail)
+            }
+        }
+    }
+
+    private func item(_ action: TriageAction) -> some View {
+        MenuCommandItem(router: router, command: .mail(action), title: action.title)
+    }
+}
+
+/// The third menu's items, for mail or for the calendar in front.
+private struct ContextMenuItems: View {
+    let router: MenuRouter
+
+    var body: some View {
+        if let calendar = router.calendar {
+            command(.newEvent, calendar)
+            Divider()
+            command(.today, calendar)
+            command(.previous, calendar)
+            command(.next, calendar)
+            Divider()
+            command(.day, calendar)
+            command(.week, calendar)
+            command(.month, calendar)
+            command(.year, calendar)
+            command(.list, calendar)
+            command(.yearList, calendar)
+        } else {
             item(.compose)
             Divider()
             item(.archive)
@@ -77,27 +133,72 @@ struct MailCommands: Commands {
             item(.previousMessage)
             item(.nextMessage)
         }
+    }
 
-        CommandMenu(String(localized: "Format")) {
-            ComposerMenuItems(commands: [.heading1, .heading2, .heading3])
-        }
+    private var context: TriageContext { router.context }
 
-        // Only when something can answer them. `.searchable` binds `⌘F` itself, so offering a
-        // second binding here while WS-11's field is on screen would leave one of the two
-        // dead and no way to tell which.
-        if context.search != nil {
-            CommandGroup(after: .textEditing) {
-                item(.search)
-                item(.searchAllMail)
-            }
+    private func item(_ action: TriageAction, title: String? = nil) -> some View {
+        MenuCommandItem(router: router, command: .mail(action), title: title ?? action.title)
+    }
+
+    private func command(_ command: CalendarCommand, _ calendar: CalendarViewState) -> some View {
+        MenuCommandItem(router: router, command: .calendar(command), title: command.title(in: calendar.mode))
+    }
+}
+
+/// One item and its key. What it does is the router's to say, when it is chosen.
+private struct MenuCommandItem: View {
+    let router: MenuRouter
+    let command: MenuCommand
+    let title: String
+
+    var body: some View {
+        if let shortcut = command.shortcut {
+            button.keyboardShortcut(shortcut.keyEquivalent, modifiers: shortcut.modifiers)
+        } else {
+            button
         }
     }
 
-    private func item(_ action: TriageAction, title: String? = nil) -> some View {
-        Button(title ?? action.title) {
-            Task { await context.perform(action) }
-        }
-        .triageShortcut(action)
-        .disabled(!context.isEnabled(action))
+    private var button: some View {
+        Button(title) { router.perform(command) }
+            .disabled(!router.isEnabled(command))
+    }
+}
+
+/// View ▸ Calendar (Mail while the calendar shows) and Show Agenda, for the main window.
+private struct CalendarViewMenuItems: View {
+    let context: TriageContext
+    let shell: CalendarShell
+
+    var body: some View {
+        let isShowingCalendar = context.navigation?.isShowingCalendar == true
+        Button(isShowingCalendar ? "Mail" : "Calendar") { toggleCalendar() }
+            .keyboardShortcut(
+                CalendarCommand.toggleShortcut.keyEquivalent, modifiers: CalendarCommand.toggleShortcut.modifiers)
+            .disabled(!canToggle)
+        Button(shell.isAgendaOpen ? "Hide Agenda" : "Show Agenda") { shell.setAgendaOpen(!shell.isAgendaOpen) }
+            .disabled(isShowingCalendar || !shell.commands.isMainWindowKey || !shell.catalog.hasCalendars)
+    }
+
+    private var canToggle: Bool {
+        guard let navigation = context.navigation, shell.commands.isMainWindowKey else { return false }
+        // Always a way back, also when the last calendar is gone.
+        return navigation.isShowingCalendar || shell.catalog.hasCalendars
+    }
+
+    private func toggleCalendar() {
+        guard canToggle, let navigation = context.navigation else { return }
+        shell.toggleCalendar(navigation)
+    }}
+
+/// File ▸ New Calendar Window, on the day the calendar in front shows.
+private struct NewCalendarWindowMenuItem: View {
+    let shell: CalendarShell
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("New Calendar Window") { openWindow(value: shell.newWindow()) }
+            .disabled(!shell.catalog.hasCalendars)
     }
 }

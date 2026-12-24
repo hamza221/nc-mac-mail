@@ -33,7 +33,11 @@ struct TriageCommandsTests {
         for action in bound {
             #expect(rows.contains { $0.id == action.rawValue })
         }
-        #expect(rows.count == bound.count + ComposerCommand.allCases.count + KeyboardShortcutRow.platform.count)
+        // The calendar's, and the one that opens it.
+        let calendar = CalendarCommand.allCases.count { $0.shortcut != nil } + 1
+        #expect(
+            rows.count == bound.count + ComposerCommand.allCases.count + calendar
+                + KeyboardShortcutRow.platform.count)
         // The composer's keys (§2.6 and the brief) are listed too.
         let composerKeys = Set(ComposerCommand.allCases.map { NCKeyboardShortcutGlyphs.string(for: $0.shortcut) })
         #expect(composerKeys == ["⌘N", "⇧⌘D", "⌘\u{21A9}", "⌘S", "⌃⌥1", "⌃⌥2", "⌃⌥3"])

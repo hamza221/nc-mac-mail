@@ -123,6 +123,12 @@ enum MailSymbol: CaseIterable {
     case eventTentative
     case taskOpen
     case taskCompleted
+    // WS-51 calendar shell
+    case mail
+    case agenda
+    case previousPage
+    case nextPage
+    case checkmark
     // Settings tabs
     case settingsGeneral
     case settingsAccounts
@@ -259,6 +265,12 @@ enum MailSymbol: CaseIterable {
         case .eventTentative: NCSymbol(asset: "help", systemFallback: "questionmark")
         case .taskOpen: NCSymbol(asset: "checkbox-blank-outline", systemFallback: "square")
         case .taskCompleted: NCSymbol(asset: "checkbox-marked", systemFallback: "checkmark.square.fill")
+        case .mail: NCSymbol(asset: "email-outline", systemFallback: "envelope")
+        case .agenda: .dockRight
+        // Not `.back` and `.chevronForward`: these mirror in a right-to-left layout.
+        case .previousPage: NCSymbol(asset: "chevron-backward", systemFallback: "chevron.backward")
+        case .nextPage: NCSymbol(asset: "chevron-forward", systemFallback: "chevron.forward")
+        case .checkmark: NCSymbol(asset: "check", systemFallback: "checkmark")
         // Settings tabs — macOS Settings-window glyphs; no MDI asset, so the fallback renders.
         case .settingsGeneral: NCSymbol(asset: "settings-general", systemFallback: "gearshape")
         case .settingsAccounts: NCSymbol(asset: "settings-accounts", systemFallback: "at")
@@ -377,6 +389,11 @@ enum MailSymbol: CaseIterable {
         case .eventTentative: .text("Tentative")
         case .taskOpen: .text("Task")
         case .taskCompleted: .text("Completed task")
+        case .mail: .text("Mail")
+        case .agenda: .text("Agenda")
+        case .previousPage: .text("Previous")
+        case .nextPage: .text("Next")
+        case .checkmark: .text("Selected")
         case .settingsGeneral: .text("General")
         case .settingsAccounts: .text("Accounts")
         case .settingsAppearance: .text("Appearance")

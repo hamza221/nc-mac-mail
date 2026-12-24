@@ -67,6 +67,15 @@ struct CalendarMirrorFixture {
     func add(
         _ uid: String, _ lines: [String], to calendar: Int64, component: String = "VEVENT", others: [[String]] = []
     ) async throws -> Int64 {
+        try await Self.write(
+            uid, lines, component: component, others: others, to: calendar, in: store, own: [Self.ownAddress])
+    }
+
+    @discardableResult
+    static func write(
+        _ uid: String, _ lines: [String], component: String, others: [[String]], to calendar: Int64,
+        in store: MailStore, own: Set<String>
+    ) async throws -> Int64 {
         let parts = ([lines] + others).flatMap { lines in
             ["BEGIN:\(component)", "UID:\(uid)", "DTSTAMP:20270101T000000Z"] + lines + ["END:\(component)"]
         }
@@ -75,7 +84,7 @@ struct CalendarMirrorFixture {
         let write = try #require(
             CalendarObjectWrite(
                 calendar: try ICalendar.parse(ics), ics: ics, href: "\(uid).ics", etag: nil,
-                ownAddresses: [Self.ownAddress]))
+                ownAddresses: own))
         return try #require(try await store.upsert(calendarObjects: [write], calendarId: calendar).first)
     }
 

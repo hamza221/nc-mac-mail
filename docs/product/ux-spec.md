@@ -1872,8 +1872,8 @@ the same window, on the day the panel shows, in the view used last. The button t
 and goes back.
 
 - The sidebar shows the mini month and the calendars. The status footer stays.
-- The rest of the window is the grid. The toolbar has the view (Day, Week, Month, Year, List),
-  previous, today and next, and the title says what is on screen: "11 – 17 January 2027".
+- The rest of the window is the grid. The toolbar has the view (Day, Week, Month, Year, List,
+  List of a Year), previous, today and next, and the title says what is on screen: "11 – 17 January 2027".
 - The first time it opens in the month view, which is the server's default.
 - It is read-only until WS-52. Clicking a day name or a week number goes there.
 
@@ -1920,8 +1920,8 @@ Declined events and completed tasks are shown, which is the web's default; WS-59
 All-day and floating times follow the clock of this Mac.
 
 **A series that is not complete** says so: "Stand-up repeats in a way this app cannot show. Only its
-first date is here.", or that only the first 5,000 dates are shown. It is a line under the grid
-and in the event's summary.
+first date is here.", or "Not every date of Stand-up could be worked out." It is a line under the
+grid and in the event's summary.
 
 ### Keys
 
