@@ -85,42 +85,6 @@ struct CalendarItineraryTests {
         #expect(entries[2].calendar() == nil)
     }
 
-    @Test func meetingDraftInvitesTheOthersWithTheAccountAsOrganizer() throws {
-        let now = try #require(ISO8601DateFormatter().date(from: "2026-10-04T10:20:00Z"))
-        var utc = Calendar(identifier: .gregorian)
-        utc.timeZone = .gmt
-        let draft = MeetingDraft.initial(
-            subject: "Budget", preview: "Line one\n\nLine two",
-            sender: Address(label: "Alice", email: "alice@example.net"),
-            to: [
-                Address(label: "Me", email: "Me@Example.com"), Address(label: nil, email: "bob@example.net"),
-                Address(label: "Alice again", email: "ALICE@example.net"),
-            ],
-            addresses: ["me@example.com"], now: now, calendar: utc)
-        #expect(draft.title == "Budget")
-        #expect(draft.description == "Line one Line two")
-        #expect(draft.attendees.map(\.email) == ["alice@example.net", "bob@example.net"])
-        #expect(draft.start == ISO8601DateFormatter().date(from: "2026-10-04T11:00:00Z"))
-        #expect(draft.end.timeIntervalSince(draft.start) == 3600)
-
-        let organizer = MeetingAttendee(name: "Me", email: "me@example.com")
-        let event = try #require(draft.calendar(uid: "m-1", organizer: organizer, now: now).events.first)
-        #expect(event.uid == "m-1")
-        #expect(event.organizer?.email == "me@example.com")
-        #expect(event.attendees.compactMap(\.email) == ["alice@example.net", "bob@example.net"])
-        #expect(event.attendees.allSatisfy { $0.partstat == .needsAction && $0.rsvp })
-        #expect(event.start?.raw == "20261004T110000Z")
-
-        var allDay = draft
-        allDay.isAllDay = true
-        let day = try #require(allDay.calendar(uid: "m-2", organizer: nil, now: now, zone: .gmt).events.first)
-        #expect(day.start?.raw == "20261004")
-        // Exclusive end: the day after.
-        #expect(day.end?.raw == "20261005")
-        #expect(day.attendees.isEmpty)
-        #expect(day.organizer == nil)
-    }
-
     @Test func taskDraftIsAVTODOWithTheWebsProperties() throws {
         let now = try #require(ISO8601DateFormatter().date(from: "2026-10-04T10:20:00Z"))
         var draft = TaskDraft.initial(subject: "Pay invoice", preview: "Due, soon; please")

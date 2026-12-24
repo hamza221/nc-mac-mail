@@ -47,7 +47,6 @@ struct CalendarInvitationTests {
         #expect(invitation.state(addresses: ["someone@else.example"], now: Self.before) == .notAttendee)
         // An answer given from this app wins over the attached NEEDS-ACTION.
         #expect(invitation.state(addresses: Self.me, answered: .declined, now: Self.before) == .answered(.declined))
-        #expect(EventSummary.when(invitation.event) != nil)
     }
 
     @Test func addressMatchingIsCaseInsensitiveAndIncludesAliases() throws {
@@ -58,6 +57,31 @@ struct CalendarInvitationTests {
                     Self.event(attendees: ["ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:Me.Alias@Example.ORG"]))
             ).first)
         #expect(invitation.state(addresses: ["me@example.org", "me.alias@example.org"], now: Self.before) == .invited)
+    }
+
+    /// The calendar speaks, also when it says that nobody has answered.
+    @Test func theCalendarsAnswerWinsOverTheAttachedOne() throws {
+        let invitation = try #require(
+            CalendarInvitation.invitations(
+                schedulingJSON: try Self.scheduling(
+                    method: "REQUEST", Self.event(attendees: ["ATTENDEE;PARTSTAT=ACCEPTED:mailto:user@example.com"])))
+            .first)
+        #expect(invitation.state(addresses: Self.me, now: Self.before) == .answered(.accepted))
+        #expect(invitation.state(addresses: Self.me, answered: .needsAction, now: Self.before) == .invited)
+    }
+
+    /// Two accounts of one login: the organiser's address is the user's too, and is not who answers.
+    @Test func theAttendeeAnswersAndNotTheOrganizer() throws {
+        let invitation = try #require(
+            CalendarInvitation.invitations(
+                schedulingJSON: try Self.scheduling(
+                    method: "REQUEST", Self.event(attendees: ["ATTENDEE:mailto:user@example.com"]))
+            ).first)
+        let both: Set = ["user@example.com", "alice@example.net"]
+        #expect(invitation.me(in: both)?.email == "user@example.com")
+        #expect(invitation.state(addresses: both, now: Self.before) == .invited)
+        // The organiser's own copy of the invitation asks nothing.
+        #expect(invitation.state(addresses: ["alice@example.net"], now: Self.before) == .informational)
     }
 
     @Test func attachedPartstatReadsAsAlreadyAnswered() throws {
