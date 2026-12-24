@@ -118,6 +118,76 @@ struct MessagePrintTests {
         #expect(subject.upperBound <= body.lowerBound)
     }
 
+    // MARK: - Attachment names (nextcloud/mail#14432)
+
+    @Test("the attachment names print after the date, counted, in order")
+    func attachmentLineFollowsTheDate() throws {
+        let message = PrintableMessage(
+            header: Self.header(),
+            body: .plain(text: "Hi", signature: nil),
+            attachmentNames: ["contract.pdf", "specifications.xlsx"]
+        )
+
+        let document = MessagePrintDocument.html(for: message)
+
+        let line = try #require(
+            document.range(of: "Attachments (2):</span> contract.pdf, specifications.xlsx</div>"))
+        let date = try #require(document.range(of: "Date:"))
+        #expect(date.upperBound <= line.lowerBound)
+    }
+
+    @Test("one attachment takes the singular label, and a nameless one prints as Unnamed")
+    func singleAndUnnamedAttachments() {
+        let single = MessagePrintDocument.headerBlock(Self.header(), attachmentNames: ["contract.pdf"])
+        let unnamed = MessagePrintDocument.headerBlock(Self.header(), attachmentNames: [nil, ""])
+
+        #expect(single.contains("Attachment (1):</span> contract.pdf</div>"))
+        #expect(unnamed.contains("Attachments (2):</span> Unnamed, Unnamed</div>"))
+    }
+
+    @Test("a message without attachments prints no attachment line")
+    func noAttachmentsNoLine() {
+        let document = MessagePrintDocument.html(
+            for: PrintableMessage(header: Self.header(), body: .plain(text: "Hi", signature: nil)))
+
+        #expect(!document.contains("Attachment"))
+    }
+
+    @Test("an attachment name is escaped, because the sender chose it")
+    func attachmentNamesAreEscaped() {
+        let header = MessagePrintDocument.headerBlock(
+            Self.header(), attachmentNames: ["<img src=x onerror=steal()>&.pdf"])
+
+        #expect(!header.contains("<img src=x"))
+        #expect(header.contains("&lt;img src=x onerror=steal()&gt;&amp;.pdf"))
+    }
+
+    @Test("in a thread each message prints its own attachments under its own header")
+    func threadAttachmentsArePerMessage() throws {
+        let first = PrintableMessage(
+            header: Self.header(subject: "First"),
+            body: .plain(text: "Alpha", signature: nil),
+            attachmentNames: ["a.pdf"]
+        )
+        let second = PrintableMessage(
+            header: Self.header(subject: "Second"), body: .plain(text: "Beta", signature: nil))
+        let third = PrintableMessage(
+            header: Self.header(subject: "Third"),
+            body: .plain(text: "Gamma", signature: nil),
+            attachmentNames: ["b.xlsx", "c.png"]
+        )
+
+        let document = MessagePrintDocument.html(forThread: [first, second, third])
+
+        let alpha = try #require(document.range(of: "Attachment (1):</span> a.pdf</div>"))
+        let alphaBody = try #require(document.range(of: "Alpha"))
+        let gammaHeader = try #require(document.range(of: ">Third<"))
+        let gamma = try #require(document.range(of: "Attachments (2):</span> b.xlsx, c.png</div>"))
+        #expect(alpha.upperBound <= alphaBody.lowerBound)
+        #expect(gammaHeader.upperBound <= gamma.lowerBound)
+        #expect(document.components(separatedBy: "Attachment").count == 3)
+    }
+
     // MARK: - When ⌘P is offered
 
     @Test("only a body that is drawn can be printed")

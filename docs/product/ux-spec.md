@@ -894,7 +894,10 @@ Embedded messages read "Embedded message".
 each message's escaped header then its body, separated by a rule, in one offscreen web view.
 A message whose body is not mirrored prints its header and "This message has not been
 downloaded yet."; a PGP message prints its header only. **Print message** in the ⋯ menu
-prints only that message. A second `⌘P` while a print is up is ignored.
+prints only that message. A second `⌘P` while a print is up is ignored. Each header ends,
+after the date, with `Attachments (N): a.pdf, b.xlsx` (`Attachment (1): …` for one) — the
+non-inline attachments the message view lists, a nameless one as "Unnamed" — and has no
+such line when there are none.
 
 ## Calendar in the message view (WS-34)
 
