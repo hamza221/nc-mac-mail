@@ -45,9 +45,14 @@ struct CalendarSurface: View {
     var body: some View {
         VStack(spacing: 0) {
             CalendarGridView(
-                mode: mode, date: date, items: items, configuration: configuration, now: now, selection: $selection
+                mode: mode, date: date, items: items, configuration: configuration,
+                dropTypes: MessageDrop.types(shell), now: now, selection: $selection
             ) { intent in
-                if case .open(let id) = intent { opened = (id, false) } else { onIntent(intent) }
+                switch intent {
+                case .open(let id): opened = (id, false)
+                case .drop(let providers, let range) where MessageDrop.accept(providers, at: range, in: shell): break
+                default: onIntent(intent)
+                }
             }
             .overlayPreferenceValue(CalendarGridSelectionAnchor.self) { anchor in
                 GeometryReader { proxy in summary(at: anchor.map { proxy[$0] }, in: proxy.size) }
@@ -91,7 +96,7 @@ struct CalendarSurface: View {
             if let item = openedItem {
                 CalendarEventSummary(
                     item: item, entry: source.snapshot.entries[item.id], calendar: shell.clock.calendar,
-                    login: login(of: item))
+                    login: login(of: item), shell: shell)
             }
         }
         .frame(width: frame.width, height: frame.height)

@@ -25,6 +25,8 @@ nonisolated struct CalendarInfo: Identifiable, Hashable, Sendable {
     let name: String
     let color: NCRGB
     let isShown: Bool
+    /// Events here never make the user busy.
+    let isTransparent: Bool
     let group: Group
     /// Who owns it, when that is not the login.
     let ownerName: String?
@@ -37,6 +39,7 @@ nonisolated struct CalendarInfo: Identifiable, Hashable, Sendable {
         self.name = name
         color = Self.color(record.color) ?? NCUsernameColor.rgb(for: name)
         isShown = record.isEnabled
+        isTransparent = record.isTransparent
         let owner = record.ownerName ?? record.sharedBy.map(Self.lastPart)
         group =
             if let delegator = record.delegatorURL {

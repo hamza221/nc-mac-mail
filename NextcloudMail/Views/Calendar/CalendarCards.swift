@@ -3,6 +3,7 @@
 
 import NCMailCore
 import NCMailStore
+import NCMailSync
 import NextcloudUI
 import SwiftUI
 
@@ -12,37 +13,79 @@ import SwiftUI
 
 // MARK: - iMIP
 
-/// One invitation, reply or cancellation — the web's `Imip.vue`.
+/// One invitation, reply or cancellation — the web's `Imip.vue`, with what the calendar knows
+/// ([ux-spec.md](../../../docs/product/ux-spec.md#invitation-card)).
 struct InvitationCard: View {
     let invitation: CalendarInvitation
     let model: MessageCalendarModel
+    /// Nil hides what the card says about the user's other events.
+    var shell: CalendarShell?
 
+    @Environment(\.locale) private var locale
     @Environment(\.ncTheme) private var theme
     @State private var showsMoreOptions = false
+    @State private var isChangingAnswer = false
     @State private var comment = ""
     @State private var calendarId: Int64?
+    /// The one date of a series to answer for. Nil is all of them.
+    @State private var date: ICalRecurrenceID?
 
-    var body: some View {
-        let state = model.state(of: invitation)
-        VStack(alignment: .leading, spacing: theme.metrics.spacing.tight) {
-            NCNoteCard(role(for: state), title: headline(for: state)) {
-                EventSummary(event: invitation.event)
-            }
-            if state == .invited {
-                if showsMoreOptions { moreOptions }
-                actions
-            } else if state == .past {
-                hint("This message has an attached invitation but the invitation dates are in the past")
-            } else if state == .notAttendee {
-                hint(
-                    "This message has an attached invitation but the invitation does not contain a participant that matches any configured mail account address"
-                )
-            }
-        }
-        .onAppear { calendarId = calendarId ?? CalendarObjects.preferred(model.eventCalendars)?.id }
+    private var when: EventWhen {
+        shell?.when(locale) ?? EventWhen(calendar: .current, locale: locale)
     }
 
-    private var actions: some View {
+    var body: some View {
+        if let reading = model.readings[invitation.id] {
+            VStack(alignment: .leading, spacing: theme.metrics.spacing.tight) {
+                NCNoteCard(role(for: reading.state), title: headline(for: reading)) {
+                    InvitationSummary(reading: reading, when: when)
+                }
+                if reading.isOutdated, reading.state != .cancelled {
+                    hint("This message is out of date. The event has changed since.")
+                }
+                if let uid = invitation.uid, let conflict = model.conflicts[uid] { refusal(conflict, uid: uid) }
+                if let clash = clash(reading) { ClashLine(text: clash.text, isClash: clash.isClash) }
+                answering(reading)
+            }
+            .onAppear { calendarId = calendarId ?? CalendarObjects.preferred(model.eventCalendars)?.id }
+        }
+    }
+
+    @ViewBuilder
+    private func answering(_ reading: InvitationReading) -> some View {
+        switch reading.state {
+        case .invited:
+            buttons(reading)
+        case .answered:
+            if isChangingAnswer {
+                buttons(reading)
+            } else if let last = reading.dates.last, last.end > .now {
+                Button("Change answer") { isChangingAnswer = true }.buttonStyle(.tertiary)
+            }
+        case .past:
+            hint("This message has an attached invitation but the invitation dates are in the past")
+        case .notAttendee:
+            hint(
+                "This message has an attached invitation but the invitation does not contain a participant that matches any configured mail account address"
+            )
+        case .replied, .updated, .cancelled, .informational:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private func buttons(_ reading: InvitationReading) -> some View {
+        if reading.isRecurring, reading.dates.count > 1 {
+            Picker("Answer for", selection: $date) {
+                Text("All dates").tag(ICalRecurrenceID?.none)
+                Divider()
+                ForEach(reading.dates) { date in
+                    Text(verbatim: when.moment(date.start, hasTime: !date.isAllDay)).tag(Optional(date.id))
+                }
+            }
+            .fixedSize()
+        }
+        if showsMoreOptions { moreOptions(reading) }
         HStack(spacing: theme.metrics.spacing.standard) {
             Button("Accept") { answer(.accepted) }.buttonStyle(.secondary)
             Button("Decline") { answer(.declined) }.buttonStyle(.tertiary)
@@ -56,10 +99,13 @@ struct InvitationCard: View {
     }
 
     @ViewBuilder
-    private var moreOptions: some View {
-        // With "create tentative appointments" on, the server has put (or will put) the
-        // event in the default calendar, and the answer has to update that copy: no choice.
-        if model.imipCreate {
+    private func moreOptions(_ reading: InvitationReading) -> some View {
+        if let id = reading.calendarId {
+            let name = model.calendars.first { $0.id == id }?.displayName ?? ""
+            hint("Your answer updates the event in your calendar “\(name)”.")
+        } else if model.imipCreate {
+            // The server has put (or will put) the event in the default calendar, and the answer has
+            // to update that copy: no choice.
             hint("Your mail account adds invitations to your calendar, so your answer updates that event.")
         } else if model.eventCalendars.count > 1 {
             CalendarPicker(title: "Save to", calendars: model.eventCalendars, selection: $calendarId)
@@ -68,6 +114,45 @@ struct InvitationCard: View {
         TextField("Comment", text: $comment, axis: .vertical)
             .lineLimit(3...6)
             .frame(maxWidth: 480)
+    }
+
+    private func refusal(_ conflict: CalendarConflict, uid: String) -> some View {
+        HStack(spacing: theme.metrics.spacing.standard) {
+            Text("Your answer could not be saved.").foregroundStyle(theme.colors.error.element)
+            Button("Try again") { Task { await model.resolve(conflict, keeping: .mine, uid: uid) } }
+                .buttonStyle(.tertiary)
+            Button("Discard") { Task { await model.resolve(conflict, keeping: .theirs, uid: uid) } }
+                .buttonStyle(.tertiary)
+        }
+        .font(.callout)
+        .disabled(isBusy)
+    }
+
+    /// What is in the way: for the picked date, for every date shown, or for the one there is.
+    private func clash(_ reading: InvitationReading) -> (text: String, isClash: Bool)? {
+        guard shell != nil, invitation == model.invitations.first, let clashes = model.clashes,
+            clashes.count == model.busyTimes.count, !clashes.isEmpty
+        else { return nil }
+        let isOpen: Bool
+        switch reading.state {
+        case .invited: isOpen = true
+        case .answered(.declined): return nil
+        case .answered: isOpen = isChangingAnswer
+        default: return nil
+        }
+        let text: String
+        let isClash: Bool
+        if let index = reading.dates.firstIndex(where: { $0.id == date }) ?? (clashes.count == 1 ? 0 : nil),
+            clashes.indices.contains(index)
+        {
+            isClash = !clashes[index].isEmpty
+            text = isClash ? ClashText.overlaps(clashes[index]) : String(localized: "You are free then")
+        } else {
+            isClash = clashes.contains { !$0.isEmpty }
+            text = ClashText.overlaps(clashes, on: reading.dates.map(\.start), when: when)
+        }
+        // Somebody who has accepted does not need to be told that they can.
+        return isClash || isOpen ? (text, isClash) : nil
     }
 
     private var isBusy: Bool { invitation.uid.map(model.busy.contains) ?? false }
@@ -79,15 +164,21 @@ struct InvitationCard: View {
     }
 
     private func answer(_ partstat: ICalPartstat) {
-        let note = comment
-        Task { await model.answer(invitation, partstat, comment: note, in: target) }
+        let (note, date) = (comment, date)
+        Task {
+            await model.answer(invitation, partstat, comment: note, on: date, in: target)
+            guard model.failure == nil else { return }
+            isChangingAnswer = false
+            showsMoreOptions = false
+            self.date = nil
+        }
     }
 
     private func hint(_ text: LocalizedStringKey) -> some View {
-        Text(text).font(.caption).foregroundStyle(.secondary)
+        Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 
-    private func role(for state: CalendarInvitation.State) -> NCNoteCard<EventSummary>.Role {
+    private func role(for state: CalendarInvitation.State) -> NCNoteCard<InvitationSummary>.Role {
         switch state {
         case .cancelled: .error
         case .answered(.declined): .warning
@@ -96,9 +187,11 @@ struct InvitationCard: View {
         }
     }
 
-    private func headline(for state: CalendarInvitation.State) -> LocalizedStringResource {
-        switch state {
-        case .invited, .past: "You have been invited to an event"
+    private func headline(for reading: InvitationReading) -> LocalizedStringResource {
+        switch reading.state {
+        case .invited, .past:
+            reading.change == nil || reading.isOutdated
+                ? "You have been invited to an event" : "An event you are invited to has changed"
         case .answered(.accepted): "You accepted this invitation"
         case .answered(.tentative): "You tentatively accepted this invitation"
         case .answered(.declined): "You declined this invitation"
@@ -114,47 +207,83 @@ struct InvitationCard: View {
     }
 }
 
-/// The event's title, time, place and people — the web's `EventData.vue`.
-struct EventSummary: View {
-    let event: ICalEvent
+/// The event's title, time, place and people — the web's `EventData.vue` — with what changed
+/// struck through beside what it is now.
+struct InvitationSummary: View {
+    let reading: InvitationReading
+    let when: EventWhen
+
+    @Environment(\.ncTheme) private var theme
+
+    private var event: ICalEvent { reading.event }
+    private var isCancelled: Bool { reading.state == .cancelled }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            if let summary = event.summary, !summary.isEmpty {
-                Text(verbatim: summary).font(.headline)
+        VStack(alignment: .leading, spacing: theme.metrics.spacing.hairline) {
+            changed(reading.change?.title, to: event.summary, font: .headline)
+            if let date = reading.dates.first {
+                changed(reading.change?.time.map(when.full), to: when.full(date))
             }
-            if let when = Self.when(event) {
-                Text(verbatim: when)
+            if reading.isRecurring { Text("Repeats").foregroundStyle(.secondary) }
+            ForEach(reading.answeredDates.prefix(3)) { answered in
+                Text(verbatim: "\(when.day(answered.date.start)): \(Self.word(answered.partstat))")
+                    .foregroundStyle(.secondary)
             }
-            if let location = event.location, !location.isEmpty {
-                Text(verbatim: location).foregroundStyle(.secondary)
-            }
+            changed(reading.change?.location, to: event.location).foregroundStyle(.secondary)
             if let organizer = event.organizer {
                 Text("Organizer: \(organizer.commonName ?? organizer.email ?? organizer.uri)")
                     .foregroundStyle(.secondary)
             }
-            if !event.attendees.isEmpty {
+            if let guests = reading.guests {
+                Text(Self.text(guests)).foregroundStyle(.secondary)
+            } else if !event.attendees.isEmpty {
                 Text("^[\(event.attendees.count) attendee](inflect: true)").foregroundStyle(.secondary)
             }
             if let text = event.eventDescription, !text.isEmpty {
-                Text(verbatim: text).lineLimit(4).foregroundStyle(.secondary)
+                Text(verbatim: text).lineLimit(2).foregroundStyle(.secondary)
             }
         }
         .textSelection(.enabled)
     }
 
-    /// "12 Nov 2026, 10:00 – 10:30" in the reader's zone; an all-day event by date only.
-    static func when(_ event: ICalEvent) -> String? {
-        guard let start = event.start, let from = start.date else { return nil }
-        let to = event.end?.date
-        if start.isDateOnly {
-            let style = Date.FormatStyle(date: .long, time: .omitted)
-            // DTEND of an all-day event is exclusive.
-            guard let to, to.timeIntervalSince(from) > 86_400 else { return from.formatted(style) }
-            return "\(from.formatted(style)) – \(to.addingTimeInterval(-86_400).formatted(style))"
+    /// The old value struck through and the new one, which VoiceOver says in words.
+    @ViewBuilder
+    private func changed(_ old: String?, to new: String?, font: Font = .body) -> some View {
+        let new = new.flatMap { $0.isEmpty ? nil : $0 }
+        if old != nil || new != nil {
+            VStack(alignment: .leading, spacing: 0) {
+                if let old { Text(verbatim: old).strikethrough().foregroundStyle(.secondary) }
+                if let new { Text(verbatim: new).font(font).strikethrough(isCancelled) }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(
+                old.map { Text("Was \($0), now \(new ?? String(localized: "nothing"))") }
+                    ?? Text(verbatim: new ?? ""))
         }
-        guard let to else { return from.formatted(date: .long, time: .shortened) }
-        return (from..<max(to, from)).formatted(.interval.day().month(.abbreviated).year().hour().minute())
+    }
+
+    static func word(_ partstat: ICalPartstat) -> String {
+        switch partstat {
+        case .accepted: String(localized: "accepted")
+        case .tentative: String(localized: "maybe")
+        case .declined: String(localized: "declined")
+        default: String(localized: "no answer")
+        }
+    }
+
+    /// "4 people: 2 accepted, 1 declined, 1 has not answered".
+    static func text(_ guests: InvitationReading.Guests) -> String {
+        var parts: [String] = []
+        if guests.accepted > 0 { parts.append(String(localized: "\(guests.accepted) accepted")) }
+        if guests.tentative > 0 { parts.append(String(localized: "\(guests.tentative) maybe")) }
+        if guests.declined > 0 { parts.append(String(localized: "\(guests.declined) declined")) }
+        if guests.waiting > 0 {
+            parts.append(
+                guests.waiting == 1
+                    ? String(localized: "1 has not answered") : String(localized: "\(guests.waiting) have not answered"))
+        }
+        let answers = parts.formatted(.list(type: .and, width: .narrow))
+        return guests.count == 1 ? String(localized: "1 guest: \(answers)") : String(localized: "\(guests.count) guests: \(answers)")
     }
 }
 

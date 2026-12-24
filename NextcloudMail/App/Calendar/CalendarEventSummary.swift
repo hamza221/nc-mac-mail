@@ -12,6 +12,8 @@ struct CalendarEventSummary: View {
     let calendar: Calendar
     /// The login the calendar belongs to, when there are several.
     let login: String?
+    /// Whose mail to look through for messages about it.
+    let shell: CalendarShell
 
     @Environment(\.locale) private var locale
     @Environment(\.ncTheme) private var theme
@@ -39,7 +41,12 @@ struct CalendarEventSummary: View {
             if let name = item.calendarName {
                 row(String(localized: "Calendar"), login.map { "\(name) · \($0)" } ?? name)
             }
-            if let entry { people(entry.event.details) }
+            if let entry {
+                people(entry.event.details)
+                if shell.isInMail {
+                    EventMailSection(objectId: entry.event.objectId, loginId: entry.calendar.loginId, shell: shell)
+                }
+            }
             if let text = entry?.event.details.description {
                 Text(text)
                     .lineLimit(Self.descriptionLines)

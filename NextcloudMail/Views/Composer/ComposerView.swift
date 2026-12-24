@@ -273,6 +273,7 @@ struct ComposerView: View {
 
     private var moreMenu: some View {
         Menu {
+            ComposerMeetingButton(model: model)
             Button("Smart picker") { showsSmartPicker = true }
             Button("Text blocks") { showsTextBlocks = true }
             if model.document.mode == .rich {

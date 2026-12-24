@@ -29,15 +29,24 @@ struct CalendarActions {
 
     /// The user's answer to an invitation. It goes onto the event if a calendar has it already,
     /// and into `calendar` otherwise.
+    ///
+    /// - Parameter date: answers only this date of a series.
     func answer(
         _ invitation: CalendarInvitation,
         _ partstat: ICalPartstat,
         comment: String?,
         addresses: Set<String>,
+        on date: ICalRecurrenceID? = nil,
         in calendar: CalendarRecord
     ) async throws {
+        guard let me = invitation.me(in: addresses)?.email else { throw CalendarWriteError.notInvited }
         try await writer().answer(
-            invitation.calendar, as: partstat, comment: comment, addresses: addresses, in: try id(of: calendar))
+            invitation.calendar, as: partstat, comment: comment, addresses: [me], on: date, in: try id(of: calendar))
+    }
+
+    /// Ends a write the server did not take: tries again, or gives up.
+    func resolve(_ conflict: CalendarConflict, keeping choice: CalendarConflict.Choice) async throws {
+        try await writer().resolve(conflict.id, loginId: loginId, keeping: choice)
     }
 
     private func writer() throws -> CalendarWriter {
@@ -61,20 +70,5 @@ struct CalendarActions {
             try await put(object, into: calendar)
         }
         return objects.count
-    }
-
-    /// The partstat of a queued answer to `uid` that has not reached the server yet, so a
-    /// reopened card says "You accepted" while the row waits. Reads the queue, not the
-    /// network.
-    func pendingAnswer(uid: String, addresses: Set<String>) async -> ICalPartstat? {
-        guard let queue, let writes = try? await queue.pendingDAVWrites(loginId: loginId) else { return nil }
-        for write in writes.reversed() {
-            guard let body = write.payload.body, body.contains(uid),
-                let event = (try? ICalendar.parse(body))?.events.first, event.uid == uid
-            else { continue }
-            let mine = event.attendees.first { $0.email.map(addresses.contains) ?? false }
-            if let partstat = mine?.partstat, partstat != .needsAction { return partstat }
-        }
-        return nil
     }
 }

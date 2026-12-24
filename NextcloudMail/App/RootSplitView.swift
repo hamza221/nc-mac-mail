@@ -130,7 +130,7 @@ struct RootSplitView: View {
             )
             .environment(listPreferences)
             .environment(contacts)
-            // The panel's day follows the message; WS-56 then says which day that is.
+            // The panel's day follows the message; its calendar cards then say which day that is.
             .onChange(of: messageList.focusedMessageId, initial: true) { _, id in
                 session.calendar.focus.messageOpened(id)
             }
@@ -169,7 +169,7 @@ struct RootSplitView: View {
 
     @ToolbarContentBuilder
     private var agendaToggle: some ToolbarContent {
-        if session.calendar.catalog.hasCalendars {
+        if session.calendar.isInMail {
             ToolbarItem(id: CalendarWindowBridge.agendaItem) {
                 let isOpen = session.calendar.isAgendaOpen
                 Button {

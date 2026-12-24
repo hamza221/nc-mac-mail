@@ -7,7 +7,7 @@ import SwiftUI
 /// The day beside the message: mini month, day navigation, and the day itself
 /// ([ux-spec.md](../../../docs/product/ux-spec.md#agenda-panel)).
 ///
-/// `invitations` is the place on top for the invitations waiting for an answer (WS-56).
+/// `invitations` is the place on top for the invitations waiting for an answer.
 struct AgendaPanel<Invitations: View>: View {
     let shell: CalendarShell
     var now: Date?
@@ -116,8 +116,7 @@ struct AgendaColumn: View {
     private static let shadowRadius: CGFloat = 12
 
     var body: some View {
-        // WS-56 puts the waiting invitations in the slot: `AgendaPanel(shell:) { … }`.
-        AgendaPanel(shell: shell, now: now)
+        AgendaPanel(shell: shell, now: now) { WaitingInvitations(shell: shell, now: now) }
             .frame(width: shell.agendaWidth)
             // The shadow is the background's: on the panel itself every line of text would have
             // one too. A shape stays below the toolbar, where a background style would not.

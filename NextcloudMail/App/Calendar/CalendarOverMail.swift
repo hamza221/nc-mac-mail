@@ -23,7 +23,7 @@ struct CalendarOverMail: ViewModifier {
     @Environment(\.locale) private var locale
 
     private var isShowingCalendar: Bool { navigation.isShowingCalendar }
-    private var isPanelShown: Bool { shell.isAgendaOpen && shell.catalog.hasCalendars }
+    private var isPanelShown: Bool { shell.isAgendaOpen && shell.isInMail }
     private var isRightToLeft: Bool { layoutDirection == .rightToLeft }
 
     private var placement: AgendaPlacement {

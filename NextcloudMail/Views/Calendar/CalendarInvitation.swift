@@ -6,7 +6,7 @@ import NCMailCore
 
 /// One iMIP object the server found in a message (`messageBody.schedulingJSON`, the web's
 /// `scheduling` array), and everything the card decides from it. Values only.
-struct CalendarInvitation: Equatable, Identifiable {
+nonisolated struct CalendarInvitation: Equatable, Identifiable {
     enum Method: Equatable {
         case request
         case reply
@@ -27,8 +27,8 @@ struct CalendarInvitation: Equatable, Identifiable {
     enum State: Equatable {
         /// REQUEST, the user is an attendee, no answer yet, and the event is ahead.
         case invited
-        /// REQUEST the user answered: from this app (queued or sent), or already carried by
-        /// the attached copy.
+        /// REQUEST the user answered: on the event in their calendar, or already carried by the
+        /// attached copy.
         case answered(ICalPartstat)
         /// REQUEST whose dates are behind us.
         case past
@@ -39,7 +39,8 @@ struct CalendarInvitation: Equatable, Identifiable {
         /// REPLY with zero or several attendees ("This event was updated").
         case updated
         case cancelled
-        /// A method the card does not handle (PUBLISH, COUNTER…): details only.
+        /// A method the card does not handle (PUBLISH, COUNTER…), or an event the user organises:
+        /// details only.
         case informational
     }
 
@@ -74,20 +75,26 @@ struct CalendarInvitation: Equatable, Identifiable {
         }
     }
 
-    /// The attendee line that is the user: the first ORGANIZER or ATTENDEE whose address is
-    /// one of `addresses` (the login's account and alias addresses, lowercased). The web
-    /// card searches ORGANIZER first too.
-    func me(in addresses: Set<String>) -> ICalAttendee? {
-        let lines = [event.organizer].compactMap { $0 } + event.attendees
-        return lines.first { $0.email.map(addresses.contains) ?? false }
+    /// The line of `event` that is the user: an ATTENDEE with one of `addresses` (lowercased), else
+    /// the ORGANIZER. The one place that decides which of the user's addresses answers.
+    ///
+    /// The web looks at ORGANIZER first, among one principal's addresses. Here `addresses` holds
+    /// every account of the login, and one account inviting another would answer as the organiser.
+    static func me(on event: ICalEvent, addresses: Set<String>) -> ICalAttendee? {
+        let isMine = { (line: ICalAttendee) in line.email.map(addresses.contains) ?? false }
+        return event.attendees.first(where: isMine) ?? event.organizer.flatMap { isMine($0) ? $0 : nil }
     }
 
+    func me(in addresses: Set<String>) -> ICalAttendee? { Self.me(on: event, addresses: addresses) }
+
+    /// - Parameter answered: the answer on the event in the user's calendar, which speaks instead of
+    ///   the attached copy. Nil when no calendar has the event.
     func state(addresses: Set<String>, answered: ICalPartstat? = nil, now: Date = Date()) -> State {
         switch method {
         case .request:
             guard let me = me(in: addresses) else { return .notAttendee }
-            if let answered { return .answered(answered) }
-            if let partstat = me.partstat, partstat != .needsAction { return .answered(partstat) }
+            guard let address = me.email, event.attendee(matching: address) != nil else { return .informational }
+            if let partstat = answered ?? me.partstat, partstat != .needsAction { return .answered(partstat) }
             return isInFuture(now: now) ? .invited : .past
         case .reply:
             let attendees = event.attendees
@@ -100,24 +107,9 @@ struct CalendarInvitation: Equatable, Identifiable {
         }
     }
 
-    /// The web's `eventIsInFuture`. A recurring event counts as ahead unless its `UNTIL` is
-    /// behind us — the web asks a recurrence engine for the next occurrence, which this
-    /// app does not carry; a series with occurrences left is the case that matters.
+    /// Whether any date of it is still to come or going on. An invitation without a time is ahead.
     func isInFuture(now: Date) -> Bool {
-        if let rule = event.recurrenceRule {
-            guard let until = Self.until(in: rule) else { return true }
-            return until > now
-        }
-        guard let start = event.start?.date else { return true }
-        return start > now
-    }
-
-    private static func until(in rule: String) -> Date? {
-        let parts = rule.split(separator: ";").map { $0.split(separator: "=", maxSplits: 1) }
-        guard let value = parts.first(where: { $0.first?.uppercased() == "UNTIL" })?.last else { return nil }
-        // Read through a DTSTART so NCMailCore's three date shapes apply to UNTIL as well.
-        var component = ICalComponent(name: "VEVENT")
-        component.addProperty(DirectoryProperty(name: "DTSTART", value: String(value)))
-        return ICalEvent(component: component).start?.date
+        guard let bounds = calendar.bounds(), let last = bounds.lastEnd else { return true }
+        return last > now
     }
 }

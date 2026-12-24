@@ -179,7 +179,7 @@ private struct CalendarViewMenuItems: View {
             )
             .disabled(!canToggle)
         Button(shell.isAgendaOpen ? "Hide Agenda" : "Show Agenda") { shell.setAgendaOpen(!shell.isAgendaOpen) }
-            .disabled(isShowingCalendar || !shell.commands.isMainWindowKey || !shell.catalog.hasCalendars)
+            .disabled(isShowingCalendar || !shell.commands.isMainWindowKey || !shell.isInMail)
     }
 
     private var canToggle: Bool {
