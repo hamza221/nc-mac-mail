@@ -1821,6 +1821,126 @@ arrows mirror.
 **Playground.** Debug builds have Window ▸ Calendar Grid Playground: every view over a generated
 busy year, with each setting above and a log of the intents. It is not in a release build.
 
+## Calendar beside mail and in full (WS-51)
+
+Nothing in this section shows until a login has a calendar. Until then mail looks as it always did:
+no button, no panel, and the menu items are disabled.
+
+### Agenda panel
+
+A column on the trailing edge of the window, 260 to 400 points wide, closed at first. A toolbar
+button and **View ▸ Show Agenda** open and close it. Whether it is open, and its width, are
+remembered.
+
+```
+┌────────────────────────────┐
+│ Agenda                 [×] │
+│ (waiting invitations)      │  empty until WS-56
+│ ‹  January 2027         ›  │
+│ M  T  W  T  F  S  S        │
+│ 11 12 13 14 15 16 17  …    │
+│ ‹  Thu 14 January  Today › │
+│ all day ▐ Fair             │
+│ 10 ┌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┐   │
+│    ╎ Menu tasting      ╎   │
+│ 11 └╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┘   │
+└────────────────────────────┘
+```
+
+**Which day.** Today, unless the open message has a day of its own (WS-56). A day the user picks in
+the mini month or with the arrows stays until another message is opened. **Today** goes back to
+today. At midnight a panel on today moves on; a picked day does not.
+
+**The open message's invitation**, when it is not in a calendar yet, is drawn dashed among the
+real events.
+
+**Beside or over.** The panel stands beside the message as long as the message keeps the 420 points
+it needs. Otherwise it slides over the trailing edge of the message, with a shadow, and nothing
+behind it changes size. That depends on the layout and on how wide the other columns are, so there
+is no fixed window width: with the default columns it is 1,260 points in three columns and 940 in
+two ([ADR-0201](../decisions/0201-the-panel-docks-while-the-message-keeps-its-width.md)).
+
+**Clicking an event**, or Return on it, shows a summary: title, when, whether it repeats, place,
+calendar, the user's answer, the people and their answers, the description. It is read-only; WS-53
+puts the editor in its place. Escape or a click elsewhere closes it.
+
+### Full calendar
+
+**The Calendar button** is in the toolbar above the sidebar, beside the button that hides the
+sidebar, in every layout. **View ▸ Calendar** (`⌘⌥C`) does the same. It opens the full calendar in
+the same window, on the day the panel shows, in the view used last. The button then reads **Mail**
+and goes back.
+
+- The sidebar shows the mini month and the calendars. The status footer stays.
+- The rest of the window is the grid. The toolbar has the view (Day, Week, Month, Year, List),
+  previous, today and next, and the title says what is on screen: "11 – 17 January 2027".
+- The first time it opens in the month view, which is the server's default.
+- It is read-only until WS-52. Clicking a day name or a week number goes there.
+
+**Going back changes nothing in mail.** Mail stays where it is underneath: the mailbox, the message,
+both scroll positions, the open thread and a half-typed search
+([ADR-0200](../decisions/0200-the-full-calendar-covers-mail.md)). Anything that asks for a mailbox or
+a message, such as a clicked notification, goes back to mail by itself.
+
+**In its own window:** option-click the button, or **File ▸ New Calendar Window**. Each window has
+its own day and view. There is no Calendar button in it.
+
+**After a relaunch** the window comes back in the calendar if it was left there, in the same view,
+on today ([ADR-0204](../decisions/0204-a-day-is-a-date-and-today-moves.md)).
+
+**No calendars** in the full view, for example after signing out: "No calendars", with **Back to
+Mail**.
+
+### Calendar list
+
+Under the mini month, grouped **My calendars**, **Shared with me**, **Delegated by {name}** and
+**Subscriptions**, in the server's order. With more than one login each heading names its login.
+Empty groups are not shown.
+
+A row is a checkbox in the calendar's colour and its name. Clearing it hides the calendar here and
+on the web (`oc:calendar-enabled`). The tooltip and VoiceOver add who owns a shared calendar. Where
+the change cannot be written, the row is not a control: it shows the colour, and a hidden calendar
+says so.
+
+### What an event looks like
+
+The styles are the [grid's](#calendar-grid-ws-48). What decides them, as on the web:
+
+| Style | When |
+| --- | --- |
+| Invited, declined, tentative | The answer of the user's own attendee line, for that occurrence |
+| All declined | The user organises it and every attendee declined |
+| Cancelled, tentative | `STATUS` |
+| Free | `TRANSP:TRANSPARENT` |
+| With attendees | One attendee or more, and not a task |
+| Task | Its box, and "(40%)" after the title. With a due time only, half an hour long |
+| Colour | The event's own `COLOR`, else the calendar's, else one made from its name |
+
+Declined events and completed tasks are shown, which is the web's default; WS-59 adds the settings.
+All-day and floating times follow the clock of this Mac.
+
+**A series that is not complete** says so: "Stand-up repeats in a way this app cannot show. Only its
+first date is here.", or that only the first 5,000 dates are shown. It is a line under the grid
+and in the event's summary.
+
+### Keys
+
+The third menu is **Message** while mail shows and **Calendar** while a calendar does. A key means
+one thing at a time ([ADR-0202](../decisions/0202-a-key-follows-what-the-window-shows.md)):
+
+| Key | In mail | In the calendar |
+| --- | --- | --- |
+| `C` | New Message | New Event (disabled until WS-53) |
+| `J` | Junk | Next day, week, month or year |
+| `K` | — | Previous |
+| `T` | — | Today |
+| `D` `W` `M` `Y` `L` | — | Day, week, month, year, list |
+| `⌘⌥C` | Calendar | Mail |
+| `⌘N` | New Message | New Message |
+
+While the full calendar covers mail, no mail key works: `⌫` cannot delete a message nobody sees.
+The keys inside the grid are the grid's.
+
 ## Notifications and the Dock badge (WS-41)
 
 Notification Center banners for new mail and for the Mail app's Nextcloud notifications, and

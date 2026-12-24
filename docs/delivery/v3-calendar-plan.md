@@ -134,7 +134,7 @@ editors is not a state to ship.
 | [WS-48](briefs/WS-48-calendar-grid.md) | Calendar grid | — | `NextcloudMail/CalendarGrid/**` | XL |
 | WS-49 | Calendar object mirror; the feature check at setup, at launch and on request | 45, 46, 47 | `NCMailSync/Calendar/**` | L |
 | WS-50 | Calendar writes: the login's queue and drainer, queue kinds, 412 merge, move | 45, 46, 47 | `NCMailSync/Operations/**` calendar files, `NCMailSync/Calendar/Writes/**` | L |
-| WS-51 | Shell: the Calendar button, agenda panel, full-view switch, calendar list, commands | 47, 48 | `NextcloudMail/App/**`, `Views/Agenda/**`, `Views/CalendarSidebar/**`, `Commands/**` | L |
+| [WS-51](briefs/WS-51-calendar-shell.md) | Shell: the Calendar button, agenda panel, full-view switch, calendar list, commands | 47, 48 | `NextcloudMail/App/**`, `Views/Agenda/**`, `Views/CalendarSidebar/**`, `Commands/**` | L |
 | WS-52 | Calendar views: wiring, drag, tasks, search | 48, 49, 50, 51 | `Views/CalendarBrowser/**` | XL |
 | WS-53 | Event editor: quick popover and full editor | 45, 50, 51 | `Views/EventEditor/**` except `Attendees/**` | XL |
 | WS-54 | Attendees, free/busy, rooms, resources, Talk | 46, 53 | `Views/EventEditor/Attendees/**`, `NCMailSync/Scheduling/**` | L |
