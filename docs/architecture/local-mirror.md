@@ -44,13 +44,13 @@ isolation we have no use for. Per-account deletion is `MailStore.deleteAccount(i
 
 - `DELETE FROM account WHERE id = ?` cascades to everything with an `accountId` and, through
   the trigger, to the search rows; signing out removes the login too (`deleteLogin`), which
-  takes its contacts and their `contactSearch` rows. In the same transaction the `avatar`
+  takes its contacts, its calendars and their search rows. In the same transaction the `avatar`
   rows that no remaining message's sender and no remaining contact names go too: `avatar` is
   shared across accounts (ADR-0033) and no cascade reaches it. An avatar answer still in
   flight for the deleted account is not written, because the writer checks the account
   still exists.
-- `vacuum()` runs FTS5 `rebuild` on `messageSearch` and `contactSearch`, then `VACUUM`, then
-  a `TRUNCATE` checkpoint. A delete from an FTS5 table only hides the old postings behind a
+- `vacuum()` runs FTS5 `rebuild` on all three search indexes, then `VACUUM`, then a
+  `TRUNCATE` checkpoint. A delete from an FTS5 table only hides the old postings behind a
   marker; the rebuild rewrites the index from what is still there, `VACUUM` drops the freed
   pages, and the checkpoint empties the write-ahead log, so none of them keeps what was
   removed ([ADR-0105](../decisions/0105-removed-mail-leaves-the-search-index.md)).
@@ -430,15 +430,16 @@ transaction, with the schema doing the rest ([ADR-0079](../decisions/0079-a-logi
 ### Server-owned lists are replaced, not merged
 
 Aliases, preferences, text blocks, quick actions, trusted senders, internal addresses,
-delegations, certificates, calendars, teams and the outbox are settings-sized lists the
+delegations, certificates, teams and the outbox are settings-sized lists the
 server owns completely. Each sync writes them wholesale — delete the scope, insert the
 listing — because a row deleted on the server must disappear here and no column in them is
 the mirror's own. Where children need their parents' local ids (text block shares, quick
 action steps, team members), the replace call answers with the inserted rows.
 
-The two exceptions carry mirror bookkeeping and are reconciled instead: `addressBook`
+The exceptions carry mirror bookkeeping and are reconciled instead: `addressBook`
 keeps `syncToken`, `lastSyncAt` and the user's own `isEnabled` toggle across listing
-refreshes (losing the token would force a full CardDAV re-sync of every book), and
+refreshes (losing the token would force a full CardDAV re-sync of every book), `calendar`
+keeps its token too and is [merged by URL](#calendars-are-mirrored-whole-ws-47), and
 `sieveState` is a one-row-per-account upsert.
 
 ### Contacts are a real mirror, like mail
@@ -452,6 +453,39 @@ standalone FTS5 table keyed by `rowid = contact.id`, written in the same transac
 card and deleted by trigger ([ADR-0024](../decisions/0024-fts-deletes-in-a-trigger.md)).
 Group membership is stored by member UID, not foreign key, because the member's card may
 arrive after the group's.
+
+### Calendars are mirrored whole (WS-47)
+
+`calendarObject` is one resource of one calendar, found by `(calendarId, href)`, with the raw
+iCalendar text as the authority and the columns a query needs beside it
+([ADR-0142](../decisions/0142-calendar-objects-are-mirrored-whole-and-expanded-on-read.md)).
+`calendarAttendee` and `calendarSearch` are rewritten with it. The list itself is merged by
+URL, one home at a time (`syncCalendars(_:loginId:delegatorURL:)`): replacing it would delete
+every event, and one delegator's home that cannot be reached must not cost another its rows.
+
+A view asks for a range and gets candidates: every object of a shown calendar whose first to
+last occurrence overlaps it, widened by a day on each side. A `lastEnd` of NULL means the
+series never ends. `version` goes up when the text changes and is the cache key for
+expansions ([ADR-0182](../decisions/0182-a-calendar-object-counts-its-versions.md)). A message
+finds its event through `message.invitationUID`
+([ADR-0180](../decisions/0180-the-invitation-uid-is-a-message-column.md)).
+
+Measured by `CalendarPerformanceTests` in a debug build, on disk: 10,000 generated objects of
+1 kB over ten years, 500 of them endless.
+
+| | Measured |
+| --- | --- |
+| Writing them in batches of 100 | 1.1 s |
+| On disk, with attendees and search | 23 MB for 9.6 MB of iCalendar |
+| Candidates for a day / a month / a year | 284 in 2.4 ms / 374 in 3.1 ms / 1,376 in 10.2 ms |
+| A month in 2047, endless series only | 500 in 3.7 ms |
+| Search, a word in every title / one title | 30 ms / 0.5 ms |
+
+Expanding the candidates is not in these numbers.
+
+`serverSnapshot` is one row per login: the server's version, the user's apps, the
+capabilities, and the features a route has refused since
+([ADR-0151](../decisions/0151-server-features-come-from-the-version-and-the-app-list.md)).
 
 ### Drafts are local-first; the outbox and server results are caches
 

@@ -3,55 +3,6 @@
 
 public import GRDB
 
-/// A row of `calendar`: one CalDAV collection of one login, listed so iMIP replies and task
-/// creation can offer a target. Calendars are listed, not synced — events stay on the server.
-public struct CalendarRecord: Codable, FetchableRecord, MutablePersistableRecord, Sendable, Equatable {
-    public static let databaseTableName = "calendar"
-
-    public var id: Int64?
-    public var loginId: Int64
-    public var url: String
-    public var displayName: String?
-    public var color: String?
-    public var isWritable: Bool
-    public var supportsEvents: Bool
-    public var supportsTasks: Bool
-    /// The login's default scheduling calendar. At most one per login, by convention only.
-    public var isDefaultSchedule: Bool
-    public var position: Int
-    public var fetchedAt: Int64
-
-    public init(
-        id: Int64? = nil,
-        loginId: Int64,
-        url: String,
-        displayName: String? = nil,
-        color: String? = nil,
-        isWritable: Bool = true,
-        supportsEvents: Bool = true,
-        supportsTasks: Bool = false,
-        isDefaultSchedule: Bool = false,
-        position: Int = 0,
-        fetchedAt: Int64
-    ) {
-        self.id = id
-        self.loginId = loginId
-        self.url = url
-        self.displayName = displayName
-        self.color = color
-        self.isWritable = isWritable
-        self.supportsEvents = supportsEvents
-        self.supportsTasks = supportsTasks
-        self.isDefaultSchedule = isDefaultSchedule
-        self.position = position
-        self.fetchedAt = fetchedAt
-    }
-
-    public mutating func didInsert(_ inserted: InsertionSuccess) {
-        id = inserted.rowID
-    }
-}
-
 /// A row of `team`: one circle from the Teams OCS API.
 ///
 /// `remoteId` is TEXT because a circle's `singleId` is a string, unlike every Mail id.

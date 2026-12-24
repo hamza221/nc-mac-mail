@@ -639,7 +639,7 @@ struct V2QueryTests {
         let store = try MailStore.inMemory()
         let login = try await store.ensureLogin(Seed.identity)
         let loginId = try #require(login.id)
-        try await store.replaceCalendars(
+        try await store.syncCalendars(
             [
                 CalendarRecord(loginId: loginId, url: "/dav/cal/personal/", isDefaultSchedule: true, fetchedAt: 1),
                 CalendarRecord(loginId: loginId, url: "/dav/cal/work/", fetchedAt: 1),
@@ -815,7 +815,7 @@ struct V2QueryTests {
         let store = try MailStore.inMemory()
         let login = try await store.ensureLogin(Seed.identity)
         let loginId = try #require(login.id)
-        try await store.replaceCalendars(
+        try await store.syncCalendars(
             [
                 CalendarRecord(
                     loginId: loginId, url: "/cal/b/", displayName: "Tasks", supportsEvents: false, supportsTasks: true,

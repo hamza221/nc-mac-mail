@@ -11,7 +11,6 @@ internal import NCMailStore
 /// entry in the failure popover, not three.
 struct CollapsedOperation: Sendable, Equatable {
     var kind: OperationKind
-    var accountId: Int64
     /// Local message id. Nil only for a thread operation whose anchor has gone.
     var messageId: Int64?
     var threadRootId: String?
@@ -67,7 +66,6 @@ enum OperationCollapse {
 
             let item = CollapsedOperation(
                 kind: kind,
-                accountId: row.accountId,
                 messageId: row.messageId,
                 threadRootId: row.threadRootId,
                 payload: OperationPayload.decode(row.payloadJSON),
@@ -170,7 +168,7 @@ enum OperationCollapse {
 
     /// What a v2 row is about. Kinds that share a key are about the same thing, so a delete
     /// absorbs the updates before it and two setters of one kind merge.
-    private static func rowKey(_ kind: OperationKind, _ payload: OperationPayload, accountId: Int64) -> String? {
+    private static func rowKey(_ kind: OperationKind, _ payload: OperationPayload, accountId: Int64?) -> String? {
         if kind.isDAV { return payload.dav?.href.map { "dav:\($0)" } }
         guard let intent = payload.intent else { return nil }
         let target = intent.targetRemoteId.map(String.init) ?? intent.placeholder.map(String.init)
@@ -182,7 +180,7 @@ enum OperationCollapse {
         case .setPreference:
             return intent.key.map { "preference:\(intent.loginId ?? 0):\($0)" }
         case .patchAccount, .setSignature:
-            return "\(kind.rawValue):\(accountId)"
+            return accountId.map { "\(kind.rawValue):\($0)" }
         case .updateAlias, .deleteAlias, .setAliasSignature:
             return target.map { "alias:\($0)" }
         case .updateTextBlock, .deleteTextBlock:

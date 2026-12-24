@@ -32,7 +32,7 @@ enum QueueV2Test {
         var transport: FakeTransport { base.transport }
 
         func rows() async throws -> [PendingOperationRecord] {
-            try await base.store.pendingOperations(accountId: base.accountId)
+            try await base.store.pendingOperations(drainedByAccount: base.accountId)
         }
 
         /// A drainer over `store`, as a relaunched app would build one.

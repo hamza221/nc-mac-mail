@@ -1,0 +1,368 @@
+// SPDX-FileCopyrightText: Hamza Mahjoubi
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+internal import Foundation
+internal import GRDB
+
+// MARK: - The calendar list
+
+extension MailStore {
+    /// Merges one home's calendar list with what CalDAV just enumerated, by URL, and answers
+    /// with every calendar of the login as it now stands.
+    ///
+    /// A calendar keeps its id, its objects and its sync token. One the server no longer lists
+    /// is deleted, and its objects, attendees and search rows go with it.
+    ///
+    /// - Parameter delegatorURL: whose home was listed: nil for the login's own, otherwise the
+    ///   principal who delegated to it. Only that home's calendars can be deleted, so one home
+    ///   that could not be reached does not cost another its events. Pass an empty list to
+    ///   forget a delegator.
+    @discardableResult
+    public func syncCalendars(
+        _ calendars: [CalendarRecord], loginId: Int64, delegatorURL: String? = nil
+    ) async throws -> [CalendarRecord] {
+        try await dbQueue.write { db in
+            let listed = Set(calendars.map(\.url))
+            let known = try CalendarRecord.fetchAll(
+                db,
+                sql: "SELECT * FROM calendar WHERE loginId = ? AND delegatorURL IS ?",
+                arguments: [loginId, delegatorURL]
+            )
+            for calendar in known where !listed.contains(calendar.url) {
+                try calendar.delete(db)
+            }
+            for calendar in calendars {
+                var row = calendar
+                row.loginId = loginId
+                row.delegatorURL = delegatorURL
+                _ = try Self.merge(row, in: db)
+            }
+            return try Self.fetchCalendars(db, loginId: loginId)
+        }
+    }
+
+    /// Writes one calendar, found by its URL: the local half of creating one or changing its
+    /// name, colour or visibility. The sync token is kept, as in a list merge.
+    @discardableResult
+    public func upsert(calendar: CalendarRecord) async throws -> CalendarRecord {
+        try await dbQueue.write { db in try Self.merge(calendar, in: db) }
+    }
+
+    /// Removes a calendar with everything in it.
+    public func deleteCalendar(id: Int64) async throws {
+        try await dbQueue.write { db in
+            try db.execute(sql: "DELETE FROM calendar WHERE id = ?", arguments: [id])
+        }
+    }
+
+    /// Stamps a completed `sync-collection` round: the token to resume from, and when. A nil
+    /// token makes the next round a full one.
+    public func setCalendarSyncToken(_ token: String?, lastSyncAt: Int64, calendarId: Int64) async throws {
+        try await dbQueue.write { db in
+            try db.execute(
+                sql: "UPDATE calendar SET syncToken = ?, lastSyncAt = ? WHERE id = ?",
+                arguments: [token, lastSyncAt, calendarId]
+            )
+        }
+    }
+
+    public func calendars(loginId: Int64) async throws -> [CalendarRecord] {
+        try await dbQueue.read { db in try Self.fetchCalendars(db, loginId: loginId) }
+    }
+
+    public func observeCalendars(loginId: Int64) -> StoreObservation<[CalendarRecord]> {
+        observation { db in try Self.fetchCalendars(db, loginId: loginId) }
+    }
+
+    private static func fetchCalendars(_ db: Database, loginId: Int64) throws -> [CalendarRecord] {
+        try CalendarRecord.fetchAll(
+            db,
+            sql: "SELECT * FROM calendar WHERE loginId = ? ORDER BY position, displayName COLLATE NOCASE, id",
+            arguments: [loginId]
+        )
+    }
+
+    /// Only the columns that differ are written, so a list pass that changed nothing visible
+    /// does not wake every observation of the objects under it.
+    private static func merge(_ calendar: CalendarRecord, in db: Database) throws -> CalendarRecord {
+        var row = calendar
+        let existing = try CalendarRecord.fetchOne(
+            db,
+            sql: "SELECT * FROM calendar WHERE loginId = ? AND url = ?",
+            arguments: [calendar.loginId, calendar.url]
+        )
+        row.id = existing?.id
+        row.syncToken = existing?.syncToken
+        row.lastSyncAt = existing?.lastSyncAt
+        if let existing {
+            try row.updateChanges(db, from: existing)
+        } else {
+            try row.insert(db)
+        }
+        return row
+    }
+}
+
+// MARK: - Calendar objects
+
+extension MailStore {
+    /// Writes objects of one calendar with their attendees and search rows, in one
+    /// transaction, and answers with their ids in the same order.
+    ///
+    /// `(calendarId, href)` finds an existing row, so an object keeps its id for as long as it
+    /// stays where it is. The attendees and the search row are rewritten rather than merged,
+    /// because the iCalendar text is the whole truth about both.
+    @discardableResult
+    public func upsert(calendarObjects objects: [CalendarObjectWrite], calendarId: Int64) async throws -> [Int64] {
+        guard !objects.isEmpty else { return [] }
+        return try await dbQueue.write { db in
+            let write = try db.makeStatement(
+                sql: """
+                    INSERT INTO calendarObject
+                        (calendarId, href, etag, uid, component, summary, status, firstStart, lastEnd,
+                         isAllDay, ownPartstat, ics)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT (calendarId, href) DO UPDATE SET
+                        etag = excluded.etag,
+                        uid = excluded.uid,
+                        component = excluded.component,
+                        version = version + (ics <> excluded.ics),
+                        summary = excluded.summary,
+                        status = excluded.status,
+                        firstStart = excluded.firstStart,
+                        lastEnd = excluded.lastEnd,
+                        isAllDay = excluded.isAllDay,
+                        ownPartstat = excluded.ownPartstat,
+                        ics = excluded.ics
+                    RETURNING id
+                    """
+            )
+            let clearAttendees = try db.makeStatement(sql: "DELETE FROM calendarAttendee WHERE objectId = ?")
+            let addAttendee = try db.makeStatement(
+                sql: """
+                    INSERT INTO calendarAttendee (objectId, position, email, name, partstat, isOrganizer)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """
+            )
+            let clearSearch = try db.makeStatement(sql: "DELETE FROM calendarSearch WHERE rowid = ?")
+            let addSearch = try db.makeStatement(
+                sql: "INSERT INTO calendarSearch (rowid, title, location, description, people) VALUES (?, ?, ?, ?, ?)"
+            )
+
+            return try objects.map { object in
+                guard
+                    let id = try Int64.fetchOne(
+                        write,
+                        arguments: [
+                            calendarId, object.href, object.etag, object.uid, object.component, object.summary,
+                            object.status, object.firstStart, object.lastEnd, object.isAllDay, object.ownPartstat,
+                            object.ics,
+                        ]
+                    )
+                else { throw MailStoreError.rowVanished(table: "calendarObject", remoteId: calendarId) }
+
+                try clearAttendees.execute(arguments: [id])
+                for (position, person) in object.attendees.enumerated() {
+                    try addAttendee.execute(
+                        arguments: [id, position, person.email, person.name, person.partstat, person.isOrganizer])
+                }
+                let people = object.attendees
+                    .map { person in person.name.map { "\($0) \(person.email)" } ?? person.email }
+                    .joined(separator: " ")
+                try clearSearch.execute(arguments: [id])
+                try addSearch.execute(
+                    arguments: [id, object.summary ?? "", object.location ?? "", object.description ?? "", people])
+                return id
+            }
+        }
+    }
+
+    /// Removes objects by the identity CalDAV reports deletions under. The attendees cascade
+    /// and the trigger takes the search rows. An href the mirror does not hold is not an error.
+    public func deleteCalendarObjects(hrefs: [String], calendarId: Int64) async throws {
+        guard !hrefs.isEmpty else { return }
+        try await dbQueue.write { db in
+            let delete = try db.makeStatement(sql: "DELETE FROM calendarObject WHERE calendarId = ? AND href = ?")
+            for href in hrefs { try delete.execute(arguments: [calendarId, href]) }
+        }
+    }
+
+    /// What a full round compares the server's listing with: every mirrored href of one
+    /// calendar and its ETag, which is empty for an object the server has not answered for.
+    public func calendarObjectETags(calendarId: Int64) async throws -> [String: String] {
+        try await dbQueue.read { db in
+            let rows = try Row.fetchCursor(
+                db,
+                sql: "SELECT href, coalesce(etag, '') AS etag FROM calendarObject WHERE calendarId = ?",
+                arguments: [calendarId]
+            )
+            return try rows.reduce(into: [:]) { $0[$1["href"]] = $1["etag"] as String }
+        }
+    }
+
+    public func calendarObject(calendarId: Int64, href: String) async throws -> CalendarObjectRecord? {
+        try await dbQueue.read { db in
+            try CalendarObjectRecord.fetchOne(
+                db,
+                sql: "SELECT * FROM calendarObject WHERE calendarId = ? AND href = ?",
+                arguments: [calendarId, href]
+            )
+        }
+    }
+
+    /// The people on one object, in the order the iCalendar text lists them.
+    public func calendarAttendees(objectId: Int64) async throws -> [CalendarAttendeeRecord] {
+        try await dbQueue.read { db in
+            try CalendarAttendeeRecord.fetchAll(
+                db,
+                sql: "SELECT * FROM calendarAttendee WHERE objectId = ? ORDER BY position",
+                arguments: [objectId]
+            )
+        }
+    }
+}
+
+// MARK: - Calendar object queries
+
+extension MailStore {
+    /// How far a range is widened on each side. An all-day or floating time has no absolute
+    /// instant, so its stored one can be up to a day away from where the display time zone
+    /// puts it (ADR-0142).
+    private static let rangeSlack: Int64 = 86_400
+
+    /// The objects of shown calendars whose first to last occurrence overlaps `range`, by
+    /// start: the candidates for a day, week or month, for the recurrence engine to expand.
+    ///
+    /// Candidates and not events: the range is widened by a day on each side, and a yearly
+    /// series is a candidate for every month between its first and last occurrence.
+    ///
+    /// - Parameters:
+    ///   - range: unix seconds.
+    ///   - loginId: nil for every login.
+    public func calendarObjects(
+        overlapping range: Range<Int64>, loginId: Int64? = nil
+    ) async throws -> [CalendarObjectRecord] {
+        try await dbQueue.read { db in try Self.fetchObjects(db, overlapping: range, loginId: loginId) }
+    }
+
+    /// ``calendarObjects(overlapping:loginId:)``, live. It fires for a changed object and for
+    /// a calendar being shown or hidden.
+    public func observeCalendarObjects(
+        overlapping range: Range<Int64>, loginId: Int64? = nil
+    ) -> StoreObservation<[CalendarObjectRecord]> {
+        observation { db in try Self.fetchObjects(db, overlapping: range, loginId: loginId) }
+    }
+
+    /// Two seeks into `idxCalendarObjectRange`, one for the series that end after the range
+    /// starts and one for those that never end. The `+` keeps SQLite from starting at
+    /// `calendarId` instead, which would read every object of every shown calendar.
+    private static func fetchObjects(
+        _ db: Database, overlapping range: Range<Int64>, loginId: Int64?
+    ) throws -> [CalendarObjectRecord] {
+        try CalendarObjectRecord.fetchAll(
+            db, sql: rangeSQL,
+            arguments: [
+                "from": range.lowerBound - rangeSlack, "to": range.upperBound + rangeSlack, "loginId": loginId,
+            ])
+    }
+
+    static let rangeSQL = """
+        SELECT * FROM calendarObject
+         WHERE lastEnd >= :from AND firstStart < :to AND +calendarId IN (\(shownCalendars))
+        UNION ALL
+        SELECT * FROM calendarObject
+         WHERE lastEnd IS NULL AND firstStart < :to AND +calendarId IN (\(shownCalendars))
+         ORDER BY firstStart, id
+        """
+
+    private static let shownCalendars =
+        "SELECT id FROM calendar WHERE isEnabled AND (:loginId IS NULL OR loginId = :loginId)"
+
+    /// Every copy of one event or task a login can see, the user's own first: the calendar
+    /// invitations land in, then the login's own calendars, then those shared to it. Hidden
+    /// calendars are included, because an invitation card has to know the answer given there.
+    public func calendarObjects(uid: String, loginId: Int64) async throws -> [CalendarObjectRecord] {
+        try await dbQueue.read { db in
+            try CalendarObjectRecord.fetchAll(db, sql: Self.uidSQL, arguments: [uid, loginId])
+        }
+    }
+
+    /// One object by UID, live: the first of ``calendarObjects(uid:loginId:)``. Nil while the
+    /// login has none.
+    public func observeCalendarObject(uid: String, loginId: Int64) -> StoreObservation<CalendarObjectRecord?> {
+        observation { db in
+            try CalendarObjectRecord.fetchOne(db, sql: Self.uidSQL + " LIMIT 1", arguments: [uid, loginId])
+        }
+    }
+
+    private static let uidSQL = """
+        SELECT o.* FROM calendarObject o JOIN calendar c ON c.id = o.calendarId
+         WHERE o.uid = ? AND c.loginId = ?
+         ORDER BY c.isDefaultSchedule DESC, c.delegatorURL IS NOT NULL, c.sharedBy IS NOT NULL,
+                  c.isWritable DESC, c.position, o.id
+        """
+
+    /// The objects of shown calendars that any of `addresses` attends or organises, by start,
+    /// live: what a contact card shows. Pass every address of the contact.
+    ///
+    /// - Parameter endingAfter: leaves out objects whose last occurrence is over by then. Nil
+    ///   keeps the past, which the last meeting needs.
+    public func observeCalendarObjects(
+        withAnyOf addresses: [String], endingAfter: Int64? = nil, loginId: Int64? = nil
+    ) -> StoreObservation<[CalendarObjectRecord]> {
+        let sql = """
+            SELECT * FROM calendarObject
+             WHERE id IN (
+                    SELECT objectId FROM calendarAttendee
+                     WHERE email COLLATE NOCASE IN (SELECT value FROM json_each(:addresses)))
+               AND (:after IS NULL OR lastEnd IS NULL OR lastEnd > :after)
+               AND +calendarId IN (\(Self.shownCalendars))
+             ORDER BY firstStart, id
+            """
+        return observation { db in
+            let list = try String(decoding: JSONEncoder().encode(addresses), as: UTF8.self)
+            return try CalendarObjectRecord.fetchAll(
+                db, sql: sql, arguments: ["addresses": list, "after": endingAfter, "loginId": loginId])
+        }
+    }
+
+    /// The objects of shown calendars matching every word of `text` in the title, location,
+    /// description or people, best first. The words are read as in mail search
+    /// (``SearchQuery``): the last one may be unfinished, and quotes make a phrase.
+    public func searchCalendarObjects(
+        _ text: String, loginId: Int64? = nil, limit: Int = 50
+    ) async throws -> [CalendarObjectRecord] {
+        guard let match = FTS5MatchExpression.build(from: text) else { return [] }
+        return try await dbQueue.read { db in
+            try CalendarObjectRecord.fetchAll(
+                db,
+                sql: """
+                    SELECT o.* FROM calendarSearch
+                      JOIN calendarObject o ON o.id = calendarSearch.rowid
+                     WHERE calendarSearch MATCH :match AND +o.calendarId IN (\(Self.shownCalendars))
+                     ORDER BY bm25(calendarSearch, 10.0, 4.0, 1.0, 6.0), o.firstStart DESC
+                     LIMIT :limit
+                    """,
+                arguments: ["match": match, "loginId": loginId, "limit": limit]
+            )
+        }
+    }
+
+    /// The mirrored messages that carry an invitation, answer or cancellation for one event,
+    /// in every mail account of the login, oldest first, live (ADR-0180).
+    public func observeMessages(invitationUID: String, loginId: Int64) -> StoreObservation<[MessageRecord]> {
+        observation { db in
+            try MessageRecord.fetchAll(
+                db,
+                sql: """
+                    SELECT m.* FROM message m
+                      JOIN account a ON a.id = m.accountId
+                      JOIN login l ON l.serverURL = a.serverURL AND l.loginName = a.loginName
+                     WHERE m.invitationUID = ? AND l.id = ?
+                     ORDER BY m.sentAt, m.id
+                    """,
+                arguments: [invitationUID, loginId]
+            )
+        }
+    }
+}

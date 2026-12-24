@@ -65,20 +65,21 @@ public actor MutationQueue {
             \(units.first?.record.kind ?? "?", privacy: .public) operation(s)
             """
         )
-        await applyDAV(units, ids: ids, accountId: accountId)
+        await applyDAV(units, ids: ids)
         await drainer?.wake()
     }
 
     /// ``perform(_:accountId:)`` for a login-scoped operation — preferences, text blocks,
     /// internal addresses, trusted domains, contacts and calendars.
     ///
-    /// `pendingOperation.accountId` is a required foreign key, so the row is stored under the
-    /// login's first mail account (the lowest local id), whose drainer is the one that sends it.
+    /// A contact or calendar row belongs to the login (ADR-0149), any other to the login's first
+    /// mail account (the lowest local id). That account's drainer sends both (ADR-0181), so a
+    /// login without a mail account is refused rather than left with a row nobody sends.
     public func perform(_ operation: MailOperation, loginId: Int64) async throws {
         try await perform(operation, accountId: try await queueAccountId(loginId: loginId))
     }
 
-    /// The account a login's login-scoped rows are queued under.
+    /// The account whose drainer sends a login's login-scoped rows.
     public func queueAccountId(loginId: Int64) async throws -> Int64 {
         guard
             let login = try await store.logins().first(where: { $0.id == loginId }),
@@ -91,19 +92,12 @@ public actor MutationQueue {
     /// state — including parked conflicts. What the contacts sync reads so a
     /// `sync-collection` does not overwrite an href with a write still waiting to go.
     public func pendingDAVWrites(loginId: Int64) async throws -> [DAVWrite] {
-        let accountId: Int64
-        do {
-            accountId = try await queueAccountId(loginId: loginId)
-        } catch OperationError.noAccountForLogin {
-            return []
-        }
-        let rows = try await store.pendingOperations(accountId: accountId)
+        let rows = try await store.pendingOperations(loginId: loginId)
         return OperationCollapse.collapse(rows).compactMap { item in
-            guard item.kind.isDAV, let payload = item.payload.dav, payload.loginId == loginId else { return nil }
+            guard item.kind.isDAV, let payload = item.payload.dav else { return nil }
             return DAVWrite(
                 operationId: item.id,
                 kind: item.kind,
-                accountId: item.accountId,
                 payload: payload,
                 isConflicted: item.lastError == DAVWrite.conflictMarker
             )
@@ -113,7 +107,7 @@ public actor MutationQueue {
     /// The DAV kinds' optimistic effect, which is the handler's own write and so a second
     /// transaction. The row is already queued, so a crash here loses the optimistic view of
     /// the edit and never the edit.
-    private func applyDAV(_ units: [Unit], ids: [Int64], accountId: Int64) async {
+    private func applyDAV(_ units: [Unit], ids: [Int64]) async {
         guard let handler = configuration.dav else { return }
         for (index, unit) in units.enumerated() {
             guard
@@ -122,7 +116,7 @@ public actor MutationQueue {
             else { continue }
             do {
                 try await handler.apply(
-                    DAVWrite(operationId: ids[index], kind: kind, accountId: accountId, payload: payload))
+                    DAVWrite(operationId: ids[index], kind: kind, payload: payload))
             } catch {
                 OperationLog.queue.error(
                     "operation \(ids[index], privacy: .public) local DAV apply failed: \(describeOperation(error), privacy: .public)"

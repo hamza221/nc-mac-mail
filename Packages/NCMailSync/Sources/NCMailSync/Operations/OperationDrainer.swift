@@ -18,6 +18,9 @@ public import NCMailStore
 ///
 /// Like every other type in this package it returns `Void` and tells nobody anything. What
 /// changed, changed in the database.
+///
+/// The drainer of a login's first mail account also sends the login's contact and calendar
+/// writes, until the login has a drainer of its own (WS-50, ADR-0181).
 public actor OperationDrainer: OperationDraining {
     // Internal rather than private: `OperationDrainer+V2.swift` sends the v2 kinds.
     let store: MailStore
@@ -52,7 +55,7 @@ public actor OperationDrainer: OperationDraining {
     /// The queue depth and the failures, republished after every change.
     ///
     /// `offline-queue.md` derives the count from a database observation. This publishes it
-    /// from the drainer instead, because `NCMailStore` exposes `pendingOperations(accountId:)`
+    /// from the drainer instead, because `NCMailStore` exposes the queue
     /// as a read and not as a `StoreObservation`. The values are identical; only the delivery
     /// differs, and the document says so.
     ///
@@ -80,7 +83,7 @@ public actor OperationDrainer: OperationDraining {
     /// The summary as the database has it right now. Also refreshes what subscribers see.
     @discardableResult
     public func summary() async -> PendingSummary {
-        let rows = (try? await store.pendingOperations(accountId: accountId)) ?? []
+        let rows = (try? await store.pendingOperations(drainedByAccount: accountId)) ?? []
         return publish(OperationCollapse.collapse(rows))
     }
 
@@ -119,7 +122,7 @@ public actor OperationDrainer: OperationDraining {
     /// Collapsed first, so star-unstar-star answers the final state rather than three
     /// intents, and merged across rows so one message yields one intent.
     public func pendingIntents() async -> [PendingIntent] {
-        let rows = (try? await store.pendingOperations(accountId: accountId)) ?? []
+        let rows = (try? await store.pendingOperations(drainedByAccount: accountId)) ?? []
         var byMessage: [Int64: [String: Bool]] = [:]
         for item in OperationCollapse.collapse(rows) {
             guard !item.payload.flags.isEmpty, let messageId = item.messageId else { continue }
@@ -159,7 +162,7 @@ public actor OperationDrainer: OperationDraining {
     /// an operation queued during the pass wakes the drainer, which runs another pass, and
     /// the only thing it misses is the chance to fold into an item already being sent.
     private func onePass() async {
-        let rows = (try? await store.pendingOperations(accountId: accountId)) ?? []
+        let rows = (try? await store.pendingOperations(drainedByAccount: accountId)) ?? []
         var work = OperationCollapse.collapse(rows)
         publish(work)
 
@@ -435,7 +438,7 @@ public actor OperationDrainer: OperationDraining {
     /// The attempt counts stay. A retry that fails again should not have quietly reset the
     /// indicator the user pressed it from.
     public func retryAll() async {
-        let rows = (try? await store.pendingOperations(accountId: accountId)) ?? []
+        let rows = (try? await store.pendingOperations(drainedByAccount: accountId)) ?? []
         let ids = rows.compactMap(\.id)
         guard !ids.isEmpty else { return }
         try? await store.reschedule(ids: ids, attempts: nil, nextAttemptAt: nil, lastError: nil)
@@ -454,7 +457,7 @@ public actor OperationDrainer: OperationDraining {
     /// sync brings the message back, because the server was never told. `offline-queue.md`
     /// records that exception.
     public func discard(operationId: Int64) async {
-        let rows = (try? await store.pendingOperations(accountId: accountId)) ?? []
+        let rows = (try? await store.pendingOperations(drainedByAccount: accountId)) ?? []
         guard let item = OperationCollapse.collapse(rows).first(where: { $0.absorbedIds.contains(operationId) })
         else { return }
 
@@ -473,7 +476,7 @@ public actor OperationDrainer: OperationDraining {
     /// Newest first, so a message moved twice ends up where it started rather than where the
     /// first of the two moves left it.
     public func discardAll() async {
-        let rows = (try? await store.pendingOperations(accountId: accountId)) ?? []
+        let rows = (try? await store.pendingOperations(drainedByAccount: accountId)) ?? []
         for item in OperationCollapse.collapse(rows).reversed() {
             await resolve(item, applying: reversal(of: item))
             await revertDAV(item)

@@ -265,7 +265,7 @@ final class SettingsStore {
             // No live client this launch to build a drainer with. The queue table itself
             // still answers, uncollapsed; a raw count is the honest fallback rather than
             // silently saying zero.
-            return (try? await store.pendingOperations(accountId: account.id))?.count ?? 0
+            return (try? await store.pendingOperations(drainedByAccount: account.id))?.count ?? 0
         }
         let drainer = OperationDrainer(store: store, client: client, accountId: account.id)
         return await drainer.summary().queued

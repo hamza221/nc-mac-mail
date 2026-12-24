@@ -1,0 +1,362 @@
+// SPDX-FileCopyrightText: Hamza Mahjoubi
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import Foundation
+import GRDB
+import Testing
+
+@testable import NCMailStore
+
+@Suite("Calendar store")
+struct CalendarStoreTests {
+    private static let day: Int64 = 86_400
+    private static let personal = "/cal/personal/"
+    private static let work = "/cal/work/"
+
+    private struct Fixture {
+        var store: MailStore
+        var loginId: Int64
+        var personalId: Int64
+        var workId: Int64
+
+        func titles(_ range: Range<Int64>) async throws -> [String?] {
+            try await store.calendarObjects(overlapping: range).map(\.summary)
+        }
+    }
+
+    private static func calendar(_ url: String, _ change: (inout CalendarRecord) -> Void = { _ in }) -> CalendarRecord {
+        var row = CalendarRecord(loginId: 0, url: url, fetchedAt: 1)
+        change(&row)
+        return row
+    }
+
+    private func fixture() async throws -> Fixture {
+        let store = try MailStore.inMemory()
+        let loginId = try #require(try await store.ensureLogin(Seed.identity).id)
+        let calendars = try await store.syncCalendars(
+            [
+                Self.calendar(Self.personal) { $0.isDefaultSchedule = true },
+                Self.calendar(Self.work) { $0.position = 1 },
+            ],
+            loginId: loginId)
+        return Fixture(
+            store: store, loginId: loginId, personalId: try #require(calendars.first?.id),
+            workId: try #require(calendars.last?.id))
+    }
+
+    private static func object(
+        _ name: String, uid: String? = nil, start: Int64? = 0, end: Int64? = 3600, ics: String = "BEGIN:VCALENDAR",
+        location: String? = nil, description: String? = nil, attendees: [CalendarAttendeeWrite] = []
+    ) -> CalendarObjectWrite {
+        CalendarObjectWrite(
+            href: "\(name).ics", etag: "\"1\"", uid: uid ?? name, component: "VEVENT", ics: ics, summary: name,
+            firstStart: start, lastEnd: end, location: location, description: description, attendees: attendees)
+    }
+
+    // MARK: The list
+
+    /// The regression this workstream exists to prevent: a list pass used to delete and
+    /// reinsert every calendar, which would now take every event with it.
+    @Test func aListPassKeepsIdsObjectsAndTheSyncToken() async throws {
+        let f = try await fixture()
+        try await f.store.upsert(calendarObjects: [Self.object("tasting")], calendarId: f.personalId)
+        try await f.store.setCalendarSyncToken("token-1", lastSyncAt: 50, calendarId: f.personalId)
+
+        let after = try await f.store.syncCalendars(
+            [
+                Self.calendar(Self.personal) {
+                    $0.displayName = "Renamed"; $0.isEnabled = false; $0.fetchedAt = 2; $0.isMuted = true
+                    $0.defaultAlarmPartDay = -900; $0.sharesJSON = #"[{"href":"x"}]"#; $0.position = 5
+                },
+                Self.calendar("/cal/new/"),
+            ],
+            loginId: f.loginId)
+
+        #expect(after.map(\.url) == ["/cal/new/", Self.personal])  // work is gone from the server
+        let personal = try #require(after.last)
+        #expect(personal.id == f.personalId)
+        #expect(personal.syncToken == "token-1" && personal.lastSyncAt == 50)
+        #expect(personal.displayName == "Renamed" && !personal.isEnabled && personal.isMuted)
+        #expect(personal.defaultAlarmPartDay == -900 && personal.sharesJSON == #"[{"href":"x"}]"#)
+        #expect(try await f.store.calendarObject(calendarId: f.personalId, href: "tasting.ics") != nil)
+    }
+
+    @Test func eachHomeIsMergedOnItsOwn() async throws {
+        let f = try await fixture()
+        let boss = "/principals/users/boss/"
+        try await f.store.syncCalendars([Self.calendar("/cal/boss/")], loginId: f.loginId, delegatorURL: boss)
+        try await f.store.syncCalendars([Self.calendar(Self.personal)], loginId: f.loginId)
+        #expect(Set(try await f.store.calendars(loginId: f.loginId).map(\.url)) == [Self.personal, "/cal/boss/"])
+
+        let after = try await f.store.syncCalendars([], loginId: f.loginId, delegatorURL: boss)
+        #expect(after.map(\.url) == [Self.personal])
+    }
+
+    // MARK: Objects
+
+    @Test func anObjectKeepsItsIdAndCountsItsVersions() async throws {
+        let f = try await fixture()
+        let ids = try await f.store.upsert(
+            calendarObjects: [Self.object("a", attendees: [.init(email: "sookie@example.invalid")]), Self.object("b")],
+            calendarId: f.personalId)
+        #expect(Set(ids).count == 2)
+
+        // The same text with a new ETag is what an upload's answer looks like: no new version,
+        // so nothing is expanded again.
+        var same = Self.object("a")
+        same.etag = "\"2\""
+        #expect(try await f.store.upsert(calendarObjects: [same], calendarId: f.personalId) == [ids[0]])
+        var row = try #require(try await f.store.calendarObject(calendarId: f.personalId, href: "a.ics"))
+        #expect(row.version == 1 && row.etag == "\"2\"")
+        #expect(try await f.store.calendarAttendees(objectId: row.id).isEmpty)
+
+        try await f.store.upsert(
+            calendarObjects: [Self.object("a", ics: "BEGIN:VCALENDAR\nX:1")], calendarId: f.personalId)
+        row = try #require(try await f.store.calendarObject(calendarId: f.personalId, href: "a.ics"))
+        #expect(row.id == ids[0] && row.version == 2)
+
+        // The same href in another calendar is another object.
+        let other = try await f.store.upsert(calendarObjects: [Self.object("a")], calendarId: f.workId)
+        #expect(!ids.contains(try #require(other.first)))
+        #expect(
+            try await f.store.calendarObjectETags(calendarId: f.personalId) == ["a.ics": "\"1\"", "b.ics": "\"1\""])
+    }
+
+    @Test func deletingByHrefTakesTheAttendeesAndTheSearchRow() async throws {
+        let f = try await fixture()
+        try await f.store.upsert(
+            calendarObjects: [
+                Self.object("tasting", attendees: [.init(email: "a@example.invalid")]), Self.object("rota"),
+            ],
+            calendarId: f.personalId)
+        try await f.store.upsert(calendarObjects: [Self.object("tasting")], calendarId: f.workId)
+
+        try await f.store.deleteCalendarObjects(hrefs: ["tasting.ics", "never-seen.ics"], calendarId: f.personalId)
+
+        #expect(try await f.store.calendarObjectETags(calendarId: f.personalId).keys.sorted() == ["rota.ics"])
+        let left = try await f.store.read { db in
+            try [
+                Int.fetchOne(db, sql: "SELECT count(*) FROM calendarAttendee"),
+                Int.fetchOne(db, sql: "SELECT count(*) FROM calendarSearch"),
+            ]
+        }
+        #expect(left == [0, 2])
+        #expect(try await f.store.searchCalendarObjects("tasting").map(\.calendarId) == [f.workId])
+    }
+
+    // MARK: Ranges
+
+    @Test func aRangeHoldsWhatOverlapsItWidenedByADay() async throws {
+        let f = try await fixture()
+        let day = Self.day
+        try await f.store.upsert(
+            calendarObjects: [
+                Self.object("two days before", start: 7 * day, end: 9 * day - 1),
+                Self.object("ends the day before", start: 7 * day, end: 9 * day + 1),
+                Self.object("spans", start: 1, end: 90 * day),
+                Self.object("endless", start: 2, end: nil),
+                Self.object("instant", start: 10 * day, end: 10 * day),
+                Self.object("starts the day after", start: 12 * day - 1, end: 13 * day),
+                Self.object("two days after", start: 12 * day, end: 13 * day),
+                Self.object("endless later", start: 40 * day, end: nil),
+                Self.object("no date", start: nil, end: nil),
+            ],
+            calendarId: f.personalId)
+
+        #expect(
+            try await f.titles(10 * day..<11 * day)
+                == ["spans", "endless", "ends the day before", "instant", "starts the day after"])
+        #expect(try await f.titles(5000 * day..<5001 * day) == ["endless", "endless later"])
+    }
+
+    @Test func hiddenCalendarsAndOtherLoginsStayOut() async throws {
+        let f = try await fixture()
+        let other = try #require(
+            try await f.store.ensureLogin(
+                ServerIdentity(serverURL: "https://two.example.invalid/", loginName: "grace")
+            ).id)
+        let theirs = try #require(
+            try await f.store.syncCalendars([Self.calendar(Self.personal)], loginId: other).first?.id)
+        try await f.store.upsert(calendarObjects: [Self.object("mine")], calendarId: f.personalId)
+        try await f.store.upsert(calendarObjects: [Self.object("hidden")], calendarId: f.workId)
+        try await f.store.upsert(calendarObjects: [Self.object("theirs")], calendarId: theirs)
+        try await f.store.upsert(
+            calendar: Self.calendar(Self.work) {
+                $0.loginId = f.loginId; $0.isEnabled = false
+            })
+
+        #expect(try await f.titles(0..<10) == ["mine", "theirs"])
+        let one = try await f.store.calendarObjects(overlapping: 0..<10, loginId: f.loginId)
+        #expect(one.map(\.summary) == ["mine"])
+        #expect(try await f.store.searchCalendarObjects("hidden").isEmpty)
+    }
+
+    /// Showing a calendar has to redraw the grid, and so does an event that arrives.
+    @Test func aRangeObservationFiresForObjectsAndForVisibility() async throws {
+        let f = try await fixture()
+        var values = f.store.observeCalendarObjects(overlapping: 0..<10).makeAsyncIterator()
+        #expect(try await values.next()?.isEmpty == true)
+
+        try await f.store.upsert(calendarObjects: [Self.object("new")], calendarId: f.workId)
+        #expect(try await values.next()?.map(\.summary) == ["new"])
+
+        try await f.store.upsert(
+            calendar: Self.calendar(Self.work) {
+                $0.loginId = f.loginId; $0.isEnabled = false
+            })
+        #expect(try await values.next()?.isEmpty == true)
+    }
+
+    // MARK: UID and people
+
+    @Test func theUsersOwnCopyComesFirst() async throws {
+        let f = try await fixture()
+        let calendars = try await f.store.syncCalendars(
+            [
+                Self.calendar("/cal/shared/") {
+                    $0.sharedBy = "principals/users/alice"; $0.position = -1
+                },
+                Self.calendar(Self.work) { $0.isEnabled = false },
+                Self.calendar(Self.personal) {
+                    $0.isDefaultSchedule = true; $0.position = 9
+                },
+            ], loginId: f.loginId)
+        for calendar in calendars {
+            try await f.store.upsert(
+                calendarObjects: [Self.object("copy", uid: "uid-1")], calendarId: try #require(calendar.id))
+        }
+
+        let copies = try await f.store.calendarObjects(uid: "uid-1", loginId: f.loginId)
+        #expect(copies.prefix(2).map(\.calendarId) == [f.personalId, f.workId])
+        #expect(copies.count == 3)
+
+        var values = f.store.observeCalendarObject(uid: "uid-1", loginId: f.loginId).makeAsyncIterator()
+        #expect(try await values.next() == copies.first)
+        try await f.store.deleteCalendarObjects(hrefs: ["copy.ics"], calendarId: f.personalId)
+        #expect(try await values.next()??.calendarId == f.workId)
+    }
+
+    @Test func aContactFindsTheirEventsByAnyAddressInAnyCase() async throws {
+        let f = try await fixture()
+        try await f.store.upsert(
+            calendarObjects: [
+                Self.object("past", start: 0, end: 10, attendees: [.init(email: "Sookie@Example.invalid")]),
+                Self.object(
+                    "both addresses", start: 100, end: 200,
+                    attendees: [
+                        .init(email: "sookie@example.invalid"), .init(email: "chef@example.invalid", isOrganizer: true),
+                    ]),
+                Self.object("series", start: 5, end: nil, attendees: [.init(email: "chef@example.invalid")]),
+                Self.object("somebody else", start: 100, end: 200, attendees: [.init(email: "luke@example.invalid")]),
+            ],
+            calendarId: f.personalId)
+
+        let addresses = ["sookie@example.invalid", "chef@example.invalid"]
+        var all = f.store.observeCalendarObjects(withAnyOf: addresses).makeAsyncIterator()
+        #expect(try await all.next()?.map(\.summary) == ["past", "series", "both addresses"])
+        var ahead = f.store.observeCalendarObjects(withAnyOf: addresses, endingAfter: 50).makeAsyncIterator()
+        #expect(try await ahead.next()?.map(\.summary) == ["series", "both addresses"])
+    }
+
+    // MARK: Search
+
+    @Test func searchReadsTitlePlaceTextAndPeople() async throws {
+        let f = try await fixture()
+        try await f.store.upsert(
+            calendarObjects: [
+                Self.object("Menü tasting", location: "Dragonfly Inn"),
+                Self.object("Rota", description: "Before the tasting"),
+                Self.object("Supplier", attendees: [.init(email: "jackson@example.invalid", name: "Jackson B")]),
+            ],
+            calendarId: f.personalId)
+
+        // A title match outranks one in the description.
+        #expect(try await f.store.searchCalendarObjects("tasting").map(\.summary) == ["Menü tasting", "Rota"])
+        #expect(try await f.store.searchCalendarObjects("menu drag").map(\.summary) == ["Menü tasting"])
+        #expect(try await f.store.searchCalendarObjects("jackson").map(\.summary) == ["Supplier"])
+        #expect(try await f.store.searchCalendarObjects("tasting", limit: 1).count == 1)
+        #expect(try await f.store.searchCalendarObjects(" - ").isEmpty)
+
+        // Rewriting the object rewrites its row: the old words no longer find it.
+        var renamed = Self.object("Menü tasting")
+        renamed.summary = "Wine evening"
+        try await f.store.upsert(calendarObjects: [renamed], calendarId: f.personalId)
+        #expect(try await f.store.searchCalendarObjects("dragonfly").isEmpty)
+        #expect(try await f.store.searchCalendarObjects("wine").count == 1)
+    }
+
+    // MARK: Mail and events
+
+    @Test func aBodyJoinsItsMessageToTheEvent() async throws {
+        let f = try await fixture()
+        try await Seed.base(f.store)
+        try await f.store.upsert(envelopes: (1...2).map { Seed.envelope(remoteId: $0, sentAt: 100 + $0) })
+        var values = f.store.observeMessages(invitationUID: RecordedInvitation.uid, loginId: f.loginId)
+            .makeAsyncIterator()
+        #expect(try await values.next()?.isEmpty == true)
+
+        let body = MessageBodyWrite(fetchedAt: 1, schedulingJSON: try RecordedInvitation.schedulingJSON())
+        try await f.store.upsert(body: body, for: 1)
+        #expect(try await values.next()?.map(\.id) == [1])
+
+        // A flag change rewrites the envelope and clearing space drops the body: neither may
+        // cost the join.
+        try await f.store.upsert(envelopes: [Seed.envelope(remoteId: 1, sentAt: 101, isSeen: true)])
+        try await f.store.removeLocalCopies(accountId: 1, resetBodyState: true)
+        #expect(try await f.store.message(id: 1)?.invitationUID == RecordedInvitation.uid)
+    }
+
+    // MARK: The server snapshot
+
+    @Test func aCheckReplacesTheSnapshotAndItsRefusals() async throws {
+        let f = try await fixture()
+        // Nothing to note a refusal on before the first check.
+        try await f.store.markFeatureRefused("proposals", loginId: f.loginId)
+        #expect(try await f.store.serverSnapshot(loginId: f.loginId) == nil)
+
+        let first = ServerSnapshotRecord(
+            loginId: f.loginId, serverVersion: "35.0.4", apps: ["mail", "calendar"],
+            capabilitiesJSON: #"{"dav":{}}"#, checkedAt: 1)
+        try await f.store.save(serverSnapshot: first)
+        var values = f.store.observeServerSnapshot(loginId: f.loginId).makeAsyncIterator()
+        #expect(try await values.next() == first)
+
+        try await f.store.markFeatureRefused("proposals", loginId: f.loginId)
+        #expect(try await values.next()??.refusedFeatures == ["proposals"])
+        try await f.store.markFeatureRefused("proposals", loginId: f.loginId)
+        #expect(try await f.store.serverSnapshot(loginId: f.loginId)?.refusedFeatures == ["proposals"])
+
+        let second = ServerSnapshotRecord(
+            loginId: f.loginId, serverVersion: "36.0.0", apps: ["mail"], checkedAt: 2)
+        try await f.store.save(serverSnapshot: second)
+        var every = f.store.observeServerSnapshots().makeAsyncIterator()
+        #expect(try await every.next() == [second])
+    }
+
+    // MARK: The queue's owners
+
+    @Test func aLoginsRowsAreDrainedByItsFirstAccountUntilThatIsRemoved() async throws {
+        let store = try MailStore.inMemory()
+        let loginId = try #require(try await store.ensureLogin(Seed.identity).id)
+        let accounts = try await store.upsert(accounts: [Seed.account(remoteId: 1), Seed.account(remoteId: 2)])
+        let (first, second) = (try #require(accounts.first).id, try #require(accounts.last).id)
+        func row(_ kind: String, accountId: Int64? = nil, loginId: Int64? = nil) -> PendingOperationRecord {
+            PendingOperationRecord(
+                kind: kind, accountId: accountId, loginId: loginId, payloadJSON: "{}", createdAt: 1, baseSyncedAt: 1)
+        }
+        try await store.enqueue(
+            [
+                row("move", accountId: first), row("calendarPut", loginId: loginId), row("junk", accountId: second),
+                row("delete", accountId: first),
+            ], applying: [])
+
+        #expect(try await store.pendingOperations(accountId: first).map(\.kind) == ["move", "delete"])
+        #expect(try await store.pendingOperations(loginId: loginId).map(\.kind) == ["calendarPut"])
+        #expect(
+            try await store.pendingOperations(drainedByAccount: first).map(\.kind) == ["move", "calendarPut", "delete"])
+        #expect(try await store.pendingOperations(drainedByAccount: second).map(\.kind) == ["junk"])
+
+        try await store.deleteAccount(id: first)
+        #expect(try await store.pendingOperations(drainedByAccount: second).map(\.kind) == ["calendarPut", "junk"])
+    }
+}

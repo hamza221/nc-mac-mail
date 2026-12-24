@@ -163,7 +163,7 @@ struct QueueV2Tests {
 
         // Quit. A second store over the same file, a second drainer, a working network.
         let reopened = try MailStore(url: url)
-        #expect(try await reopened.pendingOperations(accountId: fixture.accountId).count == queued.count)
+        #expect(try await reopened.pendingOperations(drainedByAccount: fixture.accountId).count == queued.count)
         let online = FakeTransport()
         try await QueueV2Test.stubV2(online)
         let drainer = try fixture.drainer(store: reopened, transport: online)
@@ -171,7 +171,7 @@ struct QueueV2Tests {
         fixture.base.clock.advance(by: 60)
         await drainer.drain()
 
-        let left = try await reopened.pendingOperations(accountId: fixture.accountId)
+        let left = try await reopened.pendingOperations(drainedByAccount: fixture.accountId)
         #expect(left.isEmpty, "left: \(left.map { "\($0.kind) \($0.lastError ?? "")" })")
         let sent = await online.requests.map { "\($0.httpMethod ?? "") \($0.url?.path ?? "")" }
         for (kind, method, matches) in Self.expectedRequests {
@@ -488,7 +488,7 @@ struct QueueV2Tests {
         let sender = DAVWriteSender(client: client)
         let payload = QueueV2Test.davPayload(
             1, href: "/remote.php/dav/addressbooks/users/alice/contacts/s.vcf", body: "BEGIN:VCARD\r\nEND:VCARD\r\n")
-        let etag = try await sender.send(DAVWrite(operationId: 1, kind: .contactPut, accountId: 1, payload: payload))
+        let etag = try await sender.send(DAVWrite(operationId: 1, kind: .contactPut, payload: payload))
         #expect(etag == "\"2\"")
         let request = try #require(await transport.requests.first)
         #expect(request.httpMethod == "PUT")

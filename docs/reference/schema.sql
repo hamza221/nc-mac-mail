@@ -1,9 +1,10 @@
 -- SPDX-FileCopyrightText: Hamza Mahjoubi
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 --
--- Canonical schema for the local mirror, version 4. Migration
--- `purgeRemovedSearchPostings` changes no object here; it rebuilds `messageSearch` and
--- `contactSearch` once (ADR-0105).
+-- Canonical schema for the local mirror, after migration `calendarObjects`. Migrations
+-- are named by what they do after `v4`, because branches that are open at the same time
+-- cannot share a number. `purgeRemovedSearchPostings` changes no object here; it rebuilds
+-- `messageSearch` and `contactSearch` once (ADR-0105).
 --
 -- This file is the contract. `Packages/NCMailStore/Sources/NCMailStore/Migrations.swift`
 -- must produce exactly this schema, and `MigrationTests.testSchemaMatchesReference`
@@ -158,7 +159,12 @@ CREATE TABLE message (
     -- Mirror bookkeeping.
     syncedAt       INTEGER NOT NULL,              -- when this envelope was last written
     bodyState      TEXT    NOT NULL DEFAULT 'missing', -- missing|queued|fetching|present|failed
-    rawJSON        TEXT    NOT NULL
+    rawJSON        TEXT    NOT NULL,
+    -- calendarObjects (ALTER TABLE, so rendered last): the UID of the invitation the
+    -- message carries, read from the body's `schedulingJSON` when the body is written and
+    -- joined to `calendarObject.uid`. Here and not on `messageBody`, so the list can read
+    -- it and removing local copies keeps it (ADR-0180).
+    invitationUID TEXT
 );
 
 -- The message list query: one mailbox, newest first.
@@ -176,6 +182,8 @@ CREATE INDEX idxMessageAccount      ON message(accountId, sentAt DESC);
 -- The conflict target every envelope upsert relies on. Unique per account, never
 -- globally: `databaseId` is one server's counter.
 CREATE UNIQUE INDEX idxMessageAccountRemote ON message(accountId, remoteId);
+-- The mail thread of an event. Partial, because few messages carry an invitation.
+CREATE INDEX idxMessageInvitation ON message(invitationUID) WHERE invitationUID IS NOT NULL;
 
 -- ---------------------------------------------------------------------------
 -- Addresses
@@ -305,12 +313,16 @@ CREATE TABLE avatar (
 -- Every triage action writes the mirror and appends here in ONE transaction.
 -- The drainer is the only thing that talks to the server about mutations.
 -- See docs/architecture/offline-queue.md.
+--
+-- A row belongs to a mail account or to a login, never both and never neither
+-- (ADR-0149). Contact and calendar writes are the login's, so removing one mail
+-- account does not take them along.
 
 CREATE TABLE pendingOperation (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     kind         TEXT    NOT NULL,   -- setFlags|move|delete|junk|markThread|moveThread|deleteThread
-    accountId    INTEGER NOT NULL REFERENCES account(id) ON DELETE CASCADE,
-    -- Exactly one of these is set.
+    accountId    INTEGER REFERENCES account(id) ON DELETE CASCADE,
+    loginId      INTEGER REFERENCES login(id) ON DELETE CASCADE,
     messageId    INTEGER,
     threadRootId TEXT,
     mailboxId    INTEGER,            -- the mailbox the row was in when queued
@@ -320,7 +332,8 @@ CREATE TABLE pendingOperation (
     state        TEXT    NOT NULL DEFAULT 'pending', -- pending|inFlight|failed
     attempts     INTEGER NOT NULL DEFAULT 0,
     nextAttemptAt INTEGER,
-    lastError    TEXT
+    lastError    TEXT,
+    CHECK ((accountId IS NULL) <> (loginId IS NULL))
 );
 
 CREATE INDEX idxPendingReady   ON pendingOperation(state, nextAttemptAt);
@@ -802,9 +815,9 @@ END;
 -- ---------------------------------------------------------------------------
 -- Calendars, teams
 -- ---------------------------------------------------------------------------
--- Calendars are listed (not synced) so iMIP replies and task creation can offer
--- a target. Teams come from the Circles OCS API; a circle's `singleId` is a
--- string, hence the TEXT remoteId.
+-- Calendars are mirrored whole, hidden ones too (ADR-0142). The list is merged by
+-- URL and never replaced, because the objects hang off these rows. Teams come from
+-- the Circles OCS API; a circle's `singleId` is a string, hence the TEXT remoteId.
 
 CREATE TABLE calendar (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -815,12 +828,92 @@ CREATE TABLE calendar (
     isWritable     INTEGER NOT NULL DEFAULT 1,
     supportsEvents INTEGER NOT NULL DEFAULT 1,
     supportsTasks  INTEGER NOT NULL DEFAULT 0,
-    position       INTEGER NOT NULL DEFAULT 0,
+    position       INTEGER NOT NULL DEFAULT 0,        -- the server's `calendar-order`
     fetchedAt      INTEGER NOT NULL,
     -- v4 (ALTER TABLE, so rendered last): the default scheduling calendar; at most
     -- one per login by convention, not by constraint.
     isDefaultSchedule INTEGER NOT NULL DEFAULT 0,
+    -- calendarObjects. The first two are mirror bookkeeping; the server owns the rest.
+    syncToken TEXT,                                    -- RFC 6578 token; NULL = never synced
+    lastSyncAt INTEGER,
+    isEnabled INTEGER NOT NULL DEFAULT 1,              -- oc:calendar-enabled: shown or hidden
+    sharedBy TEXT,                                     -- as on addressBook; NULL = the login's own
+    ownerName TEXT,
+    delegatorURL TEXT,                                 -- whose home it was listed in; NULL = own home
+    canShare INTEGER NOT NULL DEFAULT 0,
+    canPublish INTEGER NOT NULL DEFAULT 0,
+    sharesJSON TEXT NOT NULL DEFAULT '[]',             -- oc:invite
+    publishURL TEXT,                                   -- NULL = not published
+    sourceURL TEXT,                                    -- a subscription's feed; NULL = ordinary
+    isTransparent INTEGER NOT NULL DEFAULT 0,          -- 1 = events never make the user busy
+    defaultAlarmPartDay INTEGER,                       -- seconds from the start; NULL = none
+    defaultAlarmFullDay INTEGER,
+    isMuted INTEGER NOT NULL DEFAULT 0,                -- disable-alarm-notifications
     UNIQUE (loginId, url)
+);
+
+-- One resource of a calendar: one event or task with every override of its series.
+-- `ics` is authoritative and lossless; the other columns are extracted from it when
+-- it is written. Occurrences are computed on read and never stored (ADR-0142).
+CREATE TABLE calendarObject (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    calendarId  INTEGER NOT NULL REFERENCES calendar(id) ON DELETE CASCADE,
+    href        TEXT    NOT NULL,          -- resource URL within the collection
+    etag        TEXT,                      -- NULL = written here, not yet by the server
+    uid         TEXT,                      -- iCalendar UID; joins message.invitationUID
+    component   TEXT    NOT NULL,          -- VEVENT|VTODO|VJOURNAL
+    version     INTEGER NOT NULL DEFAULT 1,   -- +1 whenever `ics` changes (ADR-0182)
+    summary     TEXT,
+    status      TEXT,
+    firstStart  INTEGER,                   -- start of the first occurrence; NULL = no date
+    lastEnd     INTEGER,                   -- end of the last one; NULL = never ends
+    isAllDay    INTEGER NOT NULL DEFAULT 0,
+    ownPartstat TEXT,                      -- the user's own answer, when they attend
+    ics         TEXT    NOT NULL,          -- last, so the rest is read without its overflow pages
+    UNIQUE (calendarId, href)
+);
+
+CREATE INDEX idxCalendarObjectUid ON calendarObject(uid);
+-- "What overlaps this range": lastEnd >= from, or none, and firstStart < to.
+CREATE INDEX idxCalendarObjectRange ON calendarObject(lastEnd, firstStart);
+
+-- The people on an object, across its overrides. The contact card asks by address.
+CREATE TABLE calendarAttendee (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    objectId    INTEGER NOT NULL REFERENCES calendarObject(id) ON DELETE CASCADE,
+    position    INTEGER NOT NULL,
+    email       TEXT    NOT NULL,
+    name        TEXT,
+    partstat    TEXT,                      -- NEEDS-ACTION|ACCEPTED|DECLINED|TENTATIVE|...
+    isOrganizer INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (objectId, position)
+);
+
+CREATE INDEX idxCalendarAttendeeEmail ON calendarAttendee(email COLLATE NOCASE);
+
+-- Event search, same construction as messageSearch and contactSearch: rowid =
+-- calendarObject.id, written with the object, deleted by trigger (ADR-0024).
+CREATE VIRTUAL TABLE calendarSearch USING fts5(
+    title,
+    location,
+    description,
+    people,                     -- "Name address" for organiser and attendees, space joined
+    tokenize = 'unicode61 remove_diacritics 2'
+);
+
+CREATE TRIGGER calendarSearchDelete AFTER DELETE ON calendarObject BEGIN
+    DELETE FROM calendarSearch WHERE rowid = old.id;
+END;
+
+-- What each login's server was, and had, when it was last asked (ADR-0151). Which
+-- feature needs what is code; this row is only the answer.
+CREATE TABLE serverSnapshot (
+    loginId             INTEGER PRIMARY KEY REFERENCES login(id) ON DELETE CASCADE,
+    serverVersion       TEXT    NOT NULL,              -- 36.0.0
+    appsJSON            TEXT    NOT NULL DEFAULT '[]', -- ids of the apps enabled for the user
+    capabilitiesJSON    TEXT    NOT NULL DEFAULT '{}',
+    refusedFeaturesJSON TEXT    NOT NULL DEFAULT '[]', -- refused by a route since `checkedAt`
+    checkedAt           INTEGER NOT NULL
 );
 
 CREATE TABLE team (

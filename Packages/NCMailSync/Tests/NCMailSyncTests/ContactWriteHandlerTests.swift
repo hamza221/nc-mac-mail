@@ -60,7 +60,7 @@ struct ContactWriteHandlerTests {
         let payload = ContactWriteHandler.putPayload(
             loginId: setup.harness.loginId, addressBookId: setup.bookId, existing: setup.base, card: card)
         #expect(payload.editedProperties == ["EMAIL"])
-        return DAVWrite(operationId: 7, kind: .contactPut, accountId: 1, payload: payload)
+        return DAVWrite(operationId: 7, kind: .contactPut, payload: payload)
     }
 
     private func sentBodies(_ transport: FakeTransport) async -> [String] {
@@ -177,7 +177,7 @@ struct ContactWriteHandlerTests {
     @Test func deleteAgainstANewerCopyStillDeletesAndLogs() async throws {
         let setup = try await setUp()
         let write = DAVWrite(
-            operationId: 9, kind: .contactDelete, accountId: 1,
+            operationId: 9, kind: .contactDelete,
             payload: DAVWritePayload(
                 loginId: setup.harness.loginId, addressBookId: setup.bookId, contactId: setup.base.id,
                 href: Self.href, etag: setup.base.etag,
