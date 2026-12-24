@@ -3,6 +3,7 @@
 
 import Foundation
 import NCMailStore
+import NCMailSync
 import OSLog
 import Observation
 
@@ -36,6 +37,13 @@ final class CalendarShell {
     /// Nil until something can write it, and then the calendar list has no checkboxes. Set in
     /// `AppSession.connectCalendar()`.
     var visibility: (any CalendarVisibilityWriting)?
+
+    /// Nil until there is an editor, and then nothing offers to open one.
+    var editor: (any EventEditing)?
+
+    /// Queues a login's calendar edits, by ``CalendarLogin/id``. Nil when that login is not
+    /// running. Set in `AppSession.connectCalendar()`.
+    @ObservationIgnored var writer: @MainActor (_ sessionId: String) -> CalendarWriter? = { _ in nil }
 
     private let store: MailStore
 
@@ -93,6 +101,11 @@ final class CalendarShell {
                 }
             }
         }
+    }
+
+    /// What queues an edit of something in this calendar.
+    func writer(for calendar: CalendarInfo) -> CalendarWriter? {
+        catalog.logins.first { $0.calendars.contains { $0.id == calendar.id } }.flatMap { writer($0.id) }
     }
 
     func setAgendaOpen(_ isOpen: Bool) {

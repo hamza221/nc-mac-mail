@@ -191,6 +191,7 @@ final class AppSession {
     /// The calendar's hooks into the engines and into mail.
     private func connectCalendar() {
         calendar.visibility = CalendarVisibilityQueue(engine: engine)
+        calendar.writer = { [engine] in engine.loginQueue(sessionId: $0)?.calendar }
 
         // Behind the calendar no mailbox is on screen, so new mail in the selected one is news.
         let isMainWindowKey = notifier.isMainWindowKey
