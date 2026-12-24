@@ -83,13 +83,15 @@ struct CalendarActions {
     /// The partstat of a queued answer to `uid` that has not reached the server yet, so a
     /// reopened card says "You accepted" while the row waits. Reads the queue, not the
     /// network.
-    func pendingAnswer(uid: String, addresses: Set<String>) async -> ICalPartstat? {
+    func pendingAnswer(
+        uid: String, addresses: Set<String>, receivedBy guest: MeetingAttendee? = nil
+    ) async -> ICalPartstat? {
         guard let queue, let writes = try? await queue.pendingDAVWrites(loginId: loginId) else { return nil }
         for write in writes.reversed() where write.kind == .calendarPut {
             guard let body = write.payload.body, body.contains(uid),
                 let event = (try? ICalendar.parse(body))?.events.first, event.uid == uid
             else { continue }
-            let mine = event.attendees.first { $0.email.map(addresses.contains) ?? false }
+            let mine = CalendarInvitation.me(on: event, addresses: addresses, receivedBy: guest)
             if let partstat = mine?.partstat, partstat != .needsAction { return partstat }
         }
         return nil

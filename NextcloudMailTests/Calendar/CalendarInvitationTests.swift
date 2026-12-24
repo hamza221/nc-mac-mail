@@ -234,6 +234,31 @@ struct CalendarInvitationTests {
         #expect(event.attendee(matching: "user@example.com")?.commonName == nil)
     }
 
+    /// Two accounts of one login on one invitation: alice@example.net organises, and the
+    /// message arrived in the invited one's account.
+    @Test func theReceivingAccountAnswersNotTheOrganizer() throws {
+        let invitation = try #require(
+            CalendarInvitation.invitations(
+                schedulingJSON: try Self.scheduling(
+                    method: "REQUEST",
+                    Self.event(attendees: [
+                        "ATTENDEE;PARTSTAT=ACCEPTED:mailto:carol@example.net",
+                        "ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:user@example.com",
+                    ]))
+            ).first)
+        let login: Set<String> = ["alice@example.net", "carol@example.net", "user@example.com"]
+        #expect(invitation.invitedAddress(in: login, receivedBy: Self.guest) == "user@example.com")
+        #expect(invitation.state(addresses: login, guest: Self.guest, now: Self.before) == .invited)
+        let answered = try #require(
+            invitation.answer(.accepted, comment: nil, addresses: login, guest: Self.guest)?.events.first)
+        #expect(answered.attendee(matching: "user@example.com")?.partstat == .accepted)
+
+        // Received in an account that is on no line: another invited account, never the organiser.
+        let alias = MeetingAttendee(name: "Me", email: "alias@example.com")
+        #expect(invitation.invitedAddress(in: login, receivedBy: alias) == "carol@example.net")
+        #expect(invitation.invitedAddress(in: ["alice@example.net"], receivedBy: alias) == "alice@example.net")
+    }
+
     @Test func unreadableEntriesAreDropped() throws {
         #expect(CalendarInvitation.invitations(schedulingJSON: nil).isEmpty)
         #expect(CalendarInvitation.invitations(schedulingJSON: "not json").isEmpty)

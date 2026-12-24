@@ -105,7 +105,7 @@ struct InvitationCard: View {
     private func headline(for state: CalendarInvitation.State) -> LocalizedStringResource {
         switch state {
         case .invited, .past:
-            if let address = invitation.invitedAddress(in: model.addresses) {
+            if let address = invitation.invitedAddress(in: model.addresses, receivedBy: model.guest) {
                 "\(address) has been invited to this event"
             } else {
                 "You have been invited to an event"

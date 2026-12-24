@@ -196,7 +196,7 @@ final class MessageCalendarModel {
         guard let actions else { return }
         for invitation in invitations {
             guard let uid = invitation.uid, answers[uid] == nil,
-                let pending = await actions.pendingAnswer(uid: uid, addresses: addresses)
+                let pending = await actions.pendingAnswer(uid: uid, addresses: addresses, receivedBy: guest)
             else { continue }
             answers[uid] = pending
         }

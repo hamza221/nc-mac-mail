@@ -36,6 +36,12 @@ not only the first one as on the web: the app already answers a series and its o
 together, and an override without the user's line would say they are not taking part in
 that occurrence.
 
+When the user *is* on the invitation, the same account decides which line is theirs: the
+ATTENDEE with its address, else an ATTENDEE with any address of the login, else the ORGANIZER.
+The web looks at ORGANIZER first, which is safe there because it only knows the principal's own
+addresses. This app matches every account of the login, so with one account inviting another
+the organiser would have been named as the invited person and answered in their place.
+
 "Send a reply to the organizer" (on for each new card and not remembered, as on the web) is
 stored on the queued `calendarPut` row as `DAVWritePayload.scheduleReply = false`. The
 drainer sends that PUT with `Schedule-Reply: F`, also when it retargets the server's copy

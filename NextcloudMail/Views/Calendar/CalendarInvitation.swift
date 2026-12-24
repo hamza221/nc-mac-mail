@@ -81,18 +81,26 @@ struct CalendarInvitation: Equatable, Identifiable {
         }
     }
 
-    /// The attendee line that is the user: the first ORGANIZER or ATTENDEE whose address is
-    /// one of `addresses` (the login's account and alias addresses, lowercased). The web
-    /// card searches ORGANIZER first too.
-    func me(in addresses: Set<String>) -> ICalAttendee? {
-        let lines = [event.organizer].compactMap { $0 } + event.attendees
-        return lines.first { $0.email.map(addresses.contains) ?? false }
+    /// The line of `event` that is the user: the ATTENDEE the message was sent to, else any
+    /// ATTENDEE of `addresses` (the login's account and alias addresses, lowercased), else the
+    /// ORGANIZER. The web searches ORGANIZER first, but only among the principal's own
+    /// addresses. Here `addresses` holds every account of the login, so one account inviting
+    /// another would answer as the organiser (ADR-0123).
+    static func me(on event: ICalEvent, addresses: Set<String>, receivedBy guest: MeetingAttendee?) -> ICalAttendee? {
+        let isMine = { (line: ICalAttendee) in line.email.map(addresses.contains) ?? false }
+        let mine = event.attendees.filter(isMine)
+        let receiver = guest?.email.lowercased()
+        return mine.first { $0.email == receiver } ?? mine.first ?? event.organizer.flatMap { isMine($0) ? $0 : nil }
+    }
+
+    func me(in addresses: Set<String>, receivedBy guest: MeetingAttendee? = nil) -> ICalAttendee? {
+        Self.me(on: event, addresses: addresses, receivedBy: guest)
     }
 
     /// The user's address as the invitation spells it — what "{address} has been invited to
     /// this event" names. Nil when no line is the user's.
-    func invitedAddress(in addresses: Set<String>) -> String? {
-        guard let uri = me(in: addresses)?.uri else { return nil }
+    func invitedAddress(in addresses: Set<String>, receivedBy guest: MeetingAttendee? = nil) -> String? {
+        guard let uri = me(in: addresses, receivedBy: guest)?.uri else { return nil }
         return String(uri.dropFirst("mailto:".count))
     }
 
@@ -116,7 +124,7 @@ struct CalendarInvitation: Equatable, Identifiable {
     ) -> State {
         switch method {
         case .request:
-            guard let me = me(in: addresses) else {
+            guard let me = me(in: addresses, receivedBy: guest) else {
                 guard admitsUninvited(guest) else { return .notAttendee }
                 if let answered { return .answered(answered) }
                 return isInFuture(now: now) ? .uninvited : .uninvitedPast
@@ -170,7 +178,7 @@ struct CalendarInvitation: Equatable, Identifiable {
     ) -> ICalendar? {
         let joining: MeetingAttendee?
         let email: String
-        if let mine = me(in: addresses)?.email {
+        if let mine = me(in: addresses, receivedBy: guest)?.email {
             joining = nil
             email = mine
         } else if let guest, admitsUninvited(guest) {
