@@ -159,14 +159,15 @@ check is a precondition and the route itself is the final word.
 
 ### Mail 6.0 features (not an appendix flag)
 
-- **Server:** the `true` filter operator (nextcloud/mail#13915) exists from 6.0.0-beta.1.
-  Mail 5.12 and 5.13 accept such a filter and skip it.
+- **Server:** the `true` filter operator (nextcloud/mail#13915) and the `removeTags` quick
+  action step (nextcloud/mail#13362) exist from 6.0.0-beta.1. Mail 5.12 and 5.13 accept such a
+  filter and skip it, and refuse such a step.
 - **API source:** no endpoint reports the Mail version, and Mail publishes no capability. The
   accounts payload does tell: `saveSentCopy` (nextcloud/mail#13997) is in every 6.0 payload
   from beta.1 and in no 5.x one (checked at the tags 5.13.8, 6.0.0-beta.1 and 6.0.0-rc.2 on
   2026-12-24). `AccountFacts.hasMail6` reads it.
-- **Contingency:** without the field the feature is not offered, because the older server
-  would not refuse it.
+- **Contingency:** without the field the feature is not offered: the older server skips the
+  filter without a word, and refuses the step only after the editor has closed.
 
 ## Refresh
 

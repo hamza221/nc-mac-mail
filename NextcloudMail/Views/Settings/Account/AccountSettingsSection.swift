@@ -170,7 +170,7 @@ struct AccountFacts: Equatable, Sendable {
     var offersImipCreate = false
     /// Mail 6.0 or newer. The server reports no Mail version, so the payload is the evidence:
     /// `saveSentCopy` first shipped in 6.0.0-beta.1, the same release as the `true` filter
-    /// operator, and no 5.x sends it (server-flags.md).
+    /// operator and the `removeTags` step, and no 5.x sends it (server-flags.md).
     var hasMail6 = false
 
     init(_ account: AccountRecord) {

@@ -333,6 +333,43 @@ struct TriageV2Tests {
         #expect(try await mirror.message(id)?.isImportant == true)
     }
 
+    @Test("Remove tags unsets the exposed tags on every message of the thread, and undo puts them back")
+    func quickActionRemoveTags() async throws {
+        let (mirror, account, actions) = try await Self.oneAccount()
+        let tags = [
+            TagWrite(remoteId: 1, imapLabel: "$label1", displayName: "Important"),
+            TagWrite(remoteId: 2, imapLabel: "$label2", displayName: "Work"),
+            TagWrite(remoteId: 3, imapLabel: "receipts", displayName: "Receipts"),
+            TagWrite(remoteId: 4, imapLabel: "notjunk", displayName: "NotJunk"),
+            TagWrite(remoteId: 5, imapLabel: "$follow_up", displayName: "Follow up"),
+        ]
+        let root = "<root@example.invalid>"
+        // The second thread member carries only Work, so undo must not give it the others.
+        let thread =
+            try await mirror.addMessages(count: 1, account: account, threadRootId: root, tags: tags)
+            + mirror.addMessages(count: 1, account: account, firstRemoteId: 2, threadRootId: root, tags: [tags[1]])
+        let outside = try await mirror.addMessages(count: 1, account: account, firstRemoteId: 3, tags: tags)
+        try await addQuickAction(mirror, account: account, steps: [("removeTags", nil, nil)])
+
+        let selection = Selection(messageIds: [thread[0]], scope: .threads)
+        let runnable = try #require(await actions.quickActions(for: selection).first)
+        await actions.run(runnable, on: selection)
+
+        let after = try await mirror.store.messageTagLabels(messageIds: thread + outside)
+        #expect(Set(after[thread[0]] ?? []) == ["$label1", "notjunk", "$follow_up"])
+        #expect((after[thread[1]] ?? []).isEmpty)
+        #expect(Set(after[outside[0]] ?? []) == Set(tags.map(\.imapLabel)))
+        // One queue row per message and label: Work on both members, Receipts on the first.
+        #expect(try await kinds(mirror, account) == ["unsetTag", "unsetTag", "unsetTag"])
+        #expect(actions.notice == nil)
+
+        actions.undo()
+        await settle()
+        let undone = try await mirror.store.messageTagLabels(messageIds: thread)
+        #expect(Set(undone[thread[0]] ?? []) == Set(tags.map(\.imapLabel)))
+        #expect(undone[thread[1]] == ["$label2"])
+    }
+
     @Test("quick actions are filtered by the source folder's ACL")
     func quickActionACL() async throws {
         let (mirror, account, actions) = try await Self.oneAccount()
@@ -352,6 +389,11 @@ struct TriageV2Tests {
         try await addQuickAction(
             mirror, account: account, steps: [("markAsRead", nil, nil), ("deleteThread", nil, nil)])
         #expect(await actions.quickActions(for: Selection(messageIds: [id])).isEmpty)
+
+        // Removing tags writes keywords, so a folder without `w` hides it, as the web does.
+        try await addQuickAction(mirror, account: account, steps: [("removeTags", nil, nil)])
+        #expect(await actions.quickActions(for: Selection(messageIds: [id])).isEmpty)
+        #expect(QuickActionStep.permitted(QuickActionStep.removeTags, rights: MailboxRights(acls: "lrsw")))
 
         #expect(MailboxRights(acls: nil).canDelete)
         #expect(MailboxRights(acls: "lrswi").canDelete == false)

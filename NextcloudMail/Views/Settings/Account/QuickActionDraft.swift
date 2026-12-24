@@ -66,15 +66,16 @@ struct QuickActionDraft: Equatable, Sendable {
 
     /// The "Add another action" menu, in the web's order.
     static let allStepNames = [
-        QuickActionStep.markAsSpam, QuickActionStep.applyTag, QuickActionStep.moveThread,
-        QuickActionStep.deleteThread, QuickActionStep.markAsRead, QuickActionStep.markAsUnread,
-        QuickActionStep.markAsImportant, QuickActionStep.markAsFavorite,
+        QuickActionStep.markAsSpam, QuickActionStep.applyTag, QuickActionStep.removeTags,
+        QuickActionStep.moveThread, QuickActionStep.deleteThread, QuickActionStep.markAsRead,
+        QuickActionStep.markAsUnread, QuickActionStep.markAsImportant, QuickActionStep.markAsFavorite,
     ]
 
     static func title(of name: String) -> String {
         switch name {
         case QuickActionStep.markAsSpam: String(localized: "Mark as spam")
         case QuickActionStep.applyTag: String(localized: "Tag")
+        case QuickActionStep.removeTags: String(localized: "Remove tags")
         case QuickActionStep.moveThread: String(localized: "Move thread")
         case QuickActionStep.deleteThread: String(localized: "Delete thread")
         case QuickActionStep.markAsRead: String(localized: "Mark as read")
@@ -91,6 +92,13 @@ struct QuickActionDraft: Equatable, Sendable {
     /// terminal one is in place.
     var addableStepNames: [String] {
         hasTerminalStep ? Self.allStepNames.filter { !QuickActionStep.isTerminal($0) } : Self.allStepNames
+    }
+
+    /// ``addableStepNames`` less what the server would refuse: Mail before 6.0 has no
+    /// `removeTags` in `AVAILABLE_ACTION_STEPS`, and the refusal arrives from the queue after
+    /// the editor has closed as if it had saved.
+    func offeredStepNames(hasMail6: Bool) -> [String] {
+        addableStepNames.filter { $0 != QuickActionStep.removeTags || hasMail6 }
     }
 
     /// Appends, or inserts before the terminal step. A second terminal step is refused.

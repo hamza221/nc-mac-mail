@@ -188,6 +188,25 @@ struct QuickActionDraftTests {
         #expect(draft.canSave)
     }
 
+    @Test func removeTagsIsOfferedAfterATerminalStepAndNeedsNoChoice() {
+        var draft = QuickActionDraft(name: "Untag")
+        #expect(draft.addableStepNames.contains(QuickActionStep.removeTags))
+        draft.add(QuickActionStep.deleteThread)
+        #expect(draft.addableStepNames.contains(QuickActionStep.removeTags))
+        draft.add(QuickActionStep.removeTags)
+        #expect(draft.steps.map(\.name) == [QuickActionStep.removeTags, QuickActionStep.deleteThread])
+        #expect(QuickActionDraft.title(of: QuickActionStep.removeTags) == "Remove tags")
+        #expect(draft.canSave)
+    }
+
+    @Test func removeTagsIsOfferedOnlyWhereTheServerKnowsIt() {
+        let draft = QuickActionDraft(name: "Untag")
+        #expect(draft.offeredStepNames(hasMail6: true) == QuickActionDraft.allStepNames)
+        #expect(
+            draft.offeredStepNames(hasMail6: false)
+                == QuickActionDraft.allStepNames.filter { $0 != QuickActionStep.removeTags })
+    }
+
     @Test func onlyNewAndChangedStepsAreWritten() {
         let saved = QuickActionDraft(
             remoteId: 9, name: "x",
@@ -501,6 +520,37 @@ struct AccountSettingsModelTests {
         #expect(steps.map(\.name) == [QuickActionStep.markAsRead, QuickActionStep.markAsFavorite])
         #expect(steps.map(\.position) == [1, 2])
         #expect(model.queueError == nil)
+    }
+
+    @Test func aRemoveTagsStepIsStoredUnderTheServersNameAndReadsBack() async throws {
+        let store = try MailStore.inMemory()
+        let records = try await store.upsert(
+            accounts: [AccountWrite(identity: identity, remoteId: 1, name: "Work", emailAddress: "l@example.com")])
+        let accountId = try #require(records.first?.id)
+        let model = AccountSettingsModel(
+            accountId: accountId, store: store,
+            services: AccountSettingsServices(
+                queue: { _ in MutationQueue(store: store) },
+                run: { _, _ in .success },
+                searchSharees: { _, _ in }
+            ))
+
+        var draft = QuickActionDraft(name: "Clean up")
+        draft.add(QuickActionStep.removeTags)
+        #expect(await model.save(draft, original: nil))
+
+        let action = try #require(try await store.quickActions(accountId: accountId).first)
+        let steps = try await store.quickActionSteps(accountId: accountId)[try #require(action.id)] ?? []
+        // `QuickActionsService::AVAILABLE_ACTION_STEPS` refuses any other spelling.
+        #expect(steps.map(\.name) == ["removeTags"])
+        #expect(steps.first?.tagRemoteId == nil)
+        let queued = try await store.pendingOperations(accountId: accountId).map(\.payloadJSON)
+        #expect(queued.contains { $0.contains(#""name":"removeTags""#) })
+
+        let reopened = QuickActionDraft(action: action, steps: steps)
+        #expect(reopened.steps.map(\.name) == [QuickActionStep.removeTags])
+        #expect(reopened.canSave)
+        #expect(reopened.stepWrites(comparedTo: reopened).isEmpty)
     }
 
     @Test func aMissingQueueIsALocalError() async throws {

@@ -103,7 +103,7 @@ struct QuickActionEditor: View {
                         stepRow($step)
                     }
                     Menu(String(localized: "Add another action")) {
-                        ForEach(draft.addableStepNames, id: \.self) { name in
+                        ForEach(draft.offeredStepNames(hasMail6: AccountFacts(account).hasMail6), id: \.self) { name in
                             Button(QuickActionDraft.title(of: name)) { draft.add(name) }
                         }
                     }
