@@ -27,6 +27,13 @@ nonisolated enum ReplyMode: String, Codable, Hashable, Sendable {
     case sender
     case all
     case followUp
+
+    /// The mode the primary Reply button takes when the user did not pick one: "Follow up"
+    /// on a follow-up, Reply all when there is more than one person to answer, else Reply.
+    /// One rule for the message pane and the list's hover Reply, so the two cannot disagree.
+    static func primary(severalRecipients: Bool, isFollowUp: Bool) -> ReplyMode {
+        isFollowUp ? .followUp : severalRecipients ? .all : .sender
+    }
 }
 
 /// `@Environment(\.openComposer)`: opens one composer window for a request.
