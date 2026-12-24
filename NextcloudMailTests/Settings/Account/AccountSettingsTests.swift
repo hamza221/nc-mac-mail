@@ -285,6 +285,17 @@ struct MailFilterDraftTests {
         #expect(.array([filter.json]) == original)
     }
 
+    @Test func allIncomingIsOfferedOnlyWhereTheServerCompilesIt() throws {
+        #expect(!AccountFacts(account(rawJSON: #"{"imipCreate":true}"#)).hasMail6)
+        #expect(AccountFacts(account(rawJSON: #"{"saveSentCopy":false}"#)).hasMail6)
+
+        let conditional = try #require(MailFilterDraft.parse(Self.live)?.first)
+        #expect(conditional.offeredOperators(hasMail6: false) == [.all, .any])
+        #expect(conditional.offeredOperators(hasMail6: true) == [.all, .any, .always])
+        let always = try #require(MailFilterDraft.parse(Self.allIncoming)?.first)
+        #expect(always.offeredOperators(hasMail6: false).contains(.always))
+    }
+
     @Test func anUnknownOperatorRoundTripsAndPickingNoneKeepsIt() throws {
         let newer = Self.allIncoming.replacingOccurrences(of: #""operator":"true""#, with: #""operator":"noneof""#)
         var filter = try #require(MailFilterDraft.parse(newer)?.first)

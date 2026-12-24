@@ -216,6 +216,13 @@ struct MailFilterDraft: Identifiable, Equatable, Sendable {
         actions = actions.filter { $0.type != ActionKind.stop.rawValue } + stops
     }
 
+    /// The operators the pop-up lists. Mail before 6.0 skips a filter without conditions, so
+    /// `true` there would save a filter that looks active and never runs; it is offered only
+    /// when the server compiles it, or when this filter already has it.
+    func offeredOperators(hasMail6: Bool) -> [Operator] {
+        Operator.allCases.filter { $0 != .always || hasMail6 || appliesToAll }
+    }
+
     /// "Perform the actions on all incoming messages": the editor hides the conditions and
     /// the save drops them.
     var appliesToAll: Bool { self.operator == .always }

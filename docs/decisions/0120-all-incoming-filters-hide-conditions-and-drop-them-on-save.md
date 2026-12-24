@@ -41,6 +41,11 @@ Three things could reasonably go either way in the editor:
   still have values.
 - Save stays disabled for all or any without conditions, and an error note "Add at least
   one condition." explains why, all the time instead of only after a Save click.
+- `true` is offered only on Mail 6.0 or newer, or for a filter that already has it. Older
+  servers skip a filter with no tests (`FilterBuilder`, Mail 5.13), so saving one there turns
+  a working filter off without saying so. The server reports no Mail version; the accounts
+  payload is the evidence, because `saveSentCopy` first shipped in the same 6.0.0-beta.1
+  (`AccountFacts.hasMail6`).
 - Both web warnings for `true` are shown: Move into folder ("All incoming messages will be
   moved out of your inbox.") and Stop ("Filters after this one and the autoresponder will
   not run for any incoming message.").

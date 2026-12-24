@@ -1296,8 +1296,8 @@ with: name "New filter", enabled, all conditions, one Subject + "is exactly" con
 Move into folder action, priority max + 10. The sheet does not close on an outside click;
 its title is the filter's name.
 Editor: Name; operator pop-up "If all the conditions are met" / "If any of the conditions
-are met" / "Perform the actions on all incoming messages" (operator `true`, nextcloud/mail#13915;
-an operator the app does not know shows as its raw value and is kept); a help popover
+are met" / "Perform the actions on all incoming messages" (operator `true`, nextcloud/mail#13915,
+offered on Mail 6.0 or newer; an operator the app does not know shows as its raw value and is kept); a help popover
 ("contains" matches part of the text, "matches" takes `*` and `?`); condition rows Subject /
 Sender / Recipient × is exactly / contains / matches × values (comma-separated tokens); *Add
 condition*. All and any need at least one condition (nextcloud/mail#13867): with none, Save is

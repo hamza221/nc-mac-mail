@@ -129,7 +129,9 @@ struct MailFilterEditor: View {
                     TextField(String(localized: "Filter name"), text: $draft.name)
                     HStack {
                         Picker(String(localized: "Operator"), selection: $draft.operator) {
-                            ForEach(MailFilterDraft.Operator.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
+                            ForEach(draft.offeredOperators(hasMail6: AccountFacts(account).hasMail6), id: \.self) {
+                                Text($0.title).tag(Optional($0))
+                            }
                             if draft.operator == nil {
                                 Text(draft.operatorValue).tag(MailFilterDraft.Operator?.none)
                             }

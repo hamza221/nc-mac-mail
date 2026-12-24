@@ -156,7 +156,7 @@ enum AccountSettingsGroup: String, CaseIterable, Identifiable, Sendable {
 }
 
 /// The fields of the server's account payload the mirror keeps only in `rawJSON`: the
-/// IMAP/SMTP connection, and whether the server knows the calendar setting.
+/// IMAP/SMTP connection, and which newer settings the server knows.
 struct AccountFacts: Equatable, Sendable {
     var imapHost = ""
     var imapPort = 993
@@ -168,6 +168,10 @@ struct AccountFacts: Equatable, Sendable {
     var smtpUser = ""
     var authMethod: String?
     var offersImipCreate = false
+    /// Mail 6.0 or newer. The server reports no Mail version, so the payload is the evidence:
+    /// `saveSentCopy` first shipped in 6.0.0-beta.1, the same release as the `true` filter
+    /// operator, and no 5.x sends it (server-flags.md).
+    var hasMail6 = false
 
     init(_ account: AccountRecord) {
         let fields = Self.fields(account.rawJSON)
@@ -181,6 +185,7 @@ struct AccountFacts: Equatable, Sendable {
         smtpUser = fields["smtpUser"]?.stringValue ?? ""
         authMethod = fields["authMethod"]?.stringValue
         offersImipCreate = fields["imipCreate"] != nil
+        hasMail6 = fields["saveSentCopy"] != nil
     }
 
     static func fields(_ rawJSON: String) -> [String: AnyJSON] {
