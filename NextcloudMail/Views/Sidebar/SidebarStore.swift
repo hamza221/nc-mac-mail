@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Hamza Mahjoubi
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import Foundation
+import AppKit
 import NCMailCore
 import NCMailNet
 import NCMailStore
@@ -74,6 +74,9 @@ final class SidebarStore {
     /// back, so two in flight at once would both start from the same array and the second
     /// would drop the first's change; chaining them is what the web's queued saves do.
     private var foldWrites: Task<Void, Never>?
+    /// Whether the drag that sprang something open may still be running.
+    @ObservationIgnored var isDragging: @MainActor () -> Bool = { NSEvent.pressedMouseButtons & 1 != 0 }
+    private var dragWatch: Task<Void, Never>?
     /// Views currently started. A `layout-mode` change swaps the split view, and SwiftUI runs
     /// the new sidebar's `.task` before the old one's `.onDisappear` (issue #7); counting is
     /// what keeps that late `stop()` from cancelling the observation the new view relies on.
@@ -378,6 +381,7 @@ final class SidebarStore {
         guard !showsAllFolders.contains(accountId), !dragExpanded.contains(accountId) else { return }
         dragExpanded.insert(accountId)
         rebuildLayout()
+        watchDrag()
     }
 
     /// A drag hovering over a folded account's header opens the account for the drag, the way
@@ -386,9 +390,27 @@ final class SidebarStore {
         guard foldedAccounts.contains(accountId), !dragUnfolded.contains(accountId) else { return }
         dragUnfolded.insert(accountId)
         rebuildLayout()
+        watchDrag()
+    }
+
+    /// Ends the drag for whoever cancelled it or dropped it elsewhere: SwiftUI tells a drop
+    /// target that a drag left, never that it is over. The pause after the button comes up
+    /// lets a drop on one of the opened folders arrive first.
+    private func watchDrag() {
+        guard dragWatch == nil else { return }
+        dragWatch = Task { [weak self] in
+            while self?.isDragging() == true, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+            self?.endDrag()
+        }
     }
 
     func endDrag() {
+        dragWatch?.cancel()
+        dragWatch = nil
         guard !dragExpanded.isEmpty || !dragUnfolded.isEmpty else { return }
         dragExpanded.removeAll()
         dragUnfolded.removeAll()
@@ -402,7 +424,9 @@ final class SidebarStore {
     }
 
     /// Folds or unfolds the account by queueing the login's whole `account-settings` array
-    /// with this account's `folded` changed, as the web's `setAccountSetting` saves it. The
+    /// with this account's `folded` changed, as the web's `setAccountSetting` saves it. It
+    /// goes through the login's one queue, not the account's: two accounts' queues send in no
+    /// order, and an older array retried last would undo the newer fold on the server. The
     /// queue writes the preference row locally at once, which is what folds the sidebar; a
     /// server refusal rolls the row back, which unfolds it again -- the web's revert.
     func setFolded(_ folded: Bool, account: AccountRecord) async {
@@ -418,12 +442,16 @@ final class SidebarStore {
 
     private func writeFolded(_ folded: Bool, account: AccountRecord) async {
         let current: AccountSettingsPreference
+        let queueAccountId: Int64
         do {
             // Without a login the queue has nowhere to send the preference either.
-            guard let loginId = try await store.login(for: account.identity)?.id else {
+            guard let loginId = try await store.login(for: account.identity)?.id,
+                let queue = services?.queue(account.id)
+            else {
                 alert = .foldNotSaved
                 return
             }
+            queueAccountId = try await queue.queueAccountId(loginId: loginId)
             // A failed read must not become an empty array: writing that back would wipe
             // every other account's settings on the server.
             current = AccountSettingsPreference(
@@ -436,7 +464,7 @@ final class SidebarStore {
         guard current.isFolded(remoteAccountId: account.remoteId) != folded else { return }
         let value = current.settingFolded(folded, remoteAccountId: account.remoteId).jsonText
         await enqueue(
-            .setPreference(key: AccountSettingsPreference.key, value: value), accountId: account.id,
+            .setPreference(key: AccountSettingsPreference.key, value: value), accountId: queueAccountId,
             failure: .foldNotSaved)
     }
 

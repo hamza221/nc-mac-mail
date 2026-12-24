@@ -31,6 +31,7 @@ struct SidebarMenuTests {
         now: @escaping @MainActor () -> Date = { Date(timeIntervalSince1970: 1_000_000) }
     ) -> SidebarStore {
         let model = SidebarStore(store: store, now: now)
+        model.isDragging = { true }
         model.attach(
             SidebarServices(
                 queue: { _ in MutationQueue(store: store) },
@@ -356,6 +357,9 @@ struct SidebarMenuTests {
         let preference = AccountSettingsPreference(json: try await accountSettings(store, loginId: loginId))
         #expect(preference.isFolded(remoteAccountId: 7))
         #expect(preference.isFolded(remoteAccountId: 8))
+        // One queue for the login, so the server gets the arrays in the order they were made.
+        #expect(try await !pendingKinds(store, accountId: first.id).isEmpty)
+        #expect(try await pendingKinds(store, accountId: second.id).isEmpty)
     }
 
     @Test("a fold that cannot be queued says so in the web's words and changes nothing")
@@ -420,6 +424,25 @@ struct SidebarMenuTests {
         let payload = MessageDragPayload(
             messageIds: [1], sourceMailboxId: try #require(inbox.row?.id), accountId: account.id)
         #expect(await model.drop([payload], on: work, accountId: account.id))
+        #expect(model.layout.accounts.first?.isFolded == true)
+    }
+
+    @Test("a drag cancelled or dropped elsewhere folds the account again")
+    func cancelledDragFolds() async throws {
+        let store = try MailStore.inMemory()
+        let account = try await makeAccount(store, remoteId: 7)
+        try await makeMailbox(store, accountId: account.id, remoteId: 1, name: "INBOX", specialRole: "inbox")
+        try await seedAccountSettings(store, #"[{"accountId":7,"folded":true}]"#)
+        let model = makeModel(store)
+        #expect(await settled { model.layout.accounts.first?.isFolded == true })
+
+        model.unfoldForDrag(accountId: account.id)
+        #expect(model.layout.accounts.first?.isFolded == false)
+        model.isDragging = { false }
+        // The store waits a second after the button comes up, so a late drop still lands.
+        for _ in 0..<50 where model.layout.accounts.first?.isFolded == false {
+            try await Task.sleep(for: .milliseconds(100))
+        }
         #expect(model.layout.accounts.first?.isFolded == true)
     }
 

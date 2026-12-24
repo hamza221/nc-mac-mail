@@ -32,13 +32,23 @@ state (local `meta`). And the header needed a native form: the sidebar's section
   queue writes the row locally in its own transaction, which is what folds the sidebar; a
   server refusal rolls the row back, which unfolds it again, matching the web's revert.
 - **Fold writes are chained** in `SidebarStore`, so two in flight never start from the same
-  array, as the web queues its saves for the same reason.
+  array, as the web queues its saves for the same reason. All of them go through the login's
+  one queue (`MutationQueue.queueAccountId(loginId:)`), so a retried older array cannot reach
+  the server after a newer one.
 - **The header is a leading disclosure**, the same chevron-before-the-name the folder rows
   draw and the web draws, plus "Collapse account" / "Expand account" in the account menu.
   It is a hand-built header with the caption's typography, not `NCNavigationCaption`, because
   the name has to be a button that opens the Inbox and a counter has to follow it.
 - Adding a folder to a folded account unfolds it; a message drag over a folded header opens
-  the account until the drag ends, as "Show all folders" does (§3.4).
+  the account until the drag ends, as "Show all folders" does (§3.4). SwiftUI does not report
+  a cancelled drag, so the store watches the mouse button.
+- The section is `Section(isExpanded: .constant(true))` with `.collapsible(false)`. A sidebar
+  `List` keeps its own expanded state per section and an accessibility press on the header
+  toggles it along with the disclosure, so after one mouse click the two were out of step and
+  the account read "Expanded" with no rows. `.collapsible(false)` alone hides the control but
+  leaves the press toggling the state.
+- `List` merges the header into one accessibility element whose press is the disclosure's, so
+  "Open the inbox" is a named action on it.
 
 ## Consequences
 

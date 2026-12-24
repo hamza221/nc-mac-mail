@@ -31,11 +31,14 @@ struct SidebarView: View {
                 }
             }
             ForEach(model.accounts) { account in
-                Section {
+                // Pinned open: the header has its own disclosure. `List` also toggles this state on
+                // an accessibility press, and out of step the two show "Expanded" over no rows.
+                Section(isExpanded: .constant(true)) {
                     AccountSectionContent(account: account, model: model, navigation: navigation)
                 } header: {
                     AccountHeader(account: account, model: model, navigation: navigation)
                 }
+                .collapsible(false)
             }
             // Contacts section: WS-35's, standing exception 1 in docs/delivery/workstreams.md.
             ContactsSidebarSection()
@@ -179,8 +182,12 @@ private struct AccountHeader: View {
             }
             .buttonStyle(.plain)
             .help(account.emailAddress)
+            // `List` merges the header into one accessibility element whose press is the
+            // disclosure's, so opening the Inbox is a named action on it.
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: account.emailAddress))
             .accessibilityAddTraits(.isHeader)
-            .accessibilityHint(Text("Opens the inbox"))
+            .accessibilityAction(named: Text("Open the inbox")) { navigation.select(inbox) }
         } else {
             title.accessibilityAddTraits(.isHeader)
         }
