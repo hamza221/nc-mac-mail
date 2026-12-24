@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Hamza Mahjoubi
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import Foundation
+import AppKit
 import NCMailCore
 import NCMailNet
 import NCMailStore
@@ -36,6 +36,12 @@ final class SidebarStore {
     private(set) var showsAllFolders: Set<Int64> = []
     /// Accounts expanded only while a drag hovers over them; never persisted.
     private(set) var dragExpanded: Set<Int64> = []
+    /// Accounts folded to their header, as the login's mirrored `account-settings`
+    /// preference says (nextcloud/mail#13736). Never set directly: a fold is a queued
+    /// preference write, and this follows the row the queue writes.
+    private(set) var foldedAccounts: Set<Int64> = []
+    /// Folded accounts opened only while a drag hovers over their header; never persisted.
+    private(set) var dragUnfolded: Set<Int64> = []
     private(set) var outboxCount = 0
     private(set) var quotas: [Int64: Quota] = [:]
     /// The latest connection test per account; absent until one ran.
@@ -64,6 +70,13 @@ final class SidebarStore {
     private var outboxObservation: Task<Void, Never>?
     private var accountTasks: [Int64: Task<Void, Never>] = [:]
     private var testedAccounts: Set<Int64> = []
+    /// The last fold write. Each write reads the whole `account-settings` array and sends it
+    /// back, so two in flight at once would both start from the same array and the second
+    /// would drop the first's change; chaining them is what the web's queued saves do.
+    private var foldWrites: Task<Void, Never>?
+    /// Whether the drag that sprang something open may still be running.
+    @ObservationIgnored var isDragging: @MainActor () -> Bool = { NSEvent.pressedMouseButtons & 1 != 0 }
+    private var dragWatch: Task<Void, Never>?
     /// Views currently started. A `layout-mode` change swaps the split view, and SwiftUI runs
     /// the new sidebar's `.task` before the old one's `.onDisappear` (issue #7); counting is
     /// what keeps that late `stop()` from cancelling the observation the new view relies on.
@@ -162,15 +175,21 @@ final class SidebarStore {
             collapsedNodeIDs[accountId] = nil
             quotas[accountId] = nil
             connectionOK[accountId] = nil
+            foldedAccounts.remove(accountId)
+            dragUnfolded.remove(accountId)
         }
         for account in fresh where accountTasks[account.id] == nil {
             let identity = account.identity
             let accountId = account.id
+            let remoteId = account.remoteId
             accountTasks[account.id] = Task { [weak self] in
                 await self?.loadPersistedState(accountId: accountId)
                 await withTaskGroup(of: Void.self) { group in
                     group.addTask { await self?.observeMailboxes(accountId: accountId) }
                     group.addTask { await self?.observeServerRows(accountId: accountId, identity: identity) }
+                    group.addTask {
+                        await self?.observeFold(accountId: accountId, remoteId: remoteId, identity: identity)
+                    }
                 }
             }
             checkAccount(account)
@@ -232,6 +251,29 @@ final class SidebarStore {
         }
     }
 
+    /// The login's `account-settings` preference, which the server-state mirror refreshes and
+    /// a fold write replaces locally in the queue's own transaction. Keyed by the login like
+    /// the server rows, so a just-added account without one has nothing to observe yet.
+    private func observeFold(accountId: Int64, remoteId: Int64, identity: ServerIdentity) async {
+        guard let loginId = try? await store.login(for: identity)?.id else { return }
+        do {
+            for try await value in store.observePreferenceValue(key: AccountSettingsPreference.key, loginId: loginId) {
+                // The same removal race `observeMailboxes` guards against.
+                guard accounts.contains(where: { $0.id == accountId }) else { return }
+                let folded = AccountSettingsPreference(json: value).isFolded(remoteAccountId: remoteId)
+                guard folded != foldedAccounts.contains(accountId) else { continue }
+                if folded {
+                    foldedAccounts.insert(accountId)
+                } else {
+                    foldedAccounts.remove(accountId)
+                }
+                rebuildLayout()
+            }
+        } catch {
+            Self.logger.error("fold observation stopped: \(String(describing: error), privacy: .public)")
+        }
+    }
+
     private func apply(quotaRow row: ServerResultRecord?, accountId: Int64) {
         guard
             let row, let payload = try? ServerResultPayload(payloadJSON: row.payloadJSON),
@@ -259,7 +301,8 @@ final class SidebarStore {
                 pinnedRemoteIds: Set(
                     [account.draftsMailboxId, account.sentMailboxId, account.trashMailboxId].compactMap { $0 }),
                 showsAllFolders: showsAllFolders.contains(account.id) || dragExpanded.contains(account.id),
-                isDisabled: isDisabled(account)
+                isDisabled: isDisabled(account),
+                isFolded: foldedAccounts.contains(account.id) && !dragUnfolded.contains(account.id)
             )
         }
         let fresh = MailboxTree.layout(accounts: inputs, outboxCount: outboxCount)
@@ -338,12 +381,106 @@ final class SidebarStore {
         guard !showsAllFolders.contains(accountId), !dragExpanded.contains(accountId) else { return }
         dragExpanded.insert(accountId)
         rebuildLayout()
+        watchDrag()
+    }
+
+    /// A drag hovering over a folded account's header opens the account for the drag, the way
+    /// "Show all folders" springs open (§3.4); ``endDrag()`` folds it again.
+    func unfoldForDrag(accountId: Int64) {
+        guard foldedAccounts.contains(accountId), !dragUnfolded.contains(accountId) else { return }
+        dragUnfolded.insert(accountId)
+        rebuildLayout()
+        watchDrag()
+    }
+
+    /// Ends the drag for whoever cancelled it or dropped it elsewhere: SwiftUI tells a drop
+    /// target that a drag left, never that it is over. The pause after the button comes up
+    /// lets a drop on one of the opened folders arrive first.
+    private func watchDrag() {
+        guard dragWatch == nil else { return }
+        dragWatch = Task { [weak self] in
+            while self?.isDragging() == true, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+            self?.endDrag()
+        }
     }
 
     func endDrag() {
-        guard !dragExpanded.isEmpty else { return }
+        dragWatch?.cancel()
+        dragWatch = nil
+        guard !dragExpanded.isEmpty || !dragUnfolded.isEmpty else { return }
         dragExpanded.removeAll()
+        dragUnfolded.removeAll()
         rebuildLayout()
+    }
+
+    // MARK: - Account fold (nextcloud/mail#13736)
+
+    func isFolded(_ account: AccountRecord) -> Bool {
+        foldedAccounts.contains(account.id)
+    }
+
+    /// Folds or unfolds the account by queueing the login's whole `account-settings` array
+    /// with this account's `folded` changed, as the web's `setAccountSetting` saves it. It
+    /// goes through the login's one queue, not the account's: two accounts' queues send in no
+    /// order, and an older array retried last would undo the newer fold on the server. The
+    /// queue writes the preference row locally at once, which is what folds the sidebar; a
+    /// server refusal rolls the row back, which unfolds it again -- the web's revert.
+    func setFolded(_ folded: Bool, account: AccountRecord) async {
+        if dragUnfolded.remove(account.id) != nil { rebuildLayout() }
+        let previous = foldWrites
+        let write = Task { [weak self] in
+            await previous?.value
+            await self?.writeFolded(folded, account: account)
+        }
+        foldWrites = write
+        await write.value
+    }
+
+    private func writeFolded(_ folded: Bool, account: AccountRecord) async {
+        let current: AccountSettingsPreference
+        let queueAccountId: Int64
+        do {
+            // Without a login the queue has nowhere to send the preference either.
+            guard let loginId = try await store.login(for: account.identity)?.id,
+                let queue = services?.queue(account.id)
+            else {
+                alert = .foldNotSaved
+                return
+            }
+            queueAccountId = try await queue.queueAccountId(loginId: loginId)
+            // A failed read must not become an empty array: writing that back would wipe
+            // every other account's settings on the server.
+            current = AccountSettingsPreference(
+                json: try await store.preferenceValue(key: AccountSettingsPreference.key, loginId: loginId))
+        } catch {
+            Self.logger.error("could not read account settings: \(String(describing: error), privacy: .public)")
+            alert = .foldNotSaved
+            return
+        }
+        guard current.isFolded(remoteAccountId: account.remoteId) != folded else { return }
+        let value = current.settingFolded(folded, remoteAccountId: account.remoteId).jsonText
+        await enqueue(
+            .setPreference(key: AccountSettingsPreference.key, value: value), accountId: queueAccountId,
+            failure: .foldNotSaved)
+    }
+
+    /// What the account header's name opens: the account's Inbox, nothing for an account
+    /// without one (disabled, or not mirrored yet).
+    func inboxSelection(accountId: Int64) -> SidebarSelection? {
+        layout.accounts.first { $0.accountId == accountId }?.inboxId.map(SidebarSelection.mailbox)
+    }
+
+    /// A folded account whose Inbox is open is highlighted like the selected row it hides.
+    /// Favorites is the Inbox with a filter, so it does not count, as on the web.
+    func isHeaderHighlighted(accountId: Int64, selection: SidebarSelection?) -> Bool {
+        guard let section = layout.accounts.first(where: { $0.accountId == accountId }), section.isFolded,
+            let inboxId = section.inboxId
+        else { return false }
+        return selection == .mailbox(inboxId)
     }
 
     /// One `meta` row per account holding every collapsed node's id, rather than one row per
@@ -456,7 +593,11 @@ final class SidebarStore {
             alert = .invalidFolderName
             return
         }
-        await enqueue(.createMailbox(name: leaf), accountId: accountId, failure: .invalidFolderName)
+        let created = await enqueue(.createMailbox(name: leaf), accountId: accountId, failure: .invalidFolderName)
+        // The new folder would otherwise land out of sight; the web unfolds the account too.
+        if created, let account = accounts.first(where: { $0.id == accountId }), isFolded(account) {
+            await setFolded(false, account: account)
+        }
     }
 
     func removeAccount(_ account: AccountRecord) async {
@@ -684,5 +825,10 @@ struct SidebarAlert: Identifiable, Equatable {
 
     static var renameFailed: SidebarAlert {
         SidebarAlert(title: String(localized: "An error occurred, unable to rename the mailbox."))
+    }
+
+    /// nextcloud/mail#14285's wording: the fold of an account is saved on the server.
+    static var foldNotSaved: SidebarAlert {
+        SidebarAlert(title: String(localized: "Could not save the expanded or collapsed state of the account section"))
     }
 }

@@ -31,13 +31,14 @@ struct SidebarView: View {
                 }
             }
             ForEach(model.accounts) { account in
-                Section {
+                // Pinned open: the header has its own disclosure. `List` also toggles this state on
+                // an accessibility press, and out of step the two show "Expanded" over no rows.
+                Section(isExpanded: .constant(true)) {
                     AccountSectionContent(account: account, model: model, navigation: navigation)
                 } header: {
-                    NCNavigationCaption(account.emailAddress) {
-                        AccountActionsMenu(account: account, model: model)
-                    }
+                    AccountHeader(account: account, model: model, navigation: navigation)
                 }
+                .collapsible(false)
             }
             // Contacts section: WS-35's, standing exception 1 in docs/delivery/workstreams.md.
             ContactsSidebarSection()
@@ -107,6 +108,106 @@ private struct VirtualEntryRow: View {
                 .accessibilityElement(children: .combine)
                 .tag(SidebarSelection.unifiedInbox)
         }
+    }
+}
+
+/// An account's section header (nextcloud/mail#13736): the disclosure that folds the account
+/// to this one line, the address -- which opens the account's Inbox -- the Inbox's unread
+/// count while folded, and the account menu.
+///
+/// Not `NCNavigationCaption`: its title is plain text, and this one is a button with a
+/// disclosure before it and a counter after it -- the same reason the web replaced its
+/// `NcAppNavigationCaption` (library-feedback.md). The typography is the caption's own.
+private struct AccountHeader: View {
+    let account: AccountRecord
+    let model: SidebarStore
+    let navigation: NavigationState
+
+    @Environment(\.ncTheme) private var theme
+
+    var body: some View {
+        HStack(spacing: theme.metrics.spacing.tight) {
+            // A disabled account shows no folders anyway, so there is nothing to fold.
+            if !model.isDisabled(account) {
+                Button {
+                    Task { await model.setFolded(!isFolded, account: account) }
+                } label: {
+                    MailSymbol.chevronForward.view(size: .small, label: .decorative)
+                        .rotationEffect(.degrees(isFolded ? 0 : 90))
+                        .animation(theme.motion.quickAnimation, value: isFolded)
+                }
+                .buttonStyle(.plain)
+                .help(foldLabel)
+                .accessibilityLabel(foldLabel)
+                .accessibilityValue(isFolded ? String(localized: "Collapsed") : String(localized: "Expanded"))
+            }
+            name
+            Spacer(minLength: theme.metrics.spacing.tight)
+            if isFolded, let section, section.inboxUnreadCount > 0 {
+                NCCounterBubble(
+                    count: section.inboxUnreadCount,
+                    label: .text("\(section.inboxUnreadCount) unread messages in the inbox"))
+            }
+            AccountActionsMenu(account: account, model: model)
+        }
+        .padding(.vertical, theme.metrics.spacing.hairline)
+        .background {
+            if isHighlighted {
+                RoundedRectangle(cornerRadius: theme.metrics.radius.small)
+                    .fill(theme.colors.primarySurface)
+            }
+        }
+        // Spring-loading (§3.4): a message drag hovering over a folded account opens it, so
+        // its folders can take the drop. The header itself takes none.
+        .dropDestination(for: MessageDragPayload.self) { _, _ in
+            model.endDrag()
+            return false
+        } isTargeted: { targeted in
+            if targeted { model.unfoldForDrag(accountId: account.id) }
+        }
+    }
+
+    @ViewBuilder
+    private var name: some View {
+        let title = Text(verbatim: account.emailAddress)
+            .font(.subheadline.weight(theme.typography.heading))
+            .foregroundStyle(isHighlighted ? AnyShapeStyle(theme.colors.onPrimarySurface) : AnyShapeStyle(.secondary))
+            .lineLimit(1)
+            .truncationMode(.tail)
+        if let inbox = model.inboxSelection(accountId: account.id) {
+            Button {
+                navigation.select(inbox)
+            } label: {
+                title
+            }
+            .buttonStyle(.plain)
+            .help(account.emailAddress)
+            // `List` merges the header into one accessibility element whose press is the
+            // disclosure's, so opening the Inbox is a named action on it.
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: account.emailAddress))
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityAction(named: Text("Open the inbox")) { navigation.select(inbox) }
+        } else {
+            title.accessibilityAddTraits(.isHeader)
+        }
+    }
+
+    private var section: SidebarAccountLayout? {
+        model.layout.accounts.first { $0.accountId == account.id }
+    }
+
+    /// What is drawn, so a drag that opened the account turns the disclosure with it.
+    private var isFolded: Bool { section?.isFolded ?? false }
+
+    private var isHighlighted: Bool {
+        model.isHeaderHighlighted(accountId: account.id, selection: navigation.selection)
+    }
+
+    private var foldLabel: String {
+        isFolded
+            ? String(localized: "Expand account \(account.emailAddress)")
+            : String(localized: "Collapse account \(account.emailAddress)")
     }
 }
 

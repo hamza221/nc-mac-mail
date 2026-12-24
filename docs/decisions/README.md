@@ -124,6 +124,7 @@ old one stays.*
 | [0111](0111-date-group-weeks-start-on-the-macs-first-weekday.md) | Date-group weeks (This week, Last week) start on the Mac's first weekday, not the Nextcloud locale's | Accepted |
 | [0114](0114-always-show-images-reads-the-messages-login.md) | "Always show images" is read from the open message's login and lifts the block the way Show images does | Accepted — narrows 0091 for the reader |
 | [0115](0115-thread-order-reorders-rows-not-expansion.md) | Thread order reorders the thread's rows and printout; the selection stays expanded and the title stays the first subject | Accepted — extends 0085 and 0091 |
+| [0116](0116-account-fold-lives-in-the-account-settings-preference.md) | An account's fold lives in the server's `account-settings` preference, behind a leading disclosure | Accepted |
 | [0117](0117-the-thread-mailbox-icon-shows-on-every-message.md) | The thread view's mailbox icon shows on every message; the thread stays one mailbox | Accepted |
 | [0118](0118-close-message-has-no-shortcut.md) | Close message is a button in the splits' message pane with no shortcut and no menu item; Esc and ⌘W keep their meanings | Accepted |
 | [0120](0120-all-incoming-filters-hide-conditions-and-drop-them-on-save.md) | "All incoming messages" filters hide their conditions and drop them on save; unknown filter operators are kept raw | Accepted |

@@ -271,6 +271,9 @@ public struct SidebarAccountInput: Sendable, Hashable {
     public let showsAllFolders: Bool
     /// A provisioned account that cannot connect (ADR-0086): no folders at all.
     public let isDisabled: Bool
+    /// The account is folded to its header (nextcloud/mail#13736): no folders, the header
+    /// carries the Inbox's unread count instead.
+    public let isFolded: Bool
 
     public init(
         accountId: Int64,
@@ -278,7 +281,8 @@ public struct SidebarAccountInput: Sendable, Hashable {
         showSubscribedOnly: Bool = false,
         pinnedRemoteIds: Set<Int64> = [],
         showsAllFolders: Bool = false,
-        isDisabled: Bool = false
+        isDisabled: Bool = false,
+        isFolded: Bool = false
     ) {
         self.accountId = accountId
         self.rows = rows
@@ -286,6 +290,7 @@ public struct SidebarAccountInput: Sendable, Hashable {
         self.pinnedRemoteIds = pinnedRemoteIds
         self.showsAllFolders = showsAllFolders
         self.isDisabled = isDisabled
+        self.isFolded = isFolded
     }
 }
 
@@ -313,11 +318,28 @@ public struct SidebarAccountLayout: Sendable, Hashable {
     /// Every folder of the account after the subscribed filter, collapsed or not: what drop
     /// targets and the move picker work from.
     public let tree: [MailboxNode]
+    /// Folded to its header: `items` is empty and the header shows ``inboxUnreadCount``.
+    public let isFolded: Bool
+    /// The top-level Inbox the header's name opens; nil for a disabled account or one whose
+    /// Inbox is not mirrored (yet), whose name then opens nothing, as on the web.
+    public let inboxId: Int64?
+    /// The Inbox's own unread count, which a folded header shows next to the name.
+    public let inboxUnreadCount: Int
 
-    public init(accountId: Int64, items: [SidebarItem], tree: [MailboxNode]) {
+    public init(
+        accountId: Int64,
+        items: [SidebarItem],
+        tree: [MailboxNode],
+        isFolded: Bool = false,
+        inboxId: Int64? = nil,
+        inboxUnreadCount: Int = 0
+    ) {
         self.accountId = accountId
         self.items = items
         self.tree = tree
+        self.isFolded = isFolded
+        self.inboxId = inboxId
+        self.inboxUnreadCount = inboxUnreadCount
     }
 }
 
@@ -350,7 +372,8 @@ extension MailboxTree {
     /// - Inbox, Drafts, Sent and Trash -- by role or by the account's configured ids -- are
     ///   always shown. With more than one other top-level folder, the others hide behind a
     ///   trailing toggle unless the account shows all folders.
-    /// - A disabled account has no rows at all.
+    /// - A disabled account has no rows at all, and cannot be folded.
+    /// - A folded account has no rows either; its header counts the Inbox's unread.
     /// - The Outbox entry only exists while the outbox has messages.
     public static func layout(accounts: [SidebarAccountInput], outboxCount: Int) -> SidebarLayout {
         var unifiedUnread = 0
@@ -362,6 +385,14 @@ extension MailboxTree {
             }
             guard !input.isDisabled else {
                 return SidebarAccountLayout(accountId: input.accountId, items: [], tree: [])
+            }
+            let inbox = tree.first { $0.isSelectable && $0.row?.specialRole?.lowercased() == "inbox" }
+            guard !input.isFolded else {
+                // The full tree stays: the move picker and drop checks do not depend on what
+                // is drawn.
+                return SidebarAccountLayout(
+                    accountId: input.accountId, items: [], tree: tree, isFolded: true, inboxId: inbox?.row?.id,
+                    inboxUnreadCount: inbox?.unreadCount ?? 0)
             }
             let collapsible = tree.filter { !isPinned($0, input) }.count > 1
             var items: [SidebarItem] = []
@@ -376,7 +407,9 @@ extension MailboxTree {
             if collapsible {
                 items.append(.folderToggle(expanded: input.showsAllFolders))
             }
-            return SidebarAccountLayout(accountId: input.accountId, items: items, tree: tree)
+            return SidebarAccountLayout(
+                accountId: input.accountId, items: items, tree: tree, inboxId: inbox?.row?.id,
+                inboxUnreadCount: inbox?.unreadCount ?? 0)
         }
         var virtual: [SidebarVirtualEntry] = [.priorityInbox]
         if accounts.count > 1 {
