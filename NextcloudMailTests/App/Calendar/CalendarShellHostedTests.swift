@@ -170,8 +170,12 @@ struct CalendarShellHostedTests {
         host.session.navigation.setShowingCalendar(true)
         try await host.settle(.milliseconds(600))
         let own = host.visibleToolbarItems.filter { !$0.hasPrefix("NSToolbar") && !$0.hasPrefix("com.apple.") }
-        #expect(own == ["calendar.button", "calendar.view", "calendar.previous", "calendar.today", "calendar.next"])
-        #expect(!host.visibleToolbarItems.contains { $0.contains("search") })
+        #expect(
+            own == [
+                "calendar.button", "calendar.view", "calendar.previous", "calendar.today", "calendar.next",
+                "calendar.legend", "calendar.search",
+            ])
+        #expect(!host.visibleToolbarItems.contains { $0.contains("searchField") })
         #expect(host.window.title == host.session.calendar.view.title(locale: Locale(identifier: "en_GB")))
         #expect(try buttonFrame() == place)
 

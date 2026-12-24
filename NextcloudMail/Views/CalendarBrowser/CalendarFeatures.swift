@@ -20,7 +20,9 @@ final class CalendarFeatures {
             do {
                 for try await rows in store.observeServerSnapshots() {
                     guard let self else { return }
-                    let new = Dictionary(rows.compactMap { row in row.snapshot.map { (row.loginId, $0) } }) { first, _ in first }
+                    let new = Dictionary(rows.compactMap { row in row.snapshot.map { (row.loginId, $0) } }) {
+                        first, _ in first
+                    }
                     if new != snapshots { snapshots = new }
                 }
             } catch {

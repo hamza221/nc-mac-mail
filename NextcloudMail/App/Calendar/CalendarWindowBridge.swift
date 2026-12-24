@@ -102,6 +102,8 @@ struct CalendarWindowBridge: NSViewRepresentable {
                     // Or the arrow keys would go on moving the selection in the list below.
                     focusInMail = window.firstResponder
                     window.makeFirstResponder(nil)
+                    // Now that nothing takes it away again, the grid may have it.
+                    DispatchQueue.main.async { state.calendar?.focusGrid() }
                 } else if let view = focusInMail as? NSView, view.window === window {
                     window.makeFirstResponder(view)
                 }

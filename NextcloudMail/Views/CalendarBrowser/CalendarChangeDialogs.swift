@@ -8,7 +8,7 @@ import SwiftUI
 /// The words of a question about a change: who is asked, what moves where, who hears of it.
 nonisolated struct CalendarQuestionText {
     let title: String
-    let message: String
+    let lines: [String]
 
     /// More names than this are a number.
     private static let shownNames = 3
@@ -26,7 +26,7 @@ nonisolated struct CalendarQuestionText {
             lines.append(String(localized: "The other dates cannot follow, because of how this event repeats."))
         }
         if !question.people.isEmpty { lines.append(Self.emailed(question.people, locale: labels.locale)) }
-        message = lines.joined(separator: "\n\n")
+        self.lines = lines
     }
 
     static func emailed(_ people: [String], locale: Locale) -> String {
@@ -60,8 +60,6 @@ struct CalendarChangeDialogs: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        let question = changes.question
-        let text = question.map { CalendarQuestionText($0, labels: labels) }
         content
             .overlay(alignment: .bottom) {
                 if let notice = changes.notice {
@@ -71,19 +69,14 @@ struct CalendarChangeDialogs: ViewModifier {
                 }
             }
             .animation(.default, value: changes.notice?.id)
-            .alert(
-                text?.title ?? "",
-                // The buttons answer. AppKit closes the alert for no other reason.
-                isPresented: Binding(get: { changes.question != nil }, set: { _ in }), presenting: question
-            ) { question in
-                ForEach(question.scopes, id: \.self) { scope in
-                    Button(CalendarQuestionText.button(scope, in: question)) {
-                        Task { await changes.answer(question, scope) }
-                    }
+            // Not an alert: SwiftUI leaves out every button after the third, and the fourth is Cancel
+            // (measured on macOS 26).
+            .sheet(item: Binding(get: { changes.question }, set: { _ in })) { question in
+                CalendarQuestionSheet(question: question, labels: labels) { scope in
+                    Task { await changes.answer(question, scope) }
                 }
-                Button("Cancel", role: .cancel) { Task { await changes.answer(question, nil) } }
-            } message: { _ in
-                Text(text?.message ?? "")
+                // Only its own buttons answer it.
+                .interactiveDismissDisabled()
             }
             .alert(
                 changes.failure?.title ?? "",
@@ -94,6 +87,52 @@ struct CalendarChangeDialogs: ViewModifier {
             } message: { failure in
                 Text(failure.message)
             }
+    }
+}
+
+/// What moves where, who hears of it, and how much of it: the one question before a change.
+struct CalendarQuestionSheet: View {
+    let question: CalendarChanges.Question
+    let labels: CalendarGridLabels
+    /// Nil: cancel.
+    let answer: (ICalScope?) -> Void
+
+    @Environment(\.ncTheme) private var theme
+
+    private static let width: CGFloat = 340
+
+    var body: some View {
+        let text = CalendarQuestionText(question, labels: labels)
+        VStack(alignment: .leading, spacing: theme.metrics.spacing.comfortable) {
+            Text(text.title).font(.headline).accessibilityAddTraits(.isHeader)
+            ForEach(text.lines, id: \.self) { Text($0) }
+            if question.isRecurring {
+                VStack(spacing: theme.metrics.spacing.standard) {
+                    ForEach(question.scopes, id: \.self) { button($0).frame(maxWidth: .infinity) }
+                    cancel
+                }
+                .buttonSizing(.flexible)
+            } else {
+                HStack {
+                    Spacer()
+                    cancel
+                    ForEach(question.scopes, id: \.self) { button($0) }
+                }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(width: Self.width, alignment: .leading)
+        .padding(theme.metrics.spacing.loose)
+    }
+
+    /// Return is the answer that changes least.
+    private func button(_ scope: ICalScope) -> some View {
+        Button(CalendarQuestionText.button(scope, in: question)) { answer(scope) }
+            .keyboardShortcut(scope == question.scopes.first ? .defaultAction : nil)
+    }
+
+    private var cancel: some View {
+        Button("Cancel", role: .cancel) { answer(nil) }.keyboardShortcut(.cancelAction)
     }
 }
 

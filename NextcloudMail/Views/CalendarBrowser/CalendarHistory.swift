@@ -10,8 +10,8 @@ import Observation
 
 /// Queues the changes made by dragging, and takes them back.
 ///
-/// One for the app, because `⌘Z` has no surface: the calendar's changes are on ``undoManager`` while a
-/// calendar is in front. A change made in the agenda panel goes on mail's stack, since mail is what the
+/// One for the app, because `⌘Z` has no surface: these are the calendar's stacks, for while a calendar is
+/// in front. A change made in the agenda panel goes on mail's stack, since mail is what the
 /// window shows then ([ADR-0206](../../../docs/decisions/0206-a-drag-asks-only-when-others-notice.md)).
 @MainActor
 @Observable
@@ -34,11 +34,13 @@ final class CalendarHistory {
         }
     }
 
-    @ObservationIgnored let undoManager = UndoManager()
-    /// Mail's own stack. Set in `AppSession.connectCalendar()`.
+    /// The calendar's own stacks, the last change at the end.
+    private var done: [Step] = []
+    private var undone: [Step] = []
+    /// Mail's stack. Set in `AppSession.connectCalendar()`.
     @ObservationIgnored weak var mailUndoManager: UndoManager?
-    /// Counts what happens to the stacks, which SwiftUI cannot see.
-    private(set) var revision = 0
+    /// What is on mail's stack, kept because an undo manager does not retain what it names.
+    @ObservationIgnored private var besideMail: [Step] = []
 
     private let store: MailStore
     @ObservationIgnored private let writer: @MainActor (CalendarInfo) -> CalendarWriter?
@@ -59,18 +61,22 @@ final class CalendarHistory {
         self.stackChanged = stackChanged
     }
 
-    var canUndo: Bool {
-        _ = revision
-        return undoManager.canUndo
+    var canUndo: Bool { !done.isEmpty }
+    var canRedo: Bool { !undone.isEmpty }
+
+    func undo() {
+        guard let step = done.popLast() else { return }
+        undone.append(step)
+        stackChanged()
+        takeBack(step)
     }
 
-    var canRedo: Bool {
-        _ = revision
-        return undoManager.canRedo
+    func redo() {
+        guard let step = undone.popLast() else { return }
+        done.append(step)
+        stackChanged()
+        doAgain(step)
     }
-
-    func undo() { if undoManager.canUndo { undoManager.undo() } }
-    func redo() { if undoManager.canRedo { undoManager.redo() } }
 
     // MARK: - Changing
 
@@ -90,46 +96,42 @@ final class CalendarHistory {
         let step = Step(request, scope)
         step.surface = surface
         try await inTurn { try await self.apply(step) }
-        let manager = onMailStack ? mailUndoManager ?? undoManager : undoManager
-        manager.registerUndo(withTarget: step) { [self] step in
-            MainActor.assumeIsolated { self.undo(step, on: manager) }
+        if onMailStack, let mailUndoManager {
+            besideMail.append(step)
+            register(step, on: mailUndoManager, isUndo: true)
+        } else {
+            done.append(step)
+            undone.removeAll()
         }
-        manager.setActionName(request.verb == .resize ? String(localized: "Resize") : String(localized: "Move"))
-        changed()
+        stackChanged()
         return step
     }
 
     /// Takes back one change, from the line that announced it, whatever was done since.
     func undo(_ step: Step) {
-        for manager in [undoManager, mailUndoManager].compactMap(\.self) {
-            manager.removeAllActions(withTarget: step)
-        }
-        changed()
-        run(step) { try await self.revert(step) }
-    }
-
-    /// Both directions register the other one at once, inside the call of the undo manager: that is
-    /// what puts it on the redo stack (`MessageActions.register`).
-    private func undo(_ step: Step, on manager: UndoManager) {
-        manager.registerUndo(withTarget: step) { [self] step in
-            MainActor.assumeIsolated { self.redo(step, on: manager) }
-        }
-        changed()
-        run(step) { try await self.revert(step) }
-    }
-
-    private func redo(_ step: Step, on manager: UndoManager) {
-        manager.registerUndo(withTarget: step) { [self] step in
-            MainActor.assumeIsolated { self.undo(step, on: manager) }
-        }
-        changed()
-        run(step) { try await self.apply(step) }
-    }
-
-    private func changed() {
-        revision += 1
+        done.removeAll { $0 === step }
+        mailUndoManager?.removeAllActions(withTarget: step)
+        besideMail.removeAll { $0 === step }
         stackChanged()
+        takeBack(step)
     }
+
+    /// Each direction registers the other one at once, inside the call of the undo manager: that is
+    /// what puts it on the right stack (`MessageActions.register`).
+    private func register(_ step: Step, on manager: UndoManager, isUndo: Bool) {
+        manager.registerUndo(withTarget: step) { [weak self] step in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.register(step, on: manager, isUndo: !isUndo)
+                if isUndo { self.takeBack(step) } else { self.doAgain(step) }
+            }
+        }
+        manager.setActionName(
+            step.request.verb == .resize ? String(localized: "Resize") : String(localized: "Move"))
+    }
+
+    private func takeBack(_ step: Step) { run(step) { [self] in try await revert(step) } }
+    private func doAgain(_ step: Step) { run(step) { [self] in try await apply(step) } }
 
     private func run(_ step: Step, _ body: @escaping @MainActor () async throws -> Void) {
         step.surface?.takenBack(step)
