@@ -142,6 +142,6 @@ Source: `nextcloud/calendar` main at `49f09b9` (2026-12-22, 6.8.0-dev.1), read i
 | K41 | Upcoming events widget | WS-58 | The web's dashboard widget, through the snapshot file (ADR-0071) | Planned |
 | K42 | Open `.ics` files, `webcal:` links and calendar event links | WS-58 | The web's link previews are for Text and Talk; here a link opens the event | Planned |
 | K43 | Accessibility and right-to-left in the grid and editor | WS-48, WS-53, WS-60 | Keyboard selection of a time range, VoiceOver by day | Planned |
-| K44 | Server features by version and app: check at setup, every 30 days, and from a button in Settings | WS-49, WS-59 | Not on the web. Missing features are hidden (ADR-0151) | Planned |
+| K44 | Server features by version and app: check at setup, at every launch, and from a button in Settings | WS-49, WS-59 | Not on the web. Missing features are hidden (ADR-0151) | Planned |
 | K45 | Booking, public, embedded and proposal-answer pages for visitors | Excluded (ADR-0140) | Links are created, copied and opened in the browser | Excluded (ADR-0140) |
 | K46 | Admin settings, audit log, user migration | Excluded (ADR-0140) | — | Excluded (ADR-0140) |

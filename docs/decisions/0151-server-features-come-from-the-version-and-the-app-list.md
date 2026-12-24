@@ -19,8 +19,8 @@ feature an older server never had: the user meets a button that can only fail.
 
 Asking the server feature by feature would cost requests, and is not reliable.
 `default-alarm-part-day` answers the same 404 on a server that has never heard of it and on
-one where nothing is set (measured). The server's version costs nothing: it is in the
-capabilities answer the app already fetches at launch for the theme colour.
+one where nothing is set (measured). The server's version is in the capabilities answer, which
+the app already fetches at launch for the first login's theme colour.
 
 ## Decision
 
@@ -45,7 +45,7 @@ version, apps, capabilities, time. Whether a feature is there is a pure function
 **When:**
 
 - during sign-in setup, before the calendar first appears;
-- every 30 days, and whenever the launch capabilities read shows another version;
+- at every launch, for every login, after the window is up: it never delays the start;
 - from **Settings ▸ Accounts ▸ Check server features**, which shows when it last ran;
 - when a route answers 404, 405 or 501. That feature is hidden until the next check.
 
@@ -56,9 +56,10 @@ logins that have it.
 
 ## Consequences
 
-- Two requests a month, and no probing.
-- One build works on old and new servers. A server upgrade is noticed at the next launch, an
-  app being added or removed within a month or with the button.
+- Two small requests per login at launch, one of which the first login already makes, and no
+  probing and no timer.
+- One build works on old and new servers. A server upgrade, or an app being added or removed,
+  is noticed at the next launch, or at once with the button.
 - Hiding a feature never touches its data. A property the server does not know stays in the
   event.
 - A queued write for a feature that has gone is parked with a reason, like any refused write.
@@ -71,6 +72,9 @@ logins that have it.
 ## Alternatives considered
 
 **Probe every feature.** More requests, and some features cannot be told apart from "not set".
+
+**Check on a timer, such as every 30 days.** Reading at launch is fresher and simpler. The
+button covers an app that stays open for weeks.
 
 **Compare versions for apps too.** Wrong whenever an app is missing, disabled for a group, or
 updated on its own.

@@ -77,8 +77,8 @@ appointments and proposals need the server's verdict, so they are online command
 
 Plain CalDAV is used directly and needs no app. Everything newer has a minimum server version
 in code, taken from the published releases, and everything that belongs to an app is shown
-only where that app is enabled for the user. The app reads both during setup, every 30 days,
-and from a button in Settings. What the server lacks is hidden
+only where that app is enabled for the user. The app reads both during setup, at every
+launch, and from a button in Settings. What the server lacks is hidden
 ([ADR-0151](../decisions/0151-server-features-come-from-the-version-and-the-app-list.md)). The
 versions are in [server-features.md](../reference/server-features.md).
 
@@ -132,7 +132,7 @@ editors is not a state to ship.
 | [WS-46](briefs/WS-46-caldav-surface.md) | CalDAV and Calendar app API surface | — | `NCMailNet/DAV/**`, `NCMailNet/Endpoints/Endpoints+Calendar.swift` | L |
 | [WS-47](briefs/WS-47-calendar-store.md) | Calendar store | — | `NCMailStore/**` calendar files | L |
 | [WS-48](briefs/WS-48-calendar-grid.md) | Calendar grid | — | `NextcloudMail/CalendarGrid/**` | XL |
-| WS-49 | Calendar object mirror; the feature check at setup, monthly and on request | 45, 46, 47 | `NCMailSync/Calendar/**` | L |
+| WS-49 | Calendar object mirror; the feature check at setup, at launch and on request | 45, 46, 47 | `NCMailSync/Calendar/**` | L |
 | WS-50 | Calendar writes: the login's queue and drainer, queue kinds, 412 merge, move | 45, 46, 47 | `NCMailSync/Operations/**` calendar files, `NCMailSync/Calendar/Writes/**` | L |
 | WS-51 | Shell: the Calendar button, agenda panel, full-view switch, calendar list, commands | 47, 48 | `NextcloudMail/App/**`, `Views/Agenda/**`, `Views/CalendarSidebar/**`, `Commands/**` | L |
 | WS-52 | Calendar views: wiring, drag, tasks, search | 48, 49, 50, 51 | `Views/CalendarBrowser/**` | XL |
