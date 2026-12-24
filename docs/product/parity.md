@@ -99,14 +99,14 @@ Source: `nextcloud/calendar` main at `49f09b9` (2026-12-22, 6.8.0-dev.1), read i
 
 | § | Area | Owner | Native mapping / note | Status |
 | --- | --- | --- | --- | --- |
-| K1 | Day, week, month, year and list views; rolling-year list | WS-48, WS-52 | `timeGridDay`, `timeGridWeek`, `dayGridMonth`, `multiMonthYear`, `listMonth`, `listRollingYear` | Shown read-only from the mirror (`CalendarFullView`, `CalendarEventsTests`); editing planned |
-| K2 | Navigation: previous, next, today, date picker, click a day or week number | WS-51, WS-52 | Now-indicator; the grid rolls over at midnight. `CalendarShellStateTests` (paging, titles, midnight, time zone); the date picker is the mini month | Done |
-| K3 | Weekends, week numbers, event limit with "+N more", density (5 to 60 min) | WS-48, WS-59 | ADR-0146 | Planned |
-| K4 | Event styling: colour, free, tentative, invited, declined, all declined, cancelled, past, attendees icon; legend | WS-48, WS-52 | Never by colour alone; accessibility label with title and time | Drawn for real events, each style tested (`CalendarEventsTests`); legend planned |
-| K5 | Create by dragging a range; drag to move; resize from both ends | WS-48, WS-52 | Attendees cannot move an organiser's event; a move resets answers to NEEDS-ACTION as the web does | Planned |
-| K6 | Search in the calendar | WS-52 | Any term matches title, location, description, organiser or attendee, as on the web | Planned |
-| K7 | Tasks in the calendar, completed tasks, unscheduled-tasks panel, drag a task onto the grid | WS-52 | Click opens the Tasks app in the browser, as on the web | Planned |
-| K8 | Deck calendars and card popover | WS-52 | Popover from the mirrored task; "Open in Deck". The web's richer popover needs the reference API, a `serverResult` row | Planned |
+| K1 | Day, week, month, year and list views; rolling-year list | WS-48, WS-52 | `timeGridDay`, `timeGridWeek`, `dayGridMonth`, `multiMonthYear`, `listMonth`, `listRollingYear`. Real events from the mirror, `CalendarBrowser`; pictures of each by `CalendarBrowserRenderingTests` | Done |
+| K2 | Navigation: previous, next, today, date picker, click a day or week number | WS-51, WS-52 | Now-indicator; the grid rolls over at midnight. `CalendarShellStateTests` (paging, titles, midnight, time zone), `CalendarBrowserHostedTests` (a week number); the date picker is the mini month | Done |
+| K3 | Weekends, week numbers, event limit with "+N more", density (5 to 60 min) | WS-48, WS-59 | ADR-0146. Drawn by the grid (WS-48) and read from `CalendarShell.display` (`CalendarBrowserHostedTests`); nothing sets it yet but its defaults | Built, setting planned |
+| K4 | Event styling: colour, free, tentative, invited, declined, all declined, cancelled, past, attendees icon; legend | WS-48, WS-52 | Never by colour alone; accessibility label with title and time. Each style tested (`CalendarEventsTests`); the legend is a button in the toolbar | Done |
+| K5 | Create by dragging a range; drag to move; resize from both ends | WS-48, WS-52 | The web's rule for who may, delegates included; a move resets answers (ADR-0172). Beyond the web: how much of a series (ADR-0205), who is emailed, undo (ADR-0206). `CalendarChangesTests`, `CalendarBrowserHostedTests`, live 2026-12-24 (`CalendarBrowserLiveTests`). Creating opens the editor of WS-53 | Done; needs WS-53 to create |
+| K6 | Search in the calendar | WS-52 | Any term matches title, location, description, organiser or attendee, as on the web; also lists every match on this Mac (ADR-0207). `EventSearchTests` | Done |
+| K7 | Tasks in the calendar, completed tasks, unscheduled-tasks panel, drag a task onto the grid | WS-52 | A click opens the Tasks app in the browser, as on the web. `CalendarTasksTests`, `CalendarBrowserHostedTests` | Done |
+| K8 | Deck calendars and card popover | WS-52 | Popover from the mirrored task, with its labels; "Open in Deck" and "Show Board" where the server has Deck. `CalendarTasksTests`. The web's assignees need the reference API, a `serverResult` row. Deck is not installed on the dev server | Done, without assignees |
 | K9 | Display time zone, automatic or fixed | WS-45, WS-59 | Includes custom `VTIMEZONE`s: `ICalRecurrenceTests` | Engine done, UI planned |
 | K10 | Quick editor with "More details"; full editor; setting to skip the quick one | WS-53 | Popover or agenda panel; sheet for the full editor | Planned |
 | K11 | Title, calendar picker, start, end, time zones per end, all-day | WS-53 | Changing calendar is a `MOVE` (ADR-0144) | Planned |

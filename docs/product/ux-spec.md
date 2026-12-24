@@ -1861,8 +1861,8 @@ is no fixed window width: with the default columns it is 1,260 points in three c
 two ([ADR-0201](../decisions/0201-the-panel-docks-while-the-message-keeps-its-width.md)).
 
 **Clicking an event**, or Return on it, shows a summary: title, when, whether it repeats, place,
-calendar, the user's answer, the people and their answers, the description. It is read-only; WS-53
-puts the editor in its place. Escape or a click elsewhere closes it.
+calendar, the user's answer, the people and their answers, the description. A double-click, and Return,
+open the event editor once there is one. Escape or a click elsewhere closes it.
 
 ### Full calendar
 
@@ -2061,7 +2061,8 @@ place behind it:
 - A repetition that cannot follow, such as "the first working day", offers this event alone. On its
   first date that is nothing, and the app says that it cannot be dragged.
 - Who is emailed: the other attendees by name, up to three, then "and 4 others". Nobody when the event
-  is over, because the server does not write then.
+  is over, because the server does not write then. An event that does not repeat has **Move** in place of
+  the scopes. Return is the first button, the answer that changes least.
 - Cancel and Escape put the event back.
 
 **Undo.** A line at the bottom of the grid says what happened, “Stand-up” moved to Thu 14 Jan, 10:00,
@@ -2106,7 +2107,8 @@ A field in the toolbar, `⌘F` while the calendar is in front. While something i
 - a panel at the trailing edge lists every match on this Mac, whatever its date: the next ones first,
   then the past ones, newest first. A click goes to that day and shows the event.
 
-Escape clears the field. The unscheduled tasks are filtered as well.
+Tasks without a date that match are between the two. Escape clears the field and gives the keyboard back
+to the grid.
 
 **From mail.** Searching **All Mail** (`⌘⇧F`) also lists up to three events above the messages, with
 their next date, and **Show All in Calendar** when there are more. A click opens the calendar there.

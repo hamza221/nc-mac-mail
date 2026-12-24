@@ -158,6 +158,10 @@ old one stays.*
 | [0202](0202-a-key-follows-what-the-window-shows.md) | One menu follows the window, and what a key does is decided when it is pressed | Accepted |
 | [0203](0203-a-source-per-surface-over-one-expander.md) | Each calendar surface has its own events source, over one shared expander | Accepted |
 | [0204](0204-a-day-is-a-date-and-today-moves.md) | A remembered day is a date without a time; "today" moves at midnight and is where a relaunch opens | Accepted |
+| [0205](0205-a-dragged-series-moves-as-a-whole.md) | "All events" moves every date as far as the one that was dragged, and the rule with it; what cannot follow is not offered | Accepted |
+| [0206](0206-a-drag-asks-only-when-others-notice.md) | A drag asks when it repeats or people are emailed; undo writes the old time back, on the stack of what the window shows | Accepted |
+| [0207](0207-the-calendar-finds-any-word-anywhere.md) | Any word, any part of it, as on the web, for the grid and for a list of every match on this Mac | Accepted |
+| [0208](0208-a-conflict-shows-both-times.md) | A parked calendar write shows both times, on the event and in the footer | Accepted |
 
 ## Which ones matter most
 

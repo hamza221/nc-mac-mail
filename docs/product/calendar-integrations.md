@@ -60,7 +60,7 @@ with evidence, as in the parity matrix.
 | I21 | Reminder actions | Join, Open thread, and "Running late", which opens a reply to all attendees | `MailNotificationCenter` | WS-58 | M20 | Planned |
 | I22 | Quiet during meetings | Optional: new-mail banners wait until the current event ends, then arrive as one summary | `MailNotifier`, which already gates and summarises | WS-58 | M20 | Planned |
 | I23 | Today widget | Next event and unread mail together | `WidgetSnapshot` | WS-58 | M20 | Planned |
-| I24 | One search | ⌘⇧F and Spotlight find mail, people and events | `SearchModel`, `SpotlightIndexer` | WS-52, WS-58 | M19 | Planned |
+| I24 | One search | ⌘⇧F and Spotlight find mail, people and events | `SearchModel`, `SpotlightIndexer` | WS-52, WS-58 | M19 | Events above mail's results done (`MailEventResults`, `EventSearchTests`); Spotlight planned |
 | I25 | New event from any app | Services menu and Share extension: selected text or a file becomes an event | `NSServices`, `SharedInbox` | WS-58 | M20 | Planned |
 | I26 | Away means away | An all-day "away" event offers to set the autoresponder for the same days; setting the autoresponder offers the event | `OutOfOfficeDraft`; `followSystem` accounts already use the server's absence | WS-61 | M20 | Planned |
 
