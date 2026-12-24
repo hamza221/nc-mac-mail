@@ -28,6 +28,7 @@ struct HTMLImporterTests {
         #expect(imported("<p>a &amp; b</p>").string == "a & b")
         #expect(imported("<p>&#8364;5</p>").string == "€5")
         #expect(imported("<p>&nbsp;</p>").string == "\u{00A0}")
+        #expect(imported("<p>caf&eacute; &Eacute; &copy; &unknown;</p>").string == "café É © &unknown;")
     }
 
     @Test("block identity is the custom attribute, not a font guess")
@@ -139,28 +140,5 @@ struct HTMLImporterTests {
         "a colour that cannot be kept is refused", arguments: ["rgba(1, 2, 3, 0.5)", "hsl(0, 5, 5)", "nope", "rgb(1)"])
     static func refusedColours(css: String) {
         #expect(EditorColor.color(fromCSS: css) == nil)
-    }
-
-    @Test(
-        "what the editor can show is not reported as lost",
-        arguments: [
-            "<p style=\"margin:0;\">Jane<br><strong>Acme</strong></p>",
-            "<p><span style=\"color:hsl(0, 75%, 60%);font-size:12pt;font-family:Arial, sans-serif\">x</span></p>",
-            "<p style=\"text-align:center\"><a href=\"tel:+491\">call</a></p><ul><li>a</li></ul>",
-            "<p><img src=\"data:image/png;base64,AAAA\"></p>",
-        ])
-    static func lossless(html: String) {
-        #expect(!HTMLImporter.losesContent(html))
-    }
-
-    @Test(
-        "what the editor drops is reported",
-        arguments: [
-            "<table><tr><td>a</td></tr></table>", "<p><img src=\"https://example.com/logo.png\"></p>", "<hr>",
-            "<p style=\"color:red\">x</p>", "<p><span style=\"color:rgba(0,0,0,.5)\">x</span></p>",
-            "<p><font color=\"red\">x</font></p>", "<p><a href=\"sip:x\">x</a></p>",
-        ])
-    static func lossy(html: String) {
-        #expect(HTMLImporter.losesContent(html))
     }
 }

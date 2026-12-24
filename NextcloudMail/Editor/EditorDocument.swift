@@ -40,6 +40,7 @@ final class EditorDocument {
 
     @ObservationIgnored let storage = NSTextStorage()
     @ObservationIgnored let metrics: EditorFontMetrics
+    let dialect: EditorDialect
     @ObservationIgnored weak var textView: ComposerTextView?
 
     var baseFont: NSFont { metrics.baseFont }
@@ -48,15 +49,22 @@ final class EditorDocument {
     static let maximumImageBytes = 10 * 1024 * 1024
     private static let embeddableImageTypes: [UTType] = [.png, .jpeg, .gif, .bmp, .webP]
 
-    init(mode: Mode = .rich, baseFont: NSFont = EditorFontMetrics.defaultBaseFont) {
+    init(
+        mode: Mode = .rich, dialect: EditorDialect = .canonical,
+        baseFont: NSFont = EditorFontMetrics.defaultBaseFont
+    ) {
         self.mode = mode
+        self.dialect = dialect
         metrics = EditorFontMetrics(baseFont: baseFont)
     }
 
     // MARK: - Content in and out
 
     func html() -> String {
-        HTMLSerializer.html(from: content, baseFont: baseFont)
+        switch dialect {
+        case .canonical: HTMLSerializer.html(from: content, baseFont: baseFont)
+        case .web: WebMarkupSerializer.html(from: content, baseFont: baseFont)
+        }
     }
 
     func plainText() -> String {
@@ -64,7 +72,7 @@ final class EditorDocument {
     }
 
     func setHTML(_ html: String) {
-        replaceContent(with: HTMLImporter.attributedString(fromHTML: html, baseFont: baseFont))
+        replaceContent(with: imported(html))
     }
 
     func setPlainText(_ text: String) {
@@ -72,7 +80,22 @@ final class EditorDocument {
     }
 
     private var content: NSAttributedString {
-        sourceDraft.map { HTMLImporter.attributedString(fromHTML: $0, baseFont: baseFont) } ?? storage
+        sourceDraft.map(imported) ?? storage
+    }
+
+    /// HTML as this document's dialect reads it.
+    func imported(_ html: String) -> NSAttributedString {
+        switch dialect {
+        case .canonical: HTMLImporter.attributedString(fromHTML: html, baseFont: baseFont)
+        case .web: WebMarkupImporter.attributedString(fromHTML: html, baseFont: baseFont)
+        }
+    }
+
+    /// Nothing in it, for a placeholder.
+    var isEmpty: Bool {
+        // `storage` is not observed; reading the revision makes the answer follow the text.
+        _ = revision
+        return storage.length == 0
     }
 
     private func replaceContent(with text: NSAttributedString) {
@@ -113,13 +136,13 @@ final class EditorDocument {
             if let block = attrs[.editorBlock] as? EditorBlock, block != .paragraph { found = true }
             for key: NSAttributedString.Key in [
                 .underlineStyle, .strikethroughStyle, .superscript, .link,
-                .foregroundColor, .backgroundColor, .editorImage, .attachment,
+                .foregroundColor, .backgroundColor, .editorImage, .attachment, .editorStyle, .editorTags,
             ] where attrs[key] != nil {
                 found = true
             }
             if let font = attrs[.font] as? NSFont, font != baseFont { found = true }
             if let style = attrs[.paragraphStyle] as? NSParagraphStyle,
-                style.alignment != .natural || style.baseWritingDirection != .natural
+                style.alignment != .natural || style.baseWritingDirection != .natural || !style.textBlocks.isEmpty
             {
                 found = true
             }
@@ -220,6 +243,7 @@ final class EditorDocument {
                 if let style = attrs[.paragraphStyle] { clean[.paragraphStyle] = style }
                 if let image = attrs[.editorImage] { clean[.editorImage] = image }
                 if let attachment = attrs[.attachment] { clean[.attachment] = attachment }
+                if let rule = attrs[.editorRule] { clean[.editorRule] = rule }
                 storage.setAttributes(clean, range: runRange)
             }
         }
@@ -232,6 +256,7 @@ final class EditorDocument {
         applyBlocks(name: "Heading") { block in
             var block = block
             block.kind = level.map { .heading($0) } ?? .paragraph
+            block.listDepth = 0
             return block
         }
     }
@@ -241,6 +266,17 @@ final class EditorDocument {
         applyBlocks(name: "List") { block in
             var block = block
             block.kind = on ? .paragraph : .listItem(kind)
+            if on { block.listDepth = 0 }
+            return block
+        }
+    }
+
+    /// Tab and Shift-Tab in a list, where the dialect can nest.
+    func changeListDepth(by step: Int) {
+        applyBlocks(name: "Indent") { block in
+            guard case .listItem = block.kind else { return block }
+            var block = block
+            block.listDepth = min(max(block.listDepth + step, 0), 8)
             return block
         }
     }
@@ -432,7 +468,7 @@ final class EditorDocument {
     func insertTextBlock(_ block: EditorTextBlock) {
         guard let range = trigger?.range else { return }
         trigger = nil
-        let fragment = HTMLImporter.attributedString(fromHTML: block.html, baseFont: baseFont)
+        let fragment = imported(block.html)
         insertFragment(NSMutableAttributedString(attributedString: fragment), replacing: range)
     }
 

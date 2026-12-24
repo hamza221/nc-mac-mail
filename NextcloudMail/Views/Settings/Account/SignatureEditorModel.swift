@@ -14,7 +14,7 @@ import Observation
 final class SignatureEditorModel {
     /// One document for the page's whole life. Replacing it would leave the text view
     /// drawing the old one's storage.
-    let document = EditorDocument()
+    let document = EditorDocument(dialect: .web)
 
     /// The serialised content the size and image warnings read, refreshed by ``measure()``.
     private(set) var current = ""
@@ -59,7 +59,7 @@ final class SignatureEditorModel {
         stored = signature
         current = signature
         baseline = serialized()
-        losesContent = isHTML && HTMLImporter.losesContent(signature)
+        losesContent = isHTML && WebMarkupImporter.losesContent(signature)
         changedElsewhere = false
         submission = nil
         loadedRevision = document.revision
@@ -127,7 +127,8 @@ final class SignatureEditorModel {
         switch document.mode {
         case .rich: html = document.html()
         case .plain:
-            html = "<p>\(QuoteBlock.escape(document.plainText()).replacingOccurrences(of: "\n", with: "<br>"))</p>"
+            html =
+                "<p style=\"margin:0;\">\(QuoteBlock.escape(document.plainText()).replacingOccurrences(of: "\n", with: "<br>"))</p>"
         }
         return SignatureText.isBlank(html) ? nil : html
     }

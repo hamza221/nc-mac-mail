@@ -36,43 +36,6 @@ enum HTMLImporter {
 
     private static let hiddenTags: Set<String> = ["style", "script", "title"]
 
-    // MARK: - What an import drops
-
-    /// Whether importing `html` drops something a reader would see: a table's layout, a
-    /// remote image, styling outside the tag set. The Signature page asks before it saves over
-    /// markup the web client made.
-    static func losesContent(_ html: String) -> Bool {
-        HTMLScanner.tokens(of: html).contains { token in
-            guard case .startTag(let tag) = token else { return false }
-            if tag.name == "img" { return tag["src"]?.hasPrefix("data:") != true || dropsStyle(of: tag) }
-            guard keptTags.contains(tag.name) else { return true }
-            if tag.name == "a", let href = tag["href"], Builder.safeLink(href) == nil { return true }
-            return dropsStyle(of: tag)
-        }
-    }
-
-    /// Kept, or without any effect of their own on how the message looks.
-    private static let keptTags: Set<String> = [
-        "p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "li", "ul", "ol", "blockquote", "br", "strong", "b", "em",
-        "i", "u", "s", "strike", "del", "sub", "sup", "a", "span", "html", "head", "body", "meta", "title",
-    ]
-
-    private static func dropsStyle(of tag: HTMLStartTag) -> Bool {
-        guard let style = tag["style"] else { return false }
-        return Builder.declarations(in: style).contains { name, value in
-            // The web editor writes `margin:0` on every paragraph.
-            if name.hasPrefix("margin") || name.hasPrefix("padding") { return false }
-            switch (tag.name, name) {
-            case ("span", "color"), ("span", "background-color"): return EditorColor.color(fromCSS: value) == nil
-            case ("span", "font-family"): return false
-            case ("span", "font-size"): return Builder.fontSize(fromCSS: value) == nil
-            case ("span", _), ("a", _), ("img", _): return true
-            case (_, "text-align"): return false
-            default: return true
-            }
-        }
-    }
-
     /// The inline formatting in force while tags are open. A stack of these, one snapshot
     /// pushed per recognised start tag, restores exactly on the matching end tag.
     private struct InlineStyle {
@@ -281,7 +244,7 @@ enum HTMLImporter {
             ensureBlock()
             let width = tag["width"].flatMap(Int.init)
             let attachment = NSTextAttachment()
-            if let image = Self.decodeDataURL(src) {
+            if let image = HTMLImporter.decodeDataURL(src) {
                 attachment.image = image
                 if let width, image.size.width > 0 {
                     let height = CGFloat(width) * image.size.height / image.size.width
@@ -348,12 +311,12 @@ enum HTMLImporter {
         // MARK: - Parsing helpers
 
         static func collapseLineWhitespace(_ text: String) -> String {
-            guard text.contains(where: isLineWhitespace) else { return text }
+            guard text.contains(where: HTMLImporter.isLineWhitespace) else { return text }
             var out = ""
             out.reserveCapacity(text.count)
             var inRun = false
             for character in text {
-                if isLineWhitespace(character) {
+                if HTMLImporter.isLineWhitespace(character) {
                     if !inRun { out.append(" ") }
                     inRun = true
                 } else {
@@ -362,11 +325,6 @@ enum HTMLImporter {
                 }
             }
             return out
-        }
-
-        /// `\r\n` is one `Character`, equal to neither half.
-        static func isLineWhitespace(_ character: Character) -> Bool {
-            character == "\n" || character == "\r" || character == "\r\n" || character == "\t"
         }
 
         /// `color:#f00; font-size: 13px` → ["color": "#f00", "font-size": "13px"].
@@ -428,14 +386,21 @@ enum HTMLImporter {
             else { return nil }
             return url
         }
+    }
+}
 
-        static func decodeDataURL(_ src: String) -> NSImage? {
-            guard let comma = src.firstIndex(of: ",") else { return nil }
-            let header = src[src.startIndex..<comma]
-            guard header.lowercased().hasSuffix(";base64") else { return nil }
-            guard let data = Data(base64Encoded: String(src[src.index(after: comma)...])) else { return nil }
-            return NSImage(data: data)
-        }
+extension HTMLImporter {
+    /// `\r\n` is one `Character`, equal to neither half.
+    static func isLineWhitespace(_ character: Character) -> Bool {
+        character == "\n" || character == "\r" || character == "\r\n" || character == "\t"
+    }
+
+    static func decodeDataURL(_ src: String) -> NSImage? {
+        guard let comma = src.firstIndex(of: ",") else { return nil }
+        let header = src[src.startIndex..<comma]
+        guard header.lowercased().hasSuffix(";base64") else { return nil }
+        guard let data = Data(base64Encoded: String(src[src.index(after: comma)...])) else { return nil }
+        return NSImage(data: data)
     }
 }
 

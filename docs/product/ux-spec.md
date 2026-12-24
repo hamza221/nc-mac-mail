@@ -1309,8 +1309,12 @@ messages will use rich text, even though your writing mode is set to plain text.
 signature* (queued, enabled once something was edited) and *Delete* (only when one exists).
 An emptied signature is saved as none, and an unedited one is never rewritten. Under the
 box: "Signature saved" once the server has it, a line while a retry is waiting, or the
-server's refusal with the text still in the editor. A signature with tables, remote images or
-styling outside the editor's set shows a warning, and saving an edit of it asks first. When
+server's refusal with the text still in the editor. The editor reads and writes what the web's does:
+tables with editable cells, remote images (a labelled box here, never fetched), any font,
+size or colour value, nested lists (Tab and Shift-Tab), image alignment and size, `@` and
+`/`, and *Insert image from Files*
+([ADR-0133](../decisions/0133-the-signature-editor-speaks-the-web-editors-html.md)). A style
+sheet, embedded media or nested quotes show a warning, and saving an edit asks first. When
 the signature changes elsewhere an untouched editor follows it; unsaved text stays, with a
 note. A pasted or dropped image is embedded, since a signature has no attachments
 ([ADR-0132](../decisions/0132-the-signature-editor-never-loses-text-silently.md)).

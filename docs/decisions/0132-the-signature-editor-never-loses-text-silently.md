@@ -39,7 +39,7 @@ keys had the same problem; [ADR-0159](0159-shortcuts-are-configurable-and-unique
 
 - Undo and Redo are never greyed. Focus moving does not re-evaluate the menu, and a stale
   greyed item would swallow the key.
-- Tables and remote images still cannot be edited here. The warning says so.
+- What the editor cannot represent is small since ADR-0133, but the rule stays for the rest.
 
 ## Alternatives considered
 
@@ -48,4 +48,4 @@ first-responder change, so the item would be stale in exactly the case that matt
 
 ## Revisit when
 
-The editor's tag set gains tables, or the queue gets a general place to report failures.
+The queue gets a general place to report failures.
