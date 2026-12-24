@@ -306,6 +306,70 @@ struct CalendarStoreTests {
         #expect(try await f.store.message(id: 1)?.invitationUID == RecordedInvitation.uid)
     }
 
+    @Test func aConversationFindsItsEventAndTheEventItsMessages() async throws {
+        let f = try await fixture()
+        try await Seed.base(f.store)
+        try await f.store.upsert(envelopes: (1...3).map { Seed.envelope(remoteId: $0, sentAt: 100 - $0) })
+        for id in [Int64(1), 2] {
+            try await f.store.upsert(
+                body: MessageBodyWrite(fetchedAt: 1, schedulingJSON: try RecordedInvitation.schedulingJSON()), for: id)
+        }
+        var events = f.store.observeCalendarObjects(invitedBy: [1, 3], loginId: f.loginId).makeAsyncIterator()
+        #expect(try await events.next()?.isEmpty == true)
+        // Two copies: the one in the calendar invitations land in.
+        for calendar in [f.workId, f.personalId] {
+            try await f.store.upsert(
+                calendarObjects: [Self.object("event", uid: RecordedInvitation.uid)], calendarId: calendar)
+        }
+        var found = try await events.next()
+        while found?.first?.calendarId != f.personalId { found = try await events.next() }
+        #expect(found?.count == 1)
+
+        var messages = f.store.observeInvitationMessages(uid: RecordedInvitation.uid, loginId: f.loginId)
+            .makeAsyncIterator()
+        let rows = try #require(try await messages.next())
+        #expect(rows.map(\.id) == [2, 1])
+        #expect(rows.allSatisfy { $0.schedulingJSON != nil })
+        try await f.store.removeLocalCopies(accountId: 1, resetBodyState: true)
+        #expect(try await messages.next()?.map(\.schedulingJSON) == [nil, nil])
+    }
+
+    @Test func whatWaitsForAnAnswerIsInTheUsersOwnCalendars() async throws {
+        let f = try await fixture()
+        let others = try await f.store.syncCalendars(
+            [
+                Self.calendar(Self.personal) { $0.isDefaultSchedule = true },
+                Self.calendar(Self.work) { $0.isEnabled = false },
+                Self.calendar("/cal/shared/") { $0.sharedBy = "/principals/users/sookie/" },
+                Self.calendar("/cal/feed/") { $0.isWritable = false },
+            ], loginId: f.loginId)
+        func invited(
+            _ name: String, _ answer: String?, end: Int64? = 200, status: String? = nil, ics: String = "x"
+        ) -> CalendarObjectWrite {
+            var object = Self.object(name, start: 100, end: end, ics: ics)
+            object.ownPartstat = answer
+            object.status = status
+            return object
+        }
+        try await f.store.upsert(
+            calendarObjects: [
+                invited("open", "NEEDS-ACTION"), invited("over", "NEEDS-ACTION", end: 40),
+                invited("series", "NEEDS-ACTION", end: nil), invited("accepted", "ACCEPTED"),
+                invited("cancelled", "NEEDS-ACTION", status: "CANCELLED"), invited("own", nil),
+                // One date was moved, and only that waits.
+                invited("moved date", "ACCEPTED", ics: "RECURRENCE-ID:1"),
+                invited("own with a moved date", nil, ics: "RECURRENCE-ID:1"),
+            ], calendarId: f.personalId)
+        for calendar in others where calendar.url != Self.personal {
+            try await f.store.upsert(
+                calendarObjects: [invited("in \(calendar.url)", "NEEDS-ACTION")],
+                calendarId: try #require(calendar.id))
+        }
+        var waiting = f.store.observeUnansweredCalendarObjects(endingAfter: 50).makeAsyncIterator()
+        #expect(
+            try await waiting.next()?.map(\.summary) == ["open", "series", "moved date", "in \(Self.work)"])
+    }
+
     // MARK: The server snapshot
 
     @Test func aCheckReplacesTheSnapshotAndItsRefusals() async throws {

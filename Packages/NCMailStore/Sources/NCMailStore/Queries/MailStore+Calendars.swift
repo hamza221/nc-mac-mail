@@ -310,6 +310,13 @@ extension MailStore {
         }
     }
 
+    /// ``calendarObjects(uid:loginId:)``, live.
+    public func observeCalendarObjects(uid: String, loginId: Int64) -> StoreObservation<[CalendarObjectRecord]> {
+        observation { db in
+            try CalendarObjectRecord.fetchAll(db, sql: Self.uidSQL, arguments: [uid, loginId])
+        }
+    }
+
     /// One object by UID, live: the first of ``calendarObjects(uid:loginId:)``. Nil while the
     /// login has none.
     public func observeCalendarObject(uid: String, loginId: Int64) -> StoreObservation<CalendarObjectRecord?> {
@@ -323,6 +330,51 @@ extension MailStore {
          WHERE o.uid = ? AND c.loginId = ? AND NOT c.isRemoved
          ORDER BY c.isDefaultSchedule DESC, c.delegatorURL IS NOT NULL, c.sharedBy IS NOT NULL,
                   c.isWritable DESC, c.position, o.id
+        """
+
+    /// The events that messages carry an invitation, answer or cancellation for, live: what a
+    /// conversation is about. The best copy of each, by start.
+    public func observeCalendarObjects(
+        invitedBy messageIds: [Int64], loginId: Int64
+    ) -> StoreObservation<[CalendarObjectRecord]> {
+        observation { db in
+            let list = try String(decoding: JSONEncoder().encode(messageIds), as: UTF8.self)
+            let uids = try String.fetchAll(
+                db,
+                sql: """
+                    SELECT DISTINCT invitationUID FROM message
+                     WHERE id IN (SELECT value FROM json_each(?)) AND invitationUID IS NOT NULL
+                    """,
+                arguments: [list])
+            return try uids.compactMap {
+                try CalendarObjectRecord.fetchOne(db, sql: Self.uidSQL + " LIMIT 1", arguments: [$0, loginId])
+            }
+            .sorted { ($0.firstStart ?? .max, $0.id) < ($1.firstStart ?? .max, $1.id) }
+        }
+    }
+
+    /// The events of every login's own calendars that may still wait for the user's answer, by
+    /// start, live. Hidden calendars are included: somebody is waiting all the same.
+    ///
+    /// Candidates and not invitations. `ownPartstat` speaks for the series, so a series with a date
+    /// of its own is one whatever the column says, and the caller reads the dates.
+    ///
+    /// - Parameter endingAfter: leaves out what is over by then, unix seconds.
+    public func observeUnansweredCalendarObjects(endingAfter: Int64) -> StoreObservation<[CalendarObjectRecord]> {
+        observation { db in
+            try CalendarObjectRecord.fetchAll(db, sql: Self.unansweredSQL, arguments: ["after": endingAfter])
+        }
+    }
+
+    static let unansweredSQL = """
+        SELECT * FROM calendarObject
+         WHERE (lastEnd IS NULL OR lastEnd > :after) AND component = 'VEVENT'
+           AND (ownPartstat = 'NEEDS-ACTION' OR (ownPartstat IS NOT NULL AND instr(ics, 'RECURRENCE-ID') > 0))
+           AND coalesce(status, '') <> 'CANCELLED'
+           AND +calendarId IN (
+                SELECT id FROM calendar
+                 WHERE isWritable AND NOT isRemoved AND sharedBy IS NULL AND delegatorURL IS NULL)
+         ORDER BY firstStart, id
         """
 
     /// The objects of shown calendars that any of `addresses` attends or organises, by start,
@@ -385,6 +437,29 @@ extension MailStore {
                      ORDER BY m.sentAt, m.id
                     """,
                 arguments: [invitationUID, loginId]
+            )
+        }
+    }
+
+    /// ``observeMessages(invitationUID:loginId:)`` with what each message says about the event, for
+    /// the versions of an invitation and the answers to it.
+    public func observeInvitationMessages(
+        uid: String, loginId: Int64
+    ) -> StoreObservation<[InvitationMessageRecord]> {
+        observation { db in
+            try InvitationMessageRecord.fetchAll(
+                db,
+                sql: """
+                    SELECT m.id, m.messageId, m.mailboxId, m.subject, m.fromEmail, m.fromLabel, m.sentAt,
+                           b.schedulingJSON
+                      FROM message m
+                      JOIN account a ON a.id = m.accountId
+                      JOIN login l ON l.serverURL = a.serverURL AND l.loginName = a.loginName
+                      LEFT JOIN messageBody b ON b.messageId = m.id
+                     WHERE m.invitationUID = ? AND l.id = ?
+                     ORDER BY m.sentAt, m.id
+                    """,
+                arguments: [uid, loginId]
             )
         }
     }

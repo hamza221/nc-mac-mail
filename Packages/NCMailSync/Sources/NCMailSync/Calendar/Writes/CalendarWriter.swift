@@ -159,9 +159,10 @@ public struct CalendarWriter: Sendable {
     /// - Parameters:
     ///   - invitation: the attached object, METHOD included.
     ///   - addresses: every address of the user, lowercased.
+    ///   - date: answers only this date of a series. The series and its answer stay as they are.
     public func answer(
         _ invitation: ICalendar, as partstat: ICalPartstat, comment: String? = nil, addresses: Set<String>,
-        in calendarId: Int64
+        on date: ICalRecurrenceID? = nil, in calendarId: Int64
     ) async throws {
         guard let address = Self.attendee(on: invitation, among: addresses) else { throw CalendarWriteError.notInvited }
         let comment = Self.note(comment)
@@ -175,25 +176,43 @@ public struct CalendarWriter: Sendable {
                     let event = try? ICalendar.parse(held.ics)
                 else { continue }
                 let (merged, keys) = CalendarAnswer.merge(invitation, into: event)
-                let answered = CalendarAnswer.answer(merged, partstat, comment: comment, for: address, keys: keys)
+                let answered =
+                    if let date {
+                        try Self.answered(
+                            CalendarAnswer.keepingAnswers(of: address, from: event, in: merged), partstat,
+                            comment: comment, for: address, on: date)
+                    } else {
+                        CalendarAnswer.answer(merged, partstat, comment: comment, for: address, keys: keys)
+                    }
                 try await change(held, to: answered.text, object: answered, kind: .calendarAnswer, attendee: address)
                 return
             }
         }
-        let answered = CalendarAnswer.answer(invitation, partstat, comment: comment, for: address)
+        let answered = try Self.answered(invitation, partstat, comment: comment, for: address, on: date)
         try await add(
             answered, to: calendar, at: try newHref(in: calendar), kind: .calendarAnswer, attendee: address)
     }
 
-    /// Answers for an event of the calendar itself, for the whole series.
+    /// Answers for an event of the calendar itself: every date of it, or only `date`.
     public func answer(
-        _ object: CalendarObjectRecord, as partstat: ICalPartstat, comment: String? = nil, addresses: Set<String>
+        _ object: CalendarObjectRecord, as partstat: ICalPartstat, comment: String? = nil, addresses: Set<String>,
+        on date: ICalRecurrenceID? = nil
     ) async throws {
         let current = try await current(object)
         guard let event = try? ICalendar.parse(current.ics), let address = Self.attendee(on: event, among: addresses)
         else { throw CalendarWriteError.notInvited }
-        let answered = CalendarAnswer.answer(event, partstat, comment: Self.note(comment), for: address)
+        let answered = try Self.answered(event, partstat, comment: Self.note(comment), for: address, on: date)
         try await change(current, to: answered.text, object: answered, kind: .calendarAnswer, attendee: address)
+    }
+
+    private static func answered(
+        _ event: ICalendar, _ partstat: ICalPartstat, comment: String?, for address: String,
+        on date: ICalRecurrenceID?
+    ) throws -> ICalendar {
+        guard let date else { return CalendarAnswer.answer(event, partstat, comment: comment, for: address) }
+        guard let answered = CalendarAnswer.answer(event, partstat, comment: comment, for: address, on: date)
+        else { throw CalendarWriteError.noSuchObject }
+        return answered
     }
 
     private static func note(_ comment: String?) -> String? {

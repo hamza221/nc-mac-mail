@@ -55,7 +55,8 @@ struct CalendarPerformanceTests {
         return CalendarObjectWrite(
             href: "/remote.php/dav/calendars/ada/personal/\(uid).ics", etag: "\"\(index)\"", uid: uid,
             component: "VEVENT", ics: ics, summary: title, status: "CONFIRMED", firstStart: start,
-            lastEnd: isEndless ? nil : start + 3600, location: "Room \(index % 40)", description: text,
+            lastEnd: isEndless ? nil : start + 3600,
+            ownPartstat: index % 100 == 0 ? "NEEDS-ACTION" : "ACCEPTED", location: "Room \(index % 40)", description: text,
             attendees: people.map { CalendarAttendeeWrite(email: $0, name: "Person", partstat: "ACCEPTED") })
     }
 
@@ -105,6 +106,12 @@ struct CalendarPerformanceTests {
             #expect(count >= 100 && count < Self.objectCount / 2)
             #expect(elapsed < 100)
         }
+        let waiting = try await PerformanceTests.best(of: 5) {
+            var values = store.observeUnansweredCalendarObjects(endingAfter: now).makeAsyncIterator()
+            _ = try await values.next()
+        }
+        reportMeasurement("unanswered: \(waiting.formatted(.number.precision(.fractionLength(2)))) ms")
+        #expect(waiting < 100)
         for (name, text) in [("a common word", "meeting"), ("one title", "\"meeting 4711\"")] {
             let elapsed = try await PerformanceTests.best(of: 5) { _ = try await store.searchCalendarObjects(text) }
             reportMeasurement("search, \(name): \(elapsed.formatted(.number.precision(.fractionLength(2)))) ms")

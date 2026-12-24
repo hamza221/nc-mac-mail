@@ -79,6 +79,30 @@ struct ICalScopedEditTests {
 
     // MARK: - Scopes
 
+    /// An attendee answers for one date. Nothing about the series may change, not even that it has
+    /// the date.
+    @Test func aDetachedDateSaysWhatTheSeriesSaysThere() throws {
+        let series = try Self.object(
+            "SUMMARY:S", "DTSTART;TZID=Europe/Berlin:20270104T100000", "DURATION:PT1H", "RRULE:FREQ=WEEKLY;COUNT=4",
+            "EXDATE;TZID=Europe/Berlin:20270118T100000", "SEQUENCE:3")
+        for text in ["20270104T090000Z", "20270111T090000Z"] {
+            let id = ICalRecurrenceID(rawValue: text)
+            let detached = try #require(series.detaching(id))
+            #expect(
+                try Self.starts(detached, "20270101T000000Z", "20270301T000000Z")
+                    == Self.starts(series, "20270101T000000Z", "20270301T000000Z"))
+            let own = try #require(detached.root.components("VEVENT").last)
+            #expect(own.property("RRULE") == nil && own.property("EXDATE") == nil)
+            #expect(ICalEvent(component: own).sequence == 3)
+            #expect(detached.recurrenceID(of: own) == id)
+            #expect(detached.recurrenceID(of: try #require(detached.root.components("VEVENT").first)) == nil)
+            #expect(detached.detaching(id) == detached)
+        }
+        // Deleted, and never there.
+        #expect(series.detaching(ICalRecurrenceID(rawValue: "20270118T090000Z")) == nil)
+        #expect(series.detaching(ICalRecurrenceID(rawValue: "20270112T090000Z")) == nil)
+    }
+
     @Test func offersTheWebsScopes() throws {
         let calendar = try Self.fixture("ical-series-override-moved-outside")
         let first = ICalRecurrenceID(rawValue: "20270104T090000Z")
