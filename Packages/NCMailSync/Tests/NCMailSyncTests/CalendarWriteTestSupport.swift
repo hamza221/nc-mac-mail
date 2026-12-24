@@ -29,6 +29,8 @@ actor FakeCalDAV: MailTransport {
 
     private(set) var objects: [String: Object] = [:]
     private(set) var calendars: Set<String>
+    /// The text properties a PROPPATCH or MKCOL set, by calendar and local name.
+    private(set) var properties: [String: [String: String]] = [:]
     /// `METHOD path`, in order.
     private(set) var log: [String] = []
     private(set) var bodies: [String] = []
@@ -151,9 +153,13 @@ actor FakeCalDAV: MailTransport {
             objects[destination] = held
             objects[path] = nil
             return StubResponse(status: 201)
+        case "PROPFIND":
+            return listing(of: path)
         case "MKCOL":
+            if !calendars.contains(path) { keepProperties(of: request, at: path) }
             return StubResponse(status: calendars.insert(path).inserted ? 201 : 405)
         case "PROPPATCH":
+            keepProperties(of: request, at: path)
             return try .fixture("dav-calendar-proppatch-ws46.xml", status: calendars.contains(path) ? 207 : 404)
         case "REPORT":
             guard calendars.contains(path) else { return StubResponse(status: 404) }
@@ -161,6 +167,43 @@ actor FakeCalDAV: MailTransport {
         default:
             return StubResponse(status: 405)
         }
+    }
+
+    func setProperty(_ name: String, to value: String, of calendar: String) {
+        properties[calendar, default: [:]][name] = value
+    }
+
+    private static let kept = ["displayname", "calendar-color", "calendar-order", "disable-alarm-notifications"]
+
+    private func keepProperties(of request: URLRequest, at path: String) {
+        let xml = String(decoding: request.httpBody ?? Data(), as: UTF8.self)
+        for name in Self.kept {
+            guard let start = xml.range(of: "\(name)>") ?? xml.range(of: "\(name) [^>]*>", options: .regularExpression),
+                let end = xml.range(of: "</", range: start.upperBound..<xml.endIndex)
+            else { continue }
+            properties[path, default: [:]][name] = String(xml[start.upperBound..<end.lowerBound])
+        }
+    }
+
+    private func listing(of home: String) -> StubResponse {
+        var xml = """
+            <?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:cal="urn:ietf:params:xml:ns:caldav" \
+            xmlns:a="http://apple.com/ns/ical/" xmlns:nc="http://nextcloud.com/ns">
+            """
+        let prefixes = [
+            "displayname": "d", "calendar-color": "a", "calendar-order": "a", "disable-alarm-notifications": "nc",
+        ]
+        for path in calendars where path.hasPrefix(home) {
+            let values = (properties[path] ?? [:]).map { name, value in
+                "<\(prefixes[name] ?? "d"):\(name)>\(value)</\(prefixes[name] ?? "d"):\(name)>"
+            }
+            xml += """
+                <d:response><d:href>\(path)</d:href><d:propstat><d:prop><d:resourcetype><d:collection/>\
+                <cal:calendar/></d:resourcetype>\(values.joined())</d:prop><d:status>HTTP/1.1 200 OK</d:status>\
+                </d:propstat></d:response>
+                """
+        }
+        return StubResponse(status: 207, body: Data((xml + "</d:multistatus>").utf8))
     }
 
     private func report(_ query: String) -> StubResponse {

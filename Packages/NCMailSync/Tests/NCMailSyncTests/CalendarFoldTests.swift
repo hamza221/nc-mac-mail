@@ -313,6 +313,119 @@ struct CalendarFoldTests {
         #expect(try await h.rows().isEmpty)
     }
 
+    /// Ours arrived, and somebody has replaced it since. There is nothing of ours left to undo.
+    @Test func discardingAnEditSomebodyReplacedWritesNothing() async throws {
+        let h = try await Harness()
+        try await h.seed()
+        try await h.edit { $0.setProperty("SUMMARY", to: "Mine") }
+        await h.server.loseAnswer(to: "PUT")
+        await h.drainer.drain()
+        try await h.editOnServer { $0.setProperty("SUMMARY", to: "Theirs") }
+        let version = await h.server.objects[Self.path]?.version
+
+        await h.drainer.discardAll()
+        #expect(try await h.onServer().summary == "Theirs")
+        #expect(await h.server.objects[Self.path]?.version == version)
+        #expect(try await h.isSettled(Self.path))
+        #expect(try await h.rows().isEmpty)
+    }
+
+    /// The first attempt arrived and the second, back to the old title, did not.
+    @Test func discardingLooksAtEveryAttempt() async throws {
+        let h = try await Harness()
+        try await h.seed()
+        try await h.edit { $0.setProperty("SUMMARY", to: "Mine") }
+        await h.server.loseAnswer(to: "PUT")
+        await h.drainer.drain()
+        try await h.edit { $0.setProperty("SUMMARY", to: "Daily standup") }
+        await h.server.refuse("PUT", with: 503)
+        h.clock.advance(by: 60)
+        await h.drainer.drain()
+        await h.server.accept("PUT")
+        #expect(try await h.onServer().summary == "Mine")
+
+        await h.drainer.discardAll()
+        #expect(try await h.onServer().summary == "Daily standup")
+        #expect(try await h.rows().isEmpty)
+    }
+
+    /// One date changed here, which arrived, and another one by somebody else.
+    @Test func discardingPutsDatesBackAndLeavesOtherPeoplesAlone() async throws {
+        let h = try await Harness()
+        let object = try await h.seed()
+        let calendar = try ICalendar.parse(object.ics)
+        func only(_ day: String, _ summary: String, in calendar: ICalendar) throws -> ICalendar {
+            let id = ICalRecurrenceID(rawValue: "202610\(day)T073000Z")
+            var component = try #require(calendar.component(at: id))
+            component.setProperty("SUMMARY", to: summary)
+            guard case .updated(let changed) = try calendar.changing(id, to: component, scope: .occurrence) else {
+                throw CalendarWriteError.noSuchConflict
+            }
+            return changed
+        }
+        let mine = try only("13", "Mine", in: calendar)
+        try await h.writer.save(.updated(mine), to: object)
+        await h.server.loseAnswer(to: "PUT")
+        await h.drainer.drain()
+        await h.server.write(try only("20", "Theirs", in: mine).text, at: Self.path)
+
+        await h.drainer.discardAll()
+        let text = try #require(await h.server.objects[Self.path]?.text)
+        #expect(!text.contains("SUMMARY:Mine"))
+        #expect(text.contains("SUMMARY:Theirs"))
+        #expect(try await h.rows().isEmpty)
+    }
+
+    /// A new time with a new guest, discarded. Bob's answer was to the time that is taken back.
+    @Test func discardingATimeTakesTheGuestAndTheAnswersBack() async throws {
+        let h = try await Harness()
+        let object = try await h.seed()
+        let calendar = try ICalendar.parse(object.ics)
+        let first = ICalRecurrenceID(rawValue: "20261006T073000Z")
+        var moved = try #require(calendar.component(at: first))
+        moved.setTime("20261006T140000", "20261006T141500")
+        moved.addProperty(DirectoryProperty(name: "ATTENDEE", value: "mailto:carol@example.org"))
+        try await h.writer.save(try calendar.changing(first, to: moved, scope: .series), to: object)
+        // Scheduling writes its status on every guest, which makes nobody else's edit of it.
+        await h.server.setRewritesOnPut()
+        await h.server.loseAnswer(to: "PUT")
+        await h.drainer.drain()
+        try await h.editOnServer { component in
+            var event = ICalEvent(component: component)
+            event.setParticipation(of: "bob@globex.example", to: .declined)
+            component = event.component
+            component.setProperty("LOCATION", to: "Room 9")
+        }
+
+        await h.drainer.discardAll()
+        let event = try await h.onServer()
+        #expect(event.start?.raw == "20261006T093000")
+        #expect(event.attendee(matching: "carol@example.org") == nil)
+        #expect(event.attendee(matching: "bob@globex.example")?.partstat == .accepted)
+        #expect(event.location == "Room 9")
+    }
+
+    @Test func discardingACalendarChangeUndoesOnlyWhatIsStillOurs() async throws {
+        let h = try await Harness()
+        try await h.writer.update(calendarId: h.personal, CalendarChange(name: "Mine", color: "#111111", order: 7))
+        await h.server.loseAnswer(to: "PROPPATCH")
+        await h.drainer.drain()
+        await h.server.setProperty("displayname", to: "Theirs", of: Harness.personalPath)
+        await h.drainer.discardAll()
+        #expect(
+            await h.server.properties[Harness.personalPath]
+                == ["displayname": "Theirs", "calendar-color": "#0082c9", "calendar-order": "0"])
+
+        // The same request that never went through leaves nothing to undo, and nothing is sent.
+        await h.server.forget()
+        try await h.writer.update(calendarId: h.personal, CalendarChange(color: "#222222"))
+        await h.server.refuse("PROPPATCH", with: 503)
+        await h.drainer.drain()
+        await h.drainer.discardAll()
+        #expect(await h.server.count("PROPPATCH") == 1)
+        #expect(try await h.rows().isEmpty)
+    }
+
     @Test func discardingACalendarChangeThatMayHaveArrivedUndoesIt() async throws {
         let h = try await Harness()
         try await h.writer.update(calendarId: h.personal, CalendarChange(name: "Mine", isMuted: true))
@@ -584,10 +697,10 @@ struct LoginQueueTests {
         later.setProperty("SUMMARY", to: "Later")
         try await h.writer.save(try calendar.changing(id, to: later, scope: .future, newUID: "future"), to: seeded)
 
-        async let reached: Void = h.server.hold("PUT")
+        let reached = Task { await h.server.hold("PUT") }
         await h.server.waitUntilHolding()
         await h.drainer.wakeTwice()
-        await reached
+        await reached.value
         let stopped = Flag()
         let stop = Task {
             await h.drainer.stop()
@@ -609,6 +722,72 @@ struct LoginQueueTests {
         await h.drainer.apply(conditions: MirrorConditions())
         await h.drainer.drain()
         #expect(await h.server.count("PUT") == 1)
+    }
+
+    /// An edit that arrived without an answer, on a drainer that runs by itself.
+    private func lostEdit(_ h: Harness) async throws {
+        try await h.seed()
+        try await h.edit { $0.setProperty("SUMMARY", to: "Mine") }
+        await h.server.loseAnswer(to: "PUT")
+        await h.drainer.start()
+        while try await h.rows().first?.attempts != 1 { await Task.yield() }
+    }
+
+    /// Sign-out follows right after, so what is being taken back has to be done by then.
+    @Test func discardingWaitsForTheUndoThatIsBeingSent() async throws {
+        let h = try await Harness()
+        try await lostEdit(h)
+        let reached = Task { await h.server.hold("REPORT") }
+        await h.server.waitUntilHolding()
+        let done = Flag()
+        let discard = Task {
+            await h.drainer.discardAll()
+            await done.set()
+        }
+        await reached.value
+        for _ in 0..<200 { await Task.yield() }
+        #expect(await !done.isSet)
+        await h.server.release()
+        await discard.value
+        #expect(try await h.onServer().summary == "Daily standup")
+        #expect(try await h.rows().isEmpty)
+        await h.drainer.stop()
+    }
+
+    /// Discarded while the edit before it was being sent. The pass had it on its list.
+    @Test func aDiscardedEditIsNotSentByThePassUnderWay() async throws {
+        let h = try await Harness()
+        try await h.seed()
+        try await h.edit { $0.setProperty("SUMMARY", to: "First") }
+        let second = Harness.personalPath + "b.ics"
+        let other = try await h.seed(
+            try Harness.standup().edited { $0.setProperty("UID", to: "other") }, name: "b.ics")
+        try await h.writer.save(
+            .updated(try ICalendar.parse(other.ics).edited { $0.setProperty("SUMMARY", to: "Second") }), to: other)
+        let reached = Task { await h.server.hold("PUT") }
+        await h.server.waitUntilHolding()
+        await h.drainer.wake()
+        await reached.value
+        let discard = Task { await h.drainer.discardAll() }
+        while try await h.rows().count > 1 { await Task.yield() }
+        await h.server.release()
+        await discard.value
+        #expect(await !h.server.log.contains("PUT \(second)"))
+        #expect(try await h.rows().isEmpty)
+    }
+
+    /// Offline the undo has to wait. It counts as unsent, so sign-out asks about it, and only the
+    /// answer to that question drops it.
+    @Test func anUndoThatCannotBeSentIsAskedAbout() async throws {
+        let h = try await Harness()
+        try await lostEdit(h)
+        await h.drainer.apply(conditions: MirrorConditions(isOffline: true))
+        await h.drainer.discardAll()
+        #expect(await h.drainer.summary().queued == 1)
+        #expect(try await h.object().summary == "Daily standup")
+        await h.drainer.discardAll()
+        #expect(await h.drainer.summary().queued == 0)
+        await h.drainer.stop()
     }
 
     @Test func aWriteThatKeepsFailingShows() async throws {

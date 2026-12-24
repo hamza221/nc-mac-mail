@@ -69,6 +69,81 @@ enum CalendarMerge {
         return .merged(assemble(result, theirs: theirs, mine: mine))
     }
 
+    /// The server's copy without a discarded edit (ADR-0196): what it holds of the versions we sent
+    /// becomes what was there before, and anything else on it stays. It asks nothing, because it
+    /// never touches what somebody else wrote.
+    ///
+    /// - Parameter attempted: every version that may have arrived. An earlier one can be the one
+    ///   the server has.
+    static func undo(_ attempted: [ICalendar], on theirs: ICalendar, original: ICalendar) -> ICalendar {
+        let (theirParts, originalParts, sent) = (Parts(theirs), Parts(original), attempted.map(Parts.init))
+        var result: [ICalComponent] = []
+        for key in theirParts.keys + originalParts.keys.filter({ theirParts[$0] == nil }) {
+            let ours = sent.compactMap { $0[key] }
+            switch (theirParts[key], originalParts[key]) {
+            case (let theirs?, let original?): result.append(undo(ours, on: theirs, original: original))
+            // A date we added.
+            case (let theirs?, nil): if !ours.contains(where: theirs.hasSameContent) { result.append(theirs) }
+            // A date we removed.
+            case (nil, let original?): if ours.count < sent.count { result.append(original) }
+            case (nil, nil): continue
+            }
+        }
+        return assemble(result, theirs: theirs, mine: original)
+    }
+
+    private static func undo(
+        _ sent: [ICalComponent], on theirs: ICalComponent, original: ICalComponent
+    ) -> ICalComponent {
+        func isOurs<Value: Equatable>(_ value: (ICalComponent) -> Value) -> Bool {
+            value(theirs) != value(original) && sent.contains { value($0) == value(theirs) }
+        }
+        var result = theirs
+        let isOurTime = isOurs(\.schedule)
+        let all = [original] + sent
+        for name in Set(all.flatMap(\.properties).map { $0.name.uppercased() })
+            .subtracting(ICalComponent.bookkeeping.union(["ATTENDEE"])).sorted()
+        where ICalComponent.scheduleNames.contains(name) ? isOurTime : isOurs({ $0.lines(name) }) {
+            result.replace(name, with: original.properties(name))
+        }
+        for name in Set(all.flatMap(\.components).map { $0.name.uppercased() }).sorted()
+        where isOurs({ $0.components(name) }) {
+            result.components.removeAll { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+            result.components += original.components(name)
+        }
+
+        let (before, ours) = (people(original), sent.map(people))
+        var guests: [DirectoryProperty] = theirs.properties("ATTENDEE").compactMap { person in
+            let address = person.rawValue.lowercased()
+            let attempts = ours.compactMap { $0[address] }
+            guard let before = before[address] else {
+                return attempts.contains { $0.comparableLine == person.comparableLine } ? nil : person
+            }
+            var result = person
+            for name in Set((attempts + [before]).flatMap(\.parameters).map { $0.name.uppercased() })
+            where attempts.contains(where: { $0.parameterValues(name) == person.parameterValues(name) }) {
+                // Asked again for a time that is not ours any more: that question stands.
+                if name == "PARTSTAT", !isOurTime, person.parameterValues(name) == ["NEEDS-ACTION"] { continue }
+                result.take(name, from: before)
+            }
+            // The answers since were to the time that goes away (ADR-0172).
+            if isOurTime { result.take("PARTSTAT", from: before) }
+            return result
+        }
+        let present = Set(theirs.properties("ATTENDEE").map { $0.rawValue.lowercased() })
+        guests += original.properties("ATTENDEE").filter { person in
+            let address = person.rawValue.lowercased()
+            return !present.contains(address) && ours.contains { $0[address] == nil }
+        }
+        result.replace("ATTENDEE", with: guests)
+
+        guard !result.hasSameContent(as: theirs) else { return theirs }
+        if sent.contains(where: { $0.sequence > original.sequence }) {
+            result.setProperty("SEQUENCE", to: String(theirs.sequence + 1))
+        }
+        return result
+    }
+
     /// Whether two objects say the same, whatever their time stamps say.
     static func haveSameContent(_ one: ICalendar, _ other: ICalendar) -> Bool {
         let (one, other) = (Parts(one), Parts(other))
@@ -144,11 +219,6 @@ enum CalendarMerge {
         _ mine: ICalComponent, onto theirs: ICalComponent, base: ICalComponent, sent: [ICalComponent],
         isNewTime: Bool
     ) -> [DirectoryProperty] {
-        func people(_ component: ICalComponent) -> [String: DirectoryProperty] {
-            Dictionary(
-                component.properties("ATTENDEE").map { ($0.rawValue.lowercased(), $0) },
-                uniquingKeysWith: { first, _ in first })
-        }
         let (mineByAddress, theirsByAddress, baseByAddress) = (people(mine), people(theirs), people(base))
         let sentByAddress = sent.map(people)
         let organizer = theirs.property("ORGANIZER")?.rawValue.lowercased()
@@ -179,6 +249,12 @@ enum CalendarMerge {
             return theirsByAddress[address] == nil && baseByAddress[address] == nil
         }
         return result
+    }
+
+    private static func people(_ component: ICalComponent) -> [String: DirectoryProperty] {
+        Dictionary(
+            component.properties("ATTENDEE").map { ($0.rawValue.lowercased(), $0) },
+            uniquingKeysWith: { first, _ in first })
     }
 
     /// The server's envelope and zones around the merged parts, plus any zone only mine brings.
@@ -243,7 +319,7 @@ extension ICalComponent {
 
     var sequence: Int { property("SEQUENCE").flatMap { Int($0.rawValue) } ?? 0 }
 
-    fileprivate func lines(_ name: String) -> [String] { properties(name).map(\.serializedLine) }
+    fileprivate func lines(_ name: String) -> [String] { properties(name).map(\.comparableLine) }
 
     fileprivate var schedule: [String: [String]] {
         Self.scheduleNames.reduce(into: [:]) { result, name in
@@ -255,7 +331,7 @@ extension ICalComponent {
     fileprivate func hasSameContent(as other: ICalComponent) -> Bool {
         func content(_ component: ICalComponent) -> [String] {
             component.properties.filter { !Self.bookkeeping.contains($0.name.uppercased()) }
-                .map(\.serializedLine).sorted()
+                .map(\.comparableLine).sorted()
         }
         return content(self) == content(other) && components == other.components
     }
@@ -270,6 +346,14 @@ extension ICalComponent {
 }
 
 extension DirectoryProperty {
+    /// Without the delivery status the server writes on it, which is nobody's edit.
+    fileprivate var comparableLine: String {
+        guard !parameterValues("SCHEDULE-STATUS").isEmpty else { return serializedLine }
+        var line = self
+        line.parameters.removeAll { $0.name.caseInsensitiveCompare("SCHEDULE-STATUS") == .orderedSame }
+        return line.serializedLine
+    }
+
     fileprivate mutating func take(_ name: String, from other: DirectoryProperty) {
         guard parameterValues(name) != other.parameterValues(name) else { return }
         parameters.removeAll { $0.name.caseInsensitiveCompare(name) == .orderedSame }

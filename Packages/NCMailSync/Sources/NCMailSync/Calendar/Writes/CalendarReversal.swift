@@ -34,7 +34,8 @@ struct CalendarReversal {
             if progress.isCalendarSent {
                 var payload = DAVWritePayload(
                     loginId: dav.loginId, calendarId: calendarId, collectionHref: dav.collectionHref, href: href)
-                payload.calendarChange = change.undoing(to: before)
+                payload.calendarChange = change.original(in: before)
+                payload.progress = CalendarProgress(calendarChanges: progress.calendarChanges)
                 effects.append(try cleanup(.calendarCollectionUpdate, payload))
             }
         case .calendarCollectionDelete:
@@ -63,7 +64,7 @@ struct CalendarReversal {
                 .moveObject(
                     fromCalendarId: destinationId, fromHref: destination, toCalendarId: calendarId, toHref: href))
         }
-        let sent = progress.bodies[href]?.last
+        let sent = progress.bodies[href]
         // While our own edit may be in the server's version, that is not what to go back to.
         let theirs = sent == nil && dav.conflict?.serverHref == nil ? dav.conflict : nil
         if let body = theirs?.serverBody ?? dav.before.body {
@@ -75,18 +76,18 @@ struct CalendarReversal {
         }
 
         guard progress.isMoved || sent != nil else { return effects }
-        // The edit the other way round: from what we sent, to what was there. It is merged like
-        // any other, so what somebody else wrote since stays, and nothing is written when our
-        // edit never arrived.
+        // What was there before, and everything we sent: only where the server still has a value of
+        // ours does it get the old one back, and nothing is written when it has none.
         var payload = DAVWritePayload(
             loginId: dav.loginId, calendarId: calendarId, collectionHref: dav.collectionHref, href: href,
-            body: sent == nil ? nil : dav.before.body, before: DAVWriteSnapshot(existed: true, body: sent))
+            body: sent == nil ? nil : dav.before.body, before: DAVWriteSnapshot(existed: true))
         if progress.isMoved, let destination = dav.destinationHref {
             payload.href = destination
             payload.calendarId = dav.destinationCalendarId
             payload.destinationHref = href
             payload.destinationCalendarId = calendarId
         }
+        if let sent, let name = payload.href { payload.progress = CalendarProgress(bodies: [name: sent]) }
         effects.append(try cleanup(progress.isMoved ? .calendarMove : .calendarUpdate, payload))
         return effects
     }

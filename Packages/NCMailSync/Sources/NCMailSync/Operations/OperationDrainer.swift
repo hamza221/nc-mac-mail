@@ -261,6 +261,13 @@ public actor OperationDrainer: OperationDraining {
         }
     }
 
+    /// Runs what waits and returns when nothing is being sent any more, also when that was under
+    /// way already. Not for anything a pass itself calls: it would wait for itself.
+    public func drainToEnd() async {
+        wake()
+        await draining?.value
+    }
+
     /// The task to join, claimed before anything is awaited. Nil when there is nothing to wait
     /// for: paused, or a pass is under way and another was noted to follow. That one is not
     /// waited for because it can be the caller itself, which asked for a sync that drains first.
@@ -318,7 +325,12 @@ public actor OperationDrainer: OperationDraining {
             sending.formUnion(item.absorbedIds)
             defer { sending.subtract(item.absorbedIds) }
             do {
-                try await store.markInFlight(ids: item.absorbedIds)
+                guard try await store.markInFlight(ids: item.absorbedIds) else {
+                    // Discarded since this pass began, wholly or in part. The next one reads again.
+                    work.remove(at: index)
+                    wantsAnotherPass = true
+                    continue
+                }
             } catch {
                 OperationLog.queue.error("queue claim failed: \(describeOperation(error), privacy: .public)")
                 return
@@ -642,9 +654,27 @@ public actor OperationDrainer: OperationDraining {
     /// ([offline-queue.md](../../../../docs/architecture/offline-queue.md#sign-out-and-pending-work)).
     /// Newest first, so a message moved twice ends up where it started rather than where the
     /// first of the two moves left it.
+    ///
+    /// Returns when nothing is being sent any more. What the discarded writes had done on the
+    /// server is taken back by then, while there is still somebody signed in to do it. Offline
+    /// that stays queued, and counts as unsent; discarding once more, with nothing else left,
+    /// drops it.
     public func discardAll() async {
-        let rows = await pendingRows()
-        var work = OperationCollapse.collapse(rows)
+        let work = OperationCollapse.collapse(await pendingRows())
+        if !work.isEmpty, work.allSatisfy(\.isCleanup), draining == nil {
+            for item in work { await resolve(item, applying: []) }
+        } else {
+            await discardEdits(work)
+            await drainToEnd()
+            // One that was being sent could not be discarded, and may have failed since.
+            await discardEdits(OperationCollapse.collapse(await pendingRows()))
+            await drainToEnd()
+        }
+        await summary()
+    }
+
+    private func discardEdits(_ rows: [CollapsedOperation]) async {
+        var work = rows
         while let item = work.last(where: { !$0.isCleanup }) {
             await revert(item)
             // Read again: discarding the deletion of a calendar brings back what waited in it.
@@ -652,10 +682,6 @@ public actor OperationDrainer: OperationDraining {
             guard left != work else { break }
             work = left
         }
-        // What the discarded writes had done on the server is taken back while there is still
-        // somebody signed in to do it.
-        if work.contains(where: \.isCleanup) { await drain() }
-        await summary()
     }
 
     private func revert(_ item: CollapsedOperation) async {

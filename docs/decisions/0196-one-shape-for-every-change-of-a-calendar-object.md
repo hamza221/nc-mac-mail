@@ -39,9 +39,13 @@ optional. Create, update, move, "this and future" and an answer are this with di
   Contacts still use a second one.
 - A row waits while an earlier one about the same object, or about the calendar it is in, is unsent.
 - Discarding a row discards what was built on it. Each step that may have happened is undone on the
-  server by a row of its own: a deletion, the move back, or the edit reversed. The reversal is merged
-  like any edit, so it keeps what others wrote and sends nothing if ours never arrived. A deletion
+  server by a row of its own: a deletion, the move back, or the edit reversed. A deletion
   that may have arrived stands, and the sync shows it.
+- **Reversing is not an edit the other way round.** Property by property and guest by guest, the old
+  value goes back only where the server still has one of the values we sent, in any attempt. The rest
+  stays, and if nothing matches nothing is sent. Only when our time is taken back do guests get their
+  earlier answers back too: newer ones were to that time. A calendar's properties are read first and
+  reversed the same way.
 - To another login: a create in one queue and a delete in the other, in one transaction. The delete
   waits until the copy's own drainer says it arrived. Discarding either discards both.
 
@@ -50,6 +54,9 @@ optional. Create, update, move, "this and future" and an answer are this with di
 - One rule set, in `CalendarCollapse`, tested through the queue.
 - Rows queued during a request get the new ETag when it succeeds, so they need no 412.
 - One more database write per request, for the step.
+- A request that was written down and never left looks the same as one whose answer was lost. If the
+  app stops in between, and somebody else then picks the very time we were about to send, our next
+  change of the time replaces theirs without a question. Asking after every lost answer would be worse.
 - 500 imported events: 0.7 to 0.9 s to queue and 1.4 to 1.5 s to drain against a test server that answers at once.
 
 ## Alternatives considered

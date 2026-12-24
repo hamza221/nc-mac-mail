@@ -14,8 +14,10 @@ struct CalendarProgress: Codable, Sendable, Equatable {
     /// one it was merged into: these are the values that are ours if the server has them.
     var bodies: [String: [String]] = [:]
     var isMoved = false
-    /// A MKCOL, or the PROPPATCH of a change.
-    var isCalendarSent = false
+    /// What a MKCOL or a PROPPATCH said.
+    var calendarChanges: [CalendarChange] = []
+
+    var isCalendarSent: Bool { !calendarChanges.isEmpty }
 
     func mayHaveSent(_ href: String?) -> Bool { href.flatMap { bodies[$0] } != nil }
 }
@@ -23,7 +25,7 @@ struct CalendarProgress: Codable, Sendable, Equatable {
 enum CalendarStep: Sendable {
     case put(String, of: String)
     case move
-    case calendar
+    case calendar(CalendarChange)
 }
 
 actor CalendarJournal {
@@ -63,7 +65,8 @@ actor CalendarJournal {
         case .put(let body, let href):
             if !progress.bodies[href, default: []].contains(body) { progress.bodies[href, default: []].append(body) }
         case .move: progress.isMoved = true
-        case .calendar: progress.isCalendarSent = true
+        case .calendar(let change):
+            if !progress.calendarChanges.contains(change) { progress.calendarChanges.append(change) }
         }
         guard progress != payload.progress else { return }
         payload.progress = progress

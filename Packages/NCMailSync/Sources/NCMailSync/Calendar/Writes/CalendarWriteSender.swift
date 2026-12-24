@@ -166,11 +166,10 @@ public struct CalendarWriteSender: Sendable {
             let before = try? ICalendar.parse(base)
         else { throw DAVError.invalidResponse("calendar object does not parse") }
         let sent = await journal.bodies(of: name).compactMap { try? ICalendar.parse($0) }
-        var outcome = CalendarMerge.merge(mine: mine, onto: theirs, base: before, sent: sent)
-        // Undoing a discarded edit is not worth a question. Their time is the newer word.
-        if outcome == .timeConflict, await journal.payload.isCleanup == true {
-            outcome = CalendarMerge.merge(mine: mine, onto: theirs, base: before, sent: sent, schedule: .theirs)
-        }
+        let outcome: CalendarMerge.Outcome =
+            await journal.payload.isCleanup == true
+            ? .merged(CalendarMerge.undo(sent, on: theirs, original: mine))
+            : CalendarMerge.merge(mine: mine, onto: theirs, base: before, sent: sent)
         guard case .merged(let merged) = outcome else {
             throw CalendarStop(reason: .time, serverBody: server.text, serverETag: server.etag)
         }
@@ -294,12 +293,12 @@ public struct CalendarWriteSender: Sendable {
             if let source = write.payload.sourceURL {
                 guard let source = URL(string: source) else { throw CalendarStop(reason: .refused) }
                 // Whether it is shown is dropped here by the server and set below (measured).
-                try await journal.perform(.calendar) {
+                try await journal.perform(.calendar(wanted)) {
                     try await client.subscribe(
                         url, name: name, color: wanted.color, source: source, order: wanted.order)
                 }
             } else {
-                try await journal.perform(.calendar) {
+                try await journal.perform(.calendar(wanted)) {
                     try await client.createCalendar(
                         url, name: name, color: wanted.color, components: write.payload.components ?? ["VEVENT"],
                         order: wanted.order)
@@ -309,7 +308,7 @@ public struct CalendarWriteSender: Sendable {
             (change.name, change.color, change.order) = (nil, nil, nil)
         } catch DAVError.collectionConflict(405, _) {
             // It exists: an earlier attempt arrived. Its properties may have changed since.
-            try await journal.record(.calendar)
+            try await journal.record(.calendar(wanted))
         }
         try Task.checkCancellation()
         try await set(change, on: url)
@@ -317,9 +316,19 @@ public struct CalendarWriteSender: Sendable {
     }
 
     private func updateCalendar(_ write: DAVWrite, _ journal: CalendarJournal) async throws -> Sent {
-        guard let href = write.payload.href, let change = write.payload.calendarChange else { return Sent() }
+        guard let href = write.payload.href, var change = write.payload.calendarChange else { return Sent() }
+        let url = client.resolve(href: href)
         do {
-            try await journal.perform(.calendar) { try await set(change, on: client.resolve(href: href)) }
+            if write.payload.isCleanup == true {
+                // Without an ETag on a calendar, reading first is as close as it gets.
+                let listed = try await client.calendarHome(url.deletingLastPathComponent()).calendars
+                guard let current = listed.first(where: { $0.url.path() == url.path() }) else { return Sent() }
+                let attempted = write.payload.progress?.calendarChanges ?? []
+                change = change.undoing(attempted, on: CalendarChange(current))
+                try await set(change, on: url)
+            } else {
+                try await journal.perform(.calendar(change)) { [change] in try await set(change, on: url) }
+            }
         } catch DAVError.notFound {
             // Deleted elsewhere: the next list pass takes it away here.
         }

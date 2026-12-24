@@ -3,6 +3,7 @@
 
 internal import Foundation
 public import NCMailCore
+internal import NCMailNet
 public import NCMailStore
 
 /// What to change on a calendar. Nil leaves a field alone.
@@ -94,9 +95,31 @@ public struct CalendarChange: Codable, Sendable, Equatable {
 }
 
 extension CalendarChange {
-    /// What sets the fields this changed back to what `before` had. A colour or a name the
+    init(_ listed: RemoteCalendar) {
+        func reminder(_ seconds: Int?) -> Reminder { seconds.map(Reminder.seconds) ?? .none }
+        self.init(
+            name: listed.displayName, color: listed.color, order: listed.order, isEnabled: listed.isEnabled,
+            isTransparent: listed.isTransparent, isMuted: listed.isMuted,
+            defaultAlarmPartDay: reminder(listed.defaultAlarmPartDay),
+            defaultAlarmFullDay: reminder(listed.defaultAlarmFullDay))
+    }
+
+    /// The fields of this, the values from before, that a calendar still has a value of ours in.
+    func undoing(_ attempted: [CalendarChange], on current: CalendarChange) -> CalendarChange {
+        func undo<Value: Equatable>(_ field: KeyPath<CalendarChange, Value?>) -> Value? {
+            guard let value = current[keyPath: field], attempted.contains(where: { $0[keyPath: field] == value })
+            else { return nil }
+            return self[keyPath: field] == value ? nil : self[keyPath: field]
+        }
+        return CalendarChange(
+            name: undo(\.name), color: undo(\.color), order: undo(\.order), isEnabled: undo(\.isEnabled),
+            isTransparent: undo(\.isTransparent), isMuted: undo(\.isMuted),
+            defaultAlarmPartDay: undo(\.defaultAlarmPartDay), defaultAlarmFullDay: undo(\.defaultAlarmFullDay))
+    }
+
+    /// What the fields this changed were in `before`. A colour or a name the
     /// calendar did not have cannot be taken away again, and stays.
-    func undoing(to before: CalendarRecord) -> CalendarChange {
+    func original(in before: CalendarRecord) -> CalendarChange {
         func reminder(_ seconds: Int?) -> Reminder { seconds.map(Reminder.seconds) ?? .none }
         return CalendarChange(
             name: name.flatMap { _ in before.displayName },

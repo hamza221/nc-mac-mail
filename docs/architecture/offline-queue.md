@@ -362,7 +362,9 @@ loss without a question is not acceptable, and neither is an app that cannot be 
 because a server is down.
 
 WS-12 asks `OperationDrainer.summary().queued` whether to ask at all, and answers with
-`drain()` or `discardAll()`. `discardAll` reverts newest first, so a message moved twice ends
+`drainToEnd()` or `discardAll()`. Both return when nothing is being sent any more. What is still
+unsent then is asked about again: offline, that includes taking back a calendar edit that may have
+arrived. Discard with nothing else left drops it. `discardAll` reverts newest first, so a message moved twice ends
 up where it started rather than where the first move left it.
 
 ## Testing it
