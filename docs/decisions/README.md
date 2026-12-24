@@ -138,6 +138,7 @@ old one stays.*
 | [0131](0131-draft-rows-keep-the-signature-and-quote-apart.md) | Draft rows keep the signature and quote apart from the editor, and reopened bodies are taken apart by their markers | Accepted — amends 0089 |
 | [0132](0132-the-signature-editor-never-loses-text-silently.md) | The signature editor never loses text silently, and ⌘Z belongs to text | Accepted |
 | [0133](0133-the-signature-editor-speaks-the-web-editors-html.md) | The signature editor speaks the web editor's HTML: tables, remote images and CSS values as written | Accepted — extends 0065 and 0073 |
+| [0134](0134-images-resize-by-an-overlay-and-one-width.md) | Images resize through an overlay of corner handles, and a resize is one change of `width` | Accepted |
 | [0150](0150-stable-from-prod-beta-from-main.md) | Stable versions are released from `prod`, betas from `main`; the feed stays on `main`, and version order must match build order | Accepted — refines 0108 |
 | [0159](0159-shortcuts-are-configurable-and-unique.md) | Shortcuts are configurable, kept per Mac, and never shared by two commands | Accepted — extends 0049 |
 

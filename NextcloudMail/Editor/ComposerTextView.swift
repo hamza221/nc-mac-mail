@@ -28,6 +28,14 @@ final class ComposerTextView: NSTextView {
     /// `NSTextContainer`'s default.
     static let lineFragmentPadding: CGFloat = 5
 
+    /// The outline and handles over the selected image, nil when none is selected.
+    var imageHandles: ImageHandlesView?
+    /// The handle drag in progress.
+    var imageResize: ImageResizeSession?
+    var imageHandleStyle = ImageHandleStyle() {
+        didSet { if imageHandleStyle != oldValue { invalidateImageHandles() } }
+    }
+
     /// The TextKit 2 chain, built by hand because only the convenience factory — which
     /// cannot return a subclass — builds it for you.
     ///
@@ -251,38 +259,74 @@ final class ComposerTextView: NSTextView {
         return super.performDragOperation(sender)
     }
 
-    // MARK: - Image alignment
+    // MARK: - Image resizing
+
+    override func layout() {
+        super.layout()
+        placeImageHandles()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if beginImageResize(with: event) || selectImage(with: event) { return }
+        super.mouseDown(with: event)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        if !continueImageResize(with: event) { super.mouseDragged(with: event) }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if !endImageResize() { super.mouseUp(with: event) }
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        if !showResizeCursor(for: event) { super.mouseMoved(with: event) }
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        if !showResizeCursor(for: event) { super.cursorUpdate(with: event) }
+    }
+
+    /// During a handle drag Escape abandons it and nothing else types: the selected image
+    /// would be replaced under the pointer.
+    override func keyDown(with event: NSEvent) {
+        guard imageResize != nil else { return super.keyDown(with: event) }
+        if event.charactersIgnoringModifiers == "\u{1B}" { cancelImageResize() }
+    }
+
+    // MARK: - Image menu
 
     /// Right-clicking an image selects it and offers the web's three image styles at the
-    /// top of the menu, where CKEditor shows its image toolbar.
+    /// top of the menu, where CKEditor shows its image toolbar, then its width.
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = super.menu(for: event) ?? NSMenu()
         guard let document, document.mode == .rich, let image = imageRange(under: event) else { return menu }
         setSelectedRange(image)
         document.refreshSelectionState()
         let current = document.selection.imageAlignment
-        for (index, alignment) in EditorImageAlignment.allCases.enumerated() {
+        var items = EditorImageAlignment.allCases.map { alignment in
             let item = NSMenuItem(title: alignment.title, action: #selector(alignImage(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = alignment.rawValue
             item.state = alignment == current ? .on : .off
-            menu.insertItem(item, at: index)
+            return item
         }
-        menu.insertItem(.separator(), at: EditorImageAlignment.allCases.count)
+        items.append(.separator())
+        let sizes = imageSizeMenuItems(at: image.location)
+        if !sizes.isEmpty { items += sizes + [.separator()] }
+        for (index, item) in items.enumerated() { menu.insertItem(item, at: index) }
         return menu
     }
 
     /// The image character whose glyph is under the pointer: the insertion index lands on
     /// either side of it depending on which half was clicked, so both neighbours are asked.
-    private func imageRange(under event: NSEvent) -> NSRange? {
-        guard let storage = textStorage, let window else { return nil }
+    func imageRange(under event: NSEvent) -> NSRange? {
+        guard let storage = textStorage else { return nil }
         let point = convert(event.locationInWindow, from: nil)
-        let screenPoint = window.convertPoint(toScreen: event.locationInWindow)
         let index = characterIndexForInsertion(at: point)
         for candidate in [index, index - 1] where candidate >= 0 && candidate < storage.length {
             guard storage.attribute(.editorImage, at: candidate, effectiveRange: nil) != nil else { continue }
-            let range = NSRange(location: candidate, length: 1)
-            if firstRect(forCharacterRange: range, actualRange: nil).contains(screenPoint) { return range }
+            if imageFrame(at: candidate)?.contains(point) == true { return NSRange(location: candidate, length: 1) }
         }
         return nil
     }

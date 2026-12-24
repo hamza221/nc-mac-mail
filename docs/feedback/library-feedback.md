@@ -2107,3 +2107,11 @@ The JMAP fields in the setup sheet and in Settings needed nothing new: `Form` wi
 
 ### Signature fixes: nothing new
 The status line under the editor is `NCNoteCard`, already covered by its existing entry.
+
+### Theme colours in an AppKit view need the environment passed by hand
+**Workstream:** image resizing (ADR-0134) · **Component:** `NCDynamicColor` · **Severity:** polish
+**Where:** NextcloudMail/Editor/RichTextEditor.swift (`updateNSView`)
+The resize handles are drawn by an `NSView`, so the representable resolves
+`theme.colors.primary` with `color(for:contrast:)` from the environment's scheme and contrast
+and hands over an `NSColor` for that one appearance. What would have helped: an `NSColor`
+from `NCDynamicColor` with a dynamic provider, which follows the view's own appearance.

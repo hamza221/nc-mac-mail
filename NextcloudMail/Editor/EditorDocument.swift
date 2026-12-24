@@ -438,6 +438,36 @@ final class EditorDocument {
         setImageAlignment(selection.imageAlignment == alignment ? nil : alignment)
     }
 
+    /// Narrower than this an image is hard to see and its handles cover it.
+    static let minimumImageWidth = 16
+
+    /// The image character when exactly one image is selected in rich text.
+    var selectedImageRange: NSRange? {
+        guard mode == .rich, let range = textView?.selectedRange(), range.length == 1,
+            NSMaxRange(range) <= storage.length,
+            storage.attribute(.editorImage, at: range.location, effectiveRange: nil) != nil
+        else { return nil }
+        return range
+    }
+
+    /// Resizes the selected image in proportion, held between ``minimumImageWidth`` and the
+    /// width of the text; nil takes the width off again, so it goes out at its original size.
+    func setImageWidth(_ width: Int?) {
+        guard let textView, let range = selectedImageRange,
+            var image = storage.attribute(.editorImage, at: range.location, effectiveRange: nil) as? EditorImage,
+            let attachment = storage.attribute(.attachment, at: range.location, effectiveRange: nil)
+                as? NSTextAttachment
+        else { return }
+        let clamped = width.map { textView.clampedImageWidth(CGFloat($0), at: range.location) }
+        guard clamped != image.width, let resized = attachment.resized(toWidth: clamped) else { return }
+        image.width = clamped
+        // A height beside a new width would stretch the image.
+        image.attributes.removeAll { $0.name == "height" }
+        editAttributes(in: range, name: "Resize Image") {
+            storage.addAttributes([.editorImage: image, .attachment: resized], range: $0)
+        }
+    }
+
     // MARK: - Find and replace
 
     func showFindAndReplace() {
@@ -492,6 +522,7 @@ final class EditorDocument {
         var state = EditorSelectionState()
         defer { if state != selection { selection = state } }
         guard let textView else { return }
+        textView.invalidateImageHandles()
         let range = textView.selectedRange()
         let attrs: [NSAttributedString.Key: Any]
         if range.length > 0, range.location < storage.length {
@@ -577,7 +608,11 @@ final class EditorDocument {
         undoManager.registerUndo(withTarget: self) { document in
             MainActor.assumeIsolated {
                 document.registerAttributeUndo(in: range, actionName: actionName)
+                // The length is unchanged, but the text view drops a selection that touches
+                // replaced characters, and with it a selected image's handles.
+                let selection = document.textView?.selectedRange()
                 document.storage.replaceCharacters(in: range, with: before)
+                if let selection { document.textView?.setSelectedRange(selection) }
                 document.contentDidChange()
                 document.refreshSelectionState()
             }

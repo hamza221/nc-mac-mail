@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import AppKit
+import NextcloudUI
 import SwiftUI
 
 /// ``ComposerTextView`` in a scroll view, bound to an ``EditorDocument``.
@@ -13,6 +14,8 @@ import SwiftUI
 struct RichTextEditor: NSViewRepresentable {
     let document: EditorDocument
     var onFileDrop: ((EditorDroppedFile) -> Void)?
+
+    @Environment(\.ncTheme) private var theme
 
     func makeCoordinator() -> Coordinator {
         Coordinator(document: document)
@@ -33,6 +36,13 @@ struct RichTextEditor: NSViewRepresentable {
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         guard let textView = scrollView.documentView as? ComposerTextView else { return }
         textView.onFileDrop = onFileDrop
+        let scheme = context.environment.colorScheme
+        let contrast = context.environment.colorSchemeContrast
+        textView.imageHandleStyle = ImageHandleStyle(
+            color: NSColor(theme.colors.primary.color(for: scheme, contrast: contrast)),
+            borderColor: NSColor(theme.colors.onPrimary.color(for: scheme, contrast: contrast)),
+            handleSize: theme.metrics.spacing.standard,
+            lineWidth: theme.metrics.spacing.hairline)
         let isRich = document.mode == .rich
         if textView.isRichText != isRich {
             textView.isRichText = isRich
