@@ -1707,6 +1707,118 @@ field), looked up in the card's own address book. A manager that is not in the b
 so ("Manager *name* is not in this address book") and the card heads its own chart; a
 reporting loop is cut at its alphabetically first member, which says so.
 
+## Calendar grid (WS-48)
+
+One component, `CalendarGridView`, draws every calendar surface: the full calendar, the agenda
+panel's day, and later free/busy and proposal times. It takes values and answers with intents
+([ADR-0145](../decisions/0145-the-calendar-grid-is-ours.md)): it never reads the store, moves an
+event itself or asks a question. What an event drop means (scope of a series, who is told) is
+the caller's.
+
+**Views.**
+
+| View | Shows | Web name |
+| --- | --- | --- |
+| Day | One day on a time axis, all-day area on top | `timeGridDay` |
+| Week | The week holding the date, seven columns, or the working days without weekends | `timeGridWeek` |
+| Month | The weeks touching the month, days outside it dimmed | `dayGridMonth` |
+| Year | Twelve small months; up to three marks under a day, one per event, in the event's colour | `multiMonthYear` |
+| List | Days with events, a month at a time | `listMonth` |
+| Year list | The same list over the twelve months starting with the date's month | `listRollingYear` |
+| Compact day | The day view at 260 points, without a date header, for the agenda panel | — |
+
+**Settings it obeys.** First weekday, week numbering, 12 or 24 hours and time zone come from the
+`Calendar` and locale it is given, which are the system's unless the caller says otherwise.
+Weekends can be hidden in week and month; day, compact day, year and lists always show them.
+Week numbers are optional. Density is the length of one row of the time axis: 5, 10, 15, 20, 30
+or 60 minutes. It sets the hour's height and the step a drag snaps to. A day always fills the
+window, so a coarse density never leaves a gap below midnight. With the event limit off, month
+rows grow to show everything and the month scrolls.
+
+**Placing events.**
+
+- Events that overlap share the day's width in columns; one with free space beside it widens
+  into it. Two events that only touch (10:00 and 10:00) do not overlap.
+- An event crossing midnight is drawn in both days, without a rounded corner or a resize handle
+  where it continues.
+- All-day events, and timed events of 24 hours or more, go in the all-day area, as bars over the
+  days they cover ([ADR-0185](../decisions/0185-the-time-axis-is-the-wall-clock.md)).
+- A bar that crosses the end of a week continues in the next row. Over a hidden weekend it runs
+  from Friday and continues on Monday. An event only on a hidden day is not drawn.
+- More events than fit in a month cell or the all-day area (five rows, three in compact day)
+  become **+N more**, which opens a popover listing that whole day.
+- On a daylight-saving day the axis keeps its 24 hours. The hour that does not exist is hatched;
+  the hour that happens twice is drawn once, and the event's own times say which.
+- The current time is a red line with a dot in today's column. It moves every minute, and today
+  moves at midnight.
+
+**Event styles.** The web's legend, and what tells each apart without colour:
+
+| Style | Look | Spoken |
+| --- | --- | --- |
+| Busy, accepted | Tinted fill, solid leading bar | — |
+| Free | Hollow leading bar | "free" |
+| Tentative | Diagonal stripes and a question mark | "tentative" |
+| Invited, not answered | Outline without fill | "invitation, not answered" |
+| Proposed (compact day beside a message) | Dashed outline without fill | "proposed" |
+| Declined | Outline without fill, title struck through | "declined" |
+| All declined | Outline without fill, warning triangle | "all participants declined" |
+| Cancelled | Tinted fill, title struck through | "cancelled" |
+| With attendees | People glyph | "with attendees" |
+| Task, completed task | Empty or ticked box; completed is struck through | "task", "completed task" |
+| Past | Fainter fill, title in regular weight | — (the date is read) |
+
+Timed events of one day in a month cell have a dot instead of a fill: solid, hollow for the
+outlined styles, dashed for proposed. With Increase Contrast, fills and stripes become the plain
+page background with a full-strength border; the bar, outline and glyphs stay.
+`CalendarGridLegend` shows the same list for Settings.
+
+**States.** Loading and errors belong to the caller, since the grid reads what is already on
+this Mac. An empty day, week, month or year is an empty grid. An empty list says "No events" /
+"Create a new event or change the visible time range". An event without a title says "Untitled
+event" or "Untitled task".
+
+**Pointer.**
+
+| Gesture | Where | Result |
+| --- | --- | --- |
+| Click | Event | Selects it |
+| Double-click | Event | Open |
+| Click | Empty slot or day | Puts the keyboard cursor there |
+| Double-click | Empty slot or day | Create: one hour, or all-day in the all-day area and month. In the year: show that day |
+| Drag | Empty slots or days | Create over the range, either direction; in month and year all-day |
+| Drag | Event | Move. Keeps its length and its offset from the step. Between the all-day area and the axis only if the item allows it: it becomes one hour, or one day |
+| Drag | Either end of an event | Resize that end, never shorter than one step or one day |
+| Drop | From outside, on a slot or a day | Drop, with the range under the pointer |
+| Click | Day name or number; week number | Show that day; that week |
+
+While dragging, the original dims and an outlined copy with its new time follows the pointer. Near
+the top or bottom edge the time axis scrolls. **Escape cancels** and nothing is sent. A drag that
+ends where it started sends nothing. An item that cannot be moved has no handles.
+
+**Keyboard.** The grid takes focus as one control and draws its own cursor.
+
+| Key | Time axis | Month and year | Lists |
+| --- | --- | --- | --- |
+| `↑` `↓` | One step; above midnight is the all-day area | One week | Previous, next event |
+| `←` `→` | Previous, next day | Previous, next day | — |
+| `⇧` + arrow | Extends the range | Extends the range | — |
+| `⇥` `⇧⇥` | Next, previous event in time order; leaves the grid after the last | Same | Same |
+| `↩` | Opens the selected event, or creates in the range | Same; in the year with a single day: shows that day | Opens |
+| `⎋` | Cancels a drag, then clears the selection | Same | Clears |
+
+Moving past the visible days asks the caller to show that day. The arrows follow the reading
+direction. These keys are not menu commands: they are selection inside a control, like a list's.
+
+**VoiceOver.** Each day is a group named by its date and number of events, followed by its events
+in time order, each read as title, times, then its style, place and calendar. The default action opens an event. Moving the keyboard cursor announces the range. "+N more" is a button that names its day.
+
+**Right to left.** Days run from the right, the time axis is on the right, and bars, handles and
+arrows mirror.
+
+**Playground.** Debug builds have Window ▸ Calendar Grid Playground: every view over a generated
+busy year, with each setting above and a log of the intents. It is not in a release build.
+
 ## Notifications and the Dock badge (WS-41)
 
 Notification Center banners for new mail and for the Mail app's Nextcloud notifications, and
