@@ -51,8 +51,11 @@ struct AccountsSettingsView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            sidebar
-                .frame(width: 220)
+            VStack(spacing: 0) {
+                sidebar
+                addAccountBar
+            }
+            .frame(width: 220)
             Divider()
             detail
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -108,9 +111,6 @@ struct AccountsSettingsView: View {
             }
         }
         .listStyle(.sidebar)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            addAccountBar
-        }
     }
 
     /// WS-40's "Add mail account", once per login; captioned with the login when there are
