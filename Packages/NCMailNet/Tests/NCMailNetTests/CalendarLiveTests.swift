@@ -232,7 +232,13 @@ struct CalendarLiveTests {
             .filter { $0.calendarData?.contains(uuid) == true }
         #expect(meetings.count == 1)
         for meeting in meetings { try await login.dav.delete(login.dav.resolve(href: meeting.href), permanently: true) }
-        // Also what the proposals had blocked in the calendar, now in the trash.
+        // Also the invitations to ourselves, and what the proposals had blocked in the calendar,
+        // now in the trash.
+        let invitations = try await login.dav.report(
+            try #require(listing.scheduleInbox), body: DAVRequestBody.calendarQuery([.calendarData]), depth: .one)
+        for invitation in invitations.responses where invitation.calendarData?.contains("WS46 live") == true {
+            try await login.dav.delete(login.dav.resolve(href: invitation.href))
+        }
         for object in try await login.dav.trashedObjects(in: try #require(listing.trashBin))
         where object.calendarData.contains("WS46 live") {
             try await login.dav.delete(object.url)

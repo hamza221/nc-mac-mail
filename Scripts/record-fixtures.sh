@@ -521,12 +521,13 @@ END:VCALENDAR'
     trap - EXIT
 }
 
-# Deletes every object in the primary calendar whose text contains $2, then its trash entry.
+# Deletes every object in the primary calendar and the schedule inbox whose text contains $2,
+# then its trash entry.
 calendar_purge_events() {
     # $1 calendar home, $2 text
     local query href
     query='<cal:calendar-query xmlns:d="DAV:" xmlns:cal="urn:ietf:params:xml:ns:caldav"><d:prop><cal:calendar-data/></d:prop><cal:filter><cal:comp-filter name="VCALENDAR"/></cal:filter></cal:calendar-query>'
-    for collection in personal trashbin/objects; do
+    for collection in personal inbox trashbin/objects; do
         rawdav REPORT "$1/$collection/" 1 "$query" | python3 -c '
 import sys, xml.etree.ElementTree as E
 for r in E.fromstring(sys.stdin.read()):
