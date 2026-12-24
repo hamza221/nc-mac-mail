@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Hamza Mahjoubi
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import AppKit
 import NCMailCore
 import NCMailStore
 import OSLog
@@ -51,15 +52,22 @@ final class TriageContext {
     /// bar, the toolbar and the context menu alike; presented by `.triagePresentations`.
     var presentation: TriagePresentation?
 
+    /// The window that shows the message list. Set by `RootSplitView`.
+    weak var listWindow: NSWindow?
+    /// Whether the caret is in the list's search field. Set by `SearchableMessageList`.
+    var isSearchFieldFocused = false
+
     /// The selection's account's quick actions that its mailboxes' ACLs allow (§4.4), for
     /// the Quick Actions submenu. Refreshed with the availability.
     private(set) var quickActions: [RunnableQuickAction] = []
 
     private let store: MailStore
+    private let keyWindow: KeyWindow
     private static let logger = Logger(subsystem: "com.nextcloud.mail.macos", category: "triage")
 
-    init(store: MailStore) {
+    init(store: MailStore, keyWindow: KeyWindow = .shared) {
         self.store = store
+        self.keyWindow = keyWindow
         actions = MessageActions(store: store)
     }
 
@@ -125,6 +133,14 @@ final class TriageContext {
             openComposer != nil && hasSelection && availability(of: action).isAvailable
         default: hasSelection && availability(of: action).isAvailable
         }
+    }
+
+    /// Whether a key press is meant for the message list: its window is key, it is on screen,
+    /// and nobody is typing in its search field. For the menu bar, whose keys work in every
+    /// window; the toolbar and the context menu are in the list's own window.
+    var listTakesKeys: Bool {
+        keyWindow.isKey(listWindow) && !isSearchFieldFocused
+            && navigation?.selection.flatMap { MessageListSource($0) } != nil
     }
 
     /// Junk's menu title, which follows the web's toggle: "Mark Not Junk" when every selected

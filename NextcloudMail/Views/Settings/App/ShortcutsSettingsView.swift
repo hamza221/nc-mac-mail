@@ -52,12 +52,16 @@ private struct ShortcutRow: View {
                 Text(command.title)
                 Spacer()
                 if store.isCustomized(command) {
-                    SettingsIconButton(symbol: .undo, label: String(localized: "Restore the default shortcut")) {
+                    SettingsIconButton(
+                        symbol: .undo, label: String(localized: "Restore the default shortcut for “\(command.title)”")
+                    ) {
                         recorder.finish(command, with: store.reset(command))
                     }
                 }
                 if shortcut != nil {
-                    SettingsIconButton(symbol: .remove, label: String(localized: "Remove the shortcut")) {
+                    SettingsIconButton(
+                        symbol: .remove, label: String(localized: "Remove the shortcut for “\(command.title)”")
+                    ) {
                         store.clear(command)
                         recorder.finish(command, with: nil)
                     }

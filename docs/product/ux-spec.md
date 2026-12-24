@@ -696,8 +696,12 @@ a composer window is key (WS-27 supplies the handlers through `FocusedValues`).
 | `⌘⇧D`, `⌘↩` | File ▸ Send (composer); second item "Send Now" for the web's Ctrl/Cmd+Enter |
 | `⌘S` | File ▸ Save Draft (composer) |
 | `⌃⌥1` `⌃⌥2` `⌃⌥3` | Format ▸ Heading 1/2/3 (rich composer) |
-| `⌘F`, `⌘⇧F` | Find, Find in All Mail (search) |
+| `⌘F`, `⌘⇧F` | Edit ▸ Search Mail, Search All Mail |
 | `⌃⌘S` | View ▸ Toggle Sidebar |
+
+The Message menu's items that act on the list (all but New Message and Refresh) are enabled only
+while the window with the message list is key and its search field is not, so a `⌘` or `⌃` key
+the user chose for one still edits text in a composer or the search field (ADR-0159).
 
 `Enter`/`Space` on a thread header and `Esc` are focus-level, not menu commands (WS-30).
 Help ▸ Keyboard Shortcuts lists the whole table.

@@ -19,10 +19,10 @@ struct SearchCommands: Commands {
         // `.textEditing` is where Find lives in a macOS menu bar, so ⌘F appears under Edit
         // next to the rest of the finding, rather than in a menu of our own invention.
         CommandGroup(after: .textEditing) {
-            Button("Search Mail") { model.requestFocus() }
+            Button(TriageAction.search.title) { model.requestFocus() }
                 .commandShortcut(.triage(.search))
                 .accessibilityLabel(Text("Search mail in this mailbox"))
-            Button("Search All Mail") { model.searchAllMail() }
+            Button(TriageAction.searchAllMail.title) { model.searchAllMail() }
                 .commandShortcut(.triage(.searchAllMail))
                 .accessibilityLabel(Text("Search mail in every mailbox and account"))
         }

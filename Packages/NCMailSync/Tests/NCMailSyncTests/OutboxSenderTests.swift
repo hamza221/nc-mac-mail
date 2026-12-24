@@ -47,6 +47,19 @@ struct OutboxSenderTests {
         #expect(try OutboxTest.body(last)["subject"] as? String == "Edited")
     }
 
+    /// The timer of this fixture never ends on its own, so only a save that skips it arrives.
+    @Test func saveDraftNowDoesNotWaitForTheDebounce() async throws {
+        let fixture = try await OutboxTest.make(sleepsForReal: true)
+        try await OutboxTest.stubHappyPath(fixture.transport)
+        let id = try await fixture.makeDraft()
+
+        await fixture.sender.saveDraft(id)
+        await fixture.sender.saveDraftNow(id)
+
+        #expect(await fixture.paths() == ["POST /index.php/apps/mail/api/drafts"])
+        #expect(try await fixture.draft(id)?.remoteId == 52)
+    }
+
     @Test func aDraftTheServerMovedToIMAPIsRecreated() async throws {
         let fixture = try await OutboxTest.make()
         await fixture.transport.stub(OutboxTest.updateDraft, with: .json(#"{"status":"fail","data":[]}"#, status: 404))

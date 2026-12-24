@@ -474,7 +474,7 @@ final class ComposerModel {
         Task {
             await writeNow()
             guard let draftId, let outbox = outbox else { return }
-            await outbox.saveDraft(draftId)
+            await outbox.saveDraftNow(draftId)
         }
     }
 

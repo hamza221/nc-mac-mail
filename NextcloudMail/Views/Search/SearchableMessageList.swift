@@ -75,7 +75,11 @@ struct SearchableMessageList: View {
         .onChange(of: model.focusRequests) { _, _ in
             isFieldFocused = true
         }
-        .onDisappear { model.stop() }
+        .onChange(of: isFieldFocused) { _, focused in triage?.isSearchFieldFocused = focused }
+        .onDisappear {
+            triage?.isSearchFieldFocused = false
+            model.stop()
+        }
     }
 }
 

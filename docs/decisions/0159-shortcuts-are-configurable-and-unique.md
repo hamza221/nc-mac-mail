@@ -29,6 +29,10 @@ menu item's, and the list keeps `↑` and `↓`.
 - Refused as well: keys macOS or the app needs everywhere (`⌘Q`, `⌘C`, `⌘Z`…), and, without
   `⌘` or `⌃`, the keys used to move around. Composer commands always need `⌘` or `⌃`, because
   a bare letter there is text.
+- Editing keys such as `⌘⌫` and `⌃K` are allowed for message commands: `⌘⌫` is what Mail uses
+  for Delete. AppKit offers those keys to the menu bar before the text view, so the commands that
+  act on the list are disabled while another window is key or the search field has the caret.
+  A disabled item lets the key through to the text.
 - Toggle Sidebar is a command, `⌃⌘S` by default as in Finder and Mail.
 
 ## Consequences
@@ -45,6 +49,10 @@ title, needs each title typed exactly, and does not tell our tooltips or Help.
 
 **Take the key from the other command.** The other command loses its key without the user
 asking for that, and it may be off screen in the settings.
+
+**A `focusedSceneValue` on the main window to tell when the list has the keys.** Tried first.
+With it next to the composer's own value, `⌘S` still went to the composer after a click back to
+the message list. `KeyWindow` follows AppKit's notifications instead.
 
 **The `KeyboardShortcuts` package.** It is made for global hot keys, and would be a dependency
 for one text field.
