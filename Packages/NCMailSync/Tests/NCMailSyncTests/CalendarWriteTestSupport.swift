@@ -23,6 +23,7 @@ actor FakeCalDAV: MailTransport {
     struct Object: Equatable {
         var text: String
         var version: Int
+        var uid: String?
         var etag: String { "\"v\(version)\"" }
     }
 
@@ -46,7 +47,7 @@ actor FakeCalDAV: MailTransport {
     @discardableResult
     func write(_ text: String, at path: String) -> String {
         version += 1
-        let object = Object(text: text, version: version)
+        let object = Object(text: text, version: version, uid: uid(text))
         objects[path] = object
         return object.etag
     }
@@ -114,7 +115,7 @@ actor FakeCalDAV: MailTransport {
             if objects[destination] != nil { return StubResponse(status: 412) }
             guard let held else { return StubResponse(status: 404) }
             guard calendars.contains(folder(destination)) else { return StubResponse(status: 409) }
-            if let taken = other(uid(held.text), in: folder(destination), than: path) {
+            if let taken = other(held.uid, in: folder(destination), than: path) {
                 return try conflict(with: taken)
             }
             objects[destination] = held
@@ -163,7 +164,7 @@ actor FakeCalDAV: MailTransport {
         (try? ICalendar.parse(text))?.root.components.lazy.compactMap { $0.property("UID")?.rawValue }.first
     }
     private func other(_ uid: String?, in folder: String, than path: String) -> String? {
-        objects.first { $0.key != path && $0.key.hasPrefix(folder) && self.uid($0.value.text) == uid }?.key
+        objects.first { $0.key != path && $0.key.hasPrefix(folder) && $0.value.uid == uid }?.key
     }
 }
 
@@ -278,7 +279,9 @@ struct CalendarWriteHarness {
     }
 
     /// Somebody else's save, directly on the server.
-    func editOnServer(_ path: String = Self.personalPath + "a.ics", _ change: (inout ICalComponent) -> Void)
+    func editOnServer(
+        _ path: String = Self.personalPath + "a.ics", _ change: (inout ICalComponent) -> Void
+    )
         async throws
     {
         let held = try #require(await server.objects[path])

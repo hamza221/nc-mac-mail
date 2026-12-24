@@ -384,7 +384,10 @@ struct CalendarStoreTests {
         let ids = try await f.store.upsert(calendarObjects: [Self.object("a", start: 1000)], calendarId: f.personalId)
         let before = try #require(try await f.store.calendarObjects(uid: "a", loginId: f.loginId).first)
         try await apply(
-            [.moveObject(fromCalendarId: f.personalId, fromHref: before.href, toCalendarId: f.workId, toHref: "/new.ics")],
+            [
+                .moveObject(
+                    fromCalendarId: f.personalId, fromHref: before.href, toCalendarId: f.workId, toHref: "/new.ics")
+            ],
             to: f.store)
 
         let after = try #require(try await f.store.calendarObject(calendarId: f.workId, href: "/new.ics"))

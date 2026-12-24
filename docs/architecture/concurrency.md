@@ -41,7 +41,7 @@ Main actor                        Actors                      GRDB's own queue
 ──────────                        ──────                      ────────────────
 SwiftUI views                     MirrorCoordinator           write transactions
 @Observable stores                SyncScheduler (per account) read transactions
-WKWebView + scheme handler        OperationDrainer (per acct) ValueObservation
+WKWebView + scheme handler        OperationDrainer (per owner) ValueObservation
                                   BackfillWorker pool
 ```
 

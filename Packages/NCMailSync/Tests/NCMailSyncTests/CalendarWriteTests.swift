@@ -214,6 +214,20 @@ struct CalendarWriteTests {
         #expect(events.map { $0.attendee(matching: Harness.me)?.partstat } == [.needsAction, .declined])
     }
 
+    @Test func answeringASeriesAnswersItsChangedDatesToo() async throws {
+        let h = try await Harness()
+        var series = try invitation()
+        var changed = try #require(series.events.first).component
+        changed.removeProperties("RRULE")
+        changed.setProperty("RECURRENCE-ID", to: "20261007T073000Z")
+        series.root.components.append(changed)
+        try await h.writer.answer(
+            series, as: .tentative, comment: "  Maybe ", addresses: [Harness.me], in: h.personal)
+        let events = try ICalendar.parse(try await h.object().ics).events
+        #expect(events.map { $0.attendee(matching: Harness.me)?.partstat } == [.tentative, .tentative])
+        #expect(events.allSatisfy { $0.comment == "Maybe" })
+    }
+
     @Test func aStrangerCannotAnswer() async throws {
         let h = try await Harness()
         await #expect(throws: CalendarWriteError.notInvited) {
@@ -285,7 +299,8 @@ struct CalendarWriteTests {
         try await h.writer.update(
             calendarId: h.personal,
             CalendarChange(name: "Home", isTransparent: true, isMuted: true, defaultAlarmPartDay: .seconds(-900)))
-        try await h.writer.update(calendarId: h.personal, CalendarChange(defaultAlarmFullDay: CalendarChange.Reminder.none))
+        try await h.writer.update(
+            calendarId: h.personal, CalendarChange(defaultAlarmFullDay: CalendarChange.Reminder.none))
         #expect(try await h.store.calendar(id: h.personal)?.displayName == "Home")
         #expect(try await h.store.calendar(id: h.personal)?.defaultAlarmPartDay == -900)
 

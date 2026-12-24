@@ -252,6 +252,21 @@ struct CalendarFoldTests {
         #expect(try await h.rows().isEmpty)
     }
 
+    /// An imported file. The whole queue used to be read again for every object sent.
+    @Test func aLargeImportDrainsInOneGo() async throws {
+        let h = try await Harness()
+        let started = ContinuousClock.now
+        for index in 0..<500 {
+            try await h.writer.create(
+                try Harness.standup().edited { $0.setProperty("UID", to: "import-\(index)") }, in: h.personal)
+        }
+        let queued = ContinuousClock.now
+        await h.drainer.drain()
+        #expect(await h.server.objects.count == 500)
+        #expect(try await h.rows().isEmpty)
+        reportQueueMeasurement("500 events queued in \(queued - started), drained in \(ContinuousClock.now - queued)")
+    }
+
     // MARK: - While a request is out
 
     /// An edit made while the one before it is on its way gets the new ETag, so it needs one

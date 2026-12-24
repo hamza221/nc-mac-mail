@@ -81,9 +81,8 @@ struct CalendarLiveTests {
             try await store.mailboxes(accountId: account.id).first { $0.specialRole?.lowercased() == "inbox" })
         _ = try await CalendarListSync(store: store, client: dav, loginId: loginId).runPass()
 
-        let configuration = MutationQueueConfiguration(dav: ContactWriteHandler(store: store, client: dav))
-        let drainer = OperationDrainer(
-            store: store, client: client, accountId: account.id, configuration: configuration)
+        let configuration = MutationQueueConfiguration(calendar: CalendarWriteSender(store: store, client: dav))
+        let drainer = OperationDrainer(store: store, loginId: loginId, configuration: configuration)
         // No drainer on the queue: rows wait, as offline, until the test drains.
         let queue = MutationQueue(store: store, configuration: configuration)
         let model = MessageCalendarModel(

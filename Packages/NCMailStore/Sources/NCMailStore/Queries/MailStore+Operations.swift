@@ -172,6 +172,19 @@ extension MailStore {
         }
     }
 
+    /// A login's rows whose payload holds one of `names`, in `id` order. What a sent write asks
+    /// about the object it wrote, for every object of an import: reading and decoding the whole
+    /// queue each time would make that quadratic.
+    public func pendingOperations(loginId: Int64, mentioning names: [String]) async throws -> [PendingOperationRecord] {
+        guard !names.isEmpty else { return [] }
+        return try await dbQueue.read { db in
+            let matches = names.map { _ in "instr(payloadJSON, ?) > 0" }.joined(separator: " OR ")
+            return try PendingOperationRecord.fetchAll(
+                db, sql: "SELECT * FROM pendingOperation WHERE loginId = ? AND (\(matches)) ORDER BY id",
+                arguments: [loginId] + StatementArguments(names))
+        }
+    }
+
     /// ``pendingOperations(loginId:)``, live. A view that marks an event in conflict reads it
     /// through `CalendarConflict.all(in:)`.
     public func observePendingOperations(loginId: Int64) -> StoreObservation<[PendingOperationRecord]> {

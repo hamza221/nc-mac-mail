@@ -144,8 +144,10 @@ public actor OperationDrainer: OperationDraining {
         guard isRunning, !isPaused else { return }
         let now = configuration.now()
         // A parked row waits for the user and not for a clock.
-        let times = await pendingRows().filter { $0.lastError == nil || !Self.parkedMarkers.contains($0.lastError ?? "") }
-            .compactMap(\.nextAttemptAt)
+        let times = await pendingRows().filter {
+            $0.lastError == nil || !Self.parkedMarkers.contains($0.lastError ?? "")
+        }
+        .compactMap(\.nextAttemptAt)
         guard let next = times.min(), isRunning else { return }
         let sleep = configuration.sleep
         nextWake = Task { [weak self] in

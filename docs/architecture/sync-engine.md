@@ -371,8 +371,9 @@ Gravatar/favicon guess (ADR-0061). A card that loses its photo, or is deleted, m
 addresses' contact-photo rows stale so the fetcher asks the server again. URI photos are not
 fetched (ADR-0061's rule: no request to a host the server did not vouch for).
 
-**Writes.** Local edits go through WS-22's queue kinds (`contactPut`, `contactDelete`, the
-`addressBook*` kinds, `calendarPut`); `ContactWriteHandler` is the queue's `DAVWriteHandling`.
+**Writes.** Calendar edits are in
+[offline-queue.md](offline-queue.md#calendar-writes-ws-50). Contact edits go through WS-22's queue
+kinds (`contactPut`, `contactDelete`, the `addressBook*` kinds); `ContactWriteHandler` is the queue's `DAVWriteHandling`.
 `apply` writes the local effect the moment the user edits (the card row, the avatar);
 `revert` puts the `before` snapshot back on Discard; `send` talks to the server:
 
@@ -390,10 +391,6 @@ fetched (ADR-0061's rule: no request to a host the server did not vouch for).
   reapply again. ADR-0082.
 - `DELETE` with `If-Match`; a 412 refetches the ETag and deletes once more (the user's delete
   wins over an edit elsewhere, and is logged as a conflict); 404 is already done.
-- `calendarPut` refused with 409 CalDAV `no-uid-conflict` (the calendar already holds the
-  UID — scheduling's own copy of an invitation, or an itinerary imported before) → the same
-  body is PUT once at the href the 409 names, without `If-Match`; a second 409 parks the row
-  as a conflict. ADR-0093.
 
 **Calendar list.** `CalendarListSync` runs at the same cadence and on `wake()`: one
 `PROPFIND Depth: 1` on the calendar home (`resourcetype`, `displayname`,

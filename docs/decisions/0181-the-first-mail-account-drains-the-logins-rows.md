@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # ADR-0181: Until the login has a drainer, its first mail account's drainer sends its rows
 
-**Status:** Accepted, until WS-50
+**Status:** Superseded by [ADR-0195](0195-a-logins-drainer-runs-by-itself.md)
 **Date:** 2026-12-24
 **Decided by:** WS-47
 

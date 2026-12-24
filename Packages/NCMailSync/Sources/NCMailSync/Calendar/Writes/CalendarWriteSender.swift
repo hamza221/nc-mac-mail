@@ -198,7 +198,8 @@ public struct CalendarWriteSender: Sendable {
         CalendarWriteLog.writes.info("answer: the calendar has the event already, updating it")
         let server = try await fetch(existing)
         var text = body
-        if let server, let attendee, let ours = try? ICalendar.parse(body), let theirs = try? ICalendar.parse(server.text)
+        if let server, let attendee, let ours = try? ICalendar.parse(body),
+            let theirs = try? ICalendar.parse(server.text)
         {
             text = CalendarAnswer.carry(from: ours, to: theirs, for: attendee).text
         }

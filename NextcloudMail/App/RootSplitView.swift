@@ -45,7 +45,7 @@ struct RootSplitView: View {
         _listPreferences = State(initialValue: MessageListWiring.makePreferences(session: session))
         _contacts = State(
             initialValue: ContactsBrowser(
-                store: session.store, queue: { [weak session] in session?.engine.contactsQueue(sessionId: $0) }))
+                store: session.store, queue: { [weak session] in session?.engine.loginQueue(sessionId: $0) }))
     }
 
     var body: some View {

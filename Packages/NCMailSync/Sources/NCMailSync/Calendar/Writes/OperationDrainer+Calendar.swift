@@ -23,7 +23,8 @@ extension OperationDrainer {
             guard let transfer = item.payload.dav?.transfer, !transfer.isCopied,
                 let logins = try? await store.logins(), !logins.contains(where: { $0.id == transfer.partnerLoginId })
             else { continue }
-            released = (try? await CalendarDiscard(store: store, now: configuration.now()).run(item, among: work)) != nil
+            released =
+                (try? await CalendarDiscard(store: store, now: configuration.now()).run(item, among: work)) != nil
                 || released
         }
         return released
@@ -54,7 +55,13 @@ extension OperationDrainer {
     /// new ETag spares each a 412. Where the server's text is not what we sent, they keep the old
     /// one: the 412 is what brings them its changes.
     private func rebase(after sent: CalendarWriteSender.Sent, finished: [Int64]) async -> [CalendarEffect] {
-        guard let loginId, let rows = try? await store.pendingOperations(loginId: loginId) else { return [] }
+        // By file name: the path itself is escaped in the payload's JSON.
+        let names = (Array(sent.stored.keys) + sent.renamed.keys).compactMap {
+            $0.split(separator: "/").last.map(String.init)
+        }
+        guard let loginId, let rows = try? await store.pendingOperations(loginId: loginId, mentioning: names) else {
+            return []
+        }
         return rows.compactMap { row in
             guard let id = row.id, !finished.contains(id), let kind = OperationKind(rawValue: row.kind),
                 kind.isCalendarObject
@@ -116,10 +123,12 @@ extension OperationDrainer {
         guard let json = try? first.encoded() else { return }
         // The folded payload goes into the oldest row: folding it again with the others gives
         // the same, and the conflict is found with the operation the user sees.
-        let row = CalendarEffect.rewriteOperation(id: item.id, kind: item.kind.rawValue, payloadJSON: json, unpark: false)
+        let row = CalendarEffect.rewriteOperation(
+            id: item.id, kind: item.kind.rawValue, payloadJSON: json, unpark: false)
         do {
             try await store.finish(
-                ids: Array(item.absorbedIds.dropFirst()), applying: [LocalEffect(messageIds: [], rows: [.calendar(row)])])
+                ids: Array(item.absorbedIds.dropFirst()),
+                applying: [LocalEffect(messageIds: [], rows: [.calendar(row)])])
             try await store.reschedule(
                 ids: [item.id], attempts: max(item.attempts, configuration.visibleAfterAttempts),
                 nextAttemptAt: parkedUntil, lastError: stop.marker)

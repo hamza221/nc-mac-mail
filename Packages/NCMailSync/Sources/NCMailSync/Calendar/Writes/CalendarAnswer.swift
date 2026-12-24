@@ -12,7 +12,9 @@ enum CalendarAnswer {
     /// For each part the newer version is kept, so answering last week's mail does not undo
     /// yesterday's change, and answering today's brings its new time along. The user's own
     /// reminders stay either way.
-    static func merge(_ invitation: ICalendar, into current: ICalendar) -> (calendar: ICalendar, keys: Set<CalendarParts.Key>) {
+    static func merge(
+        _ invitation: ICalendar, into current: ICalendar
+    ) -> (calendar: ICalendar, keys: Set<CalendarParts.Key>) {
         let ours = CalendarParts(invitation)
         var result = current
         let zones = Set(current.timezones.compactMap { $0.property("TZID")?.rawValue })
