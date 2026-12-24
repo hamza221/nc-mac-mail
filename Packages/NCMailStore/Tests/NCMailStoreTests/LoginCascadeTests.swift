@@ -165,6 +165,8 @@ struct LoginCascadeTests {
                     kind: "calendarPut", loginId: loginId, payloadJSON: "{}", createdAt: 1, baseSyncedAt: 1)
             ],
             applying: [])
+        let addressesKey = MailStore.calendarOwnAddressesKey(loginId: loginId)
+        try await store.setMetaValue(#"["ada@one.example.invalid"]"#, forKey: addressesKey)
         let teams = try await store.replaceTeams(
             [TeamRecord(loginId: loginId, remoteId: "circle-1", displayName: "Crew", fetchedAt: 1)],
             loginId: loginId
@@ -197,6 +199,7 @@ struct LoginCascadeTests {
         for (table, count) in after.sorted(by: { $0.key < $1.key }) {
             #expect(count == 0, "\(table) still has \(count) rows after the login was deleted")
         }
+        #expect(try await store.metaValue(forKey: addressesKey) == nil)
     }
 
     /// Two logins in one mirror: deleting one must not touch the other's rows. The counter

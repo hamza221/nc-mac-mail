@@ -15,7 +15,7 @@ import GRDB
 /// once, by the identity fix in ADR-0033, and only because nothing had shipped: there was
 /// no installed mirror anywhere for a `v2` to migrate.
 enum MailStoreMigrations {
-    static let currentVersion = "calendarObjects"
+    static let currentVersion = "calendarRemoval"
 
     static var migrator: DatabaseMigrator {
         var migrator = DatabaseMigrator()
@@ -46,6 +46,11 @@ enum MailStoreMigrations {
             try db.execute(sql: calendarTables)
             try db.execute(sql: queueOwners)
             try fillInvitationUIDs(db)
+        }
+        // A calendar deleted here keeps its rows until the server agrees, so Discard brings
+        // every event back (ADR-0197).
+        migrator.registerMigration("calendarRemoval", foreignKeyChecks: .immediate) { db in
+            try db.execute(sql: "ALTER TABLE calendar ADD COLUMN isRemoved INTEGER NOT NULL DEFAULT 0")
         }
         return migrator
     }

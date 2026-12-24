@@ -70,6 +70,12 @@ extension MailStore {
         try await dbQueue.read { db in try Self.fetchCalendars(db, loginId: loginId) }
     }
 
+    public func calendar(id: Int64) async throws -> CalendarRecord? {
+        try await dbQueue.read { db in
+            try CalendarRecord.fetchOne(db, sql: "SELECT * FROM calendar WHERE id = ?", arguments: [id])
+        }
+    }
+
     public func observeCalendars(loginId: Int64) -> StoreObservation<[CalendarRecord]> {
         observation { db in try Self.fetchCalendars(db, loginId: loginId) }
     }
@@ -77,14 +83,17 @@ extension MailStore {
     private static func fetchCalendars(_ db: Database, loginId: Int64) throws -> [CalendarRecord] {
         try CalendarRecord.fetchAll(
             db,
-            sql: "SELECT * FROM calendar WHERE loginId = ? ORDER BY position, displayName COLLATE NOCASE, id",
+            sql: """
+                SELECT * FROM calendar WHERE loginId = ? AND NOT isRemoved
+                 ORDER BY position, displayName COLLATE NOCASE, id
+                """,
             arguments: [loginId]
         )
     }
 
     /// Only the columns that differ are written, so a list pass that changed nothing visible
     /// does not wake every observation of the objects under it.
-    private static func merge(_ calendar: CalendarRecord, in db: Database) throws -> CalendarRecord {
+    static func merge(_ calendar: CalendarRecord, in db: Database) throws -> CalendarRecord {
         var row = calendar
         let existing = try CalendarRecord.fetchOne(
             db,
@@ -94,6 +103,7 @@ extension MailStore {
         row.id = existing?.id
         row.syncToken = existing?.syncToken
         row.lastSyncAt = existing?.lastSyncAt
+        row.isRemoved = existing?.isRemoved ?? false
         if let existing {
             try row.updateChanges(db, from: existing)
         } else {
@@ -115,65 +125,69 @@ extension MailStore {
     @discardableResult
     public func upsert(calendarObjects objects: [CalendarObjectWrite], calendarId: Int64) async throws -> [Int64] {
         guard !objects.isEmpty else { return [] }
-        return try await dbQueue.write { db in
-            let write = try db.makeStatement(
-                sql: """
-                    INSERT INTO calendarObject
-                        (calendarId, href, etag, uid, component, summary, status, firstStart, lastEnd,
-                         isAllDay, ownPartstat, ics)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT (calendarId, href) DO UPDATE SET
-                        etag = excluded.etag,
-                        uid = excluded.uid,
-                        component = excluded.component,
-                        version = version + (ics <> excluded.ics),
-                        summary = excluded.summary,
-                        status = excluded.status,
-                        firstStart = excluded.firstStart,
-                        lastEnd = excluded.lastEnd,
-                        isAllDay = excluded.isAllDay,
-                        ownPartstat = excluded.ownPartstat,
-                        ics = excluded.ics
-                    RETURNING id
-                    """
-            )
-            let clearAttendees = try db.makeStatement(sql: "DELETE FROM calendarAttendee WHERE objectId = ?")
-            let addAttendee = try db.makeStatement(
-                sql: """
-                    INSERT INTO calendarAttendee (objectId, position, email, name, partstat, isOrganizer)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                    """
-            )
-            let clearSearch = try db.makeStatement(sql: "DELETE FROM calendarSearch WHERE rowid = ?")
-            let addSearch = try db.makeStatement(
-                sql: "INSERT INTO calendarSearch (rowid, title, location, description, people) VALUES (?, ?, ?, ?, ?)"
-            )
+        return try await dbQueue.write { db in try Self.write(objects, calendarId: calendarId, in: db) }
+    }
 
-            return try objects.map { object in
-                guard
-                    let id = try Int64.fetchOne(
-                        write,
-                        arguments: [
-                            calendarId, object.href, object.etag, object.uid, object.component, object.summary,
-                            object.status, object.firstStart, object.lastEnd, object.isAllDay, object.ownPartstat,
-                            object.ics,
-                        ]
-                    )
-                else { throw MailStoreError.rowVanished(table: "calendarObject", remoteId: calendarId) }
+    static func write(
+        _ objects: [CalendarObjectWrite], calendarId: Int64, in db: Database
+    ) throws -> [Int64] {
+        let write = try db.makeStatement(
+            sql: """
+                INSERT INTO calendarObject
+                    (calendarId, href, etag, uid, component, summary, status, firstStart, lastEnd,
+                     isAllDay, ownPartstat, ics)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (calendarId, href) DO UPDATE SET
+                    etag = excluded.etag,
+                    uid = excluded.uid,
+                    component = excluded.component,
+                    version = version + (ics <> excluded.ics),
+                    summary = excluded.summary,
+                    status = excluded.status,
+                    firstStart = excluded.firstStart,
+                    lastEnd = excluded.lastEnd,
+                    isAllDay = excluded.isAllDay,
+                    ownPartstat = excluded.ownPartstat,
+                    ics = excluded.ics
+                RETURNING id
+                """
+        )
+        let clearAttendees = try db.makeStatement(sql: "DELETE FROM calendarAttendee WHERE objectId = ?")
+        let addAttendee = try db.makeStatement(
+            sql: """
+                INSERT INTO calendarAttendee (objectId, position, email, name, partstat, isOrganizer)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """
+        )
+        let clearSearch = try db.makeStatement(sql: "DELETE FROM calendarSearch WHERE rowid = ?")
+        let addSearch = try db.makeStatement(
+            sql: "INSERT INTO calendarSearch (rowid, title, location, description, people) VALUES (?, ?, ?, ?, ?)"
+        )
 
-                try clearAttendees.execute(arguments: [id])
-                for (position, person) in object.attendees.enumerated() {
-                    try addAttendee.execute(
-                        arguments: [id, position, person.email, person.name, person.partstat, person.isOrganizer])
-                }
-                let people = object.attendees
-                    .map { person in person.name.map { "\($0) \(person.email)" } ?? person.email }
-                    .joined(separator: " ")
-                try clearSearch.execute(arguments: [id])
-                try addSearch.execute(
-                    arguments: [id, object.summary ?? "", object.location ?? "", object.description ?? "", people])
-                return id
+        return try objects.map { object in
+            guard
+                let id = try Int64.fetchOne(
+                    write,
+                    arguments: [
+                        calendarId, object.href, object.etag, object.uid, object.component, object.summary,
+                        object.status, object.firstStart, object.lastEnd, object.isAllDay, object.ownPartstat,
+                        object.ics,
+                    ]
+                )
+            else { throw MailStoreError.rowVanished(table: "calendarObject", remoteId: calendarId) }
+
+            try clearAttendees.execute(arguments: [id])
+            for (position, person) in object.attendees.enumerated() {
+                try addAttendee.execute(
+                    arguments: [id, position, person.email, person.name, person.partstat, person.isOrganizer])
             }
+            let people = object.attendees
+                .map { person in person.name.map { "\($0) \(person.email)" } ?? person.email }
+                .joined(separator: " ")
+            try clearSearch.execute(arguments: [id])
+            try addSearch.execute(
+                arguments: [id, object.summary ?? "", object.location ?? "", object.description ?? "", people])
+            return id
         }
     }
 
@@ -276,7 +290,7 @@ extension MailStore {
         """
 
     private static let shownCalendars =
-        "SELECT id FROM calendar WHERE isEnabled AND (:loginId IS NULL OR loginId = :loginId)"
+        "SELECT id FROM calendar WHERE isEnabled AND NOT isRemoved AND (:loginId IS NULL OR loginId = :loginId)"
 
     /// Every copy of one event or task a login can see, the user's own first: the calendar
     /// invitations land in, then the login's own calendars, then those shared to it. Hidden
@@ -297,7 +311,7 @@ extension MailStore {
 
     private static let uidSQL = """
         SELECT o.* FROM calendarObject o JOIN calendar c ON c.id = o.calendarId
-         WHERE o.uid = ? AND c.loginId = ?
+         WHERE o.uid = ? AND c.loginId = ? AND NOT c.isRemoved
          ORDER BY c.isDefaultSchedule DESC, c.delegatorURL IS NOT NULL, c.sharedBy IS NOT NULL,
                   c.isWritable DESC, c.position, o.id
         """

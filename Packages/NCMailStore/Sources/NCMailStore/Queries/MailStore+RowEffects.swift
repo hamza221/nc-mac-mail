@@ -71,6 +71,10 @@ public enum RowEffect: Sendable, Equatable {
     case setTrustedSender(loginId: Int64, email: String, type: String, present: Bool)
     /// Writes a `meta` value; nil removes it.
     case setMeta(key: String, value: String?)
+
+    // MARK: Calendars
+
+    case calendar(CalendarEffect)
 }
 
 extension MailStore {
@@ -368,6 +372,8 @@ extension MailStore {
                     : "DELETE FROM trustedSender WHERE loginId = ? AND email = ? AND type = ?",
                 arguments: [loginId, email, type]
             )
+        case .calendar(let effect):
+            try apply(effect, in: db)
         case .setMeta(let key, let value):
             if let value {
                 try MetaRecord(key: key, value: value).upsert(db)

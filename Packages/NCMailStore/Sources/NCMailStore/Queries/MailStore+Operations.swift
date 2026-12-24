@@ -172,32 +172,7 @@ extension MailStore {
         }
     }
 
-    /// Every row the drainer of `accountId` sends, in `id` order: the account's own, and its
-    /// login's when it is the login's first mail account.
-    ///
-    /// The second half stands in for the login's own drainer until WS-50 adds it (ADR-0181).
-    /// "First" is asked on every read, so when that account is removed the next one picks the
-    /// waiting rows up.
-    public func pendingOperations(drainedByAccount accountId: Int64) async throws -> [PendingOperationRecord] {
-        try await dbQueue.read { db in
-            try PendingOperationRecord.fetchAll(
-                db,
-                sql: """
-                    SELECT * FROM pendingOperation
-                     WHERE accountId = :id
-                        OR loginId = (
-                            SELECT l.id FROM login l
-                              JOIN account a ON a.serverURL = l.serverURL AND a.loginName = l.loginName
-                             GROUP BY l.id HAVING min(a.id) = :id
-                        )
-                     ORDER BY id
-                    """,
-                arguments: ["id": accountId]
-            )
-        }
-    }
-
-    /// Claims rows for a request, so a second drain of the same account cannot send them
+    /// Claims rows for a request, so a second drain of the same queue cannot send them
     /// twice.
     public func markInFlight(ids: [Int64]) async throws {
         guard !ids.isEmpty else { return }
