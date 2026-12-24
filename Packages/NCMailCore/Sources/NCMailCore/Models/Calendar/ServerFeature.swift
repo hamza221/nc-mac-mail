@@ -1,0 +1,87 @@
+// SPDX-FileCopyrightText: Hamza Mahjoubi
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+internal import Foundation
+
+/// Something the calendar can do only on some servers.
+///
+/// The table is `docs/reference/server-features.md`: a version enters it after the code was
+/// read in that published release. Plain CalDAV is not here, because every server has it.
+///
+/// The raw values are stored in ``ServerSnapshot/refused``; do not rename one.
+public enum ServerFeature: String, Sendable, Hashable, CaseIterable {
+    /// The "is away" line of an attendee.
+    case absence
+    /// Sharing a calendar with someone on another server.
+    case federatedCalendarSharing
+    /// Default reminders per calendar.
+    case defaultCalendarAlarms
+    /// The switch that lets attendees forward an invitation.
+    case invitationForwarding
+    case delegation
+    /// Switching off the reminders of a whole calendar.
+    case mutedCalendars
+    /// Dates before 1970 and after 2037.
+    case extendedDateRange
+    case appointments
+    case proposals
+    /// Saving view settings in the Calendar app.
+    case savedSettings
+    /// The server sending the link of a published calendar by email.
+    case publicLinkEmail
+    case talk
+    /// Making a new conversation, which an administrator can reserve for some groups.
+    case talkRoomCreation
+    /// Teams as attendees and sharees.
+    case teams
+    case openInTasks
+    case openInDeck
+
+    /// Whether to show it. With no snapshot yet only plain CalDAV shows, so the answer is no.
+    public func isAvailable(on snapshot: ServerSnapshot?) -> Bool {
+        guard let snapshot, !snapshot.refused.contains(self) else { return false }
+        if let firstVersion, snapshot.version < firstVersion { return false }
+        if let app, !snapshot.apps.contains(app) { return false }
+        switch self {
+        case .absence:
+            // From 31 on the capability is there when absences are switched on, and missing,
+            // not false, when they are off. Before that there was no way to ask.
+            return snapshot.version < ServerVersion(31)
+                || snapshot.capability("dav", "absence-supported") == .bool(true)
+        case .talk:
+            return snapshot.capability("spreed") != nil
+        case .talkRoomCreation:
+            return snapshot.capability("spreed", "config", "conversations", "can-create") == .bool(true)
+        case .teams:
+            return snapshot.capability("circles") != nil
+        default:
+            return true
+        }
+    }
+
+    /// The first release that has it, for what is part of the server.
+    var firstVersion: ServerVersion? {
+        switch self {
+        case .absence: ServerVersion(28)
+        case .federatedCalendarSharing: ServerVersion(32)
+        case .defaultCalendarAlarms, .invitationForwarding, .delegation: ServerVersion(34)
+        // Not released when this was written; read the code again once 36.0.0 is.
+        case .mutedCalendars, .extendedDateRange: ServerVersion(36)
+        // Calendar 6.0.0 brought them and needs Nextcloud 32.
+        case .proposals: ServerVersion(32)
+        case .appointments, .savedSettings, .publicLinkEmail, .talk, .talkRoomCreation, .teams, .openInTasks,
+            .openInDeck:
+            nil
+        }
+    }
+
+    /// The app that has to be in the user's app list.
+    var app: String? {
+        switch self {
+        case .appointments, .proposals, .savedSettings, .publicLinkEmail: "calendar"
+        case .openInTasks: "tasks"
+        case .openInDeck: "deck"
+        default: nil
+        }
+    }
+}
