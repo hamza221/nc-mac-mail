@@ -710,6 +710,13 @@ Extends [Message list](#message-list); where the two disagree, this section is c
 | `horizontal-split` | Two columns: sidebar, then the list above the message, both full width. The divider opens half and half, keeps its proportion as the window resizes, and a drag sets the proportion, remembered on this Mac ([ADR-0109](../decisions/0109-the-horizontal-split-is-a-proportional-swiftui-split.md)) |
 | `no-split` | Two columns: sidebar, then the list full width; opening a message (double-click, Return) replaces the list with the message and a Back button |
 
+In both splits the message pane has a **Close message** button (×) beside the thread subject
+(nextcloud/mail#13912). It clears the selection, so the pane shows "No message selected",
+and gives keyboard focus back to the list, scrolled to the closed row; the next arrow key
+moves from that row. It marks nothing. It
+has no shortcut ([ADR-0118](../decisions/0118-close-message-has-no-shortcut.md)). The list
+layout has Back instead, and a message window closes as a window.
+
 The selection lives in the list's model, not in a view, so switching layout keeps the
 selected messages and the open message. `compact-mode` (`true`/`false`) drops the avatar to
 small, the preview line and the adornment line, leaving sender, subject, date and glyphs on
@@ -785,7 +792,9 @@ Parity with the web client's §5 (checklist rows 5.1–5.8, 5.10, 5.12), except 
 mirror; the only things that reach the network are queue rows, `ServerResultFetcher.request`
 and the one-shot `MessageExporter`, none of which hands a response to a view.
 
-**Thread mode.** The detail column shows the whole conversation, oldest first, in one column:
+**Thread mode.** The detail column shows the whole conversation in one column, oldest first
+unless "Thread message order" says newest first
+([ADR-0115](../decisions/0115-thread-order-reorders-rows-not-expansion.md)):
 
 ```
 [ Thread summary — NCNoteCard .info ]            ≥ 3 messages, summaries not known-off
@@ -809,6 +818,9 @@ Subject                                          thread subject, "No subject" fa
   expanded header collapses it, except in a single-message thread. Selecting another thread
   resets expansion. Expanding an unread message marks it read through the same
   mark-as-read delay as opening it from the list.
+- Newest first reverses the envelopes and the whole-thread printout only: the selected
+  message is still the expanded one wherever it lands, and the subject line is still the
+  conversation's first message's.
 - Collapsed envelope: avatar, sender (semibold when unread), preview text or "Encrypted
   message", the per-message subject when it differs from the thread subject ignoring
   `Re:`/`Fwd:`/`Fw:`, the "Contains AI content" chip, date with the full date as tooltip.
@@ -1433,7 +1445,9 @@ two-question flow (pending actions, then keep or remove local copies).
 **Appearance** — the web's §2.4 controls over the same preferences WS-29 reads
 (`MessageListPreferenceStore`): "Show all messages in thread" (`layout-message-view`,
 `threaded`/`singleton`, default off), "Sort favorites up", Layout (Vertical split /
-Horizontal split / List), "Use compact mode", Sorting (Newest first / Oldest first). The
+Horizontal split / List), "Use compact mode", Sorting (Newest first / Oldest first),
+"Thread message order" (Oldest first / Newest first; `thread-order`, default `oldest`,
+nextcloud/mail#12510). The
 local Threaded/Flat picker that lived in General moves here as "Group messages" ("Kept on
 this Mac only."); it groups list rows and is not the server preference.
 

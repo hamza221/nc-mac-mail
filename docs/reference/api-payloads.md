@@ -468,6 +468,11 @@ The response is `{"value": …}`, not the bare value, and `value` is **null** fo
 user never set — which is all four of them on a fresh instance. Null means "the server
 default", so `sort-order` unset is `newest`. Do not treat the null as a failure.
 
+`thread-order` (nextcloud/mail#12510, after 5.12): `oldest` or `newest`, default `oldest`,
+saved through the same `PUT /api/preferences/thread-order`. Taken from the PR's
+`PageController::index` and `AppSettingsMenu.vue`, not recorded: no fixture exists for it,
+and an older server simply answers null, which reads as the default.
+
 `GET /api/trustedsenders` is the other read v1 makes, and it answers with the
 `JsonResponse::success` envelope, `{"status": "success", "data": [...]}`, rather than a bare
 array. The element shape is unverified: the test server's list is empty.

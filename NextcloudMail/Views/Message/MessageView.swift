@@ -25,10 +25,15 @@ struct MessageView: View {
     /// Where `⌘P` finds what this pane is showing. Nil in previews and tests, which print
     /// nothing.
     let printer: MessagePrintController?
+    /// Close message, beside the subject. Nil — the list layout and a message window — draws
+    /// no button: the first has Back, the second closes as a window.
+    let close: (() -> Void)?
 
     @State private var model: MessageViewModel
     @State private var sheet: MessageSheet?
     @State private var unsubscribeOffer: UnsubscribeOffer?
+    /// Where `thread-order` comes from; absent in previews and tests, which draw oldest first.
+    @Environment(MessageListPreferenceStore.self) private var listPreferences: MessageListPreferenceStore?
     @Environment(\.ncTheme) private var theme
     @Environment(\.openURL) private var openURL
     @Environment(\.openComposer) private var openComposer
@@ -37,11 +42,13 @@ struct MessageView: View {
         services: MessageViewServices,
         messageId: Int64?,
         isOffline: Bool = false,
-        printer: MessagePrintController? = nil
+        printer: MessagePrintController? = nil,
+        close: (() -> Void)? = nil
     ) {
         self.messageId = messageId
         self.isOffline = isOffline
         self.printer = printer
+        self.close = close
         _model = State(initialValue: MessageViewModel(services: services))
     }
 
@@ -60,6 +67,9 @@ struct MessageView: View {
             }
         }
         .task(id: messageId) { model.present(messageId: messageId) }
+        .onChange(of: listPreferences?.preferences.threadOrder ?? .oldest, initial: true) { _, order in
+            model.set(threadOrder: order)
+        }
         .onChange(of: model.printable, initial: true) { _, printable in
             printer?.show(
                 printable,
@@ -125,13 +135,24 @@ struct MessageView: View {
         let split = ThreadSplit(thread: model.thread, expandedId: model.expandedId)
         return VStack(alignment: .leading, spacing: 0) {
             ThreadSummaryCard(state: model.threadSummary)
-            Text(threadSubject)
-                .font(.title2.weight(theme.typography.heading))
-                .lineLimit(2)
-                .help(threadSubject)
-                .textSelection(.enabled)
-                .padding(.horizontal, theme.metrics.spacing.loose)
-                .padding(.vertical, theme.metrics.spacing.standard)
+            HStack(alignment: .firstTextBaseline, spacing: theme.metrics.spacing.standard) {
+                Text(threadSubject)
+                    .font(.title2.weight(theme.typography.heading))
+                    .lineLimit(2)
+                    .help(threadSubject)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let close {
+                    Button(action: close) {
+                        MailSymbol.closeMessage.view(label: .text("Close message"))
+                    }
+                    .buttonStyle(.borderless)
+                    .labelStyle(.iconOnly)
+                    .help(Text("Close message"))
+                }
+            }
+            .padding(.horizontal, theme.metrics.spacing.loose)
+            .padding(.vertical, theme.metrics.spacing.standard)
             envelopes(split.before)
             if model.expandedId != nil {
                 expandedMessage
@@ -144,7 +165,7 @@ struct MessageView: View {
     }
 
     private var threadSubject: String {
-        let subject = model.thread.first?.subject ?? model.header?.subject
+        let subject = model.threadSubject ?? model.header?.subject
         guard let subject, !subject.isEmpty else { return String(localized: "No subject") }
         return subject
     }
@@ -167,7 +188,7 @@ struct MessageView: View {
             ForEach(rows) { row in
                 ThreadEnvelopeRow(
                     row: row,
-                    threadSubject: model.thread.first?.subject,
+                    threadSubject: model.threadSubject,
                     toggle: { model.toggle(row.id) }
                 )
                 Divider()

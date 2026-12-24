@@ -487,6 +487,28 @@ struct MessageViewModelTests {
         #expect(mirror.model.header == nil)
     }
 
+    @Test("newest first draws the thread reversed, keeps the selection expanded and the subject the first message's")
+    func newestFirstReversesTheThread() async throws {
+        let mirror = try await Self.seed()
+        let sibling = try await Self.addSibling(mirror)
+        mirror.model.set(threadOrder: .newest)
+        mirror.model.present(messageId: mirror.messageId)
+
+        #expect(await Self.waitUntil { mirror.model.thread.count == 2 })
+        #expect(mirror.model.thread.map(\.id) == [sibling, mirror.messageId])
+        // The web expands the opened envelope, not whichever row is now on top.
+        #expect(mirror.model.expandedId == mirror.messageId)
+        let split = ThreadSplit(thread: mirror.model.thread, expandedId: mirror.model.expandedId)
+        #expect(split.before.map(\.id) == [sibling])
+        #expect(split.after.isEmpty)
+        #expect(mirror.model.threadSubject == "Subject redacted")
+
+        // Switching back reorders what is on screen without waiting for the mirror.
+        mirror.model.set(threadOrder: .oldest)
+        #expect(mirror.model.thread.map(\.id) == [mirror.messageId, sibling])
+        #expect(mirror.model.expandedId == mirror.messageId)
+    }
+
     @Test("a conversation of one cannot be collapsed")
     func singleMessageStaysExpanded() async throws {
         let mirror = try await Self.seed()
@@ -656,6 +678,20 @@ struct MessageViewModelTests {
         #expect(printout.first?.body == .plain(text: "First body", signature: nil))
         #expect(printout.last?.body == .headerOnly(note: "This message has not been downloaded yet."))
         #expect(printout.last?.header.sender?.email == "rory@example.com")
+    }
+
+    @Test("whole-thread print follows the thread order on screen")
+    func printableThreadFollowsTheThreadOrder() async throws {
+        let mirror = try await Self.seed()
+        try await Self.storeBody(mirror, plain: "First body")
+        _ = try await Self.addSibling(mirror)
+        mirror.model.set(threadOrder: .newest)
+        mirror.model.present(messageId: mirror.messageId)
+        #expect(await Self.waitUntil { mirror.model.thread.count == 2 && mirror.model.printable != nil })
+
+        let printout = await mirror.model.printableThread()
+        #expect(printout.first?.header.sender?.email == "rory@example.com")
+        #expect(printout.last?.body == .plain(text: "First body", signature: nil))
     }
 
     // MARK: - Thread summary and Reply with meeting over the recorded LLM answers

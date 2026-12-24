@@ -26,6 +26,8 @@ struct MessageListView: View {
     @Environment(MessageListPreferenceStore.self) private var preferenceStore: MessageListPreferenceStore?
     @Environment(\.openWindow) private var openWindow
     @Environment(\.ncTheme) private var theme
+    /// Taken back by Close message, so the keyboard carries on in the list.
+    @FocusState private var isListFocused: Bool
 
     /// Everything that decides which queries are open. `.task(id:)` restarts on any change,
     /// which is what replaces the observations rather than adding to them.
@@ -50,6 +52,29 @@ struct MessageListView: View {
     }
 
     var body: some View {
+        ScrollViewReader { proxy in
+            list
+                .focused($isListFocused)
+                .onChange(of: model.focusReturnId) { _, id in
+                    guard let id else { return }
+                    isListFocused = true
+                    proxy.scrollTo(id)
+                    model.focusReturnId = nil
+                }
+                // Only the first plain arrow after Close message: `List` would start from its
+                // top. Every other press stays with the list (ADR-0049).
+                .onKeyPress(keys: [.upArrow, .downArrow]) { press in
+                    guard model.closedMessageId != nil,
+                        press.modifiers.isDisjoint(with: [.command, .option, .control, .shift])
+                    else { return .ignored }
+                    model.step(press.key == .downArrow ? 1 : -1)
+                    if let id = model.focusedMessageId { proxy.scrollTo(id) }
+                    return .handled
+                }
+        }
+    }
+
+    private var list: some View {
         List(selection: $model.selection) {
             ForEach(model.sections) { section in
                 Section {

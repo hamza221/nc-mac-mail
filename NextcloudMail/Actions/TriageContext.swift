@@ -255,22 +255,5 @@ final class TriageContext {
     }
 
     /// `←` and `→`: one row back, one row on, in the list's own order.
-    ///
-    /// With nothing selected, either key selects the first row, so the keyboard alone can get
-    /// into a list it has never clicked.
-    private func step(_ offset: Int) {
-        guard let listStore else { return }
-        let rows = listStore.rows
-        guard let first = rows.first else { return }
-        guard
-            let current = listStore.selection.first,
-            let index = rows.firstIndex(where: { $0.id == current })
-        else {
-            listStore.selection = [first.id]
-            return
-        }
-        let target = index + offset
-        guard rows.indices.contains(target) else { return }
-        listStore.selection = [rows[target].id]
-    }
+    private func step(_ offset: Int) { listStore?.step(offset) }
 }

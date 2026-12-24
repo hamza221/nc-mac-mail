@@ -101,9 +101,17 @@ final class MessageListStore {
     private(set) var followedUp: Set<Int64> = []
 
     /// The selected rows' local ids.
-    var selection: Set<Int64> = []
+    var selection: Set<Int64> = [] {
+        didSet { if !selection.isEmpty { closedMessageId = nil } }
+    }
+    /// The row Close message left, while nothing else is selected: where the arrow keys carry
+    /// on from, because `List` cannot hold a cursor on a row it has not selected (ADR-0118).
+    private(set) var closedMessageId: Int64?
     /// The message opened in place in the list layout, where there is no detail column.
     var openedMessageId: Int64?
+    /// The row the list hands keyboard focus back to after Close message; the list view
+    /// consumes it. A request rather than view state because the button is in another column.
+    var focusReturnId: Int64?
 
     /// Whether the app has a route. Assigned by the view from `AppStatus`, because being
     /// offline changes what an empty mailbox means and nothing else about this type.
@@ -212,6 +220,33 @@ final class MessageListStore {
         store.avatarLoader(for: email)
     }
 
+    /// Close message (nextcloud/mail#13912): the detail pane goes back to its empty state and
+    /// the closed row gets keyboard focus. Only the selection changes — no flag, no write;
+    /// the message was already marked read when it was opened.
+    func closeMessage() {
+        guard let id = focusedMessageId else { return }
+        selection = []
+        closedMessageId = id
+        focusReturnId = id
+    }
+
+    /// Selects the row `offset` away from the selected one, or from the one Close message left,
+    /// stopping at either end.
+    ///
+    /// With neither, it selects the first row, so the keyboard alone can get into a list it has
+    /// never clicked.
+    func step(_ offset: Int) {
+        guard let first = rows.first else { return }
+        guard
+            let current = selection.first ?? closedMessageId,
+            let index = rows.firstIndex(where: { $0.id == current })
+        else {
+            selection = [first.id]
+            return
+        }
+        selection = [rows[min(max(index + offset, 0), rows.count - 1)].id]
+    }
+
     /// `⌘A`: every loaded row of every section.
     func selectAll() {
         selection = Set(rows.map(\.id))
@@ -293,6 +328,7 @@ final class MessageListStore {
         preferences = newPreferences
         if isNewList {
             selection = []
+            closedMessageId = nil
             openedMessageId = nil
             checkedFollowUps = []
             for state in plans { state.task?.cancel() }

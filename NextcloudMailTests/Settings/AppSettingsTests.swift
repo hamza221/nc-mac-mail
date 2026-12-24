@@ -319,6 +319,26 @@ struct AppSettingsModelTests {
         #expect(model.errorMessage == nil)
     }
 
+    @Test func threadOrderIsQueuedToEveryLoginAndReadBack() async throws {
+        let ids = try await seed([first, second])
+        let model = makeModel()
+        model.start()
+        defer { model.stop() }
+        #expect(await settled { model.logins.count == 2 })
+        #expect(model.listPreferences.preferences.threadOrder == .oldest)
+
+        await model.setPreference(MessageListPreferences.threadOrderKey, MessageSortOrder.newest.rawValue)
+        for (identity, id) in zip([first, second], ids) {
+            #expect(try await store.preferenceValue(key: "thread-order", loginId: id) == "newest")
+            let accountId = try #require(try await store.accounts(identity: identity).first?.id)
+            let queued = try await store.pendingOperations(accountId: accountId)
+            #expect(queued.map(\.kind) == ["setPreference"])
+            #expect(queued.first?.payloadJSON.contains("thread-order") == true)
+        }
+        #expect(await settled { model.listPreferences.preferences.threadOrder == .newest })
+        #expect(model.errorMessage == nil)
+    }
+
     @Test func markAsReadWritesThePreferenceAndTheLocalDelay() async throws {
         let ids = try await seed([first])
         let model = makeModel()
