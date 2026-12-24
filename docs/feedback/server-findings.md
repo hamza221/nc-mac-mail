@@ -49,6 +49,7 @@ is in [upstream-issues.md](upstream-issues.md).
 | 24 | A trusted address hides while its domain is trusted | Mail: Sieve and settings | `nextcloud/mail` | Yes, small. Draft M-12 |
 | 40 | The OAuth done page can only talk to a browser opener | Mail: account setup | `nextcloud/mail` | Feature request. Draft M-13 |
 | 34 | A PUT refused for a UID conflict has already sent the REPLY | Server: dav (CalDAV) | `nextcloud/server` | **Yes, bug.** Draft S-1 |
+| 50 | The server's expansion of a series drops parts of the rule | Server: dav (sabre/vobject) | `sabre-io/vobject` | **Yes, bug.** Not drafted yet |
 | 35 | The REPLY drops the attendee's comment | Server: dav (CalDAV) | `nextcloud/server` | **Yes, bug.** Draft S-2 |
 | 26 | "Recently contacted" refuses `sync-collection` | Server: contactsinteraction | `nextcloud/server` | Yes. Draft S-3 |
 | 39 | A vCard 4.0 PUT is served as 3.0 under a strong ETag | Server: dav (CardDAV) | `nextcloud/server` | Yes. Draft S-3 |
@@ -687,6 +688,49 @@ both; the REPLY in the organiser's schedule inbox, and the organiser's copy, car
 CN only. The organiser never sees "See you there" for a same-server invitation.
 
 **Suggestion:** carry `X-RESPONSE-COMMENT` (and COMMENT, per RFC 5546 §3.2.3) into the REPLY.
+
+### 50. The server's expansion of a series drops parts of the rule
+
+**Where:** `sabre/vobject` 4.6.1, `lib/Recur/RRuleIterator.php`, `EventIterator.php`,
+`RDateIterator.php`, `TimeZoneUtil.php`; used by `<c:expand>`, time-range queries, free/busy and
+reminders
+**Kind:** correctness · **Impact:** high for the series concerned: occurrences missing or invented
+**Found by:** WS-45, live 2026-12-24 on Nextcloud 36.0.0 dev. Every row is a pair of fixtures,
+`ical-series-<name>.ics` and `.expanded.ics`. We follow the RFC in all of them
+([ADR-0170](../decisions/0170-the-rfc-wins-where-the-server-drops-part-of-a-series.md)).
+
+| Fixture | The server | RFC 5545 |
+| --- | --- | --- |
+| `rfc-dates-and-rule` | With an `RDATE`, the `RRULE` is ignored: 2 occurrences | 5 |
+| `rfc-date-period` | `RDATE;VALUE=PERIOD`: the PUT answers 500 | An occurrence with its own length |
+| `rfc-monthly-in-months` | `MONTHLY;BYMONTH=1,6` happens every month | Twice a year |
+| `rfc-weekly-in-month` | `WEEKLY;BYMONTH=6` goes on into July | June only |
+| `rfc-daily-on-month-days` | `DAILY;BYMONTHDAY=1,15` happens daily | Twice a month |
+| `rfc-yearly-day-without-month` | `YEARLY;BYDAY=1MO,-1MO` is once a year on `DTSTART`'s date | First and last Monday |
+| `rfc-yearly-twentieth-monday` | `BYDAY=20MO`: the PUT answers 500 | Valid; the RFC's own example |
+| `rfc-unsupported-rule` | `RSCALE`/`SKIP` (RFC 7529): the PUT answers 500 | Not RFC 5545; we show it once |
+| `rfc-yearly-month-day-overflow` | The 31st in February becomes 3 March, and the next months are lost | February is skipped |
+| `rfc-day-366` | In a year of 365 days, day 366 is 1 January of the next | Skipped |
+| `rfc-week-number-default-day` | `BYWEEKNO` without `BYDAY` means Monday | `DTSTART`'s weekday |
+| `rfc-last-week-number` | `BYWEEKNO=-1` is one week too early | The last week |
+| `rfc-daily-workdays-gap` | After the skipped hour, a daily `BYDAY` series stays an hour late | Back to its time the next day |
+| `rfc-repeated-hour` | 02:30 on the autumn night is the second one in the zones tried east of Greenwich and in London, the first in the US ones | Always the first (§3.3.5) |
+| `rfc-minutely` | `MINUTELY;COUNT=5` is `DTSTART` five times | Five times, 30 minutes apart |
+| `rfc-secondly` | Runs into the limit of 3,500 occurrences and answers 500 | |
+| `rfc-zero-length-at-start` | An event without length at the very start of the range is left out | Included (RFC 4791 §9.9) |
+| `rfc-custom-zone` | A `VTIMEZONE` with a name of its own is read as UTC | Its own offsets |
+| `rfc-this-and-future` | `RANGE=THISANDFUTURE` moves one occurrence | It and all later ones |
+
+Smaller ones, without a row: `<c:expand>` returns no `VTODO`; an object with only overrides gets a
+new `RECURRENCE-ID` on the first of them (`override-without-series`); and the limit of 3,500 also
+answers 500 for a plain hourly event asked about two years on.
+
+Two are not about rules. Where the RFC drops an occurrence in the hour that spring skips, the
+server moves it an hour later; we do as the server does. And creating the eleventh calendar in an
+hour answers 429, like address books (finding 28), so recorders should reuse one.
+
+**Suggestion:** the first row alone is worth an issue at `sabre-io/vobject`: one extra date makes a
+whole series disappear from free/busy. A refusal of a rule should be a 4xx, not a 500.
 
 ### 27. The default scheduling calendar is on the principal, and the birthday calendar does not say it is read-only
 

@@ -146,12 +146,26 @@ public struct ICalendar: Sendable, Equatable {
     public var todos: [ICalTodo] { root.components("VTODO").map(ICalTodo.init) }
     public var timezones: [ICalComponent] { root.components("VTIMEZONE") }
 
-    /// Replaces the event with the same UID, so a mutated `ICalEvent` value can
-    /// be written back. Appends when the UID is new.
+    /// Replaces the event with the same UID and the same `RECURRENCE-ID`, so a mutated
+    /// `ICalEvent` value can be written back. Appends when there is none: an override shares its
+    /// series' UID, and matching by UID alone would write it over the series.
     public mutating func replaceEvent(_ event: ICalEvent) {
         let uid = event.uid
+        let zones = ICalZones(self)
+        // Compared as moments: the same slot may be written in UTC by one client and in local
+        // time by another.
+        func slot(_ component: ICalComponent) -> ICalRecurrenceID? {
+            component.property("RECURRENCE-ID").map { property in
+                let time = ICalDateTime(property: property)
+                let form = zones.form(of: time)
+                return zones.stamp(of: time, in: form).map { ICalRecurrenceID(stamp: $0, form: form) }
+                    ?? ICalRecurrenceID(rawValue: time.raw)
+            }
+        }
+        let recurrenceID = slot(event.component)
         if let index = root.components.firstIndex(where: {
             $0.name.caseInsensitiveCompare("VEVENT") == .orderedSame && $0.property("UID")?.decodedValue() == uid
+                && slot($0) == recurrenceID
         }) {
             root.components[index] = event.component
         } else {

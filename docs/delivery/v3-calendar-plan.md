@@ -25,7 +25,7 @@ actually delivers.
 
 | Layer | Have | Missing |
 | --- | --- | --- |
-| Formats | Lossless iCalendar parse and serialise, `ICalEvent`, `ICalTodo`, iMIP helpers | Recurrence, floating times, `VTIMEZONE` lookup, alarms, free/busy, per-occurrence edits |
+| Formats | Lossless iCalendar parse and serialise, `ICalEvent`, `ICalTodo`, iMIP helpers; since WS-45 recurrence, floating times, `VTIMEZONE` lookup, alarms, free/busy, per-occurrence edits | Writing a `VTIMEZONE` for a zone the object does not carry yet |
 | Network | PROPFIND, REPORT, `sync-collection`, `calendar-multiget`, PUT, DELETE, MKCOL, PROPPATCH, share | MOVE, unshare, publish, subscriptions, trash bin, free/busy POST, principal search, delegation, the Calendar app's REST and OCS routes |
 | Store | `calendar` rows: name, colour, components, writability, default | Calendar objects, attendees, event search, the other calendar properties |
 | Sync | `CalendarListSync`: the list only | Object sync |

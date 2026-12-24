@@ -107,13 +107,13 @@ Source: `nextcloud/calendar` main at `49f09b9` (2026-12-22, 6.8.0-dev.1), read i
 | K6 | Search in the calendar | WS-52 | Any term matches title, location, description, organiser or attendee, as on the web | Planned |
 | K7 | Tasks in the calendar, completed tasks, unscheduled-tasks panel, drag a task onto the grid | WS-52 | Click opens the Tasks app in the browser, as on the web | Planned |
 | K8 | Deck calendars and card popover | WS-52 | Popover from the mirrored task; "Open in Deck". The web's richer popover needs the reference API, a `serverResult` row | Planned |
-| K9 | Display time zone, automatic or fixed | WS-45, WS-59 | Includes custom `VTIMEZONE`s | Planned |
+| K9 | Display time zone, automatic or fixed | WS-45, WS-59 | Includes custom `VTIMEZONE`s: `ICalRecurrenceTests` | Engine done, UI planned |
 | K10 | Quick editor with "More details"; full editor; setting to skip the quick one | WS-53 | Popover or agenda panel; sheet for the full editor | Planned |
 | K11 | Title, calendar picker, start, end, time zones per end, all-day | WS-53 | Changing calendar is a `MOVE` (ADR-0144) | Planned |
 | K12 | Location and description with links; location suggestions | WS-53 | Suggestions from contact addresses in the mirror | Planned |
 | K13 | Status, When shared (visibility), Show as free or busy, categories, custom colour | WS-53 | Default categories as on the web, plus new ones | Planned |
-| K14 | Repeat: daily to yearly, interval, weekdays, by date or "on the first Monday", months, end by date or count; summary; unsupported-rule notice | WS-45, WS-53 | ADR-0143 | Planned |
-| K15 | Scopes: this occurrence, this and future, entire series, for update and delete | WS-45, WS-50, WS-53 | Same permissions table as `EditorMixin.canUpdate` and `canDelete` | Planned |
+| K14 | Repeat: daily to yearly, interval, weekdays, by date or "on the first Monday", months, end by date or count; summary; unsupported-rule notice | WS-45, WS-53 | ADR-0143. Rules read, written and expanded: `ICalOracleTests`, `ICalRecurrenceTests` | Engine done, UI planned |
+| K15 | Scopes: this occurrence, this and future, entire series, for update and delete | WS-45, WS-50, WS-53 | Same permissions table as `EditorMixin.canUpdate` and `canDelete`. Engine: `ICalScopedEditTests`, ADR-0171, ADR-0172 | Engine done, UI planned |
 | K16 | Reminders: relative, all-day at a time, on a date; notification, email, audio; several per event | WS-53 | Other clients' alarm types kept | Planned |
 | K17 | Attachments from Files or this Mac, with the shared-access prompt | WS-53 | WS-33's picker; attachments folder setting | Planned |
 | K18 | Duplicate, export event, copy link, delete | WS-53 | The copied link is the web's, so it works for anyone | Planned |
