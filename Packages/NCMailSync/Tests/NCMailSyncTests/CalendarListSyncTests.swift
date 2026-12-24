@@ -62,7 +62,7 @@ struct CalendarListSyncTests {
         let before = try await harness.store.calendars(loginId: harness.loginId)
 
         let failing = try await ContactsHarness()
-        try await failing.store.replaceCalendars(
+        try await failing.store.syncCalendars(
             before.map {
                 var row = $0; row.id = nil; row.loginId = failing.loginId; return row
             },

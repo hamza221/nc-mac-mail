@@ -27,8 +27,9 @@ The calendar files of `NCMailStore/**`, the migration, and `schema.sql`.
 ## Build
 
 - One migration named `calendarObjects`. Open branches already use `v5` and `v6`.
-- `calendar` gains: sync token, enabled, order, sharing and publishing state, owner, delegator,
-  source, transparency, default reminders, muted, last sync.
+- `calendar` gains: sync token, enabled, sharing and publishing state, owner, delegator,
+  source, transparency, default reminders, muted, last sync. The order is there already:
+  `position` has held `calendar-order` since v2.
 - `calendarObject`: calendar, href, ETag, UID, component, raw text, summary, status,
   `firstStart`, `lastEnd`, all-day, the user's own answer. Indexed by UID and by range.
 - `calendarAttendee`: object, address, name, answer. The contact card reads it.

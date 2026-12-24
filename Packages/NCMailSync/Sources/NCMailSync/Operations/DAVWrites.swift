@@ -143,7 +143,6 @@ public struct DAVWrite: Sendable, Equatable {
     /// The oldest `pendingOperation.id` of the (collapsed) write.
     public var operationId: Int64
     public var kind: OperationKind
-    public var accountId: Int64
     public var payload: DAVWritePayload
     /// The drainer parked this row after the handler gave up on a 412: it waits for the
     /// user's **Retry now** or **Discard**, and a sync must not overwrite its href.
@@ -152,13 +151,11 @@ public struct DAVWrite: Sendable, Equatable {
     public init(
         operationId: Int64,
         kind: OperationKind,
-        accountId: Int64,
         payload: DAVWritePayload,
         isConflicted: Bool = false
     ) {
         self.operationId = operationId
         self.kind = kind
-        self.accountId = accountId
         self.payload = payload
         self.isConflicted = isConflicted
     }
@@ -173,7 +170,6 @@ public struct DAVWrite: Sendable, Equatable {
         self.init(
             operationId: id,
             kind: kind,
-            accountId: record.accountId,
             payload: payload,
             isConflicted: record.lastError == DAVWrite.conflictMarker
         )

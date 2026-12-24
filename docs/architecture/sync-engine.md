@@ -403,7 +403,8 @@ plus `schedule-default-calendar-URL`, which Nextcloud answers on the **principal
 schedule inbox where RFC 6638 puts it (measured). Only `calendar` collections are kept —
 inbox, outbox and trash bin are not. Writability is `write-content` in the privilege set and
 no `oc:read-only`: the birthday calendar is read-only and answers no `oc:read-only`. The list
-replaces the login's `calendar` rows wholesale; a failed request replaces nothing.
+is merged into the login's `calendar` rows by URL, so the objects under them stay; a failed
+request changes nothing.
 
 **Social avatars** are not fetched here. The Contacts app's
 `PUT /index.php/apps/contacts/api/v1/social/avatar/{network}/{addressBookUri}/{contactUid}`

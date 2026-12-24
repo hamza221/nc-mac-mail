@@ -116,11 +116,16 @@ is written over the placeholder in the mirror and recorded in `meta` under
 resolves it at send time. A row whose placeholder never resolved (its create was discarded)
 is dropped like a 404. [ADR-0081](../decisions/0081-queued-rows-are-keyed-by-server-id.md).
 
-**Login-scoped kinds** — preferences, text blocks, internal addresses, trusted domains,
-contacts and calendars — are stored under the login's first mail account (lowest
-`account.id` for the login's `ServerIdentity`), because `pendingOperation.accountId` is a
-required foreign key and that account's drainer is the one that runs. The payload carries
-the `loginId`.
+**Who owns a row.** Exactly one of `pendingOperation.accountId` and `loginId` is set, and the
+table checks it ([ADR-0149](../decisions/0149-calendar-and-contact-writes-belong-to-the-login.md)).
+Contact and calendar writes belong to the login, so removing a mail account leaves them alone.
+Everything else belongs to a mail account; preferences, text blocks, internal addresses and
+trusted domains go under the login's first one (lowest `account.id` for the login's
+`ServerIdentity`), with the `loginId` in the payload.
+
+**Who sends it.** Each mail account's drainer sends its own rows. The first one also sends the
+login's, in the same `id` order, until the login has a drainer of its own
+([ADR-0181](../decisions/0181-the-first-mail-account-drains-the-logins-rows.md)).
 
 **Collapsing** extends naturally. Each v2 row has a subject — the message and label for a
 tag, the mailbox, the preference key, the entity's server id for a settings row, the href

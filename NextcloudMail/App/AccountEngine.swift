@@ -299,8 +299,8 @@ final class AccountEngine {
         )
     }
 
-    /// The queue for a login's contact and calendar writes. They are queued under the login's
-    /// lowest-id mail account, which is the drainer that sends them (WS-24).
+    /// The queue for a login's contact and calendar writes. They belong to the login, and the
+    /// drainer of its lowest-id mail account sends them until it has one of its own (ADR-0181).
     func contactsQueue(sessionId: String) -> MutationQueue? {
         let ids = running.filter { $0.value.session.id == sessionId }.keys
         guard let accountId = ids.min() else { return nil }

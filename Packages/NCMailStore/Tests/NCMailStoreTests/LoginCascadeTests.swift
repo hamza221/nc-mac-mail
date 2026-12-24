@@ -144,8 +144,27 @@ struct LoginCascadeTests {
             phones: [ContactPhoneRecord(contactId: 0, position: 0, number: "+1")],
             memberUids: ["uid-ada"]
         )
-        try await store.replaceCalendars(
+        let calendars = try await store.syncCalendars(
             [CalendarRecord(loginId: loginId, url: "/dav/cal/personal/", fetchedAt: 1)], loginId: loginId)
+        try await store.upsert(
+            calendarObjects: [
+                CalendarObjectWrite(
+                    href: "/dav/cal/personal/a.ics", uid: "uid-a", component: "VEVENT", ics: "BEGIN:VCALENDAR",
+                    summary: "Tasting", firstStart: 1, lastEnd: 2,
+                    attendees: [CalendarAttendeeWrite(email: "b@example.invalid")])
+            ],
+            calendarId: try #require(calendars.first?.id)
+        )
+        try await store.save(
+            serverSnapshot: ServerSnapshotRecord(
+                loginId: loginId, serverVersion: "36.0.0", apps: ["calendar"], checkedAt: 1))
+        // A login's own queue row, beside the account's one above.
+        try await store.enqueue(
+            [
+                PendingOperationRecord(
+                    kind: "calendarPut", loginId: loginId, payloadJSON: "{}", createdAt: 1, baseSyncedAt: 1)
+            ],
+            applying: [])
         let teams = try await store.replaceTeams(
             [TeamRecord(loginId: loginId, remoteId: "circle-1", displayName: "Crew", fetchedAt: 1)],
             loginId: loginId
@@ -161,7 +180,8 @@ struct LoginCascadeTests {
             "trustedSender", "internalAddress", "delegation", "smimeCertificate", "sieveState",
             "serverResult", "recipientSuggestion", "filesListing", "smartPickerResult",
             "addressBook", "contact", "contactEmail", "contactPhone", "contactGroupMember",
-            "contactSearch", "calendar", "team", "teamMember", "snooze",
+            "contactSearch", "calendar", "calendarObject", "calendarAttendee", "calendarSearch",
+            "serverSnapshot", "team", "teamMember", "snooze",
         ]
 
         // The seeding above has to have actually reached every table, or the zeros below

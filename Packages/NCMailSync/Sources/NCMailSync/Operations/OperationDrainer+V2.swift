@@ -330,7 +330,7 @@ extension OperationDrainer {
         }
         do {
             try await handler.send(
-                DAVWrite(operationId: item.id, kind: item.kind, accountId: item.accountId, payload: payload))
+                DAVWrite(operationId: item.id, kind: item.kind, payload: payload))
         } catch let error as DAVError {
             throw Self.mailError(for: error)
         }
@@ -372,7 +372,7 @@ extension OperationDrainer {
     func revertDAV(_ item: CollapsedOperation) async {
         guard item.kind.isDAV, let handler = configuration.dav, let payload = item.payload.dav else { return }
         await handler.revert(
-            DAVWrite(operationId: item.id, kind: item.kind, accountId: item.accountId, payload: payload))
+            DAVWrite(operationId: item.id, kind: item.kind, payload: payload))
     }
 
     // MARK: - Reversal
@@ -380,7 +380,8 @@ extension OperationDrainer {
     /// The row effects that put a v2 kind's settings rows back to `before.rows`.
     func rowReversal(of item: CollapsedOperation) -> [RowEffect] {
         guard let before = item.payload.before.rows, let intent = item.payload.intent else { return [] }
-        let account = item.accountId
+        // Only a mail account's kinds have rows to put back; a login's go through `revertDAV`.
+        let account = accountId
         switch item.kind {
         case .setTag, .unsetTag:
             guard let label = intent.imapLabel, let tags = before.messageTags else { return [] }

@@ -115,7 +115,7 @@ public actor CalendarListSync {
         if wasOffline, !newConditions.isOffline { wake() }
     }
 
-    /// A pass, or the one in flight. Nil when offline or failed; a failure replaces nothing.
+    /// A pass, or the one in flight. Nil when offline or failed; a failure changes nothing.
     @discardableResult
     public func syncNow() async -> [CalendarListing]? {
         if let current { return await current.value }
@@ -135,7 +135,7 @@ public actor CalendarListSync {
         return result
     }
 
-    /// One listing, written wholesale: the server owns every column of `calendar`.
+    /// One listing, merged by URL so that the objects under each calendar stay.
     public func runPass() async throws -> [CalendarListing]? {
         guard !conditions.isOffline else { return nil }
         let homes = try await discoveredHomes()
@@ -159,7 +159,7 @@ public actor CalendarListSync {
             defaultScheduleURL: defaultScheduleURL
         )
         let fetchedAt = Int64(now().timeIntervalSince1970)
-        try await store.replaceCalendars(
+        try await store.syncCalendars(
             listing.enumerated().map { index, calendar in
                 CalendarRecord(
                     loginId: loginId,

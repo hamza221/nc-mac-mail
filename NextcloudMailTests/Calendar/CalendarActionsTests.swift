@@ -36,7 +36,7 @@ struct CalendarActionsTests {
             AccountWrite(
                 identity: Self.identity, remoteId: 1, name: "Me", emailAddress: "user@example.com", rawJSON: "{}")
         ])
-        try await store.replaceCalendars(
+        try await store.syncCalendars(
             [
                 CalendarRecord(
                     loginId: loginId, url: Self.base + "personal/", displayName: "Personal", isDefaultSchedule: true,
