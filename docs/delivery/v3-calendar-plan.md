@@ -9,7 +9,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 away. Same window, database, queue and search as mail. The feature rows are in
 [parity.md](../product/parity.md#calendar), the decisions are ADR-0140 to ADR-0151 (0150 is about releases).*
 
-**Status: draft.** Decided: the scope is every feature of the web client (ADR-0140), and
+**Status: being built** on `claude/calendar-build`, wave by wave. Decided: the scope is every feature of the web client (ADR-0140), and
 calendars and their edits belong to the Nextcloud login, not a mail account (ADR-0149). The
 other ADRs are `Proposed`. Briefs exist for the first wave only
 (WS-45 to WS-48); the others are written when the first wave has shown what it
