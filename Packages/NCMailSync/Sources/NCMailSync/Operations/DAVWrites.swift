@@ -71,6 +71,11 @@ public struct DAVWritePayload: Codable, Sendable, Equatable {
     /// Set while the row waits for the user's decision.
     var conflict: CalendarStop?
     var transfer: CalendarTransfer?
+    /// Which requests of this write went out. Nil until the first one.
+    var progress: CalendarProgress?
+    /// Undoes on the server what a discarded write had done there. The mirror is as it should be
+    /// already, so discarding this one changes nothing here.
+    var isCleanup: Bool?
     public var before: DAVWriteSnapshot
 
     public init(

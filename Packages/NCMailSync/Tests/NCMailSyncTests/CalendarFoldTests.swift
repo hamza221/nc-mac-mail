@@ -213,6 +213,197 @@ struct CalendarFoldTests {
         #expect(try await h.rows().isEmpty)
     }
 
+    // MARK: - Half done
+
+    /// Splits the stand-up from its second week on, with the shortening of the first series
+    /// answered by `status`.
+    private func halfSplit(_ h: Harness, status: Int) async throws -> CalendarObjectRecord {
+        let seeded = try await h.seed()
+        let calendar = try ICalendar.parse(seeded.ics)
+        let id = ICalRecurrenceID(rawValue: "20261012T073000Z")
+        var later = try #require(calendar.component(at: id))
+        later.setProperty("SUMMARY", to: "Later")
+        try await h.writer.save(try calendar.changing(id, to: later, scope: .future, newUID: "future"), to: seeded)
+        await h.server.refuse("PUT \(seeded.href)", with: status)
+        await h.drainer.drain()
+        #expect(await h.server.objects.count == 2)
+        return seeded
+    }
+
+    /// The new series is on the server when it is edited here, and the row still waits.
+    @Test func anEditOfAHalfThatArrivedIsNotLost() async throws {
+        let h = try await Harness()
+        let seeded = try await halfSplit(h, status: 503)
+        let future = try await h.object(uid: "future")
+        try await h.writer.save(
+            .updated(try ICalendar.parse(future.ics).edited { $0.setProperty("SUMMARY", to: "Much later") }),
+            to: future)
+        // Somebody else was there as well.
+        try await h.editOnServer(future.href) { $0.setProperty("LOCATION", to: "Room 9") }
+
+        await h.server.accept("PUT \(seeded.href)")
+        h.clock.advance(by: 60)
+        await h.drainer.drain()
+        #expect(try await h.onServer(future.href).summary == "Much later")
+        #expect(try await h.onServer(future.href).location == "Room 9")
+        #expect(try await h.object(uid: "future").summary == "Much later")
+        #expect(try await h.rows().isEmpty)
+    }
+
+    /// The second half was refused. That says nothing about the first.
+    @Test func discardingASplitThatWasRefusedHalfwayTakesTheFirstHalfBack() async throws {
+        let h = try await Harness()
+        let seeded = try await halfSplit(h, status: 403)
+        await h.drainer.discard(operationId: try #require(try await h.rows().first?.id))
+        await h.drainer.drain()
+        #expect(await h.server.objects.keys.sorted() == [seeded.href])
+        #expect(try await h.snapshot(uid: "future").isEmpty)
+        #expect(try await h.rows().isEmpty)
+    }
+
+    @Test func discardingAMoveWhoseEditWasRefusedMovesItBack() async throws {
+        let h = try await Harness()
+        let seeded = try await h.seed()
+        let before = try await h.snapshot()
+        try await h.writer.move(seeded, to: h.work)
+        try await h.edit { $0.setProperty("SUMMARY", to: "Edited") }
+        let moved = try await h.object()
+        await h.server.refuse("PUT \(moved.href)", with: 403)
+        await h.drainer.drain()
+        #expect(await h.server.objects.keys.sorted() == [moved.href])
+
+        await h.drainer.discard(operationId: try #require(try await h.rows().first?.id))
+        #expect(try await h.snapshot() == before)
+        await h.drainer.drain()
+        #expect(await h.server.objects.keys.sorted() == [seeded.href])
+        #expect(try await h.rows().isEmpty)
+        #expect(await h.server.count("PUT") == 1)
+    }
+
+    /// The edit arrived and its answer did not. Discarded, it is undone there, and what somebody
+    /// else wrote since stays.
+    @Test func discardingAnEditThatMayHaveArrivedUndoesIt() async throws {
+        let h = try await Harness()
+        try await h.seed()
+        try await h.edit { $0.setProperty("SUMMARY", to: "Mine") }
+        await h.server.loseAnswer(to: "PUT")
+        await h.drainer.drain()
+        try await h.editOnServer { $0.setProperty("LOCATION", to: "Room 9") }
+
+        await h.drainer.discardAll()
+        #expect(try await h.object().summary == "Daily standup")
+        await h.drainer.drain()
+        #expect(try await h.onServer().summary == "Daily standup")
+        #expect(try await h.onServer().location == "Room 9")
+        #expect(try await h.rows().isEmpty)
+    }
+
+    /// Asked, the server has never seen the edit: nothing is written.
+    @Test func discardingAnEditThatDidNotArriveWritesNothing() async throws {
+        let h = try await Harness()
+        let seeded = try await h.seed()
+        try await h.edit { $0.setProperty("SUMMARY", to: "Mine") }
+        await h.server.refuse("PUT", with: 503)
+        await h.drainer.drain()
+        await h.server.accept("PUT")
+        await h.drainer.discardAll()
+        await h.drainer.drain()
+        #expect(await h.server.objects[seeded.href]?.version == 1)
+        #expect(try await h.isSettled(seeded.href))
+        #expect(try await h.rows().isEmpty)
+    }
+
+    @Test func discardingACalendarChangeThatMayHaveArrivedUndoesIt() async throws {
+        let h = try await Harness()
+        try await h.writer.update(calendarId: h.personal, CalendarChange(name: "Mine", isMuted: true))
+        await h.server.loseAnswer(to: "PROPPATCH")
+        await h.drainer.drain()
+        await h.drainer.discardAll()
+        await h.drainer.drain()
+        #expect(await h.server.bodies.last?.contains("Personal") == true)
+        #expect(try await h.store.calendar(id: h.personal)?.displayName == "Personal")
+        #expect(try await h.rows().isEmpty)
+    }
+
+    /// A calendar that was created and then refused its properties is there all the same.
+    @Test func discardingACalendarWithoutItsPropertiesDeletesIt() async throws {
+        let h = try await Harness()
+        try await h.writer.createCalendar(CalendarChange(name: "New", isMuted: true), loginId: h.loginId)
+        await h.server.refuse("PROPPATCH", with: 403)
+        await h.drainer.drain()
+        await h.drainer.discardAll()
+        await h.drainer.drain()
+        #expect(await h.server.calendars == [Harness.personalPath, Harness.workPath])
+        #expect(try await h.rows().isEmpty)
+    }
+
+    // MARK: - What was sent, and what never was
+
+    /// 10:00 here was replaced by 11:00 before anything was sent, and somebody else chose 10:00.
+    @Test func aTimeThatWasNeverSentIsNotOurs() async throws {
+        let h = try await Harness()
+        try await h.seed()
+        try await h.edit { $0.setTime("20261006T100000", "20261006T101500") }
+        try await h.edit { $0.setTime("20261006T110000", "20261006T111500") }
+        try await h.editOnServer { $0.setTime("20261006T100000", "20261006T101500") }
+        await h.drainer.drain()
+        #expect(try await h.conflict().reason == .time)
+        #expect(try await h.onServer().start?.raw == "20261006T100000")
+    }
+
+    /// Changed, sent with the answer lost, and changed back: the server has the first change.
+    @Test func changingBackIsAChangeToo() async throws {
+        let h = try await Harness()
+        try await h.seed()
+        try await h.edit { $0.setProperty("SUMMARY", to: "Mine") }
+        await h.server.loseAnswer(to: "PUT")
+        await h.drainer.drain()
+        try await h.edit { $0.setProperty("SUMMARY", to: "Daily standup") }
+        await relaunch(h)
+        #expect(try await h.onServer().summary == "Daily standup")
+    }
+
+    /// What went out was my change merged with theirs. Theirs does not become mine by that.
+    @Test func whatWasMergedInStaysTheirs() async throws {
+        let h = try await Harness()
+        try await h.seed()
+        try await h.edit { $0.setProperty("SUMMARY", to: "Mine") }
+        try await h.editOnServer { $0.setProperty("LOCATION", to: "Room 9") }
+        await h.server.loseAnswer(to: "PUT", after: 1)
+        await h.drainer.drain()
+        #expect(try await h.onServer().summary == "Mine")
+
+        try await h.edit { $0.setProperty("DESCRIPTION", to: "More") }
+        await relaunch(h)
+        let event = try await h.onServer()
+        #expect(event.location == "Room 9" && event.summary == "Mine" && event.eventDescription == "More")
+    }
+
+    /// The new time arrived, its answer did not, and somebody accepted it before the retry.
+    @Test func anAnswerToOurNewTimeSurvivesTheRetry() async throws {
+        let h = try await Harness()
+        let object = try await h.seed()
+        let calendar = try ICalendar.parse(object.ics)
+        let first = ICalRecurrenceID(rawValue: "20261006T073000Z")
+        var moved = try #require(calendar.component(at: first))
+        moved.setTime("20261006T140000", "20261006T141500")
+        try await h.writer.save(try calendar.changing(first, to: moved, scope: .series), to: object)
+        await h.server.loseAnswer(to: "PUT")
+        await h.drainer.drain()
+        try await h.editOnServer { component in
+            var event = ICalEvent(component: component)
+            event.setParticipation(of: "bob@globex.example", to: .accepted)
+            component = event.component
+        }
+        let version = await h.server.objects[Self.path]?.version
+
+        await relaunch(h)
+        #expect(try await h.onServer().attendee(matching: "bob@globex.example")?.partstat == .accepted)
+        // Nothing was left to say, so nobody was emailed again.
+        #expect(await h.server.objects[Self.path]?.version == version)
+        #expect(try await h.isSettled(Self.path))
+    }
+
     /// Between the MOVE and what it leaves in the mirror and the queue.
     @Test func aMoveThatHappenedIsNotAnError() async throws {
         let h = try await Harness()
@@ -383,6 +574,43 @@ struct LoginQueueTests {
         #expect(await h.server.log.isEmpty)
     }
 
+    /// Two wakes before the first drain has begun. Stopping has to wait for the one that runs.
+    @Test func stoppingWaitsForWhatIsBeingSent() async throws {
+        let h = try await Harness()
+        let seeded = try await h.seed()
+        let calendar = try ICalendar.parse(seeded.ics)
+        let id = ICalRecurrenceID(rawValue: "20261012T073000Z")
+        var later = try #require(calendar.component(at: id))
+        later.setProperty("SUMMARY", to: "Later")
+        try await h.writer.save(try calendar.changing(id, to: later, scope: .future, newUID: "future"), to: seeded)
+
+        async let reached: Void = h.server.hold("PUT")
+        await h.server.waitUntilHolding()
+        await h.drainer.wakeTwice()
+        await reached
+        let stopped = Flag()
+        let stop = Task {
+            await h.drainer.stop()
+            await stopped.set()
+        }
+        for _ in 0..<200 { await Task.yield() }
+        #expect(await !stopped.isSet)
+
+        await h.server.release()
+        await stop.value
+        let sent = await h.server.count("PUT")
+        for _ in 0..<200 { await Task.yield() }
+        // The first request was out. The second is not begun, and the row waits for the next start.
+        #expect(sent == 1)
+        #expect(await h.server.count("PUT") == 1)
+        #expect(try await h.rows().count == 1)
+
+        // Not even the network coming back starts it again.
+        await h.drainer.apply(conditions: MirrorConditions())
+        await h.drainer.drain()
+        #expect(await h.server.count("PUT") == 1)
+    }
+
     @Test func aWriteThatKeepsFailingShows() async throws {
         let h = try await Harness()
         try await h.seed()
@@ -399,5 +627,18 @@ struct LoginQueueTests {
         await h.server.accept("PUT")
         await h.drainer.retryAll()
         #expect(await h.drainer.summary().queued == 0)
+    }
+}
+
+private actor Flag {
+    private(set) var isSet = false
+    func set() { isSet = true }
+}
+
+extension OperationDrainer {
+    /// In one step of the actor, so that neither drain has begun when the second is asked for.
+    fileprivate func wakeTwice() {
+        wake()
+        wake()
     }
 }

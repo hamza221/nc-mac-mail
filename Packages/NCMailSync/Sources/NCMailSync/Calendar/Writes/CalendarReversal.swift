@@ -10,57 +10,96 @@ struct CalendarReversal {
     let store: MailStore
     let now: Int64
 
-    /// The effects of discarding `item`: exactly what was there before its oldest row.
+    /// The effects of discarding `item`: exactly what was there before its oldest row, or the
+    /// server's version where a conflict brought one along.
     ///
-    /// Something the write may already have created on the server is deleted there too, or the
-    /// next sync would bring back what the user threw away.
+    /// Each step that may have happened on the server is undone there by a row of its own. Without
+    /// that the next sync would bring back what the user threw away.
     func undo(_ item: CollapsedOperation) async throws -> [CalendarEffect] {
-        guard let dav = item.payload.dav, let calendarId = dav.calendarId, let href = dav.href else { return [] }
-        let own = await store.calendarOwnAddresses(loginId: dav.loginId)
-        let mayBeThere = item.mayHaveBeenSent && item.lastError != CalendarStop.refusedMarker
+        guard !item.isCleanup, let dav = item.payload.dav, let calendarId = dav.calendarId, let href = dav.href else {
+            return []
+        }
+        let progress = item.progress
         var effects: [CalendarEffect] = []
 
         switch item.kind {
         case .calendarCollectionCreate, .calendarSubscribe:
             effects = [.deleteCalendar(calendarId: calendarId)]
-            if mayBeThere { effects.append(try remove(href, .calendarCollectionDelete, dav)) }
+            if progress.isCalendarSent { effects.append(try remove(href, .calendarCollectionDelete, dav)) }
         case .calendarCollectionUpdate:
-            if let change = dav.calendarChange, let before = dav.before.calendar,
+            guard let change = dav.calendarChange, let before = dav.before.calendar,
                 let current = try await store.calendar(id: calendarId)
-            {
-                effects = [.upsertCalendar(change.reverted(on: current, to: before))]
+            else { return [] }
+            effects = [.upsertCalendar(change.reverted(on: current, to: before))]
+            if progress.isCalendarSent {
+                var payload = DAVWritePayload(
+                    loginId: dav.loginId, calendarId: calendarId, collectionHref: dav.collectionHref, href: href)
+                payload.calendarChange = change.undoing(to: before)
+                effects.append(try cleanup(.calendarCollectionUpdate, payload))
             }
         case .calendarCollectionDelete:
             effects = [.setCalendarRemoved(calendarId: calendarId, false)]
         default:
             for object in dav.created ?? [] {
                 effects.append(.deleteObject(calendarId: object.calendarId, href: object.href))
-                if mayBeThere { effects.append(try remove(object.href, .calendarDelete, dav)) }
+                if progress.mayHaveSent(object.href) { effects.append(try remove(object.href, .calendarDelete, dav)) }
             }
-            guard dav.before.existed else {
+            if dav.before.existed {
+                effects += try await restore(dav, calendarId: calendarId, href: href, progress)
+            } else {
                 effects.append(.deleteObject(calendarId: calendarId, href: href))
-                if mayBeThere && item.kind != .calendarDelete {
-                    effects.append(try remove(href, .calendarDelete, dav))
-                }
-                return effects
-            }
-            if let destination = dav.destinationHref, let destinationId = dav.destinationCalendarId {
-                effects.append(
-                    .moveObject(
-                        fromCalendarId: destinationId, fromHref: destination, toCalendarId: calendarId, toHref: href))
-            }
-            if let body = dav.before.body,
-                let row = CalendarObjectWrite(ics: body, href: href, etag: dav.before.etag, ownAddresses: own)
-            {
-                effects.append(.upsertObject(row, calendarId: calendarId))
+                if progress.mayHaveSent(href) { effects.append(try remove(href, .calendarDelete, dav)) }
             }
         }
         return effects
     }
 
+    private func restore(
+        _ dav: DAVWritePayload, calendarId: Int64, href: String, _ progress: CalendarProgress
+    ) async throws -> [CalendarEffect] {
+        var effects: [CalendarEffect] = []
+        if let destination = dav.destinationHref, let destinationId = dav.destinationCalendarId {
+            effects.append(
+                .moveObject(
+                    fromCalendarId: destinationId, fromHref: destination, toCalendarId: calendarId, toHref: href))
+        }
+        let sent = progress.bodies[href]?.last
+        // While our own edit may be in the server's version, that is not what to go back to.
+        let theirs = sent == nil && dav.conflict?.serverHref == nil ? dav.conflict : nil
+        if let body = theirs?.serverBody ?? dav.before.body {
+            let own = await store.calendarOwnAddresses(loginId: dav.loginId)
+            let etag = theirs?.serverBody == nil ? dav.before.etag : theirs?.serverETag
+            if let row = CalendarObjectWrite(ics: body, href: href, etag: etag, ownAddresses: own) {
+                effects.append(.upsertObject(row, calendarId: calendarId))
+            }
+        }
+
+        guard progress.isMoved || sent != nil else { return effects }
+        // The edit the other way round: from what we sent, to what was there. It is merged like
+        // any other, so what somebody else wrote since stays, and nothing is written when our
+        // edit never arrived.
+        var payload = DAVWritePayload(
+            loginId: dav.loginId, calendarId: calendarId, collectionHref: dav.collectionHref, href: href,
+            body: sent == nil ? nil : dav.before.body, before: DAVWriteSnapshot(existed: true, body: sent))
+        if progress.isMoved, let destination = dav.destinationHref {
+            payload.href = destination
+            payload.calendarId = dav.destinationCalendarId
+            payload.destinationHref = href
+            payload.destinationCalendarId = calendarId
+        }
+        effects.append(try cleanup(progress.isMoved ? .calendarMove : .calendarUpdate, payload))
+        return effects
+    }
+
     /// A deletion that expects nothing: a 404 is as good.
     private func remove(_ href: String, _ kind: OperationKind, _ dav: DAVWritePayload) throws -> CalendarEffect {
-        let payload = DAVWritePayload(loginId: dav.loginId, href: href, before: DAVWriteSnapshot(existed: false))
+        try cleanup(
+            kind, DAVWritePayload(loginId: dav.loginId, href: href, before: DAVWriteSnapshot(existed: false)))
+    }
+
+    private func cleanup(_ kind: OperationKind, _ payload: DAVWritePayload) throws -> CalendarEffect {
+        var payload = payload
+        payload.isCleanup = true
         return .insertOperation(try .calendar(kind, payload, now: now))
     }
 
@@ -81,6 +120,7 @@ struct CalendarReversal {
             return .discard
         }
         dav.conflict = nil
+        let sent = (dav.href.flatMap { item.progress.bodies[$0] } ?? []).compactMap { try? ICalendar.parse($0) }
         let own = await store.calendarOwnAddresses(loginId: dav.loginId)
         func theirs(at href: String) -> CalendarEffect? {
             stop.serverBody
@@ -92,7 +132,9 @@ struct CalendarReversal {
             var effects: [CalendarEffect] = []
             for object in dav.created ?? [] {
                 effects.append(.deleteObject(calendarId: object.calendarId, href: object.href))
-                effects.append(try remove(object.href, .calendarDelete, dav))
+                if item.progress.mayHaveSent(object.href) {
+                    effects.append(try remove(object.href, .calendarDelete, dav))
+                }
             }
             let kept = stop.serverHref ?? href
             if kept != href || stop.serverBody == nil {
@@ -116,6 +158,7 @@ struct CalendarReversal {
             return try takeTheirs()
 
         case (.deleted, .mine):
+            dav.forgetSent()
             dav.body = dav.body ?? dav.before.body
             dav.href = href
             dav.calendarId = calendarId
@@ -127,6 +170,7 @@ struct CalendarReversal {
 
         case (.duplicate, .mine):
             guard let kept = stop.serverHref else { return .send(item.kind, dav, []) }
+            dav.forgetSent()
             dav.href = kept
             dav.etag = stop.serverETag
             dav.before = DAVWriteSnapshot(existed: true, body: stop.serverBody, etag: stop.serverETag)
@@ -144,10 +188,12 @@ struct CalendarReversal {
                 let mine = dav.body.flatMap({ try? ICalendar.parse($0) }),
                 let base = dav.before.body.flatMap({ try? ICalendar.parse($0) }),
                 case .merged(let merged) = CalendarMerge.merge(
-                    mine: mine, onto: theirs, base: base, schedule: choice == .mine ? .mine : .theirs)
+                    mine: mine, onto: theirs, base: base, sent: sent, schedule: choice == .mine ? .mine : .theirs)
             else { return .discard }
             if CalendarMerge.haveSameContent(merged, theirs) { return try takeTheirs() }
             let body = merged.text
+            // It starts on the server's copy now, and nothing of it has been sent.
+            dav.forgetSent()
             dav.body = body
             dav.etag = stop.serverETag
             dav.before.body = server
@@ -155,6 +201,12 @@ struct CalendarReversal {
             let row = CalendarObjectWrite(ics: body, href: href, etag: stop.serverETag, ownAddresses: own)
             return .send(item.kind, dav, row.map { [.upsertObject($0, calendarId: calendarId)] } ?? [])
         }
+    }
+}
+
+extension DAVWritePayload {
+    fileprivate mutating func forgetSent() {
+        if let href { progress?.bodies[href] = nil }
     }
 }
 
@@ -207,7 +259,7 @@ struct CalendarDiscard {
     func run(_ item: CollapsedOperation, among work: [CollapsedOperation]) async throws -> [CollapsedOperation] {
         let reversal = CalendarReversal(store: store, now: now)
         var doomed = [item]
-        for later in work where later.kind.isCalendar && later.order > item.order {
+        for later in work where later.kind.isCalendar && !later.isCleanup && later.order > item.order {
             if doomed.contains(where: { later.mustFollow($0) }) { doomed.append(later) }
         }
         // The other half of a copy to another login.

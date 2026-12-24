@@ -67,12 +67,23 @@ extension CalendarListSync: EnginePart {
     nonisolated func engineWake() async { await wake() }
 }
 
-/// A login's drainer. A mail account's is driven by its `SyncScheduler` and is not a part.
+/// A login's drainer, which runs by itself.
 extension OperationDrainer: EnginePart {
     nonisolated func engineStart() async { await start() }
     nonisolated func engineStop() async { await stop() }
     nonisolated func engineApply(_ conditions: MirrorConditions) async { await apply(conditions: conditions) }
     nonisolated func engineWake() async { await wake() }
+}
+
+/// A mail account's drainer has no loop to start: its `SyncScheduler` drains before each sync. It
+/// is stopped like everything else, or what it was sending would go on after the sign-out.
+nonisolated struct AccountDrain: EnginePart {
+    let drainer: OperationDrainer
+
+    func engineStart() async {}
+    func engineStop() async { await drainer.stop() }
+    func engineApply(_ conditions: MirrorConditions) async {}
+    func engineWake() async {}
 }
 
 /// On demand only: nothing to start, and offline is how it stops taking requests.
@@ -230,7 +241,7 @@ struct EngineFactory {
                 )
             )
             return AccountEngines(
-                parts: [mirror, scheduler, avatars, outbox],
+                parts: [AccountDrain(drainer: drainer), mirror, scheduler, avatars, outbox],
                 prioritiser: mirror,
                 progress: mirror.progress,
                 pendingSummary: drainer.pendingCount,

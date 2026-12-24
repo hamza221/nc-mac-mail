@@ -20,9 +20,9 @@ enum CalendarMerge {
 
     /// - Parameters:
     ///   - base: the server's copy the edit started from.
-    ///   - sent: earlier versions of this same edit. One of them may have reached the server
-    ///     although its answer was lost, and then the server's copy is our own doing and not
-    ///     somebody else's change.
+    ///   - sent: versions of this same edit that went out before. One of them may have arrived
+    ///     although its answer was lost. A value of theirs that is in there is our own doing: it is
+    ///     no conflict, and ours to change back.
     ///   - schedule: whose dates to take when that has been decided. Nil stops on a conflict.
     static func merge(
         mine: ICalendar, onto theirs: ICalendar, base: ICalendar, sent: [ICalendar] = [], schedule: Side? = nil
@@ -39,7 +39,7 @@ enum CalendarMerge {
             case (let mine?, let theirs?):
                 guard
                     let merged = merge(
-                        mine, onto: theirs, base: before ?? theirs, known: known.compactMap { $0[key] },
+                        mine, onto: theirs, base: before ?? theirs, sent: known.dropFirst().compactMap { $0[key] },
                         schedule: schedule)
                 else { return .timeConflict }
                 result.append(merged)
@@ -56,7 +56,7 @@ enum CalendarMerge {
             case (nil, let theirs?):
                 // Mine has no such date. New there, or removed here.
                 if schedule == .mine { continue }
-                if schedule == .theirs || before == nil {
+                if schedule == .theirs || !known.contains(where: { $0[key] != nil }) {
                     result.append(theirs)
                 } else if !known.contains(where: { $0[key].map { $0.schedule == theirs.schedule } ?? false }) {
                     return .timeConflict
@@ -83,15 +83,20 @@ enum CalendarMerge {
 
     /// Nil when both sides changed the time.
     private static func merge(
-        _ mine: ICalComponent, onto theirs: ICalComponent, base: ICalComponent, known: [ICalComponent],
+        _ mine: ICalComponent, onto theirs: ICalComponent, base: ICalComponent, sent: [ICalComponent],
         schedule: Side?
     ) -> ICalComponent? {
+        /// Whether to take my value of something: I changed it, or what they have is a value of
+        /// mine that I have replaced since.
+        func isMine<Value: Equatable>(_ value: (ICalComponent) -> Value) -> Bool {
+            value(mine) != value(base) || sent.contains { value($0) == value(theirs) }
+        }
         var result = theirs
-        var takesMySchedule = mine.schedule != base.schedule
+        var takesMySchedule = isMine(\.schedule)
         if let schedule {
             takesMySchedule = schedule == .mine
         } else if takesMySchedule, mine.schedule != theirs.schedule,
-            !known.contains(where: { $0.schedule == theirs.schedule })
+            !([base] + sent).contains(where: { $0.schedule == theirs.schedule })
         {
             return nil
         }
@@ -101,15 +106,18 @@ enum CalendarMerge {
             }
         }
 
-        var seen = ICalComponent.scheduleNames.union(ICalComponent.bookkeeping)
-        for name in (mine.properties + base.properties).map({ $0.name.uppercased() })
-        where seen.insert(name).inserted && mine.lines(name) != base.lines(name) && name != "ATTENDEE" {
+        let all = [mine, base] + sent
+        var seen = ICalComponent.scheduleNames.union(ICalComponent.bookkeeping).union(["ATTENDEE"])
+        for name in all.flatMap(\.properties).map({ $0.name.uppercased() })
+        where seen.insert(name).inserted && isMine({ $0.lines(name) }) {
             result.replace(name, with: mine.properties(name))
         }
         result.replace(
-            "ATTENDEE", with: attendees(mine, onto: theirs, base: base, asksAgain: takesMySchedule))
-        for name in Set((mine.components + base.components).map { $0.name.uppercased() })
-        where mine.components(name) != base.components(name) {
+            "ATTENDEE",
+            with: attendees(
+                mine, onto: theirs, base: base, sent: sent, isNewTime: result.schedule != theirs.schedule))
+        for name in Set(all.flatMap(\.components).map { $0.name.uppercased() })
+        where mine.components(name) != theirs.components(name) && isMine({ $0.components(name) }) {
             result.components.removeAll { $0.name.caseInsensitiveCompare(name) == .orderedSame }
             result.components += mine.components(name)
         }
@@ -129,10 +137,12 @@ enum CalendarMerge {
     /// Person by person, and for one person parameter by parameter, so somebody's answer and the
     /// role we gave them both stay.
     ///
-    /// - Parameter asksAgain: my new time is taken, so answers given to the old one do not count
-    ///   (ADR-0172).
+    /// - Parameter isNewTime: the server gets another time than it has, so answers given until now
+    ///   do not count (ADR-0172). When it has my time already, the answers there are to that time,
+    ///   and my asking again is out of date.
     private static func attendees(
-        _ mine: ICalComponent, onto theirs: ICalComponent, base: ICalComponent, asksAgain: Bool
+        _ mine: ICalComponent, onto theirs: ICalComponent, base: ICalComponent, sent: [ICalComponent],
+        isNewTime: Bool
     ) -> [DirectoryProperty] {
         func people(_ component: ICalComponent) -> [String: DirectoryProperty] {
             Dictionary(
@@ -140,22 +150,29 @@ enum CalendarMerge {
                 uniquingKeysWith: { first, _ in first })
         }
         let (mineByAddress, theirsByAddress, baseByAddress) = (people(mine), people(theirs), people(base))
+        let sentByAddress = sent.map(people)
         let organizer = theirs.property("ORGANIZER")?.rawValue.lowercased()
 
         var result: [DirectoryProperty] = theirs.properties("ATTENDEE").compactMap { person in
             let address = person.rawValue.lowercased()
             let before = baseByAddress[address]
+            let ours = sentByAddress.compactMap { $0[address] }
             // Removed here. Somebody only they know stays.
-            guard let mine = mineByAddress[address] else { return before == nil ? person : nil }
-            var person = person
-            if let before, mine.serializedLine != before.serializedLine {
-                for name in Set((mine.parameters + before.parameters).map { $0.name.uppercased() })
-                where mine.parameterValues(name) != before.parameterValues(name) {
-                    person.take(name, from: mine)
-                }
+            guard let mine = mineByAddress[address] else { return before == nil && ours.isEmpty ? person : nil }
+            let asksAgain = mine.parameterValues("PARTSTAT").first?.uppercased() == "NEEDS-ACTION"
+            var result = person
+            for name in Set(
+                ([mine, before].compactMap(\.self) + ours).flatMap(\.parameters).map { $0.name.uppercased() })
+            {
+                if name == "PARTSTAT", asksAgain { continue }
+                let theirs = person.parameterValues(name)
+                let isMine =
+                    before.map { $0.parameterValues(name) != mine.parameterValues(name) } ?? false
+                    || ours.contains { $0.parameterValues(name) == theirs }
+                if isMine { result.take(name, from: mine) }
             }
-            if asksAgain, address != organizer { person.take("PARTSTAT", from: mine) }
-            return person
+            if isNewTime, address != organizer { result.take("PARTSTAT", from: mine) }
+            return result
         }
         result += mine.properties("ATTENDEE").filter {
             let address = $0.rawValue.lowercased()

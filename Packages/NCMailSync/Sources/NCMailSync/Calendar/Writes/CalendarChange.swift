@@ -62,7 +62,9 @@ public struct CalendarChange: Codable, Sendable, Equatable {
             defaultAlarmFullDay: later.defaultAlarmFullDay ?? defaultAlarmFullDay)
     }
 
-    func applied(to calendar: CalendarRecord) -> CalendarRecord {
+    /// `calendar` with these changes. A list pass uses it for a calendar with a waiting change:
+    /// everything else is the server's.
+    public func applied(to calendar: CalendarRecord) -> CalendarRecord {
         var row = calendar
         if let name { row.displayName = name }
         if let color { row.color = color }
@@ -88,6 +90,23 @@ public struct CalendarChange: Codable, Sendable, Equatable {
         if defaultAlarmPartDay != nil { row.defaultAlarmPartDay = before.defaultAlarmPartDay }
         if defaultAlarmFullDay != nil { row.defaultAlarmFullDay = before.defaultAlarmFullDay }
         return row
+    }
+}
+
+extension CalendarChange {
+    /// What sets the fields this changed back to what `before` had. A colour or a name the
+    /// calendar did not have cannot be taken away again, and stays.
+    func undoing(to before: CalendarRecord) -> CalendarChange {
+        func reminder(_ seconds: Int?) -> Reminder { seconds.map(Reminder.seconds) ?? .none }
+        return CalendarChange(
+            name: name.flatMap { _ in before.displayName },
+            color: color.flatMap { _ in before.color },
+            order: order.map { _ in before.position },
+            isEnabled: isEnabled.map { _ in before.isEnabled },
+            isTransparent: isTransparent.map { _ in before.isTransparent },
+            isMuted: isMuted.map { _ in before.isMuted },
+            defaultAlarmPartDay: defaultAlarmPartDay.map { _ in reminder(before.defaultAlarmPartDay) },
+            defaultAlarmFullDay: defaultAlarmFullDay.map { _ in reminder(before.defaultAlarmFullDay) })
     }
 }
 

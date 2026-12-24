@@ -29,8 +29,6 @@ struct CollapsedOperation: Sendable, Equatable {
     /// Rows this makes pointless without folding them in: everything still waiting inside a
     /// calendar that is being deleted.
     var supersededIds: [Int64] = []
-    /// Bodies that were replaced by a later edit. One of them may have reached the server.
-    var earlierBodies: [String] = []
     /// Every DAV path the folded rows touch.
     var hrefs: Set<String> = []
     /// The rows cancel each other out: created and deleted before the server heard of it.

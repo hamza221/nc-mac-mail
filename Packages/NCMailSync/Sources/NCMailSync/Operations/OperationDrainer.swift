@@ -44,8 +44,12 @@ public actor OperationDrainer: OperationDraining {
     /// Rows with a request out. They cannot be discarded: the server may be acting on them.
     private var sending: Set<Int64> = []
     private var isRunning = false
-    /// Offline, or stopped: nothing is sent, and nothing counts as a failed attempt.
-    private var isPaused = false
+    private var isOffline = false
+    private var isStopped = false
+    /// Nothing is sent, and nothing counts as a failed attempt.
+    private var isPaused: Bool { isOffline || isStopped }
+    /// The one task that drains, from the moment somebody asks for it until it is done. Whoever
+    /// asks in between joins it, so there is never a second for ``stop()`` to miss.
     private var draining: Task<Void, Never>?
     private var nextWake: Task<Void, Never>?
     /// So a 403 is reported once per account rather than once per operation.
@@ -115,15 +119,16 @@ public actor OperationDrainer: OperationDraining {
     public func start() async {
         guard !isRunning else { return }
         isRunning = true
+        isStopped = false
         await summary()
         wake()
     }
 
-    /// Nothing is sent once this returns. A request that was out is cancelled and its row waits
-    /// for the next start.
+    /// Nothing is sent once this returns, whoever asks. A request that was out is cancelled and its
+    /// row waits for the next start.
     public func stop() async {
         isRunning = false
-        isPaused = true
+        isStopped = true
         nextWake?.cancel()
         draining?.cancel()
         await draining?.value
@@ -132,7 +137,7 @@ public actor OperationDrainer: OperationDraining {
     /// Offline, rows wait without counting attempts. Coming back sends them.
     public func apply(conditions: MirrorConditions) {
         let wasPaused = isPaused
-        isPaused = conditions.isOffline
+        isOffline = conditions.isOffline
         if isRunning, wasPaused, !isPaused { wake() }
     }
 
@@ -248,19 +253,39 @@ public actor OperationDrainer: OperationDraining {
     /// network being gone, or the session having expired. None of those is an error here:
     /// the rows keep their state and the next wake tries again.
     public func drain() async {
-        guard !isPaused else { return }
+        guard let task = drainingTask() else { return }
+        await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+    }
+
+    /// The task to join, claimed before anything is awaited. Nil when there is nothing to wait
+    /// for: paused, or a pass is under way and another was noted to follow. That one is not
+    /// waited for because it can be the caller itself, which asked for a sync that drains first.
+    private func drainingTask() -> Task<Void, Never>? {
+        guard !isPaused else { return nil }
         guard !isDraining else {
             wantsAnotherPass = true
-            return
+            return nil
         }
-        isDraining = true
-        defer { isDraining = false }
+        if let draining { return draining }
+        let task = Task { await runPasses() }
+        draining = task
+        return task
+    }
 
+    private func runPasses() async {
+        isDraining = true
         repeat {
             wantsAnotherPass = false
             await onePass()
+            // Inside the loop: something asked for while the clock is set still gets its pass.
+            if !wantsAnotherPass { await scheduleNextWake() }
         } while wantsAnotherPass && !Task.isCancelled && !isPaused
-        await scheduleNextWake()
+        isDraining = false
+        draining = nil
     }
 
     /// One collapse, then one request per work item, in order.
@@ -326,7 +351,11 @@ public actor OperationDrainer: OperationDraining {
             // A create answers with the server's id, which goes over its placeholder in the
             // same transaction that clears the row (ADR-0081).
             if item.kind.isCalendar {
-                try await sendCalendar(item)
+                if try await sendCalendar(item) != nil {
+                    return Outcome(
+                        resolved: false, attempts: max(item.attempts, configuration.visibleAfterAttempts),
+                        carryOn: true)
+                }
             } else {
                 let effects = try await send(item)
                 try await store.finish(ids: item.absorbedIds, applying: effects)
@@ -338,10 +367,6 @@ public actor OperationDrainer: OperationDraining {
                 """
             )
             return Outcome(resolved: true, attempts: item.attempts, carryOn: true)
-        } catch let stop as CalendarStop {
-            await park(item, stop)
-            return Outcome(
-                resolved: false, attempts: max(item.attempts, configuration.visibleAfterAttempts), carryOn: true)
         } catch DAVError.server(429, _, _) where item.kind.isCalendar {
             // One limit is about one kind of request; the other rows may go on.
             var outcome = await handle(.rateLimited(retryAfter: Self.patience(for: item.kind)), for: item)
@@ -452,11 +477,8 @@ public actor OperationDrainer: OperationDraining {
     private func releaseClaim(_ item: CollapsedOperation) async {
         let store = store
         let ids = item.absorbedIds
-        // The server may have acted on it before the answer was cut off, and folding a calendar
-        // row depends on knowing that.
-        let note = item.kind.isCalendar ? "interrupted" : nil
         await Task {
-            try? await store.reschedule(ids: ids, attempts: nil, nextAttemptAt: nil, lastError: note)
+            try? await store.reschedule(ids: ids, attempts: nil, nextAttemptAt: nil, lastError: nil)
         }
         .value
     }
@@ -623,13 +645,16 @@ public actor OperationDrainer: OperationDraining {
     public func discardAll() async {
         let rows = await pendingRows()
         var work = OperationCollapse.collapse(rows)
-        while let item = work.last {
+        while let item = work.last(where: { !$0.isCleanup }) {
             await revert(item)
             // Read again: discarding the deletion of a calendar brings back what waited in it.
             let left = OperationCollapse.collapse(await pendingRows())
             guard left != work else { break }
             work = left
         }
+        // What the discarded writes had done on the server is taken back while there is still
+        // somebody signed in to do it.
+        if work.contains(where: \.isCleanup) { await drain() }
         await summary()
     }
 
@@ -693,14 +718,7 @@ public actor OperationDrainer: OperationDraining {
     /// Called after a commit, a reconnect, or a sync pass. Starts a drain if one is not
     /// already running, and marks one to follow if it is.
     public func wake() {
-        guard !isPaused else { return }
-        guard !isDraining else {
-            wantsAnotherPass = true
-            return
-        }
-        draining = Task { [weak self] in
-            await self?.drain()
-        }
+        _ = drainingTask()
     }
 }
 

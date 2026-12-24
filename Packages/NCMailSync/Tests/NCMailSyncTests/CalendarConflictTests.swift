@@ -155,10 +155,11 @@ struct CalendarConflictTests {
         #expect(try await h.rows().isEmpty)
     }
 
-    @Test func discardingAConflictAsksForTheServersVersion() async throws {
+    /// The server's version is in the row already, and it is what is true.
+    @Test func discardingAConflictShowsTheServersVersion() async throws {
         let h = try await timeConflict()
         await h.drainer.discard(operationId: try await h.conflict().id)
-        #expect(try ICalendar.parse(try await h.object().ics).events.first?.start?.raw == "20261006T093000")
+        #expect(try await h.isSettled(Self.path))
         #expect(h.refreshed.all == [h.personal])
         await #expect(throws: CalendarWriteError.noSuchConflict) {
             try await h.writer.resolve(1, loginId: h.loginId, keeping: .mine)

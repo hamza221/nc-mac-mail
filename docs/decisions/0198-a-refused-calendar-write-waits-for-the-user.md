@@ -33,7 +33,9 @@ retry cannot fix parks it, with a reason and, where there is one, the server's c
 - Deleting an event that somebody else edited deletes it. The user wants it gone, and rewording it
   changes nothing about that.
 - 429 is waited out without counting as a failure: an hour for creating calendars, else a minute.
-- Discard and `theirs` ask the sync to read the calendar again.
+- Discard shows the server's version when the conflict brought one, and otherwise the one before the
+  edit. Discard and `theirs` then have the sync read the calendar's objects again, whatever its
+  token says: the row put back can carry the ETag of a text it no longer has.
 
 ## Consequences
 
