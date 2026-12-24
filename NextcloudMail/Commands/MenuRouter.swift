@@ -51,6 +51,21 @@ struct MenuRouter {
         }
     }
 
+    /// `⌘Z` belongs to what the window shows: the calendar's own changes, or mail's
+    /// ([ADR-0206](../../docs/decisions/0206-a-drag-asks-only-when-others-notice.md)).
+    var canUndo: Bool { calendar == nil ? isMailVisible && context.actions.canUndo : shell.history.canUndo }
+    var canRedo: Bool { calendar == nil ? isMailVisible && context.actions.canRedo : shell.history.canRedo }
+
+    func undo() {
+        guard canUndo else { return }
+        if calendar == nil { context.actions.undo() } else { shell.history.undo() }
+    }
+
+    func redo() {
+        guard canRedo else { return }
+        if calendar == nil { context.actions.redo() } else { shell.history.redo() }
+    }
+
     func perform(_ pressed: MenuCommand) {
         guard let command = Self.resolve(pressed, showingCalendar: calendar != nil), isEnabled(command) else { return }
         switch command {

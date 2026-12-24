@@ -14,7 +14,7 @@ final class CalendarClock {
     private(set) var calendar: Calendar
     private(set) var today: CivilDay
 
-    @ObservationIgnored private let now: () -> Date
+    @ObservationIgnored private let time: () -> Date
     @ObservationIgnored private let system: () -> Calendar
     @ObservationIgnored private var observers: [any NSObjectProtocol] = []
 
@@ -25,7 +25,7 @@ final class CalendarClock {
         now: @escaping () -> Date = { .now }, system: @escaping () -> Calendar = { .current },
         center: NotificationCenter = .default
     ) {
-        self.now = now
+        time = now
         self.system = system
         let calendar = system()
         self.calendar = calendar
@@ -41,6 +41,8 @@ final class CalendarClock {
     }
 
     var timeZone: TimeZone { calendar.timeZone }
+    /// The moment. Nothing observes it: what has to move with it asks a timeline.
+    var now: Date { time() }
 
     func date(of anchor: DayAnchor) -> Date { day(of: anchor).start(in: timeZone) }
 
@@ -58,7 +60,7 @@ final class CalendarClock {
         NSTimeZone.resetSystemTimeZone()
         let new = system()
         if new != calendar { calendar = new }
-        let day = CivilDay(now(), in: new.timeZone)
+        let day = CivilDay(time(), in: new.timeZone)
         if day != today { today = day }
     }
 }

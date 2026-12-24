@@ -26,6 +26,8 @@ struct CalendarGridView: View {
     let dropTypes: [UTType]
     /// A fixed "now", for previews, screenshots and tests. Nil follows the clock.
     let fixedNow: Date?
+    /// Every new value gives the grid the keyboard. Nil, as beside mail: it waits for a click.
+    let focusRequest: Int?
     @Binding var selection: CalendarGridSelection?
     let onIntent: (CalendarGridIntent) -> Void
 
@@ -42,6 +44,7 @@ struct CalendarGridView: View {
         configuration: CalendarGridConfiguration = CalendarGridConfiguration(),
         dropTypes: [UTType] = [],
         now: Date? = nil,
+        focusRequest: Int? = nil,
         selection: Binding<CalendarGridSelection?>,
         onIntent: @escaping (CalendarGridIntent) -> Void
     ) {
@@ -51,6 +54,7 @@ struct CalendarGridView: View {
         self.configuration = configuration
         self.dropTypes = dropTypes
         fixedNow = now
+        self.focusRequest = focusRequest
         _selection = selection
         self.onIntent = onIntent
     }
@@ -70,6 +74,8 @@ struct CalendarGridView: View {
         // The cursor and the selection's outline are the focus indicator; a ring around the
         // whole grid would say nothing about where the arrows go from.
         .focusEffectDisabled()
+        // A turn later: the window takes the keyboard from what this covers in the same update.
+        .task(id: focusRequest) { if focusRequest != nil { isFocused = true } }
         .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow], phases: [.down, .repeat], action: arrow)
         .onKeyPress(keys: [.tab], phases: [.down, .repeat]) { press in
             step(by: press.modifiers.contains(.shift) ? -1 : 1)

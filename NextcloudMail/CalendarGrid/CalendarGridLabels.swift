@@ -104,6 +104,7 @@ nonisolated struct CalendarGridLabels: Hashable, Sendable {
         case .task(isCompleted: false): states.append(String(localized: "Task"))
         case .task(isCompleted: true): states.append(String(localized: "Completed task"))
         }
+        if item.needsDecision { states.append(String(localized: "Needs your decision")) }
         if item.isCancelled { states.append(String(localized: "Cancelled")) }
         switch item.answer {
         case .settled: break

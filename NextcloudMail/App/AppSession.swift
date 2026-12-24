@@ -192,6 +192,7 @@ final class AppSession {
     private func connectCalendar() {
         calendar.visibility = CalendarVisibilityQueue(engine: engine)
         calendar.writer = { [engine] in engine.loginQueue(sessionId: $0)?.calendar }
+        calendar.history.mailUndoManager = triage.actions.undoManager
 
         // Behind the calendar no mailbox is on screen, so new mail in the selected one is news.
         let isMainWindowKey = notifier.isMainWindowKey

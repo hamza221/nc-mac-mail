@@ -371,6 +371,56 @@ extension MailStore {
         }
     }
 
+    /// The objects of shown calendars that ``CalendarSearchTerms`` match in the title, location,
+    /// description or people, whatever their date, live. In no useful order: which comes first
+    /// depends on the next occurrence, and the store does not know those.
+    ///
+    /// It reads the text of every shown object. That is 45 ms for 10,000 of them
+    /// (`CalendarPerformanceTests`).
+    public func observeCalendarObjects(
+        matching terms: CalendarSearchTerms, limit: Int = 500
+    ) -> StoreObservation<[CalendarObjectRecord]> {
+        observation { db in try Self.fetchObjects(db, matching: terms, limit: limit) }
+    }
+
+    static func fetchObjects(
+        _ db: Database, matching terms: CalendarSearchTerms, limit: Int
+    ) throws -> [CalendarObjectRecord] {
+        let rows = try Row.fetchCursor(
+            db,
+            sql: """
+                SELECT o.id, s.title, s.location, s.description, s.people
+                  FROM calendarObject o JOIN calendarSearch s ON s.rowid = o.id
+                 WHERE o.calendarId IN (\(shownCalendars))
+                """, arguments: ["loginId": nil])
+        var ids: [Int64] = []
+        while ids.count < limit, let row = try rows.next() {
+            if terms.matches((1...4).lazy.map { row[$0] as String? }) { ids.append(row[0]) }
+        }
+        let list = try String(decoding: JSONEncoder().encode(ids), as: UTF8.self)
+        return try CalendarObjectRecord.fetchAll(
+            db, sql: "SELECT * FROM calendarObject WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id",
+            arguments: [list])
+    }
+
+    /// The tasks of shown calendars that have no date and are not completed, live: what waits to be
+    /// put into the calendar. Cancelled ones are among them, as on the web.
+    ///
+    /// Completed means the status here. A task that only says 100 % is the caller's to leave out.
+    public func observeUnscheduledTasks() -> StoreObservation<[CalendarObjectRecord]> {
+        observation { db in
+            try CalendarObjectRecord.fetchAll(db, sql: Self.unscheduledSQL, arguments: ["loginId": nil])
+        }
+    }
+
+    /// Both columns, because only `lastEnd` would also be true of every endless series.
+    static let unscheduledSQL = """
+        SELECT * FROM calendarObject
+         WHERE lastEnd IS NULL AND firstStart IS NULL AND component = 'VTODO'
+           AND (status IS NULL OR status <> 'COMPLETED') AND +calendarId IN (\(shownCalendars))
+         ORDER BY summary COLLATE NOCASE, id
+        """
+
     /// The mirrored messages that carry an invitation, answer or cancellation for one event,
     /// in every mail account of the login, oldest first, live (ADR-0180).
     public func observeMessages(invitationUID: String, loginId: Int64) -> StoreObservation<[MessageRecord]> {

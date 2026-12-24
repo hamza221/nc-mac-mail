@@ -12,6 +12,18 @@ struct CalendarEventSummary: View {
     let calendar: Calendar
     /// The login the calendar belongs to, when there are several.
     let login: String?
+    /// False for a task without a date.
+    var isDated = true
+    var links: [Link] = []
+    /// Opens the choice for a change that waits for one. Nil when none does.
+    var decide: (() -> Void)?
+
+    /// A page of another app on the server.
+    struct Link: Identifiable {
+        let title: String
+        let open: @MainActor () -> Void
+        var id: String { title }
+    }
 
     @Environment(\.locale) private var locale
     @Environment(\.ncTheme) private var theme
@@ -30,14 +42,28 @@ struct CalendarEventSummary: View {
                     .font(.headline)
                     .strikethrough(item.isStruckThrough)
             }
+            if let decide {
+                NCNoteCard(.warning) {
+                    HStack {
+                        Text("This event was also changed on the server, or your change was not accepted.")
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button("Choose…", action: decide)
+                    }
+                }
+            }
             VStack(alignment: .leading, spacing: theme.metrics.spacing.hairline) {
-                Text(labels.spoken(item.range))
+                Text(isDated ? labels.spoken(item.range) : String(localized: "No date"))
                 if entry?.event.isRecurring == true { Text("Repeats").foregroundStyle(.secondary) }
                 ForEach(states(labels), id: \.self) { Text($0).foregroundStyle(.secondary) }
             }
             if let location = item.location { row(String(localized: "Where"), location) }
             if let name = item.calendarName {
-                row(String(localized: "Calendar"), login.map { "\(name) · \($0)" } ?? name)
+                row(
+                    entry?.calendar.isDeck == true ? String(localized: "Board") : String(localized: "Calendar"),
+                    login.map { "\(name) · \($0)" } ?? name)
+            }
+            if let labels = entry?.event.details.categories, !labels.isEmpty {
+                row(String(localized: "Labels"), labels.formatted(.list(type: .and).locale(locale)))
             }
             if let entry { people(entry.event.details) }
             if let text = entry?.event.details.description {
@@ -51,6 +77,9 @@ struct CalendarEventSummary: View {
                 )
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            }
+            if !links.isEmpty {
+                HStack { ForEach(links) { link in Button(link.title, action: link.open) } }
             }
         }
         .fixedSize(horizontal: false, vertical: true)

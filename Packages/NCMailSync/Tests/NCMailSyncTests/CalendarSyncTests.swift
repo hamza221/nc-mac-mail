@@ -492,6 +492,12 @@ struct CalendarSyncTests {
         let personal = try #require(rows.first { $0.url.hasSuffix("/calendars/alice/personal/") })
         #expect(personal.isWritable && personal.sharedBy == "principals/users/alice" && personal.ownerName == "alice")
         #expect(!personal.isDefaultSchedule)
+        // Whose meetings the login may move there.
+        let key = MailStore.calendarDelegatorAddressesKey(loginId: harness.loginId)
+        let stored = try #require(try await harness.store.metaValue(forKey: key))
+        let addresses = try JSONDecoder().decode([String: [String]].self, from: Data(stored.utf8))
+        #expect(addresses.keys.sorted() == [H.alice])
+        #expect(addresses[H.alice]?.allSatisfy { $0.contains("@") && $0 == $0.lowercased() } == true)
     }
 
     @Test(arguments: [33, nil]) func withoutTheFeatureNobodyIsAskedForDelegators(version: Int?) async throws {

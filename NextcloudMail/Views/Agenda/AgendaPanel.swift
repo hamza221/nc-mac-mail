@@ -89,7 +89,7 @@ struct AgendaPanel<Invitations: View>: View {
     private func handle(_ intent: CalendarGridIntent) {
         switch intent {
         case .reveal(let date), .showDay(let date): focus.pick(shell.clock.day(of: date))
-        // Read-only until WS-52 and WS-53; a compact day has no weeks to show.
+        // The surface does the rest itself, and a compact day has no weeks to show.
         case .open, .create, .move, .resize, .drop, .showWeek: break
         }
     }

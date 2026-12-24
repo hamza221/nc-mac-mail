@@ -1,0 +1,195 @@
+// SPDX-FileCopyrightText: Hamza Mahjoubi
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import Foundation
+import NCMailCore
+import NCMailStore
+import NCMailSync
+import OSLog
+import Observation
+
+/// Queues the changes made by dragging, and takes them back.
+///
+/// One for the app, because `⌘Z` has no surface: the calendar's changes are on ``undoManager`` while a
+/// calendar is in front. A change made in the agenda panel goes on mail's stack, since mail is what the
+/// window shows then ([ADR-0206](../../../docs/decisions/0206-a-drag-asks-only-when-others-notice.md)).
+@MainActor
+@Observable
+final class CalendarHistory {
+    /// One change that was queued, for undoing and doing it again. Undoing leaves it in memory, so
+    /// that redo and undo can alternate on the same one.
+    final class Step {
+        let request: CalendarTimeRequest
+        let scope: ICalScope
+        fileprivate(set) var before: CalendarObjectRecord?
+        fileprivate(set) var after: CalendarObjectRecord?
+        /// The second object of "this and future".
+        fileprivate(set) var futureUID: String?
+        /// The surface that says what happened to it.
+        weak var surface: CalendarChanges?
+
+        fileprivate init(_ request: CalendarTimeRequest, _ scope: ICalScope) {
+            self.request = request
+            self.scope = scope
+        }
+    }
+
+    @ObservationIgnored let undoManager = UndoManager()
+    /// Mail's own stack. Set in `AppSession.connectCalendar()`.
+    @ObservationIgnored weak var mailUndoManager: UndoManager?
+    /// Counts what happens to the stacks, which SwiftUI cannot see.
+    private(set) var revision = 0
+
+    private let store: MailStore
+    @ObservationIgnored private let writer: @MainActor (CalendarInfo) -> CalendarWriter?
+    @ObservationIgnored private let zone: @MainActor () -> TimeZone
+    @ObservationIgnored private let stackChanged: @MainActor () -> Void
+    /// One after the other: undo waits for the change it takes back.
+    @ObservationIgnored private var work: Task<Void, Never>?
+
+    private static let logger = Logger(subsystem: "com.nextcloud.mail.macos", category: "calendar")
+
+    init(
+        store: MailStore, writer: @escaping @MainActor (CalendarInfo) -> CalendarWriter?,
+        zone: @escaping @MainActor () -> TimeZone, stackChanged: @escaping @MainActor () -> Void
+    ) {
+        self.store = store
+        self.writer = writer
+        self.zone = zone
+        self.stackChanged = stackChanged
+    }
+
+    var canUndo: Bool {
+        _ = revision
+        return undoManager.canUndo
+    }
+
+    var canRedo: Bool {
+        _ = revision
+        return undoManager.canRedo
+    }
+
+    func undo() { if undoManager.canUndo { undoManager.undo() } }
+    func redo() { if undoManager.canRedo { undoManager.redo() } }
+
+    // MARK: - Changing
+
+    /// What `request` would mean for the event as it is now.
+    func plan(_ request: CalendarTimeRequest) async throws -> CalendarTimePlan {
+        guard let object = try await store.calendarObject(id: request.objectId) else {
+            throw CalendarWriteErrors.gone
+        }
+        return try CalendarTimePlan(request, ics: object.ics, displayZone: zone())
+    }
+
+    /// Queues the change and puts it on the stack the user's `⌘Z` reaches.
+    @discardableResult
+    func perform(
+        _ request: CalendarTimeRequest, scope: ICalScope, from surface: CalendarChanges, onMailStack: Bool
+    ) async throws -> Step {
+        let step = Step(request, scope)
+        step.surface = surface
+        try await inTurn { try await self.apply(step) }
+        let manager = onMailStack ? mailUndoManager ?? undoManager : undoManager
+        manager.registerUndo(withTarget: step) { [self] step in
+            MainActor.assumeIsolated { self.undo(step, on: manager) }
+        }
+        manager.setActionName(request.verb == .resize ? String(localized: "Resize") : String(localized: "Move"))
+        changed()
+        return step
+    }
+
+    /// Takes back one change, from the line that announced it, whatever was done since.
+    func undo(_ step: Step) {
+        for manager in [undoManager, mailUndoManager].compactMap(\.self) {
+            manager.removeAllActions(withTarget: step)
+        }
+        changed()
+        run(step) { try await self.revert(step) }
+    }
+
+    /// Both directions register the other one at once, inside the call of the undo manager: that is
+    /// what puts it on the redo stack (`MessageActions.register`).
+    private func undo(_ step: Step, on manager: UndoManager) {
+        manager.registerUndo(withTarget: step) { [self] step in
+            MainActor.assumeIsolated { self.redo(step, on: manager) }
+        }
+        changed()
+        run(step) { try await self.revert(step) }
+    }
+
+    private func redo(_ step: Step, on manager: UndoManager) {
+        manager.registerUndo(withTarget: step) { [self] step in
+            MainActor.assumeIsolated { self.undo(step, on: manager) }
+        }
+        changed()
+        run(step) { try await self.apply(step) }
+    }
+
+    private func changed() {
+        revision += 1
+        stackChanged()
+    }
+
+    private func run(_ step: Step, _ body: @escaping @MainActor () async throws -> Void) {
+        step.surface?.takenBack(step)
+        Task {
+            do {
+                try await inTurn(body)
+            } catch {
+                Self.logger.error("undoing a calendar change failed: \(String(describing: error), privacy: .private)")
+                step.surface?.fail(error, title: step.request.title)
+            }
+        }
+    }
+
+    private func inTurn(_ body: @escaping @MainActor () async throws -> Void) async throws {
+        let earlier = work
+        let task = Task {
+            await earlier?.value
+            try await body()
+        }
+        work = Task { _ = await task.result }
+        try await task.value
+    }
+
+    // MARK: - The two directions
+
+    private func apply(_ step: Step) async throws {
+        let request = step.request
+        guard let writer = writer(request.calendar) else { throw CalendarWriteErrors.notConnected }
+        guard let object = try await store.calendarObject(id: request.objectId) else {
+            throw CalendarWriteErrors.gone
+        }
+        let plan = try CalendarTimePlan(request, ics: object.ics, displayZone: zone())
+        guard plan.scopes.contains(step.scope) else { throw CalendarWriteErrors.cannotFollow }
+        let edit = try plan.edit(step.scope)
+        try await writer.save(edit, to: object)
+        step.before = object
+        step.after = try await store.calendarObject(id: request.objectId)
+        step.futureUID =
+            if case .split(_, let future) = edit {
+                future.root.components.lazy.compactMap { $0.property("UID")?.decodedValue() }.first
+            } else {
+                nil
+            }
+    }
+
+    /// The text from before the change, on whatever the event has become. The writer merges, so an
+    /// edit somebody made in between stays, and only a second new time is refused.
+    private func revert(_ step: Step) async throws {
+        guard let writer = writer(step.request.calendar) else { throw CalendarWriteErrors.notConnected }
+        guard let before = step.before, let after = step.after, let old = try? ICalendar.parse(before.ics),
+            let new = try? ICalendar.parse(after.ics)
+        else { return }
+        // First the old series whole again, then the new one away. Stopping in between shows a
+        // meeting twice and never loses it.
+        try await writer.save(.updated(CalendarRestoring.restored(old, over: new)), to: after)
+        guard let uid = step.futureUID else { return }
+        let calendar = step.request.calendar
+        for object in try await store.calendarObjects(uid: uid, loginId: calendar.loginId)
+        where object.calendarId == after.calendarId {
+            try await writer.delete(object)
+        }
+    }
+}

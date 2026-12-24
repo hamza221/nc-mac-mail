@@ -57,6 +57,8 @@ nonisolated struct CalendarGridItem: Identifiable, Hashable, Sendable {
     /// Whether a drag may turn it from timed into all-day and back. An occurrence of a series
     /// cannot: every occurrence has to be of the same kind.
     var canChangeAllDay: Bool
+    /// A change of it waits for the user to choose. Drawn as a warning sign.
+    var needsDecision = false
 
     init(
         id: String,

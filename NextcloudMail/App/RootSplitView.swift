@@ -97,7 +97,12 @@ struct RootSplitView: View {
                     .safeAreaInset(edge: .bottom) {
                         VStack(spacing: 0) {
                             UpdateAvailableBanner(updater: updater)
-                            StatusFooter(status: session.status, retry: { session.engine.retryFailedActions() })
+                            if session.calendar.conflicts.items.isEmpty {
+                                StatusFooter(status: session.status, retry: { session.engine.retryFailedActions() })
+                            } else {
+                                CalendarConflictFooter(
+                                    conflicts: session.calendar.conflicts, clock: session.calendar.clock)
+                            }
                         }
                     }
             } content: {
@@ -195,7 +200,8 @@ struct RootSplitView: View {
                 list: messageList,
                 navigation: session.navigation,
                 isOffline: session.status.isOffline,
-                triage: session.triage
+                triage: session.triage,
+                calendar: session.calendar
             )
         case .outbox:
             OutboxView(session: session)

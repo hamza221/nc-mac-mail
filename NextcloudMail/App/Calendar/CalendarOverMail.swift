@@ -47,14 +47,14 @@ struct CalendarOverMail: ViewModifier {
             .animation(placement == .over ? .default : nil, value: isPanelShown)
             .overlay {
                 if isShowingCalendar {
-                    CalendarFullView(shell: shell, view: shell.view, now: now) {
+                    CalendarBrowser(shell: shell, view: shell.view, now: now) {
                         navigation.setShowingCalendar(false)
                     }
                     .background(.background)
                     .padding(.leading, columns.leading(of: .list, isRightToLeft: isRightToLeft))
                 }
             }
-            .toolbar { if isShowingCalendar { CalendarToolbar(view: shell.view) } }
+            .toolbar { if isShowingCalendar { CalendarToolbar(shell: shell, view: shell.view) } }
             .background(
                 CalendarWindowBridge(
                     commands: shell.commands, isMain: true, calendar: isShowingCalendar ? shell.view : nil,

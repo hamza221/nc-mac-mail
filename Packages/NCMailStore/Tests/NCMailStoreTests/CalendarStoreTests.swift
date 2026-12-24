@@ -285,6 +285,66 @@ struct CalendarStoreTests {
         #expect(try await f.store.searchCalendarObjects("wine").count == 1)
     }
 
+    /// The calendar's own search: any word, any part of one, any of the five fields, live.
+    @Test func anyTermInAnyFieldFindsAnEvent() async throws {
+        let f = try await fixture()
+        let luke = CalendarAttendeeWrite(email: "luke@diner.example", name: "Luke Danes")
+        let organizer = CalendarAttendeeWrite(email: "sookie@inn.example", name: "Sookie", isOrganizer: true)
+        try await f.store.upsert(
+            calendarObjects: [
+                Self.object("Board meeting"), Self.object("Rota", location: "Café"),
+                Self.object("Supplier", description: "Bring the price list"),
+                Self.object("Tasting", attendees: [organizer, luke]), Self.object("Other"),
+            ], calendarId: f.personalId)
+        func found(_ text: String) async throws -> [String?] {
+            let terms = try #require(CalendarSearchTerms(text))
+            var values = f.store.observeCalendarObjects(matching: terms).makeAsyncIterator()
+            return try await values.next()?.map(\.summary) ?? []
+        }
+        #expect(try await found("OARD") == ["Board meeting"])
+        #expect(try await found("cafe") == ["Rota"])
+        #expect(try await found("price nowhere board") == ["Board meeting", "Supplier"])
+        #expect(try await found("sookie") == ["Tasting"])
+        #expect(try await found("inn.example") == ["Tasting"])
+        #expect(try await found("danes") == ["Tasting"])
+        #expect(try await found("%").isEmpty)
+        #expect(CalendarSearchTerms(" \n ") == nil)
+
+        var values = f.store.observeCalendarObjects(matching: try #require(CalendarSearchTerms("new")))
+            .makeAsyncIterator()
+        #expect(try await values.next()?.isEmpty == true)
+        try await f.store.upsert(calendarObjects: [Self.object("new")], calendarId: f.workId)
+        #expect(try await values.next()?.map(\.summary) == ["new"])
+        try await f.store.upsert(
+            calendar: Self.calendar(Self.work) {
+                $0.loginId = f.loginId; $0.isEnabled = false
+            })
+        #expect(try await values.next()?.isEmpty == true)
+    }
+
+    @Test func unscheduledTasksAreTheOpenOnesWithoutADate() async throws {
+        let f = try await fixture()
+        func task(_ name: String, start: Int64? = nil, status: String? = nil) -> CalendarObjectWrite {
+            var row = Self.object(name, start: start, end: start)
+            row.component = "VTODO"
+            row.status = status
+            return row
+        }
+        try await f.store.upsert(
+            calendarObjects: [
+                task("order flour"), task("Call Luke", status: "NEEDS-ACTION"), task("done", status: "COMPLETED"),
+                task("dated", start: 5), Self.object("endless", start: 1, end: nil),
+            ], calendarId: f.personalId)
+        try await f.store.upsert(calendarObjects: [task("At work")], calendarId: f.workId)
+        var values = f.store.observeUnscheduledTasks().makeAsyncIterator()
+        #expect(try await values.next()?.map(\.summary) == ["At work", "Call Luke", "order flour"])
+        try await f.store.upsert(
+            calendar: Self.calendar(Self.work) {
+                $0.loginId = f.loginId; $0.isEnabled = false
+            })
+        #expect(try await values.next()?.map(\.summary) == ["Call Luke", "order flour"])
+    }
+
     // MARK: Mail and events
 
     @Test func aBodyJoinsItsMessageToTheEvent() async throws {

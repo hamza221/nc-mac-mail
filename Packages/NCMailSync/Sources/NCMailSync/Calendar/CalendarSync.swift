@@ -300,15 +300,25 @@ public actor CalendarSync {
         } catch {
             return failed(home: error, report: &report)
         }
+        let key = MailStore.calendarDelegatorAddressesKey(loginId: loginId)
+        let stored = try? await store.metaValue(forKey: key)
+        let old = stored.flatMap { try? JSONDecoder().decode([String: [String]].self, from: Data($0.utf8)) } ?? [:]
+        // Somebody whose principal does not answer now keeps the addresses known before.
+        var addresses = old.filter { known in delegators.contains { $0.absoluteString == known.key } }
         for delegator in delegators.sorted(by: { $0.absoluteString < $1.absoluteString }) {
             do {
+                let principal = try await client.principal(delegator)
+                addresses[delegator.absoluteString] = principal.addresses.map { $0.lowercased() }.sorted()
                 // No home at all: nothing to list, and nothing is known to be gone.
-                guard let home = try await client.principal(delegator).calendarHome else { continue }
+                guard let home = principal.calendarHome else { continue }
                 await list(
                     lists, .init(url: home, delegator: delegator, defaultCalendar: nil), into: &homes, report: &report)
             } catch {
                 failed(home: error, report: &report)
             }
+        }
+        if addresses != old, let json = try? JSONEncoder().encode(addresses) {
+            try? await store.setMetaValue(String(decoding: json, as: UTF8.self), forKey: key)
         }
     }
 

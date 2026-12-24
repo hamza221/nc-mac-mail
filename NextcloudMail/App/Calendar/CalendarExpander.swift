@@ -11,6 +11,23 @@ nonisolated struct CalendarDisplayOptions: Hashable, Sendable {
     var showsDeclined = true
     var showsTasks = true
     var showsCompletedTasks = true
+    /// What is in the calendar's search field. Set by the surface, not a setting.
+    var search: CalendarSearchTerms?
+}
+
+/// How the calendar is drawn, as far as a setting decides it: the one value WS-59 writes.
+nonisolated struct CalendarDisplay: Hashable, Sendable {
+    var events = CalendarDisplayOptions()
+    var density = CalendarGridConfiguration.Density.thirtyMinutes
+    var showsWeekends = true
+    var showsWeekNumbers = false
+    var limitsEvents = true
+
+    func configuration(_ calendar: Calendar) -> CalendarGridConfiguration {
+        CalendarGridConfiguration(
+            calendar: calendar, density: density, showsWeekends: showsWeekends, showsWeekNumbers: showsWeekNumbers,
+            limitsEvents: limitsEvents)
+    }
 }
 
 /// Which events, and everything their looks depend on.
@@ -64,10 +81,7 @@ actor CalendarExpander {
     /// Nil when the task was cancelled, which is what a newer request does to the one before.
     func snapshot(of objects: [CalendarObjectRecord], for query: CalendarEventsQuery) -> CalendarEventsSnapshot? {
         request += 1
-        var owners: [Int64: (calendar: CalendarInfo, order: Int, login: CalendarLogin)] = [:]
-        for login in query.logins {
-            for calendar in login.calendars { owners[calendar.id] = (calendar, owners.count, login) }
-        }
+        let owners = CalendarOwners(query.logins)
         var result = CalendarEventsSnapshot()
         for object in objects {
             if Task.isCancelled { return nil }
@@ -84,7 +98,9 @@ actor CalendarExpander {
                     isOrganizer: event.details.organizer?.email.map {
                         owner.login.addresses.contains($0.lowercased())
                     } ?? false,
-                    limit: expansion.limit)
+                    limit: expansion.limit,
+                    canMove: CalendarEventEntry.canMove(
+                        event.details, in: owner.calendar, of: owner.login, limit: expansion.limit))
                 guard query.options.shows(entry) else { continue }
                 isVisible = true
                 result.items.append(entry.item(order: owner.order))
@@ -151,7 +167,124 @@ extension CalendarDisplayOptions {
     fileprivate nonisolated func shows(_ entry: CalendarEventEntry) -> Bool {
         if !showsDeclined, entry.ownAnswer == .declined { return false }
         if !showsCompletedTasks, case .task(isCompleted: true, _) = entry.event.details.kind { return false }
-        return true
+        return search.map(entry.event.details.matches) ?? true
+    }
+}
+
+/// Which login and place in the list each calendar has.
+nonisolated struct CalendarOwners {
+    typealias Owner = (calendar: CalendarInfo, order: Int, login: CalendarLogin)
+    private var owners: [Int64: Owner] = [:]
+
+    init(_ logins: [CalendarLogin]) {
+        for login in logins {
+            for calendar in login.calendars { owners[calendar.id] = (calendar, owners.count, login) }
+        }
+    }
+
+    subscript(calendarId: Int64) -> Owner? { owners[calendarId] }
+}
+
+extension CalendarEvent.Details {
+    /// Title, place, description, organiser and attendees, as on the web.
+    nonisolated func matches(_ terms: CalendarSearchTerms) -> Bool { terms.matches(searchedText) }
+
+    fileprivate nonisolated var searchedText: [String?] {
+        let people = [organizer].compactMap(\.self) + attendees
+        return [title, location, description] + people.flatMap { [$0.name, $0.email] }
+    }
+}
+
+// MARK: - Outside a range
+
+/// An event found by its text: the date of it to show.
+nonisolated struct CalendarEventHit: Identifiable, Hashable, Sendable {
+    let entry: CalendarEventEntry
+    let order: Int
+    let isPast: Bool
+    /// How many of the words it has.
+    let score: Int
+
+    var id: CalendarGridItem.ID { entry.id }
+    var item: CalendarGridItem { entry.item(order: order) }
+}
+
+extension CalendarExpander {
+    /// The next date of each object that matches, or its last one when all are over. The next ones
+    /// first, then the past ones, newest first. Nil when the task was cancelled.
+    ///
+    /// Tasks without a date are not here; ``UnscheduledTasks`` has those.
+    func hits(
+        for terms: CalendarSearchTerms, in objects: [CalendarObjectRecord], logins: [CalendarLogin], zone: TimeZone,
+        now: Date
+    ) -> [CalendarEventHit]? {
+        let owners = CalendarOwners(logins)
+        var hits: [CalendarEventHit] = []
+        for object in objects {
+            if Task.isCancelled { return nil }
+            guard let owner = owners[object.calendarId], owner.calendar.isShown,
+                let events = Self.nearest(object, zone: zone, now: now)
+            else { continue }
+            // One date of a series can be the only one in that room.
+            guard let event = events.first(where: { $0.details.matches(terms) }) ?? events.first else { continue }
+            let entry = CalendarEventEntry(
+                event: event, calendar: owner.calendar,
+                ownAnswer: Self.answer(in: event, addresses: owner.login.addresses, object: object),
+                isOrganizer: false, limit: nil)
+            hits.append(
+                CalendarEventHit(
+                    entry: entry, order: owner.order, isPast: event.end <= now,
+                    score: terms.count(in: event.details.searchedText)))
+        }
+        return hits.sorted {
+            if $0.isPast != $1.isPast { return $1.isPast }
+            let (first, second) = ($0.entry.event.start, $1.entry.event.start)
+            if first != second { return $0.isPast ? first > second : first < second }
+            return $0.id < $1.id
+        }
+    }
+
+    /// The coming dates, the nearest first, or the past ones, the latest first.
+    private static func nearest(_ object: CalendarObjectRecord, zone: TimeZone, now: Date) -> [CalendarEvent]? {
+        guard let first = object.firstStart, let calendar = try? ICalendar.parse(object.ics) else { return nil }
+        var details: [String: CalendarEvent.Details] = [:]
+        func events(_ range: Range<Date>) -> [CalendarEvent] {
+            calendar.occurrences(in: range, displayZone: zone, limit: 500).occurrences.map {
+                CalendarEvent($0, of: object.id, details: &details)
+            }
+        }
+        let year: TimeInterval = 366 * 86_400
+        let start = Date(timeIntervalSince1970: TimeInterval(first) - 86_400)
+        // A birthday is a year away, and what begins in five years is still the next one.
+        let coming = events(now..<max(now, start).addingTimeInterval(2 * year)).filter { $0.end > now }
+        if !coming.isEmpty { return coming }
+        let last = object.lastEnd.map { Date(timeIntervalSince1970: TimeInterval($0) + 86_400) } ?? now
+        let from = max(start, last.addingTimeInterval(-2 * year))
+        guard from < last else { return nil }
+        return events(from..<last).reversed()
+    }
+
+    /// Open tasks without a date, by calendar and then by title.
+    func unscheduled(_ objects: [CalendarObjectRecord], logins: [CalendarLogin]) -> [UnscheduledTask] {
+        let owners = CalendarOwners(logins)
+        return objects.compactMap { object -> (order: Int, task: UnscheduledTask)? in
+            guard let owner = owners[object.calendarId], owner.calendar.isShown,
+                let component = (try? ICalendar.parse(object.ics))?.component(at: nil)
+            else { return nil }
+            let details = CalendarEvent.Details(component)
+            guard case .task(isCompleted: false, _) = details.kind else { return nil }
+            let canMove = CalendarEventEntry.canMove(details, in: owner.calendar, of: owner.login)
+            return (
+                owner.order,
+                UnscheduledTask(id: object.id, details: details, calendar: owner.calendar, canMove: canMove)
+            )
+        }
+        .sorted {
+            $0.order != $1.order
+                ? $0.order < $1.order
+                : $0.task.details.title.localizedStandardCompare($1.task.details.title) == .orderedAscending
+        }
+        .map(\.task)
     }
 }
 

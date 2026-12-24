@@ -80,7 +80,11 @@ extension MailStore {
                 arguments: [identity.serverURL, identity.loginName])
             {
                 try db.execute(
-                    sql: "DELETE FROM meta WHERE key = ?", arguments: [Self.calendarOwnAddressesKey(loginId: loginId)])
+                    sql: "DELETE FROM meta WHERE key IN (?, ?)",
+                    arguments: [
+                        Self.calendarOwnAddressesKey(loginId: loginId),
+                        Self.calendarDelegatorAddressesKey(loginId: loginId),
+                    ])
             }
             try db.execute(
                 sql: "DELETE FROM login WHERE serverURL = ? AND loginName = ?",
@@ -94,4 +98,10 @@ extension MailStore {
     /// The `meta` key holding the login's own calendar-user addresses: a JSON array of lowercased
     /// addresses without `mailto:`. The calendar sync writes it, the queue reads it offline.
     public static func calendarOwnAddressesKey(loginId: Int64) -> String { "calendar.ownAddresses.\(loginId)" }
+
+    /// The same for the people who delegated their calendars to the login: a JSON object from
+    /// ``CalendarRecord/delegatorURL`` to their addresses. It says which meetings a delegate may move.
+    public static func calendarDelegatorAddressesKey(loginId: Int64) -> String {
+        "calendar.delegatorAddresses.\(loginId)"
+    }
 }

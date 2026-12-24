@@ -2,13 +2,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import AppKit
+import NCMailCore
+import NCMailStore
 import NextcloudUI
 import SwiftUI
 
 /// The grid with real events: the full view and the agenda panel both draw this.
 ///
-/// It keeps its ``CalendarEventsSource`` on what is on screen, shows the summary of an event that
-/// is opened, and says which series are not complete. WS-52 adds what the grid's other intents do.
+/// It keeps its ``CalendarEventsSource`` on what is on screen and does everything the grid asks for
+/// that concerns events: opening one, changing its time, taking a drop, asking for the editor. Where
+/// to go next is the caller's (`onIntent`).
 struct CalendarSurface: View {
     let shell: CalendarShell
     let source: CalendarEventsSource
@@ -19,40 +22,77 @@ struct CalendarSurface: View {
     /// A fixed "now" for pictures and tests.
     var now: Date?
     @Binding var selection: CalendarGridSelection?
-    /// Everything but opening an event.
+    /// The full view this is in: its search, and the keyboard. Nil beside mail.
+    var full: CalendarViewState?
     let onIntent: (CalendarGridIntent) -> Void
 
+    @State private var changes: CalendarChanges
     /// The event whose summary is open, and whether a click opened it. Closing one that was
     /// clicked clears the selection, so that a second click opens it again.
     @State private var opened: (id: CalendarGridItem.ID, byClick: Bool)?
+    /// What the pointer just did to an event, so that the selection it leaves opens nothing, and the
+    /// second half of a double-click does not open a page twice.
+    @State private var handled: (id: CalendarGridItem.ID, at: Date)?
+    /// The event whose conflict is being decided.
+    @State private var deciding: Int64?
     @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.locale) private var locale
+    @Environment(\.openURL) private var openURL
     @Environment(\.ncTheme) private var theme
 
-    private var configuration: CalendarGridConfiguration {
-        CalendarGridConfiguration(calendar: shell.clock.calendar)
+    init(
+        shell: CalendarShell, source: CalendarEventsSource, mode: CalendarGridMode, date: Date,
+        proposal: CalendarGridItem? = nil, now: Date? = nil, selection: Binding<CalendarGridSelection?>,
+        full: CalendarViewState? = nil, onIntent: @escaping (CalendarGridIntent) -> Void
+    ) {
+        self.shell = shell
+        self.source = source
+        self.mode = mode
+        self.date = date
+        self.proposal = proposal
+        self.now = now
+        _selection = selection
+        self.full = full
+        self.onIntent = onIntent
+        _changes = State(initialValue: CalendarChanges(shell: shell, isBesideMail: full == nil))
     }
 
+    private var configuration: CalendarGridConfiguration { shell.display.configuration(shell.clock.calendar) }
+
     private var query: CalendarEventsQuery {
-        CalendarEventsQuery(
+        var options = shell.display.events
+        options.search = full?.search
+        return CalendarEventsQuery(
             interval: CalendarGridDates(configuration).interval(for: mode, containing: date),
-            timeZone: shell.clock.timeZone, logins: shell.catalog.logins)
+            timeZone: shell.clock.timeZone, logins: shell.catalog.logins, options: options)
     }
 
     private var items: [CalendarGridItem] {
-        source.snapshot.items + (proposal.map { [$0] } ?? [])
+        var items = changes.placed(source.snapshot.items)
+        let waiting = Set(shell.conflicts.items.compactMap(\.objectId))
+        if !waiting.isEmpty {
+            for index in items.indices {
+                guard let entry = source.snapshot.entries[items[index].id] else { continue }
+                items[index].needsDecision = waiting.contains(entry.event.objectId)
+            }
+        }
+        return items + (proposal.map { [$0] } ?? [])
     }
 
     var body: some View {
         VStack(spacing: 0) {
             CalendarGridView(
-                mode: mode, date: date, items: items, configuration: configuration, now: now, selection: $selection
-            ) { intent in
-                if case .open(let id) = intent { opened = (id, false) } else { onIntent(intent) }
-            }
+                mode: mode, date: date, items: items, configuration: configuration,
+                dropTypes: CalendarChanges.dropTypes(hasEditor: shell.editor != nil), now: now,
+                focusRequest: full?.gridFocusRequests, selection: $selection, onIntent: handle
+            )
             .overlayPreferenceValue(CalendarGridSelectionAnchor.self) { anchor in
                 GeometryReader { proxy in summary(at: anchor.map { proxy[$0] }, in: proxy.size) }
                     .allowsHitTesting(false)
             }
+            .modifier(
+                CalendarChangeDialogs(
+                    changes: changes, labels: CalendarGridLabels(calendar: shell.clock.calendar, locale: locale)))
             if let notice = CalendarSeriesNotice.text(for: source.snapshot.notices) {
                 Divider()
                 Label {
@@ -66,10 +106,56 @@ struct CalendarSurface: View {
                 .padding(theme.metrics.spacing.tight)
             }
         }
-        // The full view replaces what had the keyboard; the panel only comes beside it.
         .onChange(of: query, initial: true) { _, new in source.show(new) }
         .onDisappear { source.stop() }
         .onChange(of: selection) { _, new in selectionChanged(new) }
+        .onChange(of: source.snapshot) { _, new in changes.mirrorChanged(new.items) }
+        .sheet(isPresented: Binding(get: { deciding != nil }, set: { if !$0 { deciding = nil } })) {
+            CalendarConflictSheet(conflicts: shell.conflicts, clock: shell.clock, objectId: deciding)
+        }
+    }
+
+    // MARK: - Intents
+
+    private func handle(_ intent: CalendarGridIntent) {
+        switch intent {
+        case .open(let id): open(id, byClick: false)
+        case .create(let range): shell.editor?.edit(.new(EventSeed(at: range)))
+        case .move(let id, let range): change(id, to: range, isResize: false)
+        case .resize(let id, let range): change(id, to: range, isResize: true)
+        case .drop(let providers, let range): Task { await changes.drop(providers, at: range) }
+        case .showDay, .showWeek, .reveal: onIntent(intent)
+        }
+    }
+
+    private func change(_ id: CalendarGridItem.ID, to range: CalendarGridRange, isResize: Bool) {
+        handled = (id, .now)
+        guard let entry = source.snapshot.entries[id], let item = source.snapshot.items.first(where: { $0.id == id })
+        else { return }
+        Task { await changes.change(entry, item: item, to: range, isResize: isResize) }
+    }
+
+    /// - Parameter byClick: a single click, which shows. Return and a double-click open.
+    private func open(_ id: CalendarGridItem.ID, byClick: Bool) {
+        if let handled, handled.id == id, Date.now.timeIntervalSince(handled.at) < NSEvent.doubleClickInterval {
+            return
+        }
+        guard let entry = source.snapshot.entries[id] else {
+            opened = (id, byClick)
+            return
+        }
+        let needsDecision = shell.conflicts.item(objectId: entry.event.objectId) != nil
+        if !needsDecision, let openPage = shell.taskPage(of: entry, open: { openURL($0) }) {
+            handled = (id, .now)
+            openPage()
+            // Or a second click on the same task would change nothing, and open nothing.
+            if byClick { selection = nil }
+        } else if !byClick, !needsDecision, !entry.isTask, let editor = shell.editor {
+            opened = nil
+            editor.edit(.existing(objectId: entry.event.objectId, recurrenceID: entry.event.recurrenceID))
+        } else {
+            opened = (id, byClick)
+        }
     }
 
     /// A click selects an event and asks for its summary. Moving the selection with the keyboard
@@ -79,8 +165,10 @@ struct CalendarSurface: View {
             opened = nil
             return
         }
-        if NSApp.currentEvent?.type != .keyDown { opened = (id, true) } else if opened?.id != id { opened = nil }
+        if NSApp.currentEvent?.type != .keyDown { open(id, byClick: true) } else if opened?.id != id { opened = nil }
     }
+
+    // MARK: - The summary
 
     private func summary(at frame: CGRect?, in size: CGSize) -> some View {
         // An event inside "+N more" has no place of its own in the grid.
@@ -89,14 +177,21 @@ struct CalendarSurface: View {
         let leading = layoutDirection == .rightToLeft ? size.width - frame.maxX : frame.minX
         return EventPopover(isPresented: isSummaryShown, edge: mode == .compactDay ? .leading : .trailing) {
             if let item = openedItem {
+                let entry = source.snapshot.entries[item.id]
                 CalendarEventSummary(
-                    item: item, entry: source.snapshot.entries[item.id], calendar: shell.clock.calendar,
-                    login: login(of: item))
+                    item: item, entry: entry, calendar: shell.clock.calendar, login: login(of: item),
+                    links: entry.map { shell.links(for: $0) { openURL($0) } } ?? [],
+                    decide: item.needsDecision ? { decide(entry) } : nil)
             }
         }
         .frame(width: frame.width, height: frame.height)
         .offset(x: leading, y: frame.minY)
         .accessibilityHidden(true)
+    }
+
+    private func decide(_ entry: CalendarEventEntry?) {
+        opened = nil
+        deciding = entry?.event.objectId
     }
 
     private var openedItem: CalendarGridItem? {

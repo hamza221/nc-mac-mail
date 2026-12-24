@@ -75,9 +75,9 @@ struct CalendarWindow: View {
                 .navigationSplitViewColumnWidth(
                     min: ColumnWidth.sidebar.min, ideal: ColumnWidth.sidebar.ideal, max: ColumnWidth.sidebar.max)
         } detail: {
-            CalendarFullView(shell: shell, view: view, now: now)
+            CalendarBrowser(shell: shell, view: view, now: now)
                 .navigationTitle(view.title(locale: locale))
-                .toolbar { CalendarToolbar(view: view) }
+                .toolbar { CalendarToolbar(shell: shell, view: view) }
         }
         .background(CalendarWindowBridge(commands: shell.commands, isMain: false, calendar: view))
         .onAppear(perform: restore)
