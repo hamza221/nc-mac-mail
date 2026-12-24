@@ -143,7 +143,8 @@ extension OperationDrainer {
                     trashRetentionDays: patch.trashRetentionDays,
                     searchBody: patch.searchBody,
                     classificationEnabled: patch.classificationEnabled,
-                    imipCreate: patch.imipCreate
+                    imipCreate: patch.imipCreate,
+                    saveSentCopy: patch.saveSentCopy
                 )
             )
         case .setSignature:

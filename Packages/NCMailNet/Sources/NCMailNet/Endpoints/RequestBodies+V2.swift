@@ -83,6 +83,7 @@ public struct PatchAccountRequest: Encodable, Sendable {
     public var searchBody: Bool?
     public var classificationEnabled: Bool?
     public var imipCreate: Bool?
+    public var saveSentCopy: Bool?
 
     public init(
         editorMode: String? = nil,
@@ -98,7 +99,8 @@ public struct PatchAccountRequest: Encodable, Sendable {
         trashRetentionDays: Int? = nil,
         searchBody: Bool? = nil,
         classificationEnabled: Bool? = nil,
-        imipCreate: Bool? = nil
+        imipCreate: Bool? = nil,
+        saveSentCopy: Bool? = nil
     ) {
         self.editorMode = editorMode
         self.order = order
@@ -114,6 +116,7 @@ public struct PatchAccountRequest: Encodable, Sendable {
         self.searchBody = searchBody
         self.classificationEnabled = classificationEnabled
         self.imipCreate = imipCreate
+        self.saveSentCopy = saveSentCopy
     }
 }
 

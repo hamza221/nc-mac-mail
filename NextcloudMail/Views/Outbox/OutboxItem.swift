@@ -41,8 +41,12 @@ nonisolated struct OutboxItem: Identifiable, Equatable, Sendable {
     let attachments: [Attachment]
     let sendAt: Date?
     let status: Status
+    /// The account's "Save a copy of sent messages". Off, retrying the copy would only make
+    /// the server drop the message uncopied (ADR-0121).
+    let savesSentCopy: Bool
 
-    init(_ record: OutboxMessageRecord) {
+    /// - Parameter savesSentCopy: the owning account's `saveSentCopy` column.
+    init(_ record: OutboxMessageRecord, savesSentCopy: Bool = true) {
         id = record.id ?? 0
         accountId = record.accountId
         subject = record.subject ?? ""
@@ -50,6 +54,7 @@ nonisolated struct OutboxItem: Identifiable, Equatable, Sendable {
         attachments = Self.decode([Attachment].self, record.attachmentsJSON) ?? []
         sendAt = record.sendAt.map { Date(timeIntervalSince1970: TimeInterval($0)) }
         status = Self.status(rawJSON: record.rawJSON, failed: record.failed)
+        self.savesSentCopy = savesSentCopy
     }
 
     /// "To+Cc+Bcc localized list", names where the server has them.
@@ -65,7 +70,7 @@ nonisolated struct OutboxItem: Identifiable, Equatable, Sendable {
     /// Sent-copy failures cannot be edited: the message already left (§4.9).
     var canEdit: Bool { status != .sentCopyFailed }
     var canSendNow: Bool { status == .pending || status == .notSent }
-    var canCopyToSent: Bool { status == .sentCopyFailed }
+    var canCopyToSent: Bool { status == .sentCopyFailed && savesSentCopy }
 
     static func status(rawJSON: String, failed: Bool) -> Status {
         struct Raw: Decodable { let status: Int? }

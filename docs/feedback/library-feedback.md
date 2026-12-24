@@ -2065,3 +2065,10 @@ new was needed from the library.
 The change lives entirely in the app's own editor and menus; no `NextcloudUI` component was
 involved or missed. The context-menu items are plain `NSMenuItem`s inserted into the text
 view's menu, and the Format menu items are SwiftUI `Toggle`s, the same as the heading items.
+
+### Sent-copy switch: nothing new
+**Workstream:** parity main #13997 (ADR-0121) · **Component:** none · **Severity:** —
+**Where:** NextcloudMail/Views/Settings/Account/ComposingSections.swift (`DefaultFoldersSection`)
+The switch is a plain SwiftUI `Toggle` placed between two `InlineMailboxPicker` rows in the
+existing grouped `Form`, and the Outbox change is a menu condition. Nothing from
+`NextcloudUI` was used or missed.

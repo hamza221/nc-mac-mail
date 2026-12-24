@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import Foundation
+import NCMailStore
 import Testing
 
 @testable import NextcloudMail
@@ -284,6 +285,20 @@ struct OutboxItemTests {
         #expect(OutboxItem.status(rawJSON: #"{"status":10}"#, failed: true) == .serverError)
         #expect(OutboxItem.status(rawJSON: #"{"status":13}"#, failed: true) == .notSent)
         #expect(OutboxItem.status(rawJSON: "{}", failed: true) == .notSent)
+    }
+
+    /// A sent-copy failure on an account that no longer saves copies offers no Copy to Sent
+    /// (nextcloud/mail#13997); the same failure on another account still does.
+    @Test func copyToSentFollowsTheAccountsSentCopySetting() {
+        let rows = [(1, 7), (2, 8)].map { id, accountId in
+            OutboxMessageRecord(
+                id: Int64(id), accountId: Int64(accountId), remoteId: 50 + Int64(id), failed: true, syncedAt: 0,
+                rawJSON: #"{"status":11}"#)
+        }
+        let items = OutboxListModel.items(rows, accountsWithoutSentCopy: [7])
+        #expect(items.map(\.status) == [.sentCopyFailed, .sentCopyFailed])
+        #expect(items.map(\.canCopyToSent) == [false, true])
+        #expect(items.map(\.canEdit) == [false, false])
     }
 }
 

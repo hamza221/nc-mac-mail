@@ -432,6 +432,26 @@ struct QueueV2Tests {
         #expect(await fixture.dav.sent.count == 1)
     }
 
+    /// The settings switch reads the row, so the row turns off at once; the replay sends the
+    /// web client's key and nothing else, and a discarded patch puts the switch back where it
+    /// was.
+    @Test func turningOffTheSentCopyIsLocalAtOnceAndSendsOnlyThatKey() async throws {
+        let fixture = try await QueueV2Test.make()
+        try await fixture.queue.perform(.patchAccount(AccountPatch(saveSentCopy: false)), accountId: fixture.accountId)
+        #expect(try await fixture.store.account(id: fixture.accountId)?.saveSentCopy == false)
+
+        try await QueueV2Test.stubV2(fixture.transport)
+        await fixture.drainer.drain()
+        let patches = await fixture.transport.requests.filter { $0.httpMethod == "PATCH" }
+        #expect(patches.count == 1)
+        let body = try QueueTest.body(try #require(patches.first))
+        #expect(body as NSDictionary == ["saveSentCopy": false] as NSDictionary)
+
+        try await fixture.queue.perform(.patchAccount(AccountPatch(saveSentCopy: true)), accountId: fixture.accountId)
+        await fixture.drainer.discardAll()
+        #expect(try await fixture.store.account(id: fixture.accountId)?.saveSentCopy == false)
+    }
+
     @Test func aDAVConflictIsParkedVisibleAndRetryable() async throws {
         let fixture = try await QueueV2Test.make()
         await fixture.dav.failNextSends(with: [DAVError.preconditionFailed])
