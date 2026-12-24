@@ -824,6 +824,9 @@ Subject                                          thread subject, "No subject" fa
 - Collapsed envelope: avatar, sender (semibold when unread), preview text or "Encrypted
   message", the per-message subject when it differs from the thread subject ignoring
   `Re:`/`Fwd:`/`Fw:`, the "Contains AI content" chip, date with the full date as tooltip.
+- Every message, collapsed or expanded, starts with its mailbox's icon (the sidebar's
+  glyph), the mailbox name (translated for special folders) as tooltip and VoiceOver label
+  (nextcloud/mail#13486, [ADR-0117](../decisions/0117-the-thread-mailbox-icon-shows-on-every-message.md)).
 - The rows above and below the expanded message each scroll inside a capped band, so a
   200-message thread costs 200 rows and one web view.
 

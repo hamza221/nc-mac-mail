@@ -302,16 +302,8 @@ private struct MailboxTreeRowView: View {
     }
 
     private var icon: NCSymbol {
-        if let remoteId = node.row?.remoteId, remoteId == account.snoozeMailboxId { return MailSymbol.snooze.symbol }
-        switch role {
-        case "inbox": return MailSymbol.inbox.symbol
-        case "drafts": return MailSymbol.drafts.symbol
-        case "sent": return MailSymbol.sent.symbol
-        case "archive": return MailSymbol.archive.symbol
-        case "junk": return MailSymbol.junk.symbol
-        case "trash": return MailSymbol.trash.symbol
-        default: return node.row?.isShared == true ? MailSymbol.sharedFolder.symbol : MailSymbol.folder.symbol
-        }
+        let isSnooze = node.row.map { $0.remoteId == account.snoozeMailboxId } ?? false
+        return MailSymbol.mailbox(role: role, isShared: node.row?.isShared == true, isSnooze: isSnooze).symbol
     }
 
     private var expandedBinding: Binding<Bool> {

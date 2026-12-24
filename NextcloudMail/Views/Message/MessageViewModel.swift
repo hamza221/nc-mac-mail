@@ -160,6 +160,11 @@ final class MessageViewModel {
     /// The thread as the mirror delivers it, oldest first, so a change of order does not
     /// wait for the next delivery and the subject does not move with the order.
     private var chronological: [MessageRow] = []
+    /// The open message's mailbox, for the icon beside each sender (nextcloud/mail#13486).
+    /// One for the whole thread, because the thread is one mailbox (ADR-0117), and there for
+    /// a message with no thread too. Nil, and no icon, while the mailbox row is not in the
+    /// mirror, as the web's `v-if="mailbox"`.
+    private(set) var mailboxBadge: ThreadMailboxBadge?
     /// The message drawn in full, or nil when the reader collapsed it.
     private(set) var expandedId: Int64?
     private(set) var hasBlockedRemoteContent = false
@@ -217,6 +222,7 @@ final class MessageViewModel {
     /// `present`.
     private var bodyObservation: Task<Void, Never>?
     private var threadObservation: Task<Void, Never>?
+    private var mailboxObservation: Task<Void, Never>?
     private var loginObservation: Task<Void, Never>?
     private var resultObservations: [String: Task<Void, Never>] = [:]
     private var bodyState: BodyState?
@@ -252,9 +258,12 @@ final class MessageViewModel {
         guard newId != messageId else { return }
         threadObservation?.cancel()
         threadObservation = nil
+        mailboxObservation?.cancel()
+        mailboxObservation = nil
         messageId = newId
         chronological = []
         thread = []
+        mailboxBadge = nil
         conversationSize = 0
         threadSummary = .idle
         cancelResult(prefix: ServerResultKind.threadSummary.rawValue)
@@ -262,6 +271,7 @@ final class MessageViewModel {
 
         guard let newId else { return }
         threadObservation = Task { [weak self] in await self?.observeThread(messageId: newId) }
+        mailboxObservation = Task { [weak self] in await self?.observeMailbox(messageId: newId) }
     }
 
     /// Draws the thread newest first or oldest first. Expansion is untouched: the selected
@@ -400,6 +410,23 @@ final class MessageViewModel {
             }
         } catch {
             renderLog.error("thread observation stopped: \(RenderFailure.label(error), privacy: .public)")
+        }
+    }
+
+    /// Its own observation rather than a read with each thread delivery: renaming a folder
+    /// writes only the mailbox row, which does not deliver the thread again.
+    private func observeMailbox(messageId: Int64) async {
+        guard let record = try? await services.store.message(id: messageId) else { return }
+        do {
+            for try await mailbox in services.store.observeMailbox(id: record.mailboxId) {
+                let snoozeMailboxId = (try? await services.store.account(id: record.accountId))?.snoozeMailboxId
+                guard !Task.isCancelled else { return }
+                let badge = mailbox.map { ThreadMailboxBadge(mailbox: $0, snoozeMailboxId: snoozeMailboxId) }
+                // Every sync writes the row's progress columns; only a visible change redraws.
+                if badge != mailboxBadge { mailboxBadge = badge }
+            }
+        } catch {
+            renderLog.error("mailbox observation stopped: \(RenderFailure.label(error), privacy: .public)")
         }
     }
 

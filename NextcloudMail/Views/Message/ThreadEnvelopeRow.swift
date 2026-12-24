@@ -13,6 +13,7 @@ import SwiftUI
 struct ThreadEnvelopeRow: View {
     let row: MessageRow
     let threadSubject: String?
+    let mailbox: ThreadMailboxBadge?
     let toggle: () -> Void
 
     @Environment(\.ncTheme) private var theme
@@ -41,7 +42,10 @@ struct ThreadEnvelopeRow: View {
                 sender,
                 subtitle: subtitle,
                 leading: {
-                    NCAvatar(displayName: sender, user: row.senderEmail, size: .small, label: .decorative)
+                    HStack(spacing: theme.metrics.spacing.tight) {
+                        if let mailbox { ThreadMailboxIcon(badge: mailbox) }
+                        NCAvatar(displayName: sender, user: row.senderEmail, size: .small, label: .decorative)
+                    }
                 },
                 details: {
                     NCListItemDetails(date: sentAt)
@@ -53,6 +57,21 @@ struct ThreadEnvelopeRow: View {
             .help(Text(verbatim: "\(senderNameAndAddress)\n\(sentAt.formatted(date: .complete, time: .standard))"))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text("Expand message from \(senderNameAndAddress)"))
+        // The row's own label replaces its children's, so the icon's mailbox name rides here.
+        .accessibilityLabel(
+            mailbox.map { Text("Expand message from \(senderNameAndAddress) in \($0.name)") }
+                ?? Text("Expand message from \(senderNameAndAddress)"))
+    }
+}
+
+/// The mailbox a thread message lives in, named in its tooltip and to VoiceOver, as the
+/// web's chip names it in `title` and `aria-label` (nextcloud/mail#13486).
+struct ThreadMailboxIcon: View {
+    let badge: ThreadMailboxBadge
+
+    var body: some View {
+        badge.symbol.view(size: .small, label: .content(badge.name))
+            .foregroundStyle(.secondary)
+            .help(Text(verbatim: badge.name))
     }
 }
