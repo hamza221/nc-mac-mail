@@ -29,7 +29,7 @@ actually delivers.
 | Network | PROPFIND, REPORT, `sync-collection`, `calendar-multiget`, PUT, DELETE, MKCOL, PROPPATCH, share | MOVE, unshare, publish, subscriptions, trash bin, free/busy POST, principal search, delegation, the Calendar app's REST and OCS routes |
 | Store | `calendar` rows: name, colour, components, writability, default | Calendar objects, attendees, event search, the other calendar properties |
 | Sync | `CalendarListSync`: the list only | Object sync |
-| Queue | `calendarPut` with 409 UID recovery (ADR-0093) | Delete, move, collection writes, 412 merge, an optimistic local row |
+| Queue | Since WS-50: create, update, delete, move, "this and future", answer, and calendars themselves, sent by a drainer per login, with 412 merge and optimistic rows | — |
 | UI | iMIP, meeting, task and itinerary cards in the message view | Every calendar view, the editor, calendar management |
 
 ## Measured on the dev server, 2026-12-24
@@ -133,7 +133,7 @@ editors is not a state to ship.
 | [WS-47](briefs/WS-47-calendar-store.md) | Calendar store | — | `NCMailStore/**` calendar files | L |
 | [WS-48](briefs/WS-48-calendar-grid.md) | Calendar grid | — | `NextcloudMail/CalendarGrid/**` | XL |
 | WS-49 | Calendar object mirror; the feature check at setup, at launch and on request | 45, 46, 47 | `NCMailSync/Calendar/**` | L |
-| WS-50 | Calendar writes: the login's queue and drainer, queue kinds, 412 merge, move | 45, 46, 47 | `NCMailSync/Operations/**` calendar files, `NCMailSync/Calendar/Writes/**` | L |
+| [WS-50](briefs/WS-50-calendar-writes.md) | Calendar writes: the login's queue and drainer, queue kinds, 412 merge, move | 45, 46, 47 | `NCMailSync/Operations/**` calendar files, `NCMailSync/Calendar/Writes/**` | L |
 | WS-51 | Shell: the Calendar button, agenda panel, full-view switch, calendar list, commands | 47, 48 | `NextcloudMail/App/**`, `Views/Agenda/**`, `Views/CalendarSidebar/**`, `Commands/**` | L |
 | WS-52 | Calendar views: wiring, drag, tasks, search | 48, 49, 50, 51 | `Views/CalendarBrowser/**` | XL |
 | WS-53 | Event editor: quick popover and full editor | 45, 50, 51 | `Views/EventEditor/**` except `Attendees/**` | XL |
@@ -200,7 +200,7 @@ it.
 | Recurrence is wrong in rare cases | The wrong day is worse than no day | Compare with the server's `<expand>` in CI fixtures; a rule we cannot expand is shown once, flagged, and never rewritten |
 | A write emails people | The server sends iTIP on every PUT that changes attendees | Live tests invite only the dev server's own users; edits queued offline collapse to one PUT; the editor says who will be notified |
 | "This and future" is two objects | A failure between the two writes loses or duplicates events | One queue row holding both; the new series is sent first, so an interruption duplicates and never loses |
-| Queue rows belong to a mail account | `pendingOperation.accountId` cascades: removing that mail account drops waiting calendar edits, and a login without one cannot queue | They move to the login ([ADR-0149](../decisions/0149-calendar-and-contact-writes-belong-to-the-login.md)): WS-47 migrates the table, WS-50 adds the login's drainer |
+| Queue rows belong to a mail account | `pendingOperation.accountId` cascades: removing that mail account drops waiting calendar edits, and a login without one cannot queue | They move to the login ([ADR-0149](../decisions/0149-calendar-and-contact-writes-belong-to-the-login.md)): WS-47 migrated the table, WS-50 added the login's drainer |
 | The panel squeezes the message | Four columns do not fit a 13-inch window | It slides over the message on narrow windows; WS-51 checks the threshold on real sizes |
 | A feature is missing on the user's server | Older versions, or no Calendar app | Hidden by version and app list; every row is tested both ways |
 | Shortcuts collide | The web calendar uses J, K, C, D, M; here J is Junk and C is New Message | One menu item per key, whose action and title follow whether mail or the full calendar is showing |

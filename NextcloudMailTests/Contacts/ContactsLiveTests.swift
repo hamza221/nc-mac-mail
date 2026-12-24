@@ -42,8 +42,7 @@ struct ContactsLiveTests {
         var actions: ContactsActions { ContactsActions(loginId: loginId, store: store, queue: queue) }
 
         func drain() async throws {
-            let accountId = try await queue.queueAccountId(loginId: loginId)
-            await OperationDrainer(store: store, client: mail, accountId: accountId, configuration: configuration)
+            await OperationDrainer(store: store, loginId: loginId, configuration: configuration)
                 .drain()
         }
     }

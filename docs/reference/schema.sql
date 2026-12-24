@@ -849,6 +849,8 @@ CREATE TABLE calendar (
     defaultAlarmPartDay INTEGER,                       -- seconds from the start; NULL = none
     defaultAlarmFullDay INTEGER,
     isMuted INTEGER NOT NULL DEFAULT 0,                -- disable-alarm-notifications
+    -- calendarRemoval: deleted here and still waiting for the server; no query shows it
+    isRemoved INTEGER NOT NULL DEFAULT 0,
     UNIQUE (loginId, url)
 );
 

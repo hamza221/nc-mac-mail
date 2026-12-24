@@ -9,7 +9,7 @@ import SwiftUI
 
 /// "Reply with meeting" — the web's `EventModal.vue`: an event prefilled from the message,
 /// its title and description from the `eventData` server result (the thread's AI summary)
-/// when the instance offers one, written through `calendarPut`.
+/// when the instance offers one, written through ``CalendarActions``.
 struct MeetingSheet: View {
     let message: MessageViewModel
     let calendar: MessageCalendarModel

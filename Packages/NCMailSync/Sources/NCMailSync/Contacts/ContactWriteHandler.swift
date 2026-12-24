@@ -21,8 +21,7 @@ public struct ContactWriteHandler: DAVWriteHandling {
     private let now: @Sendable () -> Date
 
     /// - Parameter afterSend: called after a collection-level write reached the server
-    ///   (create, rename, enable, delete, share, calendar object) — the app wakes
-    ///   ``ContactsSync`` / ``CalendarListSync`` so the server's spelling of the result lands.
+    ///   (create, rename, enable, delete, share) — the app wakes ``ContactsSync`` so the server's spelling of the result lands.
     public init(
         store: MailStore,
         client: DAVClient,
@@ -134,7 +133,7 @@ public struct ContactWriteHandler: DAVWriteHandling {
             else { return }
             try await store.setContactFavorite(favorite, contactId: id)
         default:
-            // Shares, calendar objects and social-avatar requests have no optimistic row
+            // Shares and social-avatar requests have no optimistic row
             // change; the next pass shows what the server made of them.
             return
         }
@@ -163,34 +162,9 @@ public struct ContactWriteHandler: DAVWriteHandling {
             try await client.fetchSocialAvatar(network: network, addressBookURI: bookURI, contactUID: uid)
             // The server rewrote PHOTO: a pass now brings the new card in.
             await afterSend(write)
-        case .calendarPut:
-            try await sendCalendarPut(write)
-            await afterSend(write)
         default:
             try await sender.send(write)
             await afterSend(write)
-        }
-    }
-
-    /// PUT the calendar object; when the calendar already holds the UID under another name,
-    /// PUT the same body once more onto that object, with no `If-Match`.
-    ///
-    /// Measured on Nextcloud: scheduling delivers a same-server invitation into the
-    /// attendee's default calendar as `sabredav-<uuid>.ics`, so the iMIP card's answer,
-    /// written under a name of ours, answers 409 `no-uid-conflict` naming that copy. Updating
-    /// the copy is what makes the server send the organiser a REPLY — the web client does the
-    /// same after a calendar-query by UID (ADR-0093). A second 409 throws and the queue parks
-    /// the row.
-    private func sendCalendarPut(_ write: DAVWrite) async throws {
-        do {
-            try await sender.send(write)
-        } catch DAVError.uidConflict(let existing) {
-            ContactsLog.calendars.info(
-                "calendar write \(write.operationId, privacy: .public): UID held elsewhere, updating it")
-            var retarget = write
-            retarget.payload.href = existing
-            retarget.payload.etag = nil
-            try await sender.send(retarget)
         }
     }
 

@@ -904,7 +904,7 @@ the banners of the expanded message; the ⋯ menu gains **Reply with meeting** a
 task** right after "Edit as new message", as on the web. Everything reads the mirror — the
 body row's `schedulingJSON` and attachments, the login's `calendar` rows, the account's
 `imipCreate`, the login's account and alias addresses, and the `itinerary`/`eventData`
-server results — and every write is a queued `calendarPut`, so answering, importing and
+server results — and every write is queued by `queue.calendar`, so answering, importing and
 creating work offline and say so ("Your answer will be sent to the organizer.").
 
 **Calendar choices.** "Save to" and "Import into" offer writable calendars that take

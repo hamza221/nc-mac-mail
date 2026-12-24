@@ -41,8 +41,9 @@ private struct SettingsRootView: View {
         settingsStore.signedOut = { [weak session] account, removeLocalCopies in
             await session?.signedOut(account: account, removeLocalCopies: removeLocalCopies)
         }
-        _settingsStore = State(initialValue: settingsStore)
         let engine = session.engine
+        settingsStore.loginDrainer = { [weak engine] in engine?.loginDrainer(sessionId: $0) }
+        _settingsStore = State(initialValue: settingsStore)
         let listPreferences = MessageListPreferenceStore(store: session.store) { engine.mutationQueue(accountId: $0) }
         _appSettings = State(
             initialValue: AppSettingsModel(

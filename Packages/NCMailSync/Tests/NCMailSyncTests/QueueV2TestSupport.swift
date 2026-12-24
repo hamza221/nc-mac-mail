@@ -21,6 +21,8 @@ enum QueueV2Test {
         var base: QueueTest.Fixture
         var queue: MutationQueue
         var drainer: OperationDrainer
+        /// The login's, for the contact kinds.
+        var loginDrainer: OperationDrainer
         var dav: RecordingDAVHandler
         var configuration: MutationQueueConfiguration
         var loginId: Int64
@@ -32,7 +34,12 @@ enum QueueV2Test {
         var transport: FakeTransport { base.transport }
 
         func rows() async throws -> [PendingOperationRecord] {
-            try await base.store.pendingOperations(drainedByAccount: base.accountId)
+            try await rows(in: base.store)
+        }
+
+        /// The mail account's and the login's.
+        func rows(in store: MailStore) async throws -> [PendingOperationRecord] {
+            try await store.pendingOperations(accountId: accountId) + store.pendingOperations(loginId: loginId)
         }
 
         /// A drainer over `store`, as a relaunched app would build one.
@@ -142,6 +149,7 @@ enum QueueV2Test {
             base: base,
             queue: MutationQueue(store: store, drainer: nil, configuration: configuration),
             drainer: drainer,
+            loginDrainer: OperationDrainer(store: store, loginId: loginId, configuration: configuration),
             dav: dav,
             configuration: configuration,
             loginId: loginId,
