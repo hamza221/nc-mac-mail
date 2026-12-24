@@ -1975,3 +1975,12 @@ unreachable (see the existing `NCNoteCard` entry). What would have helped: a com
 `NCStatusRow(symbol:text:action:)` that both the status footer and this line could use.
 The settings section needed nothing from the library: `Form` with `Picker`, `Toggle` and
 `LabeledContent` worked as is.
+
+### WS-46: nothing from NextcloudUI; a DAV name with an unknown namespace was sent as `DAV:`
+**Workstream:** WS-46 · **Component:** `NCMailNet`, this repository's own · **Severity:** bug, fixed
+**Where:** Packages/NCMailNet/Sources/NCMailNet/DAV/DAVRequestBodies.swift (`tag(for:)`)
+The request builder knew six namespaces and wrote every other one with the `d:` prefix. Apple's,
+where calendar colour and order live, was not among the six, so `CalendarListSync` asked for
+`DAV:calendar-color`, which no server has. The decoding tests passed because the recorder spells
+the namespace right on its own. Apple's namespace is known now. The lesson is for tests: when a
+request is built from names, assert the request as well as the answer.

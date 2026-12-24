@@ -136,6 +136,8 @@ old one stays.*
 | [0170](0170-the-rfc-wins-where-the-server-drops-part-of-a-series.md) | Recurrence follows the server where the RFC is silent, and the RFC where the server drops part of a series | Accepted, refines 0143 |
 | [0171](0171-this-and-future-keeps-deleted-dates.md) | "This and future" keeps deleted dates deleted, and starts over on changed ones | Accepted |
 | [0172](0172-only-a-new-time-asks-people-again.md) | Only a new time asks people again; a new text only raises `SEQUENCE` | Accepted |
+| [0175](0175-a-rate-limited-route-carries-its-window.md) | A 429 has no retry time, so the route carries its window; it surfaces at once and is an upper bound | Accepted |
+| [0176](0176-the-calendar-home-is-read-twice.md) | The calendar home is read with and without the webcal header and joined; a property answered 404 is nil and never means "not supported" | Accepted |
 | [0180](0180-the-invitation-uid-is-a-message-column.md) | The invitation's UID is a column on `message`, written with the body | Accepted |
 | [0181](0181-the-first-mail-account-drains-the-logins-rows.md) | Until the login has a drainer, its first mail account's drainer sends its contact and calendar rows | Accepted, until WS-50 |
 | [0182](0182-a-calendar-object-counts-its-versions.md) | A calendar object counts its own versions; with its id that is the expansion cache key | Accepted |

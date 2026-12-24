@@ -124,23 +124,43 @@ public struct DAVClient: Sendable {
     /// Nextcloud re-serves a vCard 4.0 as normalised 3.0 yet answers the md5 of
     /// the bytes we sent, against RFC 6352 §6.3.2.3 (measured). nil means
     /// "refetch before trusting the local copy".
+    ///
+    /// `createOnly` sends `If-None-Match: *`: a create that would overwrite an object
+    /// someone else put at that name fails with ``DAVError/preconditionFailed``.
     @discardableResult
     public func put(
         _ url: URL,
         data: Data,
         contentType: String,
-        ifMatch: String? = nil
+        ifMatch: String? = nil,
+        createOnly: Bool = false
     ) async throws -> String? {
         var headers: [String: String] = ["Content-Type": contentType]
         if let ifMatch { headers["If-Match"] = ifMatch }
+        if createOnly { headers["If-None-Match"] = "*" }
         let (_, response) = try await send(method: "PUT", url: url, headers: headers, body: data)
         return response.value(forHTTPHeaderField: "ETag")
     }
 
-    public func delete(_ url: URL, ifMatch: String? = nil) async throws {
+    /// `permanently` skips the calendar trash bin (`X-NC-CalDAV-No-Trashbin`). It is also how
+    /// a calendar already in the trash is removed for good; an event in the trash has an
+    /// address of its own there and needs only a plain delete.
+    public func delete(_ url: URL, ifMatch: String? = nil, permanently: Bool = false) async throws {
         var headers: [String: String] = [:]
         if let ifMatch { headers["If-Match"] = ifMatch }
+        if permanently { headers["X-NC-CalDAV-No-Trashbin"] = "1" }
         _ = try await send(method: "DELETE", url: url, headers: headers, body: nil)
+    }
+
+    /// RFC 4918 MOVE. Never overwrites: an object already at `destination` answers 412
+    /// (``DAVError/preconditionFailed``) instead of silently disappearing.
+    public func move(_ url: URL, to destination: URL) async throws {
+        _ = try await send(
+            method: "MOVE",
+            url: url,
+            headers: ["Destination": destination.absoluteString, "Overwrite": "F"],
+            body: nil
+        )
     }
 
     /// RFC 5689 extended MKCOL — how an addressbook or calendar is created.
@@ -250,7 +270,7 @@ public struct DAVClient: Sendable {
 
     // MARK: - Machinery
 
-    private func send(
+    func send(
         method: String,
         url: URL,
         depth: DAVDepth? = nil,
@@ -265,6 +285,9 @@ public struct DAVClient: Sendable {
         request.httpShouldHandleCookies = false
         if let depth {
             request.setValue(depth.rawValue, forHTTPHeaderField: "Depth")
+        }
+        if isInsideCalendar(url) {
+            request.setValue("On", forHTTPHeaderField: Self.webcalCachingHeader)
         }
         for (field, value) in headers {
             request.setValue(value, forHTTPHeaderField: field)
@@ -300,6 +323,21 @@ public struct DAVClient: Sendable {
             throw DAVError.status(response.statusCode, data: data)
         }
         return (data, response)
+    }
+}
+
+extension DAVClient {
+    /// Makes the server treat a subscription as a calendar with objects in it. Without it a
+    /// subscription refuses `sync-collection` (403, measured).
+    static let webcalCachingHeader = "X-NC-CalDAV-Webcal-Caching"
+
+    /// Whether `url` is a calendar or something in one. A calendar *home* is left out on
+    /// purpose: there the header changes which properties a subscription has, so
+    /// ``calendarHome(_:)`` asks both ways (ADR-0176).
+    private func isInsideCalendar(_ url: URL) -> Bool {
+        let path = url.path(percentEncoded: true)
+        guard let range = path.range(of: "/remote.php/dav/calendars/") else { return false }
+        return path[range.upperBound...].split(separator: "/").count >= 2
     }
 }
 

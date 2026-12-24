@@ -152,8 +152,10 @@ public struct MailClient: Sendable {
             }
             do {
                 let (data, response) = try await transport.send(request)
-                if let error = MailClient.error(for: response, data: data, endpoint: endpoint.name) {
-                    guard isRetryable(error) else { throw error }
+                if let error = MailClient.error(
+                    for: response, data: data, endpoint: endpoint.name, rateLimitWindow: endpoint.rateLimitWindow)
+                {
+                    guard isRetryable(error, on: endpoint) else { throw error }
                     lastError = error
                     MailLog.net.debug(
                         "retrying \(endpoint.name, privacy: .public) after \(response.statusCode, privacy: .public)"
@@ -162,7 +164,7 @@ public struct MailClient: Sendable {
                 }
                 return (data, response)
             } catch let error as MailError {
-                guard isRetryable(error) else { throw error }
+                guard isRetryable(error, on: endpoint) else { throw error }
                 lastError = error
             } catch {
                 lastError = MailError.transport(error)
@@ -194,11 +196,12 @@ public struct MailClient: Sendable {
 
     /// Only a read or a sync is retried here, and only for a failure that
     /// another attempt could plausibly fix. A 4xx other than 429 will answer the
-    /// same way forever.
-    private func isRetryable(_ error: any Error) -> Bool {
+    /// same way forever, and a declared rate limit window is minutes long: the caller decides
+    /// what to do with it, nobody sleeps on it here.
+    private func isRetryable<T>(_ error: any Error, on endpoint: Endpoint<T>) -> Bool {
         switch error {
         case MailError.transport: true
-        case MailError.rateLimited: true
+        case MailError.rateLimited: endpoint.rateLimitWindow == nil
         case MailError.server(let status, _): status >= 500
         default: false
         }
@@ -216,7 +219,12 @@ public struct MailClient: Sendable {
     // MARK: - Status mapping
 
     /// The failure for a response, or nil when it succeeded.
-    static func error(for response: HTTPURLResponse, data: Data, endpoint: String) -> MailError? {
+    static func error(
+        for response: HTTPURLResponse,
+        data: Data,
+        endpoint: String,
+        rateLimitWindow: Duration? = nil
+    ) -> MailError? {
         let failure = MailFailureBody.parse(data)
         switch response.statusCode {
         case 200, 201, 204:
@@ -239,7 +247,9 @@ public struct MailClient: Sendable {
             return .notFound
         case 428:
             return .mailboxNotCached
-        case 429, 503:
+        case 429:
+            return .rateLimited(retryAfter: retryAfter(from: response) ?? rateLimitWindow)
+        case 503:
             return .rateLimited(retryAfter: retryAfter(from: response))
         default:
             return .server(status: response.statusCode, message: failure?.message)

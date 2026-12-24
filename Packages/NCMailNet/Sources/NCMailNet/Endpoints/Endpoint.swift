@@ -40,6 +40,14 @@ public struct Endpoint<Response>: Sendable {
     /// mutation: replaying one is the drainer's job, because only the drainer
     /// knows what was already applied locally.
     public let isRetryable: Bool
+    /// The length of the route's server-side rate limit, for the routes that have one.
+    ///
+    /// Nextcloud answers a bare 429 with no `Retry-After`, so this is the only retry time
+    /// there is. It is an **upper bound**: the server does not say how much of the window has
+    /// already passed. A real `Retry-After` wins over it. A 429 on such a route surfaces at
+    /// once whatever ``isRetryable`` says, because the window can be twenty minutes long.
+    /// ADR-0175.
+    public let rateLimitWindow: Duration?
 
     public init(
         name: String,
@@ -47,7 +55,8 @@ public struct Endpoint<Response>: Sendable {
         base: Base = .mailAPI,
         encodedPath: String,
         query: [URLQueryItem] = [],
-        isRetryable: Bool
+        isRetryable: Bool,
+        rateLimitWindow: Duration? = nil
     ) {
         self.name = name
         self.method = method
@@ -55,6 +64,7 @@ public struct Endpoint<Response>: Sendable {
         self.encodedPath = encodedPath
         self.query = query
         self.isRetryable = isRetryable
+        self.rateLimitWindow = rateLimitWindow
     }
 
     /// Percent-encode one path segment.
