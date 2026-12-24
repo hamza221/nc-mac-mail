@@ -35,6 +35,12 @@ done" but "here, watch this".*
 | M15 | It belongs on the Mac | WS-41, WS-42 | A notification with Archive works; the dock badge counts unread; Spotlight finds a message and a contact; a `mailto:` link in Safari opens the composer; the Unread widget shows mail |
 | M16 | It is at parity | WS-43, WS-44 | Every row in `docs/product/parity.md` is `Done` with evidence or `Excluded` with an ADR |
 
+## v3 — calendar (M17–M21)
+
+Calendar inside mail first, then the full Nextcloud Calendar one button away. Milestones,
+workstreams WS-45 to WS-61, measurements and open questions are in
+[v3-calendar-plan.md](v3-calendar-plan.md) while it is a draft.
+
 ## Order, and what it buys
 
 M8–M9 are foundations and engines with nothing visible, exactly as M1–M3 were. WS-20 (the
