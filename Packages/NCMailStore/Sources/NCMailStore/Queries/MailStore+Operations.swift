@@ -142,9 +142,32 @@ extension MailStore {
                 if index < effects.count { try Self.apply(effects[index], in: db) }
                 var row = operation
                 try row.insert(db)
-                if let id = row.id { ids.append(id) }
+                guard let id = row.id else { continue }
+                ids.append(id)
+                try Self.didEnqueue(row, id: id, in: db)
             }
             return ids
+        }
+    }
+
+    /// What an account or alias change needs once it is queued: the server's id if a create
+    /// drained since the caller looked the alias up, and no outcome left from an earlier save
+    /// of the same signature.
+    private static func didEnqueue(_ row: PendingOperationRecord, id: Int64, in db: Database) throws {
+        switch SettingsChange(kind: row.kind, payloadJSON: row.payloadJSON) {
+        case .account(let columns) where columns[.signature] != nil:
+            try settleSignature(accountId: row.accountId, aliasRemoteId: nil, nil, in: db)
+        case .alias(let target, let columns):
+            let remoteId = try resolvedPlaceholder(target, family: "alias", in: db)
+            if remoteId != target { try retarget(operationId: id, to: remoteId, in: db) }
+            if columns[.signature] != nil {
+                try settleSignature(accountId: row.accountId, aliasRemoteId: remoteId, nil, in: db)
+            }
+        case .deleteAlias(let target):
+            let remoteId = try resolvedPlaceholder(target, family: "alias", in: db)
+            if remoteId != target { try retarget(operationId: id, to: remoteId, in: db) }
+        default:
+            return
         }
     }
 
@@ -156,6 +179,14 @@ extension MailStore {
                 sql: "SELECT * FROM pendingOperation WHERE accountId = ? ORDER BY id",
                 arguments: [accountId]
             )
+        }
+    }
+
+    /// Every row of one kind, whichever account it is queued under, in `id` order.
+    public func pendingOperations(kind: String) async throws -> [PendingOperationRecord] {
+        try await dbQueue.read { db in
+            try PendingOperationRecord.fetchAll(
+                db, sql: "SELECT * FROM pendingOperation WHERE kind = ? ORDER BY id", arguments: [kind])
         }
     }
 
@@ -204,18 +235,27 @@ extension MailStore {
 
     /// Deletes rows and applies `effects`, in one transaction.
     ///
-    /// Success passes none (the local change is already there). The 404 branch passes a row
-    /// removal, and **Discard** passes the inverse of what was applied — which is several
-    /// effects when a move gathered messages from several folders and each one has to go
-    /// back where it came from.
+    /// Success passes what the server now holds, for a create and for an account or alias
+    /// change, and nothing for the rest (the local change is already there). The 404 branch
+    /// passes a row removal, and **Discard** passes the inverse of what was applied — which is
+    /// several effects when a move gathered messages from several folders and each one has to
+    /// go back where it came from.
     public func finish(ids: [Int64], applying effects: [LocalEffect]) async throws {
-        try await dbQueue.write { db in
-            for effect in effects { try Self.apply(effect, in: db) }
+        try await dbQueue.write { [settledSettings] db in
+            let changes = ids.isEmpty ? [] : try Self.settingsChanges(ids: ids, in: db)
+            for var effect in effects {
+                if !changes.isEmpty {
+                    effect.rows = try effect.rows.map { try Self.yieldingToNewerRows($0, settling: ids, in: db) }
+                }
+                try Self.apply(effect, in: db)
+            }
             guard !ids.isEmpty else { return }
             try db.execute(
                 sql: "DELETE FROM pendingOperation WHERE id IN \(databaseQuestionMarks(count: ids.count))",
                 arguments: StatementArguments(ids)
             )
+            // Inside the write, so no server listing can be written between the two.
+            settledSettings.note(try Self.targets(of: changes, in: db))
         }
     }
 

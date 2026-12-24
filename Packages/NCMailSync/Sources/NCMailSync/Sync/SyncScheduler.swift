@@ -380,10 +380,12 @@ public actor SyncScheduler {
     private func refreshMailboxList(forceSync: Bool) async {
         guard let account else { return }
         do {
+            let mark = store.settingsReadMark()
             let accounts = try await client.get(.accounts)
             countRequest()
             try await store.upsert(
-                accounts: try accounts.map { try MirrorMapping.accountWrite($0, identity: account.identity) }
+                accounts: try accounts.map { try MirrorMapping.accountWrite($0, identity: account.identity) },
+                readAt: mark
             )
         } catch {
             note(error)

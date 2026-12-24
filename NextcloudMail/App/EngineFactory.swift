@@ -93,7 +93,8 @@ nonisolated struct LoginEngines: Sendable {
     /// In start order. Stopped in reverse.
     var parts: [any EnginePart]
     /// Carries the login's `ContactWriteHandler`, so every queue and drainer of its accounts
-    /// can apply and send the contact and calendar kinds.
+    /// can apply and send the contact and calendar kinds, and the re-read of the accounts a
+    /// refused operation asks for.
     var queueConfiguration = MutationQueueConfiguration()
     /// The scheduler's deep-reconcile trigger and the outbox engine's `refreshOutbox` hook.
     var serverState: ServerStateMirror?
@@ -171,7 +172,10 @@ struct EngineFactory {
             let notices = ServerNotificationPoller(store: store, client: session.client, identity: session.identity)
             return LoginEngines(
                 parts: [calendars, contacts, results, files, serverState, notices],
-                queueConfiguration: MutationQueueConfiguration(dav: handler),
+                queueConfiguration: MutationQueueConfiguration(
+                    refreshAccount: { _ in await serverState.refreshAccounts() },
+                    dav: handler
+                ),
                 serverState: serverState,
                 results: results,
                 files: files

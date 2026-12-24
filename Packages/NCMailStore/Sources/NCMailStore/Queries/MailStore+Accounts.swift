@@ -12,11 +12,18 @@ extension MailStore {
     /// is the mirror's to assign. `UNIQUE (serverURL, loginName, remoteId)` is the conflict
     /// target, so the same account from the same login updates its row, and the same numeric
     /// id from a second server inserts a new one (ADR-0033).
+    ///
+    /// A column a queued `patchAccount` or `setSignature` sets keeps the user's value: the
+    /// server has not been told yet (ADR-0130).
+    ///
+    /// - Parameter readAt: ``settingsReadMark()`` from before the request was sent. Columns a
+    ///   queued change settled since then also keep their value.
     @discardableResult
-    public func upsert(accounts: [AccountWrite]) async throws -> [AccountRecord] {
+    public func upsert(accounts: [AccountWrite], readAt: SettingsReadMark? = nil) async throws -> [AccountRecord] {
         guard !accounts.isEmpty else { return [] }
-        return try await dbQueue.write { db in
-            try accounts.map { try $0.upsertAndFetch(db, as: AccountRecord.self) }
+        return try await dbQueue.write { [settledSettings] db in
+            let settled = readAt.map(settledSettings.targets(since:)) ?? []
+            return try accounts.map { try Self.upsertAccount($0, settled: settled, in: db) }
         }
     }
 

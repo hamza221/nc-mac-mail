@@ -208,6 +208,9 @@ public enum OperationKind: String, Sendable, Codable, CaseIterable {
         }
     }
 
+    /// The saves whose outcome the user is shown (ADR-0130).
+    var isSignature: Bool { self == .setSignature || self == .setAliasSignature }
+
     /// Executed by ``DAVWriteHandling`` rather than through `MailClient`.
     public var isDAV: Bool {
         switch self {

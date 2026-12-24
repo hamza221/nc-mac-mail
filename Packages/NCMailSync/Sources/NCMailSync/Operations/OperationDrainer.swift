@@ -34,6 +34,9 @@ public actor OperationDrainer: OperationDraining {
     private var lastSummary = PendingSummary()
     /// So a 403 is reported once per account rather than once per operation.
     private var hasReportedForbidden = false
+    /// Set when the server refused something, so the account is re-read once after the pass
+    /// rather than once per refusal.
+    private var needsAccountRefresh = false
 
     public init(
         store: MailStore,
@@ -147,6 +150,10 @@ public actor OperationDrainer: OperationDraining {
         repeat {
             wantsAnotherPass = false
             await onePass()
+            if needsAccountRefresh {
+                needsAccountRefresh = false
+                await configuration.refreshAccount?(accountId)
+            }
         } while wantsAnotherPass && !Task.isCancelled
     }
 
@@ -224,6 +231,15 @@ public actor OperationDrainer: OperationDraining {
             await park(item)
             return Outcome(
                 resolved: false, attempts: max(item.attempts, configuration.visibleAfterAttempts), carryOn: true)
+        } catch PlaceholderError.waiting {
+            // Not a failure and not a reason to stop: the next pass asks again.
+            await releaseClaim(item)
+            return Outcome(resolved: false, attempts: item.attempts, carryOn: true)
+        } catch PlaceholderError.abandoned {
+            if item.kind.isSignature { return await handle(.notFound, for: item) }
+            await resolve(item, applying: [])
+            OperationLog.queue.info("operation \(item.id, privacy: .public) dropped: its create is gone")
+            return Outcome(resolved: true, attempts: item.attempts, carryOn: true)
         } catch is CancellationError {
             await releaseClaim(item)
             return Outcome(resolved: false, attempts: item.attempts, carryOn: false)
@@ -233,6 +249,16 @@ public actor OperationDrainer: OperationDraining {
     }
 
     private func handle(_ error: MailError, for item: CollapsedOperation) async -> Outcome {
+        if let message = signatureRefusal(error, for: item) {
+            // The one save whose loss the user would not notice until a mail went out with the
+            // wrong text, so it is put back and reported (ADR-0130).
+            await resolve(
+                item, applying: reversal(of: item) + settledSignature(item, .failed(message: message)))
+            needsAccountRefresh = true
+            OperationLog.queue.error(
+                "operation \(item.id, privacy: .public) refused: \(error.description, privacy: .public)")
+            return Outcome(resolved: true, attempts: item.attempts, carryOn: true)
+        }
         switch error {
         case .notFound:
             // The message is gone server-side. Drop the operation *and* the local row: the
@@ -254,7 +280,7 @@ public actor OperationDrainer: OperationDraining {
                 hasReportedForbidden = true
                 OperationLog.queue.error("account \(self.accountId, privacy: .public) refused an operation (403)")
             }
-            await configuration.refreshAccount?(accountId)
+            needsAccountRefresh = true
             return Outcome(resolved: true, attempts: item.attempts, carryOn: true)
 
         case .server(let status, _) where status == 409 || status == 412:
@@ -347,7 +373,8 @@ public actor OperationDrainer: OperationDraining {
 
     // MARK: - Requests
 
-    /// - Returns: the local effects a success writes, which only a create has.
+    /// - Returns: the local effects a success writes: a create's server id, and the columns an
+    ///   account or alias change set.
     private func send(_ item: CollapsedOperation) async throws -> [LocalEffect] {
         if item.kind.isDAV {
             try await sendDAV(item)
