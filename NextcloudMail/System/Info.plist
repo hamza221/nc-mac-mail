@@ -33,6 +33,35 @@ settings cannot spell. WS-42.
 				<string>ncmail</string>
 			</array>
 		</dict>
+		<!-- WS-58. Offered as one of the apps for these, never set as the default (ADR-0222). -->
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.nextcloud.mail.macos.webcal</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>webcal</string>
+				<string>webcals</string>
+			</array>
+		</dict>
+	</array>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Calendar file</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.apple.ical.ics</string>
+			</array>
+		</dict>
 	</array>
 	<key>NSServices</key>
 	<array>
@@ -52,6 +81,29 @@ settings cannot spell. WS-42.
 			<array>
 				<string>public.utf8-plain-text</string>
 				<string>NSStringPboardType</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>New Nextcloud Event with Selection</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>newEventWithSelection</string>
+			<key>NSPortName</key>
+			<string>NextcloudMail</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendTypes</key>
+			<array>
+				<string>public.utf8-plain-text</string>
+				<string>NSStringPboardType</string>
+			</array>
+			<key>NSSendFileTypes</key>
+			<array>
+				<string>com.apple.ical.ics</string>
+				<string>public.content</string>
 			</array>
 		</dict>
 	</array>

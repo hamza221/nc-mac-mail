@@ -37,6 +37,11 @@ final class MailNotifier {
     var isMainWindowKey: @MainActor () -> Bool
     var activateApp: @MainActor () -> Void = { NSApp.activate() }
     var openURL: @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
+    /// When the meeting the user is in ends (``MeetingQuiet``). Nil: show banners as they come.
+    var busyUntil: @MainActor () async -> Date? = { nil }
+    var now: @MainActor () -> Date = { .now }
+    /// How a held summary waits. A test passes one it controls.
+    var pause: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     var setBadge: @MainActor (String?) -> Void {
         get { badge.setLabel }
         set { badge.setLabel = newValue }
@@ -65,6 +70,9 @@ final class MailNotifier {
     private var inboxes: [Int64: Inbox] = [:]
     private var tasks: [Task<Void, Never>] = []
     private var pending: [MailNotificationResponse] = []
+    /// New mail that came during a meeting, and the wait for its end.
+    private var held: [Int64] = []
+    private var release: Task<Void, Never>?
 
     nonisolated static let shownNoticesKey = "MailNotifier.shownServerNotices"
     nonisolated private static let logger = Logger(subsystem: "com.nextcloud.mail.macos", category: "notifications")
@@ -125,6 +133,9 @@ final class MailNotifier {
         tasks.removeAll()
         for inbox in inboxes.values { inbox.tasks.forEach { $0.cancel() } }
         inboxes.removeAll()
+        release?.cancel()
+        release = nil
+        held.removeAll()
         badge.stop()
     }
 
@@ -234,6 +245,10 @@ final class MailNotifier {
             Self.logger.debug("\(messages.count, privacy: .public) new message(s) on screen; no banner")
             return
         }
+        if await busyUntil() != nil {
+            hold(messages.map(\.id))
+            return
+        }
         if messages.count > Self.individualLimit {
             await center.add(await summary(count: messages.count, accountId: first.accountId, mailboxId: mailboxId))
             return
@@ -242,6 +257,46 @@ final class MailNotifier {
         for message in messages {
             await center.add(Self.request(for: message, hasArchive: hasArchive))
         }
+    }
+
+    // MARK: - Quiet during meetings
+
+    private func hold(_ ids: [Int64]) {
+        held += ids
+        guard release == nil else { return }
+        release = Task { [weak self, pause] in
+            // Asked again every minute: the event can be moved, end early, or be followed by the next.
+            while let self, let end = await busyUntil() {
+                let wait = min(max(end.timeIntervalSince(now()), 1), 60)
+                guard (try? await pause(.seconds(wait))) != nil else { return }
+            }
+            await self?.releaseHeld()
+        }
+    }
+
+    /// One banner for everything that is still unread in an inbox.
+    private func releaseHeld() async {
+        release = nil
+        let ids = held
+        held.removeAll()
+        var perInbox: [Int64: Int] = [:]
+        for id in ids {
+            guard let message = try? await store.message(id: id), !message.isSeen,
+                inboxes[message.mailboxId] != nil, !isShowing(mailboxId: message.mailboxId)
+            else { continue }
+            perInbox[message.mailboxId, default: 0] += 1
+        }
+        let count = perInbox.values.reduce(0, +)
+        guard count > 0 else { return }
+        await center.add(
+            MailNotificationRequest(
+                identifier: "summary-busy-\(UUID().uuidString)",
+                title: String(localized: "While you were busy"),
+                body: count == 1 ? String(localized: "1 new message") : String(localized: "\(count) new messages"),
+                threadIdentifier: "summary",
+                category: .summary,
+                mailboxId: perInbox.count == 1 ? perInbox.keys.first : nil
+            ))
     }
 
     /// The main window is key and shows this inbox — alone, or inside the unified or the
