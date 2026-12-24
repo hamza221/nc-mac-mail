@@ -49,6 +49,11 @@ public enum SettingsCommand: Sendable {
     case lookupMX(email: String)
     /// `GET /api/autoconfig/test?host=&port=` → ``SettingsCommands/autoconfigTestKind``.
     case testConnectivity(host: String, port: Int)
+    /// `POST /api/discovery` — the unified IMAP/JMAP discovery of Mail 6.0, which replaces the
+    /// three lookups above where the server has it. The candidates land in a `serverResult`
+    /// row (``SettingsCommands/discoveryKind``); a server without the route fails with
+    /// `.notFound` and writes nothing (ADR-0125).
+    case discover(email: String)
 }
 
 /// The only thing a settings view awaits: did it work, and if not, what did the server say.

@@ -494,6 +494,27 @@ struct OutboxSenderTests {
         await #expect(throws: OutboxError.offline) { try await fixture.sender.sendNow(outboxId: local) }
     }
 
+    /// With "Save a copy of sent messages" off the server would drop the message uncopied,
+    /// so the retry is refused before anything is sent (nextcloud/mail#13997).
+    @Test func copyToSentIsNotAttemptedWhenTheAccountSavesNoCopy() async throws {
+        let fixture = try await OutboxTest.make()
+        try await OutboxTest.stubHappyPath(fixture.transport)
+        var account = AccountWrite(record: try #require(try await fixture.store.account(id: fixture.accountId)))
+        account.saveSentCopy = false
+        try await fixture.store.upsert(accounts: [account])
+        try await fixture.store.replaceOutbox(
+            [OutboxMessageRecord(accountId: fixture.accountId, remoteId: 52, failed: true, syncedAt: 0)],
+            accountId: fixture.accountId
+        )
+        let local = try #require(try await fixture.store.outboxMessages().first?.id)
+
+        await #expect(throws: OutboxError.sentCopyOff) { try await fixture.sender.copyToSent(outboxId: local) }
+
+        #expect(await fixture.paths().isEmpty)
+        #expect(fixture.outboxRefreshes.all.isEmpty)
+        #expect(try await fixture.store.outboxMessages().map(\.remoteId) == [52])
+    }
+
     // MARK: - Request body
 
     @Test func theRequestBodyMapsEveryTable() throws {

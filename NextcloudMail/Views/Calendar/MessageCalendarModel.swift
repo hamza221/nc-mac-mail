@@ -35,6 +35,9 @@ final class MessageCalendarModel {
     private(set) var calendars: [CalendarRecord] = []
     /// The login's account and alias addresses, lowercased: who "me" is on an invitation.
     private(set) var addresses: Set<String> = []
+    /// Who answers an invitation that lists none of `addresses`: the account the message
+    /// arrived in (ADR-0123).
+    private(set) var guest: MeetingAttendee?
     /// The account's "Automatically create tentative appointments in calendar" (WS-39).
     private(set) var imipCreate = false
     /// Answers given from this app, by invitation UID: queued or already sent.
@@ -60,8 +63,39 @@ final class MessageCalendarModel {
     var eventCalendars: [CalendarRecord] { CalendarObjects.eventCalendars(calendars) }
     var taskCalendars: [CalendarRecord] { CalendarObjects.taskCalendars(calendars) }
 
+    /// Where an invitation answer goes, as "More options" shows it.
+    enum AnswerTarget: Equatable {
+        /// `imipCreate` is on: the server put the event in the default calendar, and the
+        /// answer has to update that copy.
+        case serverCopy
+        /// More than one calendar takes events: a picker.
+        case choice([CalendarRecord])
+        /// Exactly one: still named, so the user sees where the answer lands
+        /// (nextcloud/mail#14577).
+        case only(CalendarRecord)
+        case none
+    }
+
+    var answerTarget: AnswerTarget {
+        if imipCreate { return .serverCopy }
+        let calendars = eventCalendars
+        switch calendars.count {
+        case 0: return .none
+        case 1: return calendars.first.map(AnswerTarget.only) ?? .none
+        default: return .choice(calendars)
+        }
+    }
+
+    /// The calendar an answer is written into: the picked one, else the preferred one.
+    func answerCalendar(selected: Int64?) -> CalendarRecord? {
+        let calendars = eventCalendars
+        if imipCreate { return CalendarObjects.preferred(calendars) }
+        return calendars.first { $0.id == selected } ?? CalendarObjects.preferred(calendars)
+    }
+
     func state(of invitation: CalendarInvitation, now: Date = Date()) -> CalendarInvitation.State {
-        invitation.state(addresses: addresses, answered: invitation.uid.flatMap { answers[$0] }, now: now)
+        invitation.state(
+            addresses: addresses, guest: guest, answered: invitation.uid.flatMap { answers[$0] }, now: now)
     }
 
     // MARK: - Observation
@@ -83,6 +117,7 @@ final class MessageCalendarModel {
         invitations = []
         itinerary = []
         calendarAttachments = []
+        guest = nil
         answers = [:]
         imported = [:]
         busy = []
@@ -94,6 +129,7 @@ final class MessageCalendarModel {
         let store = services.store
         guard let account = try? await store.account(id: context.accountId) else { return }
         imipCreate = account.imipCreate
+        guest = account.emailAddress.isEmpty ? nil : MeetingAttendee(name: account.name, email: account.emailAddress)
         let identity = ServerIdentity(serverURL: account.serverURL, loginName: account.loginName)
         let accounts = (try? await store.accounts(identity: identity)) ?? [account]
         var found = Set<String>()
@@ -160,7 +196,7 @@ final class MessageCalendarModel {
         guard let actions else { return }
         for invitation in invitations {
             guard let uid = invitation.uid, answers[uid] == nil,
-                let pending = await actions.pendingAnswer(uid: uid, addresses: addresses)
+                let pending = await actions.pendingAnswer(uid: uid, addresses: addresses, receivedBy: guest)
             else { continue }
             answers[uid] = pending
         }
@@ -169,7 +205,8 @@ final class MessageCalendarModel {
     // MARK: - Writes
 
     func answer(
-        _ invitation: CalendarInvitation, _ partstat: ICalPartstat, comment: String?, in calendar: CalendarRecord?
+        _ invitation: CalendarInvitation, _ partstat: ICalPartstat, comment: String?, sendReply: Bool = true,
+        in calendar: CalendarRecord?
     ) async {
         guard let uid = invitation.uid else { return }
         guard let actions, let calendar else {
@@ -177,9 +214,14 @@ final class MessageCalendarModel {
             return
         }
         await perform(key: uid) {
-            try await actions.answer(invitation, partstat, comment: comment, addresses: self.addresses, in: calendar)
+            try await actions.answer(
+                invitation, partstat, comment: comment, addresses: self.addresses, guest: self.guest,
+                sendReply: sendReply, in: calendar)
             self.answers[uid] = partstat
-            self.notice = String(localized: "Your answer will be sent to the organizer.")
+            self.notice =
+                sendReply
+                ? String(localized: "Your answer will be sent to the organizer.")
+                : String(localized: "Your answer will be saved to your calendar.")
         }
     }
 

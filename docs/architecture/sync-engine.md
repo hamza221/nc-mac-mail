@@ -181,7 +181,7 @@ bounded below by that quota call. `ServerStateLiveTests` re-measures it.
 | Delegations | `GET /api/delegations/{id}` | `delegation` | account |
 | Sieve script, filters, out-of-office | `GET /api/sieve/active/{id}` (bare `{scriptName, script}`), `/api/filter/{id}` (bare array), `/api/out-of-office/{id}` (envelope around `{state, script, untouchedScript}`, `state` null until configured) — recorded with Sieve on. **Only when the account has Sieve enabled**: off, every one of them is a 400 or a 500, so the mirror writes a disabled row and sends nothing. A part that fails keeps its previous column | `sieveState` | account |
 | Quick actions and steps | `GET /api/quick-actions` (every account at once, grouped by `accountId`) | `quickAction`, `quickActionStep` | account |
-| Preferences | `GET /api/preferences/{key}`, one request per key, for the fifteen keys the web client's page state carries (`ServerStateConfiguration.webClientPreferenceKeys`) | `preference` | login |
+| Preferences | `GET /api/preferences/{key}`, one request per key, for the eighteen keys the web client's page state carries (`ServerStateConfiguration.webClientPreferenceKeys`; `thread-order` from nextcloud/mail#12510, `always-show-external-images` from nextcloud/mail#13947) | `preference` | login |
 | Text blocks and shares | `GET /api/textBlocks`, `/api/textBlockshares`, `/api/textBlocks/{id}/shares` per own block | `textBlock`, `textBlockShare` | login |
 | Trusted senders (individual and domain) | `GET /api/trustedsenders`. The listing omits an address whose domain is also trusted (measured), so the mirror shows exactly what the server lists | `trustedSender` | login |
 | Internal addresses | `GET /api/internalAddress` | `internalAddress` | login |
@@ -263,6 +263,9 @@ A server-side failure after step 3 (a 500 from the send) deletes the row too: th
 now lives in the server outbox, the mirrored outbox list shows it as failed, and
 `sendNow(outboxId:)`, `copyToSent(outboxId:)` (the same `POST /api/outbox/{id}`; the server
 resumes at the copy step when only that failed) and `deleteOutbox(outboxId:)` act on it there.
+`copyToSent` throws `OutboxError.sentCopyOff` without a request when the account's
+`saveSentCopy` is off: the server would mark the message processed without copying it
+(ADR-0121).
 
 **Quit and relaunch.** `start()` reads every row with a `sendState`. `undo` whose window has
 elapsed is dispatched; one still inside its window waits out the remainder (and can still be
@@ -394,6 +397,9 @@ fetched (ADR-0061's rule: no request to a host the server did not vouch for).
   UID — scheduling's own copy of an invitation, or an itinerary imported before) → the same
   body is PUT once at the href the 409 names, without `If-Match`; a second 409 parks the row
   as a conflict. ADR-0093.
+- `calendarPut` with `scheduleReply == false` (an invitation answer with "Send a reply to the
+  organizer" off) sends `Schedule-Reply: F` (RFC 6638 §8.1) on every PUT, including the retry
+  onto the server's copy. ADR-0123.
 
 **Calendar list.** `CalendarListSync` runs at the same cadence and on `wake()`: one
 `PROPFIND Depth: 1` on the calendar home (`resourcetype`, `displayname`,

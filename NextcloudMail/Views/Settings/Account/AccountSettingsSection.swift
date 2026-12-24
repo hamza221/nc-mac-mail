@@ -156,7 +156,8 @@ enum AccountSettingsGroup: String, CaseIterable, Identifiable, Sendable {
 }
 
 /// The fields of the server's account payload the mirror keeps only in `rawJSON`: the
-/// IMAP/SMTP connection, and whether the server knows the calendar setting.
+/// IMAP/SMTP connection (a JMAP account's endpoint and session `path`), and which newer
+/// settings the server knows.
 struct AccountFacts: Equatable, Sendable {
     var imapHost = ""
     var imapPort = 993
@@ -167,7 +168,20 @@ struct AccountFacts: Equatable, Sendable {
     var smtpSslMode = "tls"
     var smtpUser = ""
     var authMethod: String?
+    /// The server could not renew the OAuth token and the user has to sign in at the
+    /// provider again (`oauthNeedsReauth`, nextcloud/mail#13317).
+    var oauthNeedsReauth = false
+    var path: String?
     var offersImipCreate = false
+    /// Mail 6.0 or newer. The server reports no Mail version, so the payload is the evidence:
+    /// `saveSentCopy` first shipped in 6.0.0-beta.1, the same release as the `true` filter
+    /// operator and the `removeTags` step, and no 5.x sends it (server-flags.md).
+    var hasMail6 = false
+    /// Default folders' "Save a copy of sent messages" switch. The web shows it to every
+    /// IMAP account that is not provisioned (the administrator's provisioning sets it,
+    /// nextcloud/mail#14209); here it also needs a payload that carries `saveSentCopy`,
+    /// because an older server ignores the key a PATCH sends it.
+    var offersSaveSentCopy = false
 
     init(_ account: AccountRecord) {
         let fields = Self.fields(account.rawJSON)
@@ -180,8 +194,16 @@ struct AccountFacts: Equatable, Sendable {
         smtpSslMode = fields["smtpSslMode"]?.stringValue ?? smtpSslMode
         smtpUser = fields["smtpUser"]?.stringValue ?? ""
         authMethod = fields["authMethod"]?.stringValue
+        oauthNeedsReauth = fields["oauthNeedsReauth"] == .bool(true)
+        path = fields["path"]?.stringValue
         offersImipCreate = fields["imipCreate"] != nil
+        hasMail6 = fields["saveSentCopy"] != nil
+        offersSaveSentCopy =
+            hasMail6 && account.mailProtocol != .jmap && account.provisioningId == nil
     }
+
+    /// An OAuth account (Google, Microsoft, OIDC) signs in with a token; it has no password.
+    var usesOAuth: Bool { authMethod == "xoauth2" }
 
     static func fields(_ rawJSON: String) -> [String: AnyJSON] {
         (try? JSONDecoder().decode(AnyJSON.self, from: Data(rawJSON.utf8)))?.objectValue ?? [:]

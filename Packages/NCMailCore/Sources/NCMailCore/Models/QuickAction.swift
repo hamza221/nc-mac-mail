@@ -34,8 +34,9 @@ public struct QuickAction: Decodable, Sendable, Hashable, Identifiable {
 ///
 /// Verified live: `{"id":2,"name":"moveThread","order":2,"actionId":1,
 /// "tagId":null,"mailboxId":3}`. `name` is one of the server's step kinds
-/// (`markAsSpam`, `applyTag`, `snooze`, `moveThread`, `deleteThread`,
-/// `markAsRead`, `markAsUnread`, `markAsImportant`, `markAsFavorite`);
+/// (`markAsSpam`, `applyTag`, `removeTags`, `snooze`, `moveThread`,
+/// `deleteThread`, `markAsRead`, `markAsUnread`, `markAsImportant`,
+/// `markAsFavorite`; `removeTags` from `QuickActionsService.php` on Mail main);
 /// `tagId` is set for `applyTag` and `mailboxId` for `moveThread`.
 public struct ActionStep: Decodable, Sendable, Hashable, Identifiable {
     public let id: Int

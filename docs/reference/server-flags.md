@@ -47,6 +47,7 @@ wrong for everyone else, so it is not used.
 | `attachment-size-limit` | system config `app.mail.attachment-size-limit` (0 = none) | none | **Yes** |
 | `google-oauth-url` | app config `mail.google_oauth_client_id` | none | **Yes** (value flag) |
 | `microsoft-oauth-url` | app config `mail.microsoft_oauth_client_id` + `…_tenant_id` | none | **Yes** (value flag) |
+| `oidc_providers` | table `mail_oidc_providers` (admin settings) | none (admin-only route) | **Yes** (value flag) |
 
 "Partly": the admin's `llm_processing` switch has no user-readable source, so the provider
 check is a precondition and the route itself is the final word.
@@ -156,6 +157,51 @@ check is a precondition and the route itself is the final word.
   IMAP authentication failure, shown verbatim) is what the user gets. The OAuth plumbing
   — `POST /api/oauth/state` → `JSONEnvelope<OAuthState>` — is built and tested so that a
   server which exposes the URL needs no client protocol work.
+
+### Mail 6.0 features (not an appendix flag)
+
+- **Server:** the `true` filter operator (nextcloud/mail#13915) and the `removeTags` quick
+  action step (nextcloud/mail#13362) exist from 6.0.0-beta.1. Mail 5.12 and 5.13 accept such a
+  filter and skip it, and refuse such a step.
+- **API source:** no endpoint reports the Mail version, and Mail publishes no capability. The
+  accounts payload does tell: `saveSentCopy` (nextcloud/mail#13997) is in every 6.0 payload
+  from beta.1 and in no 5.x one (checked at the tags 5.13.8, 6.0.0-beta.1 and 6.0.0-rc.2 on
+  2026-12-24). `AccountFacts.hasMail6` reads it.
+- **Contingency:** without the field the feature is not offered: the older server skips the
+  filter without a word, and refuses the step only after the editor has closed.
+
+### `oidc_providers`
+
+- **Server:** `PageController::index` lists every admin-registered OIDC provider
+  (nextcloud/mail#13317, main after 5.12) with its email domain, servers and
+  `authorizeUrl`; the shape is in [api-payloads.md](api-payloads.md#oidc-accounts-nextcloudmail13317-main-after-512).
+- **API source:** none a normal user can read: `GET /api/integration/oidc/providers` is
+  admin-only, and admin-only reads are ruled out (above).
+- **Contingency:** the list is unknown, so no address is recognised as OIDC. The setup
+  window offers the web client's setup page instead ("Does your email domain use single
+  sign-on?" → *Open in browser*), and an `xoauth2` account is reconnected through the web
+  client ([ADR-0124](../decisions/0124-oidc-accounts-are-set-up-in-the-browser-until-mail-exposes-its-providers.md)).
+  The native OIDC flow is built and tested against a provider list, so a server that
+  exposes one needs a `login` column and its reader, no protocol work.
+
+## Server features gated without a flag
+
+### Unified discovery and JMAP account creation (Mail 6.0)
+
+Not a web flag — the web client of a version simply has the feature or not — but the native
+client meets servers of every version.
+
+- **Server:** `POST /api/discovery` (nextcloud/mail#14215) and `protocol: "jmap"` on
+  `POST /api/accounts` (#14216), both first in 6.0.0-beta.1.
+- **API source:** none for the version (ADR-0078). The payload's `protocol` is **not** one:
+  it is in every account payload from 5.11, two minor releases earlier (the fixtures recorded
+  on 2026-10-03 carry it from a server without either route).
+- **Gate:** the route's own answer
+  ([ADR-0125](../decisions/0125-unified-discovery-is-gated-on-the-routes-own-404.md)).
+  Auto setup asks `POST /api/discovery`; a 404 falls back to the ISPDB → MX → port-probe
+  lookups in the same run and hides the JMAP choice for the rest of the sheet. A mirrored
+  account payload *without* `protocol` (before 5.11) skips the request. Without either,
+  Manual offers JMAP (feature on); a 5.x server then answers an IMAP connection error.
 
 ## Refresh
 

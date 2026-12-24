@@ -129,25 +129,45 @@ struct MailFilterEditor: View {
                     TextField(String(localized: "Filter name"), text: $draft.name)
                     HStack {
                         Picker(String(localized: "Operator"), selection: $draft.operator) {
-                            ForEach(MailFilterDraft.Operator.allCases, id: \.self) { Text($0.title).tag($0) }
+                            ForEach(draft.offeredOperators(hasMail6: AccountFacts(account).hasMail6), id: \.self) {
+                                Text($0.title).tag(Optional($0))
+                            }
+                            if draft.operator == nil {
+                                Text(draft.operatorValue).tag(MailFilterDraft.Operator?.none)
+                            }
                         }
                         Button(String(localized: "Help")) { showingHelp = true }
                             .popover(isPresented: $showingHelp) { help }
                     }
                 }
-                Section {
-                    ForEach($draft.conditions) { $condition in
-                        conditionRow($condition)
+                // Hidden, not cleared, under "all incoming messages" so switching back restores
+                // them; Save drops them (`forSaving`).
+                if !draft.appliesToAll {
+                    Section {
+                        ForEach($draft.conditions) { $condition in
+                            conditionRow($condition)
+                        }
+                        Button(String(localized: "Add condition")) { draft.conditions.append(.init()) }
+                        if draft.needsCondition {
+                            NCNoteCard(.error) { Text("Add at least one condition.") }
+                        }
+                    } header: {
+                        Text("Conditions")
                     }
-                    Button(String(localized: "Add condition")) { draft.conditions.append(.init()) }
-                } header: {
-                    Text("Conditions")
                 }
                 Section {
                     ForEach($draft.actions) { $action in
                         actionRow($action)
                     }
                     Button(String(localized: "Add action")) { draft.addAction() }
+                    if draft.movesEveryMessage {
+                        NCNoteCard(.warning) { Text("All incoming messages will be moved out of your inbox.") }
+                    }
+                    if draft.stopsEveryMessage {
+                        NCNoteCard(.warning) {
+                            Text("Filters after this one and the autoresponder will not run for any incoming message.")
+                        }
+                    }
                 } header: {
                     Text("Actions")
                 }
@@ -162,9 +182,7 @@ struct MailFilterEditor: View {
                 Spacer()
                 Button(String(localized: "Cancel"), role: .cancel) { dismiss() }
                 BusyButton(title: String(localized: "Save filter"), isDisabled: !draft.isValid) {
-                    var final = draft
-                    final.keepStopLast()
-                    if await save(final) { dismiss() }
+                    if await save(draft.forSaving) { dismiss() }
                 }
                 .keyboardShortcut(.defaultAction)
             }

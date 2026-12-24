@@ -307,6 +307,108 @@ struct MessageViewModelTests {
         #expect(shownContext.showsRemoteImages)
     }
 
+    /// A pane over `mirror` that queues and records "always show from this sender", with the
+    /// login's `always-show-external-images` row set to `value` (nil: never set).
+    private static func remoteContentPane(
+        _ mirror: Mirror,
+        preference value: String?
+    ) async throws -> (model: MessageViewModel, loginId: Int64, trusted: TrustRecorder) {
+        let login = try await mirror.store.ensureLogin(ServerIdentity(serverURL: server, loginName: "lorelai"))
+        let loginId = try #require(login.id)
+        if let value {
+            try await mirror.store.setPreference(
+                key: AppPreferences.alwaysShowExternalImagesKey, value: value, loginId: loginId, fetchedAt: 1)
+        }
+        let trusted = TrustRecorder()
+        let model = MessageViewModel(
+            services: MessageViewServices(
+                store: mirror.store,
+                client: mirror.model.services.client,
+                server: mirror.model.services.server,
+                trustSender: { email, _ in trusted.emails.append(email) },
+                queue: MutationQueue(store: mirror.store)
+            )
+        )
+        return (model, loginId, trusted)
+    }
+
+    @MainActor
+    final class TrustRecorder {
+        var emails: [String] = []
+    }
+
+    @Test("Always show images: an untrusted sender's body loads remote content, with no bar and no trust queued")
+    func alwaysShowImagesLoadsWithoutTrusting() async throws {
+        let mirror = try await Self.seed()
+        try await Self.storeBody(mirror, html: try Self.recordedHTML())
+        let pane = try await Self.remoteContentPane(mirror, preference: "true")
+        pane.model.present(messageId: mirror.messageId)
+
+        #expect(await Self.waitUntil { pane.model.presentation != .waiting })
+        // The first frame already shows them: the preference is read before the first render.
+        guard case .html(let rendered, let context) = pane.model.presentation else {
+            Issue.record("expected the HTML renderer, got \(pane.model.presentation)")
+            return
+        }
+        #expect(rendered.remoteImagesShown == 9)
+        #expect(context.showsRemoteImages)
+        #expect(!pane.model.offersToShowImages)
+        #expect(!pane.model.isSenderTrusted)
+        #expect(pane.model.loadsRemoteContent)
+        #expect(pane.trusted.emails.isEmpty)
+        #expect(try await mirror.store.pendingOperations(accountId: mirror.accountId).isEmpty)
+        #expect(try await mirror.store.trustedSenders(loginId: pane.loginId).isEmpty)
+    }
+
+    @Test("Always show images off: an untrusted sender's body stays blocked behind the bar")
+    func alwaysShowImagesOffKeepsTheBlock() async throws {
+        let mirror = try await Self.seed()
+        try await Self.storeBody(mirror, html: try Self.recordedHTML())
+        let pane = try await Self.remoteContentPane(mirror, preference: "false")
+        pane.model.present(messageId: mirror.messageId)
+
+        #expect(await Self.waitUntil { pane.model.presentation != .waiting })
+        guard case .html(let rendered, let context) = pane.model.presentation else {
+            Issue.record("expected the HTML renderer, got \(pane.model.presentation)")
+            return
+        }
+        #expect(rendered.remoteImagesShown == 0)
+        #expect(!context.showsRemoteImages)
+        #expect(pane.model.offersToShowImages)
+        #expect(!pane.model.loadsRemoteContent)
+    }
+
+    @Test("turning Always show images on and off redraws the open body from the mirror")
+    func alwaysShowImagesFollowsTheRow() async throws {
+        let mirror = try await Self.seed()
+        try await Self.storeBody(mirror, html: try Self.recordedHTML())
+        let pane = try await Self.remoteContentPane(mirror, preference: nil)
+        pane.model.present(messageId: mirror.messageId)
+        #expect(await Self.waitUntil { pane.model.offersToShowImages })
+
+        // What the queue's local effect writes when Settings flips the switch.
+        try await mirror.store.setPreference(
+            key: AppPreferences.alwaysShowExternalImagesKey, value: "true", loginId: pane.loginId, fetchedAt: 2)
+        #expect(
+            await Self.waitUntil {
+                guard case .html(let shown, let context) = pane.model.presentation else { return false }
+                return shown.remoteImagesShown == 9 && context.showsRemoteImages
+            }
+        )
+        #expect(!pane.model.offersToShowImages)
+
+        try await mirror.store.setPreference(
+            key: AppPreferences.alwaysShowExternalImagesKey, value: "false", loginId: pane.loginId, fetchedAt: 3)
+        #expect(
+            await Self.waitUntil {
+                guard case .html(let blocked, let context) = pane.model.presentation else { return false }
+                return blocked.remoteImagesShown == 0 && !context.showsRemoteImages
+            }
+        )
+        #expect(pane.model.offersToShowImages)
+        #expect(try await mirror.store.pendingOperations(accountId: mirror.accountId).isEmpty)
+    }
+
     // MARK: - The other renderer, and the other states
 
     @Test("a plain body never reaches a web engine")
@@ -468,6 +570,31 @@ struct MessageViewModelTests {
         #expect(split.after.map(\.id) == [sibling])
     }
 
+    @Test("a message with no thread carries its mailbox's icon and name, and a folder rename reaches it")
+    func mailboxBadgeNeedsNoThreadAndFollowsARename() async throws {
+        let mirror = try await Self.seed()
+        let ids = try await mirror.store.upsert(envelopes: [
+            EnvelopeWrite(
+                remoteId: 9_002, mailboxId: mirror.mailboxId, accountId: mirror.accountId,
+                sentAt: 1_789_930_000, syncedAt: 1_789_930_001, subject: "Alone")
+        ])
+        mirror.model.present(messageId: ids.first)
+
+        #expect(await Self.waitUntil { mirror.model.mailboxBadge?.name == "Inbox" })
+        #expect(mirror.model.mailboxBadge?.symbol == .folder)
+        #expect(mirror.model.thread.isEmpty)
+
+        _ = try await mirror.store.upsert(
+            mailboxes: [
+                MailboxWrite(accountId: mirror.accountId, remoteId: 5, name: "Renamed", displayName: "Renamed")
+            ],
+            accountId: mirror.accountId)
+        #expect(await Self.waitUntil { mirror.model.mailboxBadge?.name == "Renamed" })
+
+        mirror.model.present(messageId: nil)
+        #expect(mirror.model.mailboxBadge == nil)
+    }
+
     @Test("expanding a sibling draws it in place and collapses the other; the selection stays")
     func expandingASiblingSwapsTheExpandedMessage() async throws {
         let mirror = try await Self.seed()
@@ -485,6 +612,28 @@ struct MessageViewModelTests {
         mirror.model.toggle(sibling)
         #expect(mirror.model.expandedId == nil)
         #expect(mirror.model.header == nil)
+    }
+
+    @Test("newest first draws the thread reversed, keeps the selection expanded and the subject the first message's")
+    func newestFirstReversesTheThread() async throws {
+        let mirror = try await Self.seed()
+        let sibling = try await Self.addSibling(mirror)
+        mirror.model.set(threadOrder: .newest)
+        mirror.model.present(messageId: mirror.messageId)
+
+        #expect(await Self.waitUntil { mirror.model.thread.count == 2 })
+        #expect(mirror.model.thread.map(\.id) == [sibling, mirror.messageId])
+        // The web expands the opened envelope, not whichever row is now on top.
+        #expect(mirror.model.expandedId == mirror.messageId)
+        let split = ThreadSplit(thread: mirror.model.thread, expandedId: mirror.model.expandedId)
+        #expect(split.before.map(\.id) == [sibling])
+        #expect(split.after.isEmpty)
+        #expect(mirror.model.threadSubject == "Subject redacted")
+
+        // Switching back reorders what is on screen without waiting for the mirror.
+        mirror.model.set(threadOrder: .oldest)
+        #expect(mirror.model.thread.map(\.id) == [mirror.messageId, sibling])
+        #expect(mirror.model.expandedId == mirror.messageId)
     }
 
     @Test("a conversation of one cannot be collapsed")
@@ -656,6 +805,20 @@ struct MessageViewModelTests {
         #expect(printout.first?.body == .plain(text: "First body", signature: nil))
         #expect(printout.last?.body == .headerOnly(note: "This message has not been downloaded yet."))
         #expect(printout.last?.header.sender?.email == "rory@example.com")
+    }
+
+    @Test("whole-thread print follows the thread order on screen")
+    func printableThreadFollowsTheThreadOrder() async throws {
+        let mirror = try await Self.seed()
+        try await Self.storeBody(mirror, plain: "First body")
+        _ = try await Self.addSibling(mirror)
+        mirror.model.set(threadOrder: .newest)
+        mirror.model.present(messageId: mirror.messageId)
+        #expect(await Self.waitUntil { mirror.model.thread.count == 2 && mirror.model.printable != nil })
+
+        let printout = await mirror.model.printableThread()
+        #expect(printout.first?.header.sender?.email == "rory@example.com")
+        #expect(printout.last?.body == .plain(text: "First body", signature: nil))
     }
 
     // MARK: - Thread summary and Reply with meeting over the recorded LLM answers

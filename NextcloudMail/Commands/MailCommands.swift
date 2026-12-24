@@ -71,6 +71,8 @@ struct MailCommands: Commands {
 
         CommandMenu(String(localized: "Format")) {
             ComposerMenuItems(commands: [.heading1, .heading2, .heading3])
+            Divider()
+            ComposerImageAlignmentItems()
         }
 
         // Only when something can answer them. `.searchable` binds `⌘F` itself, so offering a

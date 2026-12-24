@@ -102,7 +102,6 @@ struct MigrationTests {
 
         let applied = try await queue.read { db in try MailStoreMigrations.migrator.appliedMigrations(db) }
         #expect(applied == ["v1", "v2", "v3", "v4"])
-        #expect(MailStoreMigrations.currentVersion == "v4")
         let book = try await queue.read { db in try AddressBookRecord.fetchOne(db) }
         #expect(book?.displayName == "Book")
         #expect(book?.isEnabled == false)
@@ -118,6 +117,89 @@ struct MigrationTests {
         #expect(draft?.sendState == nil)
         #expect(draft?.sendRequestedAt == nil)
         #expect(draft?.replacesMessageId == nil)
+    }
+
+    /// An account mirrored before v5 keeps having its sent messages copied: the server it
+    /// came from either predates the setting or had it on, which is the setting's default.
+    @Test func upgradingAV4MirrorKeepsSavingSentCopies() async throws {
+        let queue = try DatabaseQueue()
+        try MailStoreMigrations.migrator.migrate(queue, upTo: "purgeRemovedSearchPostings")
+        try await queue.write { db in
+            try db.execute(
+                sql: """
+                    INSERT INTO account (serverURL, loginName, remoteId, name, emailAddress, rawJSON)
+                    VALUES ('https://one.example.invalid/', 'ada', 1, 'Test', 't@example.invalid', '{}')
+                    """
+            )
+        }
+
+        try MailStoreMigrations.migrator.migrate(queue)
+
+        let applied = try await queue.read { db in try MailStoreMigrations.migrator.appliedMigrations(db) }
+        #expect(applied.suffix(2) == ["v5", "v6"])
+        let account = try await queue.read { db in try AccountRecord.fetchOne(db) }
+        #expect(account?.saveSentCopy == true)
+    }
+
+    /// A change queued offline by an older build is still sent after the upgrade: the account
+    /// it stored has to decode with the columns added since.
+    @Test func upgradingKeepsQueuedAccountSnapshotsDecodable() async throws {
+        let queue = try DatabaseQueue()
+        try MailStoreMigrations.migrator.migrate(queue, upTo: "purgeRemovedSearchPostings")
+        let current = AccountRecord(
+            id: 1, identity: ServerIdentity(serverURL: "https://one.example.invalid/", loginName: "ada"),
+            remoteId: 1, name: "Test", emailAddress: "t@example.invalid", rawJSON: "{}")
+        var old = try #require(
+            try JSONSerialization.jsonObject(with: JSONEncoder().encode(current)) as? [String: Any])
+        for added in ["saveSentCopy", "mailProtocol"] { old[added] = nil }
+        let snapshot = try JSONSerialization.data(withJSONObject: ["before": ["rows": ["account": old]]])
+        let payloads = [String(decoding: snapshot, as: UTF8.self), #"{"before":{"flags":{}}}"#]
+        try await queue.write { db in
+            try db.execute(
+                sql: """
+                    INSERT INTO account (serverURL, loginName, remoteId, name, emailAddress, rawJSON)
+                    VALUES ('https://one.example.invalid/', 'ada', 1, 'Test', 't@example.invalid', '{}')
+                    """
+            )
+            for payload in payloads {
+                try db.execute(
+                    sql: """
+                        INSERT INTO pendingOperation (kind, accountId, payloadJSON, createdAt, baseSyncedAt)
+                        VALUES ('setSignature', 1, ?, 0, 0)
+                        """, arguments: [payload])
+            }
+        }
+
+        try MailStoreMigrations.migrator.migrate(queue)
+
+        let migrated = try await queue.read { db in
+            try String.fetchAll(
+                db, sql: "SELECT coalesce(payloadJSON -> '$.before.rows.account', payloadJSON) FROM pendingOperation")
+        }
+        #expect(try JSONDecoder().decode(AccountRecord.self, from: Data(migrated[0].utf8)) == current)
+        #expect(migrated[1] == payloads[1])
+    }
+
+    /// → v6: an account mirrored before the protocol column existed reads as IMAP, which
+    /// is all the server it came from could have been.
+    @Test func upgradingToV6ReadsExistingAccountsAsIMAP() async throws {
+        let queue = try DatabaseQueue()
+        try MailStoreMigrations.migrator.migrate(queue, upTo: "v4")
+        try await queue.write { db in
+            try db.execute(
+                sql: """
+                    INSERT INTO account (serverURL, loginName, remoteId, name, emailAddress, rawJSON)
+                    VALUES ('https://one.example.invalid/', 'ada', 1, 'Test', 't@example.invalid', '{}');
+                    """
+            )
+        }
+
+        try MailStoreMigrations.migrator.migrate(queue)
+
+        #expect(MailStoreMigrations.currentVersion == "v6")
+        let account = try await queue.read { db in try AccountRecord.fetchOne(db, sql: "SELECT * FROM account") }
+        #expect(account?.name == "Test")
+        #expect(account?.mailProtocol == .imap)
     }
 
     @Test func foreignKeysAreEnforced() async throws {

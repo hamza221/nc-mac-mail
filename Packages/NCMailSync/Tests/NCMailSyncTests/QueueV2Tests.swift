@@ -393,6 +393,22 @@ struct QueueV2Tests {
         #expect(try await fixture.store.message(id: message)?.mailboxId == fixture.snoozeId)
     }
 
+    /// A queued account setting rewrites the row from itself; a JMAP account must stay JMAP,
+    /// or its settings would offer the IMAP and SMTP form until the next account sync.
+    @Test func anAccountPatchKeepsTheAccountsProtocol() async throws {
+        let fixture = try await QueueV2Test.make()
+        var account = AccountWrite(record: try #require(try await fixture.store.account(id: fixture.accountId)))
+        account.mailProtocol = .jmap
+        try await fixture.store.upsert(accounts: [account])
+
+        try await fixture.queue.perform(
+            .patchAccount(AccountPatch(showSubscribedOnly: true)), accountId: fixture.accountId)
+
+        let row = try #require(try await fixture.store.account(id: fixture.accountId))
+        #expect(row.showSubscribedOnly)
+        #expect(row.mailProtocol == .jmap)
+    }
+
     @Test func settersCollapseAndADeleteAbsorbsItsUpdates() async throws {
         let fixture = try await QueueV2Test.make()
         try await fixture.queue.perform(
@@ -430,6 +446,26 @@ struct QueueV2Tests {
         #expect(!requests.contains { $0.httpMethod == "PUT" && ($0.url?.path ?? "").hasSuffix("/textBlocks/42") })
         #expect(requests.contains { $0.httpMethod == "DELETE" && ($0.url?.path ?? "").hasSuffix("/textBlocks/42") })
         #expect(await fixture.dav.sent.count == 1)
+    }
+
+    /// The settings switch reads the row, so the row turns off at once; the replay sends the
+    /// web client's key and nothing else, and a discarded patch puts the switch back where it
+    /// was.
+    @Test func turningOffTheSentCopyIsLocalAtOnceAndSendsOnlyThatKey() async throws {
+        let fixture = try await QueueV2Test.make()
+        try await fixture.queue.perform(.patchAccount(AccountPatch(saveSentCopy: false)), accountId: fixture.accountId)
+        #expect(try await fixture.store.account(id: fixture.accountId)?.saveSentCopy == false)
+
+        try await QueueV2Test.stubV2(fixture.transport)
+        await fixture.drainer.drain()
+        let patches = await fixture.transport.requests.filter { $0.httpMethod == "PATCH" }
+        #expect(patches.count == 1)
+        let body = try QueueTest.body(try #require(patches.first))
+        #expect(body as NSDictionary == ["saveSentCopy": false] as NSDictionary)
+
+        try await fixture.queue.perform(.patchAccount(AccountPatch(saveSentCopy: true)), accountId: fixture.accountId)
+        await fixture.drainer.discardAll()
+        #expect(try await fixture.store.account(id: fixture.accountId)?.saveSentCopy == false)
     }
 
     @Test func aDAVConflictIsParkedVisibleAndRetryable() async throws {

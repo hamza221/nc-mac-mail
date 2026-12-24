@@ -6,9 +6,10 @@ import NCMailSync
 import NextcloudUI
 import SwiftUI
 
-/// §8 Mail server: the IMAP and SMTP connection, prefilled from the account, saved through
-/// `updateMailServer` (online only, ADR-0068). The command re-reads the account after the
-/// PUT, so the form refills from a complete row.
+/// §8 Mail server: the IMAP and SMTP connection — or a JMAP account's server, user and
+/// password in their place — prefilled from the account, saved through `updateMailServer`
+/// (online only, ADR-0068). The command re-reads the account after the PUT, so the form
+/// refills from a complete row.
 struct MailServerSection: View {
     let model: AccountSettingsModel
     let account: AccountRecord
@@ -18,9 +19,28 @@ struct MailServerSection: View {
     /// Set once a test ran in this view, so an older verdict in the row is not shown as this one.
     @State private var tested = false
 
+    @Environment(\.ncTheme) private var theme
+    @Environment(\.openURL) private var openURL
+
     var body: some View {
         Form {
-            if let draft = Binding($draft) {
+            if let draft = Binding($draft), draft.wrappedValue.isJMAP {
+                Section {
+                    TextField(
+                        String(localized: "JMAP Server"), text: draft.jmapServer,
+                        prompt: Text("For example mail.example.com or https://mail.example.com/.well-known/jmap"))
+                    TextField(String(localized: "JMAP User"), text: draft.imapUser)
+                    SecureField(String(localized: "JMAP Password"), text: draft.imapPassword)
+                } header: {
+                    Text("JMAP")
+                } footer: {
+                    Text("Leave a password empty to keep the one the server has.")
+                }
+                actions(draft.wrappedValue)
+            } else if let draft = Binding($draft) {
+                if draft.wrappedValue.usesOAuth {
+                    reconnectSection
+                }
                 Section {
                     TextField(String(localized: "IMAP Host"), text: draft.imapHost)
                     Picker(String(localized: "IMAP Security"), selection: draft.imapSecurity) {
@@ -49,27 +69,56 @@ struct MailServerSection: View {
                 } footer: {
                     Text("Leave a password empty to keep the one the server has.")
                 }
-                Section {
-                    HStack {
-                        BusyButton(title: String(localized: "Save"), isDisabled: !draft.wrappedValue.isValid) {
-                            await save()
-                        }
-                        BusyButton(title: String(localized: "Test connection")) {
-                            await test()
-                        }
-                    }
-                    if tested, let ok = model.connectionOK {
-                        SettingsStatusLine(
-                            status: ok
-                                ? .success(String(localized: "Connection successful"))
-                                : .failure(String(localized: "Could not connect")))
-                    }
-                    SettingsStatusLine(status: status)
-                }
+                actions(draft.wrappedValue)
             }
         }
         .formStyle(.grouped)
         .onAppear { draft = MailServerDraft(account: account) }
+    }
+
+    /// An OAuth account is renewed at its provider. The provider's sign-in URL reaches only
+    /// the web page (ADR-0124), so reconnecting is handed to the web client, whose start page
+    /// shows its "Reconnect your mail account" dialog for a flagged account.
+    private var reconnectSection: some View {
+        Section {
+            if AccountFacts(account).oauthNeedsReauth {
+                Text(
+                    "The sign-in for \(account.emailAddress) expired and could not be renewed automatically. Reconnect to keep this account in sync."
+                )
+                .foregroundStyle(theme.colors.warning.element)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: theme.metrics.spacing.standard) {
+                Text("This account signs in through its provider. Reconnecting opens Nextcloud Mail on the web.")
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button(String(localized: "Reconnect in browser")) {
+                    guard let server = URL(string: account.serverURL) else { return }
+                    openURL(MailWebPage.home.url(server: server))
+                }
+            }
+        } header: {
+            Text("Sign-in")
+        }
+    }
+
+    private func actions(_ draft: MailServerDraft) -> some View {
+        Section {
+            HStack {
+                BusyButton(title: String(localized: "Save"), isDisabled: !draft.isValid) {
+                    await save()
+                }
+                BusyButton(title: String(localized: "Test connection")) {
+                    await test()
+                }
+            }
+            if tested, let ok = model.connectionOK {
+                SettingsStatusLine(
+                    status: ok
+                        ? .success(String(localized: "Connection successful"))
+                        : .failure(String(localized: "Could not connect")))
+            }
+            SettingsStatusLine(status: status)
+        }
     }
 
     private func save() async {

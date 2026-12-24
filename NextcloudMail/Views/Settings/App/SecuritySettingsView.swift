@@ -145,13 +145,31 @@ private struct SmimeCertificatesSheet: View {
                 TableColumn("") { row in
                     SettingsIconButton(
                         symbol: .trash, label: String(format: String(localized: "Delete %@"), row.name)
-                    ) {
-                        Task {
-                            if let message = await model.deleteCertificate(row) { status = .failure(message) }
-                        }
-                    }
+                    ) { model.pendingCertificateDeletion = row }
                 }
                 .width(28)
+            }
+            .alert(
+                String(localized: "Delete certificate"),
+                isPresented: Binding(
+                    get: { model.pendingCertificateDeletion != nil },
+                    set: { if !$0 { model.pendingCertificateDeletion = nil } }),
+                presenting: model.pendingCertificateDeletion
+            ) { row in
+                Button(String(localized: "Cancel"), role: .cancel) {}
+                Button(String(localized: "Delete"), role: .destructive) {
+                    Task {
+                        if let message = await model.deleteCertificate(row) { status = .failure(message) }
+                    }
+                }
+            } message: { row in
+                // The web's wording (nextcloud/mail#13983).
+                Text(
+                    String(
+                        format: String(
+                            localized:
+                                "The certificate %1$@ (%2$@) will be deleted. Messages that require it can no longer be signed or decrypted."
+                        ), row.name, row.emailAddress))
             }
         }
     }

@@ -187,6 +187,74 @@ struct SidebarLayoutTests {
         #expect(layout.items.isEmpty)
     }
 
+    // MARK: - Account fold (nextcloud/mail#13736)
+
+    @Test("a folded account draws only its header, which carries the Inbox's unread count")
+    func foldedShowsHeaderOnly() throws {
+        let layout = MailboxTree.layout(
+            accounts: [
+                SidebarAccountInput(accountId: 1, rows: standardRows, showsAllFolders: true, isFolded: true),
+                SidebarAccountInput(
+                    accountId: 2, rows: [row(id: 11, name: "INBOX", specialRole: "inbox", unreadCount: 4)]),
+            ],
+            outboxCount: 0
+        )
+        let folded = try #require(layout.accounts.first)
+        #expect(folded.isFolded)
+        #expect(folded.items.isEmpty)
+        #expect(folded.inboxId == 1)
+        #expect(folded.inboxUnreadCount == 3)
+        // Drops and the move picker still see every folder, and All inboxes still counts it.
+        #expect(folded.tree.count == standardRows.count)
+        #expect(layout.virtualEntries.last == .unifiedInbox(unreadCount: 7))
+    }
+
+    @Test("an unfolded account keeps its rows, and still names its Inbox for the header")
+    func unfoldedIsUnchanged() throws {
+        let unfolded = try #require(
+            MailboxTree.layout(accounts: [SidebarAccountInput(accountId: 1, rows: standardRows)], outboxCount: 0)
+                .accounts.first)
+        #expect(!unfolded.isFolded)
+        #expect(mailboxNames(unfolded.items) == ["INBOX", "Drafts", "Sent", "Trash"])
+        #expect(unfolded.items.last == .folderToggle(expanded: false))
+        #expect(unfolded.inboxId == 1)
+    }
+
+    @Test("a disabled account cannot fold and its header opens nothing")
+    func disabledAccountDoesNotFold() throws {
+        let layout = try #require(
+            MailboxTree.layout(
+                accounts: [SidebarAccountInput(accountId: 1, rows: standardRows, isDisabled: true, isFolded: true)],
+                outboxCount: 0
+            ).accounts.first)
+        #expect(!layout.isFolded)
+        #expect(layout.inboxId == nil)
+    }
+
+    @Test("account-settings: folded is read per server account id, absent or null meaning unfolded")
+    func accountSettingsReadsFolded() {
+        let preference = AccountSettingsPreference(
+            json: #"[{"accountId":7,"collapsed":false,"folded":true},{"accountId":8,"collapsed":true}]"#)
+        #expect(preference.isFolded(remoteAccountId: 7))
+        #expect(!preference.isFolded(remoteAccountId: 8))
+        #expect(!preference.isFolded(remoteAccountId: 9))
+        #expect(!AccountSettingsPreference(json: nil).isFolded(remoteAccountId: 7))
+        #expect(!AccountSettingsPreference(json: "not json").isFolded(remoteAccountId: 7))
+    }
+
+    @Test("account-settings: a fold rewrites only that account's folded, keeping every other entry and key")
+    func accountSettingsRewriteKeepsTheRest() {
+        let preference = AccountSettingsPreference(
+            json: #"[{"accountId":7,"collapsed":false,"future":"x"},{"accountId":8,"folded":true}]"#)
+        let folded = preference.settingFolded(true, remoteAccountId: 7)
+        #expect(
+            folded.jsonText
+                == #"[{"accountId":7,"collapsed":false,"folded":true,"future":"x"},{"accountId":8,"folded":true}]"#)
+        let appended = AccountSettingsPreference(json: nil).settingFolded(true, remoteAccountId: 9)
+        #expect(appended.jsonText == #"[{"accountId":9,"folded":true}]"#)
+        #expect(AccountSettingsPreference(json: appended.jsonText).isFolded(remoteAccountId: 9))
+    }
+
     // MARK: - Counts and rights
 
     @Test("a parent's second count is its subfolders' unread, all levels down")

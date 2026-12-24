@@ -107,6 +107,10 @@ final class AppSettingsModel {
         return TextBlockFormatting.sortedShares(textBlockShares[id] ?? [])
     }
 
+    /// The trusted-senders list has no effect while every message shows its images, so the
+    /// web hides it then (nextcloud/mail#13947); the rows stay mirrored for when it is off.
+    var showsTrustedSenders: Bool { !preferences.alwaysShowExternalImages }
+
     /// A nil flag is not yet discovered and counts as available (server-flags.md).
     var followUpAvailable: Bool { logins.contains { $0.llmFollowupAvailable != false } }
     var contextChatAvailable: Bool { logins.contains { $0.contextChatAvailable != false } }
@@ -280,6 +284,11 @@ final class AppSettingsModel {
             failure: String(localized: "Could not save text block"))
     }
 
+    /// The block waiting on "Delete text block?" (nextcloud/mail#13981): the trash button
+    /// only asks, so a stray click cannot lose a block. SwiftUI clears this as the alert closes,
+    /// before a button's task runs, so Delete uses the block the alert presents, never this.
+    var pendingTextBlockDeletion: TextBlockRecord?
+
     func deleteTextBlock(_ block: TextBlockRecord) async {
         await perform(
             .deleteTextBlock(textBlockRemoteId: block.remoteId),
@@ -362,6 +371,10 @@ final class AppSettingsModel {
         let outcome = await services.run(login, .importSMIME(pem: certificate, privateKey: privateKey))
         return SmimeImportResult(outcome, hadPrivateKey: privateKey != nil)
     }
+
+    /// The certificate waiting on "Delete certificate" (nextcloud/mail#13983). Cleared before
+    /// Delete's task runs, as `pendingTextBlockDeletion` is.
+    var pendingCertificateDeletion: SmimeCertificateRow?
 
     /// Nil on success, else the message to show.
     func deleteCertificate(_ row: SmimeCertificateRow) async -> String? {

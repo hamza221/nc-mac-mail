@@ -10,6 +10,7 @@ enum AccountSetupFeedback: Equatable {
     enum Service: String, Equatable {
         case imap = "IMAP"
         case smtp = "SMTP"
+        case jmap = "JMAP"
     }
 
     case wrongPassword(Service)
@@ -36,6 +37,12 @@ enum AccountSetupFeedback: Equatable {
         case .authenticationError(.smtp): String(localized: "SMTP authentication error")
         case .connectionFailed(.imap): String(localized: "IMAP connection failed")
         case .connectionFailed(.smtp): String(localized: "SMTP connection failed")
+        case .wrongPassword(.jmap): String(localized: "JMAP username or password is wrong")
+        case .unreachable(.jmap): String(localized: "JMAP server is not reachable")
+        case .denied(.jmap): String(localized: "JMAP server denied authentication")
+        // JMAP reports no AUTHENTICATION reason of its own, so it gets the generic line, as
+        // in the web client's `connectionErrorMessage`.
+        case .authenticationError(.jmap), .connectionFailed(.jmap): String(localized: "JMAP connection failed")
         case .discoveryFailed: String(localized: "Configuration discovery failed. Please use the manual settings")
         case .discoveryRateLimited:
             String(localized: "Configuration discovery temporarily not available. Please try again later.")
@@ -46,6 +53,8 @@ enum AccountSetupFeedback: Equatable {
             String(localized: "Account created. Please follow the pop-up instructions to link your Google account")
         case .linkProvider(.microsoft):
             String(localized: "Account created. Please follow the pop-up instructions to link your Microsoft account")
+        case .linkProvider(.oidc(let name)):
+            String(localized: "Account created. Please follow the pop-up instructions to link your \(name) account")
         }
     }
 

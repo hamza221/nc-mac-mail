@@ -174,4 +174,16 @@ enum SettingsTab: String, CaseIterable {
             }
         }
     }
+
+    static let preferredAccountGroupKey = "settings.preferredAccountGroup"
+
+    /// The page the Accounts tab shows for ``preferredAccountID``, written with it so a link
+    /// that asks for one thing, such as reconnecting, opens on it.
+    static var preferredAccountGroup: AccountSettingsGroup {
+        get {
+            AccountSettingsGroup(rawValue: UserDefaults.standard.string(forKey: preferredAccountGroupKey) ?? "")
+                ?? .general
+        }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: preferredAccountGroupKey) }
+    }
 }

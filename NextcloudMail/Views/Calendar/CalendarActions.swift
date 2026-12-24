@@ -25,8 +25,9 @@ struct CalendarActions {
     let queue: MutationQueue?
 
     /// Queues `object` as a new resource in `calendar`. Answers the href it was queued at.
+    /// `scheduleReply: false` has the server store it without mailing the organiser.
     @discardableResult
-    func put(_ object: ICalendar, into calendar: CalendarRecord) async throws -> String {
+    func put(_ object: ICalendar, into calendar: CalendarRecord, scheduleReply: Bool = true) async throws -> String {
         guard let queue else { throw Failure.noQueue }
         guard calendar.isWritable else { throw Failure.readOnly }
         guard let collection = CalendarObjects.collectionPath(calendarURL: calendar.url),
@@ -40,22 +41,30 @@ struct CalendarActions {
             href: href,
             body: body,
             etag: nil,
+            scheduleReply: scheduleReply ? nil : false,
             before: DAVWriteSnapshot(existed: false)
         )
         try await queue.perform(.calendarPut(payload), loginId: loginId)
         return href
     }
 
-    /// The user's answer to an invitation, written into `calendar`.
+    /// The user's answer to an invitation, written into `calendar` — as `guest` when no line
+    /// is the user's. With `sendReply` off the web stores the answer without a REPLY
+    /// (`Schedule-Reply: F`) and drops the comment, which only the organiser would read.
     func answer(
         _ invitation: CalendarInvitation,
         _ partstat: ICalPartstat,
         comment: String?,
         addresses: Set<String>,
+        guest: MeetingAttendee? = nil,
+        sendReply: Bool = true,
         in calendar: CalendarRecord
     ) async throws {
-        guard let object = invitation.answer(partstat, comment: comment, addresses: addresses) else { return }
-        try await put(object, into: calendar)
+        guard
+            let object = invitation.answer(
+                partstat, comment: sendReply ? comment : nil, addresses: addresses, guest: guest)
+        else { return }
+        try await put(object, into: calendar, scheduleReply: sendReply)
     }
 
     /// An `.ics` file split into one object per UID (the web's `importCalendarEvent`), each
@@ -74,13 +83,15 @@ struct CalendarActions {
     /// The partstat of a queued answer to `uid` that has not reached the server yet, so a
     /// reopened card says "You accepted" while the row waits. Reads the queue, not the
     /// network.
-    func pendingAnswer(uid: String, addresses: Set<String>) async -> ICalPartstat? {
+    func pendingAnswer(
+        uid: String, addresses: Set<String>, receivedBy guest: MeetingAttendee? = nil
+    ) async -> ICalPartstat? {
         guard let queue, let writes = try? await queue.pendingDAVWrites(loginId: loginId) else { return nil }
         for write in writes.reversed() where write.kind == .calendarPut {
             guard let body = write.payload.body, body.contains(uid),
                 let event = (try? ICalendar.parse(body))?.events.first, event.uid == uid
             else { continue }
-            let mine = event.attendees.first { $0.email.map(addresses.contains) ?? false }
+            let mine = CalendarInvitation.me(on: event, addresses: addresses, receivedBy: guest)
             if let partstat = mine?.partstat, partstat != .needsAction { return partstat }
         }
         return nil

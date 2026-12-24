@@ -1985,3 +1985,122 @@ Shift must not turn `1` into `!`), `Codable`, and glyphs for F1–F20, which `ke
 private-use characters. All three are written by hand or refused here. What would have
 helped: those, and an `NCShortcutRecorder` control. Rendering and binding from the one value
 worked as is.
+
+### Delete confirmations (main #13983, #13981)
+
+Nothing new: SwiftUI's `.alert(_:isPresented:presenting:)` covered both, and `NextcloudUI`
+was not involved.
+
+### Attachment names in a printout: nothing new
+**Workstream:** parity main #14432 · **Component:** none · **Severity:** none
+**Where:** NextcloudMail/WebView/MessagePrinter.swift (`MessagePrintDocument.headerBlock`)
+The print header is app-built HTML read from the mirror; the library was not involved.
+
+### Calendar-week date groups: nothing new
+**Workstream:** parity nextcloud/mail#14250 (ADR-0111) · **Component:** none · **Severity:** none
+**Where:** NextcloudMail/Views/MessageList/MessageListSection.swift
+A pure change to the date bucketing in the app target. The section headers are plain
+`Section` titles, so no `NextcloudUI` component was involved.
+
+### Hover Reply: nothing new
+**Workstream:** hover Reply (nextcloud/mail#13310) · **Component:** none · **Severity:** —
+The button reuses the list's existing borderless icon buttons and `MailSymbol`; nothing
+from `NextcloudUI` was needed or awkward.
+
+### Thread message order: nothing new
+**Workstream:** parity thread-order (nextcloud/mail#12510) · **Component:** none · **Severity:** —
+**Where:** NextcloudMail/Views/Settings/App/AppearanceSettingsView.swift, NextcloudMail/Views/Message/MessageView.swift
+The setting is one more SwiftUI `Picker` in the Appearance `Form`, and the thread pane only
+reorders rows it already drew with `NCListItem`-based envelopes. Nothing from `NextcloudUI`
+was needed or got in the way.
+
+### Close message (nextcloud/mail#13912): nothing new
+**Workstream:** parity close-message (ADR-0118) · **Component:** none · **Severity:** none
+**Where:** NextcloudMail/Views/Message/MessageView.swift
+The button is a borderless SwiftUI `Button` with the existing `.close` `NCSymbol`. The
+library was not involved and nothing was awkward.
+
+### Thread mailbox icon: nothing new
+**Workstream:** parity nextcloud/mail#13486 (ADR-0117) · **Component:** `NCIcon`, `NCListItem` · **Severity:** none
+**Where:** NextcloudMail/Views/Message/ThreadEnvelopeRow.swift (`ThreadMailboxIcon`)
+The web wraps the icon in a tertiary `NcChip`; a bare `NCIcon` with `.help` and a
+`.content` label was enough here, put in `NCListItem`'s `leading:` slot beside the avatar.
+The row's `Button` label replaces its children's for VoiceOver, so the mailbox name is
+repeated in the row's own label; that is SwiftUI, not the library.
+
+### Always show images (nextcloud/mail#13947): nothing new
+**Workstream:** parity main #13947 · **Component:** none · **Severity:** —
+**Where:** NextcloudMail/Views/Settings/App/PrivacySettingsView.swift
+The switch is the existing `PreferenceToggle` in a `Form` section with a footer, and the
+trusted-senders section is left out while it is on. The message side changed no view. The
+library made nothing awkward.
+
+### Filter for all incoming messages: nothing new
+**Workstream:** parity main #13915 (ADR-0120) · **Component:** `NCNoteCard` · **Severity:** none
+**Where:** NextcloudMail/Views/Settings/Account/FiltersSection.swift (`MailFilterEditor`)
+The editor's "Add at least one condition." error and the two "all incoming messages"
+warnings are `NCNoteCard(.error)` / `NCNoteCard(.warning)` with a single `Text` inside a
+grouped `Form` section, and needed nothing else. Nothing new.
+
+### Quick action "Remove tags": nothing new
+**Workstream:** parity, nextcloud/mail#13362 · **Component:** none · **Severity:** none
+**Where:** NextcloudMail/Views/Settings/Account/QuickActionDraft.swift
+The step is one more entry in the existing quick-action editor's menu and one more case in
+the triage runner; it draws no new view and needed nothing from `NextcloudUI`.
+
+### `NCNavigationCaption` cannot hold a disclosure, a link or a counter
+**Workstream:** fold-account (nextcloud/mail#13736, ADR-0116) · **Component:** `NCNavigationCaption` · **Severity:** friction
+**Where:** NextcloudMail/Views/Sidebar/SidebarView.swift (`AccountHeader`)
+A foldable account header needs a chevron before the title, a title that is a button (it
+opens the account's Inbox), and a counter after it while folded. `NCNavigationCaption` takes
+a plain-text title and one trailing slot, so the header is hand-built: the caption's
+`.subheadline.weight(theme.typography.heading)` and `spacing.hairline` padding copied, then
+the chevron, `NCCounterBubble` and the menu around it. The web hit the same wall:
+#13736 replaced `NcAppNavigationCaption` with its own list item for exactly this reason. What
+would have helped: an `NCNavigationCaption(title:isExpanded:action:)` variant with an optional
+leading disclosure binding, a title action, and a `count:` like `NCNavigationItem`'s.
+
+### Invitation options: nothing new
+**Workstream:** parity "main #14578, #14577" (ADR-0123) · **Component:** `NCNoteCard` · **Severity:** none
+**Where:** NextcloudMail/Views/Calendar/CalendarCards.swift (`InvitationCard`)
+The "Send a reply to the organizer" switch, the read-only "Save to" row for a single calendar,
+and "More options" / "Fewer options" are a plain `Toggle`, a `LabeledContent` and a `Button`
+next to the card. They sit outside it for the reason in the existing `NCNoteCard` entry.
+`NCNoteCard`'s title wraps the long "not on the guest list" sentence with no change. Nothing
+new was needed from the library.
+
+### Image alignment in the composer: nothing new
+**Workstream:** parity, nextcloud/mail#13509 (ADR-0122) · **Component:** none · **Severity:** —
+**Where:** NextcloudMail/Editor (`EditorImageAlignment`, `HTMLSerializer`, `HTMLImporter`, `EditorDocument.setImageAlignment`), `ComposerTextView.menu(for:)`, Format menu
+The change lives entirely in the app's own editor and menus; no `NextcloudUI` component was
+involved or missed. The context-menu items are plain `NSMenuItem`s inserted into the text
+view's menu, and the Format menu items are SwiftUI `Toggle`s, the same as the heading items.
+
+### Sent-copy switch: nothing new
+**Workstream:** parity main #13997 (ADR-0121) · **Component:** none · **Severity:** —
+**Where:** NextcloudMail/Views/Settings/Account/ComposingSections.swift (`DefaultFoldersSection`)
+The switch is a plain SwiftUI `Toggle` placed between two `InlineMailboxPicker` rows in the
+existing grouped `Form`, and the Outbox change is a menu condition. Nothing from
+`NextcloudUI` was used or missed.
+
+### The single sign-on hand-off line is hand-built beside the note card
+**Workstream:** parity main #13317, OIDC accounts (ADR-0124) · **Component:** `NCNoteCard` · **Severity:** polish
+**Where:** NextcloudMail/Views/AccountSetup/AccountSetupSheet.swift (`webSetupHandoff`), NextcloudMail/Views/Settings/Account/ServerSections.swift (`reconnectSection`)
+The single sign-on note itself is `NCNoteCard(.info)` and needed nothing. The two lines that
+end in a button ("Open in browser", "Reconnect in browser") are a plain `HStack` of caption
+and button in a `Form` section, because the note card combines its children for
+accessibility and the button inside it would be unreachable — the existing `NCNoteCard`
+entry, met again. The `NCStatusRow(symbol:text:action:)` asked for above would have served
+both.
+
+### No radio card for a recommended choice, so the protocol choice is a plain radio group
+**Workstream:** JMAP accounts (ADR-0125) · **Component:** none (`NCChip` used for the badge) · **Severity:** polish
+**Where:** NextcloudMail/Views/AccountSetup/AccountSetupSheet.swift (`choiceForm`)
+The web's `AccountFormDiscoveryProgress` shows each discovered protocol as a selectable card:
+name, a "Recommended" badge, a hint line, a check or cross. Here it is a `Picker` with
+`.radioGroup` style whose rows are a `VStack` of title, `NCChip("Recommended")` and a secondary
+caption — it works, but the badge is a tag chip doing a status pill's job, and radio rows
+with two lines align oddly against the radio button. What would have helped: an
+`NCChoiceCard(title:badge:caption:isSelected:)` for "pick one of a few, one recommended".
+The JMAP fields in the setup sheet and in Settings needed nothing new: `Form` with
+`TextField`, `SecureField` and a segmented `Picker` worked as is.

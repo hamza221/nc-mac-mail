@@ -16,11 +16,15 @@ struct SettingsFormattingTests {
         #expect(SettingsFormatting.lastSync(nil) == "Never")
     }
 
-    @Test("a real last sync reads as something other than never")
-    func realSync() {
-        let text = SettingsFormatting.lastSync(1_700_000_000)
-        #expect(!text.isEmpty)
-        #expect(text != "Never")
+    @Test("a completed sync never reads as a future event")
+    func recentSync() {
+        let now = Date(timeIntervalSince1970: 1_700_000_000.25)
+        #expect(SettingsFormatting.lastSync(1_700_000_000, relativeTo: now) == "just now")
+        #expect(SettingsFormatting.lastSync(1_700_000_001, relativeTo: now) == "just now")
+        let earlier = SettingsFormatting.lastSync(1_699_999_940, relativeTo: now)
+        #expect(!earlier.isEmpty)
+        #expect(earlier != "Never")
+        #expect(earlier != "just now")
     }
 
     @Test("idle reads as not started")

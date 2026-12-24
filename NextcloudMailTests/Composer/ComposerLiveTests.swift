@@ -386,7 +386,7 @@ struct ComposerLiveTests {
         let scheduled = try #require(
             try await live.session.store.outboxMessages().first { $0.subject == "\(token) later" })
         #expect(scheduled.sendAt == Int64(when.timeIntervalSince1970))
-        let items = try await live.session.store.outboxMessages().map(OutboxItem.init)
+        let items = try await live.session.store.outboxMessages().map { OutboxItem($0) }
         #expect(items.first { $0.subject == "\(token) later" }?.status == .pending)
 
         let edit = await live.model(.outbox(outboxId: try #require(scheduled.id)))

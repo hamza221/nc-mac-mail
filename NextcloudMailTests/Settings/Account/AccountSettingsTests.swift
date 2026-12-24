@@ -15,12 +15,12 @@ private let identity = ServerIdentity(serverURL: "https://cloud.example.com", lo
 
 private func account(
     rawJSON: String = "{}", sieveEnabled: Bool = false, provisioningId: Int64? = nil, isDelegated: Bool = false,
-    editorMode: String? = nil
+    editorMode: String? = nil, mailProtocol: MailProtocol = .imap
 ) -> AccountRecord {
     AccountRecord(
         id: 1, identity: identity, remoteId: 1, name: "Lorelai", emailAddress: "lorelai@example.com",
         rawJSON: rawJSON, editorMode: editorMode, sieveEnabled: sieveEnabled, provisioningId: provisioningId,
-        isDelegated: isDelegated)
+        isDelegated: isDelegated, mailProtocol: mailProtocol)
 }
 
 // MARK: - Section list (§8, §9)
@@ -48,6 +48,22 @@ struct AccountSettingsSectionTests {
         #expect(!sections.contains(.delegation))
     }
 
+    /// The web shows "Save a copy of sent messages" to IMAP accounts that are not
+    /// provisioned (nextcloud/mail#13997, #14209); a server too old to send the field would
+    /// ignore the switch, so it needs the field as well.
+    @Test func theSentCopySwitchNeedsThePayloadAnUnprovisionedImapAccount() {
+        #expect(AccountFacts(account(rawJSON: #"{"saveSentCopy":false,"protocol":"imap"}"#)).offersSaveSentCopy)
+        #expect(AccountFacts(account(rawJSON: #"{"saveSentCopy":true}"#)).offersSaveSentCopy)
+        #expect(!AccountFacts(account(rawJSON: #"{"protocol":"imap"}"#)).offersSaveSentCopy)
+        // A JMAP account's server files sent mail itself (`AccountDefaultsSettings.vue`
+        // hides the switch for `protocol === 'jmap'`); the mirrored kind decides.
+        #expect(
+            !AccountFacts(account(rawJSON: #"{"saveSentCopy":true,"protocol":"jmap"}"#, mailProtocol: .jmap))
+                .offersSaveSentCopy)
+        #expect(
+            !AccountFacts(account(rawJSON: #"{"saveSentCopy":true}"#, provisioningId: 3)).offersSaveSentCopy)
+    }
+
     @Test func aProvisionedAccountLocksBothServersAndHidesDelegation() {
         let provisioned = account(provisioningId: 3)
         let sections = AccountSettingsSection.visible(for: provisioned)
@@ -56,6 +72,14 @@ struct AccountSettingsSectionTests {
         #expect(AccountSettingsSection.sieveServer.isLocked(for: provisioned))
         #expect(!AccountSettingsSection.aliases.isLocked(for: provisioned))
         #expect(!AccountSettingsSection.mailServer.isLocked(for: account()))
+    }
+
+    /// The web settled on showing a JMAP account's server in the Mail server section
+    /// (nextcloud/mail#14216 undid #14130's hiding it) and keeps the Sieve server, which is
+    /// ManageSieve whatever the mail protocol.
+    @Test func aJMAPAccountKeepsItsMailServerAndSieveSections() {
+        let sections = AccountSettingsSection.visible(for: account(mailProtocol: .jmap))
+        #expect(sections.contains(.mailServer) && sections.contains(.sieveServer))
     }
 }
 
@@ -188,6 +212,25 @@ struct QuickActionDraftTests {
         #expect(draft.canSave)
     }
 
+    @Test func removeTagsIsOfferedAfterATerminalStepAndNeedsNoChoice() {
+        var draft = QuickActionDraft(name: "Untag")
+        #expect(draft.addableStepNames.contains(QuickActionStep.removeTags))
+        draft.add(QuickActionStep.deleteThread)
+        #expect(draft.addableStepNames.contains(QuickActionStep.removeTags))
+        draft.add(QuickActionStep.removeTags)
+        #expect(draft.steps.map(\.name) == [QuickActionStep.removeTags, QuickActionStep.deleteThread])
+        #expect(QuickActionDraft.title(of: QuickActionStep.removeTags) == "Remove tags")
+        #expect(draft.canSave)
+    }
+
+    @Test func removeTagsIsOfferedOnlyWhereTheServerKnowsIt() {
+        let draft = QuickActionDraft(name: "Untag")
+        #expect(draft.offeredStepNames(hasMail6: true) == QuickActionDraft.allStepNames)
+        #expect(
+            draft.offeredStepNames(hasMail6: false)
+                == QuickActionDraft.allStepNames.filter { $0 != QuickActionStep.removeTags })
+    }
+
     @Test func onlyNewAndChangedStepsAreWritten() {
         let saved = QuickActionDraft(
             remoteId: 9, name: "x",
@@ -264,6 +307,87 @@ struct MailFilterDraftTests {
         filter.actions[1].change(to: .addFlag)
         #expect(filter.actions[1].value.isEmpty)
         #expect(MailFilterDraft.values(from: " a, b ,,c ") == ["a", "b", "c"])
+    }
+
+    // MARK: All incoming messages (nextcloud/mail#13915)
+
+    /// The web's shape for "Perform the actions on all incoming messages", from
+    /// nextcloud/mail#13915 (`FilterValidator`, `UpdateModal.vue`); no live recording.
+    static let allIncoming = #"""
+        [{"id":3,"name":"Everything","enable":true,"operator":"true","priority":10,"tests":[],
+          "actions":[{"type":"fileinto","mailbox":"Archive"}]}]
+        """#
+
+    @Test func readsAndWritesTrueWithNoTests() throws {
+        let filter = try #require(MailFilterDraft.parse(Self.allIncoming)?.first)
+        #expect(filter.operator == .always)
+        #expect(filter.appliesToAll)
+        #expect(filter.conditions.isEmpty)
+        #expect(filter.isValid)
+        let original = try JSONDecoder().decode(AnyJSON.self, from: Data(Self.allIncoming.utf8))
+        #expect(.array([filter.json]) == original)
+    }
+
+    @Test func allIncomingIsOfferedOnlyWhereTheServerCompilesIt() throws {
+        #expect(!AccountFacts(account(rawJSON: #"{"imipCreate":true}"#)).hasMail6)
+        #expect(AccountFacts(account(rawJSON: #"{"saveSentCopy":false}"#)).hasMail6)
+
+        let conditional = try #require(MailFilterDraft.parse(Self.live)?.first)
+        #expect(conditional.offeredOperators(hasMail6: false) == [.all, .any])
+        #expect(conditional.offeredOperators(hasMail6: true) == [.all, .any, .always])
+        let always = try #require(MailFilterDraft.parse(Self.allIncoming)?.first)
+        #expect(always.offeredOperators(hasMail6: false).contains(.always))
+    }
+
+    @Test func anUnknownOperatorRoundTripsAndPickingNoneKeepsIt() throws {
+        let newer = Self.allIncoming.replacingOccurrences(of: #""operator":"true""#, with: #""operator":"noneof""#)
+        var filter = try #require(MailFilterDraft.parse(newer)?.first)
+        #expect(filter.operator == nil)
+        #expect(.array([filter.json]) == (try JSONDecoder().decode(AnyJSON.self, from: Data(newer.utf8))))
+        // The pop-up's own entry for the unknown operator writes nil back.
+        filter.operator = nil
+        #expect(filter.json.objectValue?["operator"] == .string("noneof"))
+        filter.operator = .any
+        #expect(filter.json.objectValue?["operator"] == .string("anyof"))
+    }
+
+    @Test func switchingToAllIncomingDropsConditionsOnlyOnSave() throws {
+        var filter = try #require(MailFilterDraft.parse(Self.live)?.first)
+        filter.operator = .always
+        #expect(filter.conditions.count == 2)
+        let saved = filter.forSaving
+        #expect(saved.conditions.isEmpty)
+        #expect(saved.json.objectValue?["tests"] == .array([]))
+        #expect(saved.json.objectValue?["operator"] == .string("true"))
+        filter.operator = .any
+        #expect(filter.forSaving.conditions.count == 2)
+    }
+
+    @Test func allAndAnyNeedAConditionButAllIncomingNeedsNone() {
+        var filter = MailFilterDraft(
+            name: "Rule", enable: true, operator: .all, priority: 10, conditions: [],
+            actions: [.init(type: "fileinto", fields: ["mailbox": .string("Archive")])])
+        #expect(filter.needsCondition && !filter.isValid)
+        filter.operator = .any
+        #expect(filter.needsCondition && !filter.isValid)
+        filter.operator = .always
+        #expect(!filter.needsCondition && filter.isValid)
+        // A hidden, half-filled condition does not block a save that drops it.
+        filter.conditions = [.init()]
+        #expect(filter.isValid)
+        filter.operator = .all
+        #expect(!filter.needsCondition && !filter.isValid)
+        filter.conditions[0].values = ["Invoice"]
+        #expect(filter.isValid)
+    }
+
+    @Test func onlyAllIncomingWarnsAboutMoveAndStop() throws {
+        var filter = try #require(MailFilterDraft.parse(Self.live)?.first)
+        #expect(!filter.movesEveryMessage && !filter.stopsEveryMessage)
+        filter.operator = .always
+        #expect(filter.movesEveryMessage && filter.stopsEveryMessage)
+        filter.actions.removeAll { $0.kind == .fileInto || $0.kind == .stop }
+        #expect(!filter.movesEveryMessage && !filter.stopsEveryMessage)
     }
 }
 
@@ -368,6 +492,32 @@ struct AccountSettingsRulesTests {
         #expect(!draft.usesOAuth)
     }
 
+    /// A JMAP account's Mail server form is its JMAP server: no IMAP or SMTP server to fill
+    /// in, and none sent.
+    @Test func aJMAPAccountsMailServerFormHasNoIMAPOrSMTPServer() throws {
+        let raw =
+            #"{"protocol":"jmap","imapHost":"jmap.example.com","imapPort":443,"imapSslMode":"yes","imapUser":"u","path":"/.well-known/jmap","authMethod":"password"}"#
+        var draft = MailServerDraft(account: account(rawJSON: raw, mailProtocol: .jmap))
+        #expect(draft.isJMAP)
+        #expect(draft.jmapServer == "https://jmap.example.com/.well-known/jmap")
+        #expect(draft.isValid)
+
+        draft.jmapServer = "http://jmap.example.com:8080"
+        draft.imapPassword = "secret"
+        let sent = try #require(
+            try JSONSerialization.jsonObject(with: JSONEncoder().encode(draft.request)) as? [String: Any])
+        #expect(sent["protocol"] as? String == "jmap")
+        #expect(sent["imapHost"] as? String == "jmap.example.com")
+        #expect(sent["imapPort"] as? Int == 8080)
+        #expect(sent["imapSslMode"] as? String == "no")
+        #expect(sent["imapPassword"] as? String == "secret")
+        #expect(sent["path"] == nil)
+        #expect(sent.keys.filter { $0.hasPrefix("smtp") }.isEmpty)
+
+        draft.jmapServer = "ftp://jmap.example.com"
+        #expect(!draft.isValid)
+    }
+
     @Test func sieveDefaultsToTheIMAPHostOnStartTLS() {
         let raw = #"{"imapHost":"mail.example.com","imapUser":"u"}"#
         var draft = SieveServerDraft(account: account(rawJSON: raw), sieve: nil)
@@ -419,6 +569,57 @@ struct AccountSettingsModelTests {
         let steps = try await store.quickActionSteps(accountId: accountId)[try #require(action.id)] ?? []
         #expect(steps.map(\.name) == [QuickActionStep.markAsRead, QuickActionStep.markAsFavorite])
         #expect(steps.map(\.position) == [1, 2])
+        #expect(model.queueError == nil)
+    }
+
+    @Test func aRemoveTagsStepIsStoredUnderTheServersNameAndReadsBack() async throws {
+        let store = try MailStore.inMemory()
+        let records = try await store.upsert(
+            accounts: [AccountWrite(identity: identity, remoteId: 1, name: "Work", emailAddress: "l@example.com")])
+        let accountId = try #require(records.first?.id)
+        let model = AccountSettingsModel(
+            accountId: accountId, store: store,
+            services: AccountSettingsServices(
+                queue: { _ in MutationQueue(store: store) },
+                run: { _, _ in .success },
+                searchSharees: { _, _ in }
+            ))
+
+        var draft = QuickActionDraft(name: "Clean up")
+        draft.add(QuickActionStep.removeTags)
+        #expect(await model.save(draft, original: nil))
+
+        let action = try #require(try await store.quickActions(accountId: accountId).first)
+        let steps = try await store.quickActionSteps(accountId: accountId)[try #require(action.id)] ?? []
+        // `QuickActionsService::AVAILABLE_ACTION_STEPS` refuses any other spelling.
+        #expect(steps.map(\.name) == ["removeTags"])
+        #expect(steps.first?.tagRemoteId == nil)
+        let queued = try await store.pendingOperations(accountId: accountId).map(\.payloadJSON)
+        #expect(queued.contains { $0.contains(#""name":"removeTags""#) })
+
+        let reopened = QuickActionDraft(action: action, steps: steps)
+        #expect(reopened.steps.map(\.name) == [QuickActionStep.removeTags])
+        #expect(reopened.canSave)
+        #expect(reopened.stepWrites(comparedTo: reopened).isEmpty)
+    }
+
+    /// The switch's state is the row's: flipping it queues the patch and the row follows
+    /// before any request.
+    @Test func theSentCopySwitchFollowsTheRowItPatches() async throws {
+        let store = try MailStore.inMemory()
+        let records = try await store.upsert(
+            accounts: [AccountWrite(identity: identity, remoteId: 1, name: "Work", emailAddress: "l@example.com")])
+        let accountId = try #require(records.first?.id)
+        #expect(records.first?.saveSentCopy == true)
+        let model = AccountSettingsModel(
+            accountId: accountId, store: store,
+            services: AccountSettingsServices(
+                queue: { _ in MutationQueue(store: store) }, run: { _, _ in .success }, searchSharees: { _, _ in }))
+
+        await model.patch(AccountPatch(saveSentCopy: false))
+        #expect(try await store.account(id: accountId)?.saveSentCopy == false)
+        await model.patch(AccountPatch(saveSentCopy: true))
+        #expect(try await store.account(id: accountId)?.saveSentCopy == true)
         #expect(model.queueError == nil)
     }
 

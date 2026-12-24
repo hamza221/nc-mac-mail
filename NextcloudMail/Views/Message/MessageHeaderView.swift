@@ -13,6 +13,8 @@ import SwiftUI
 struct MessageHeaderView<Menu: View>: View {
     let header: MessageHeader
     let security: MessageSecurityInfo
+    /// The message's mailbox, beside the sender as in the collapsed rows; nil hides it.
+    let mailbox: ThreadMailboxBadge?
     /// False in a conversation of one, which has nothing to collapse into.
     let canCollapse: Bool
     let collapse: () -> Void
@@ -43,6 +45,7 @@ struct MessageHeaderView<Menu: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: theme.metrics.spacing.standard) {
             HStack(alignment: .center, spacing: theme.metrics.spacing.standard) {
+                if let mailbox { ThreadMailboxIcon(badge: mailbox) }
                 if let sender = header.sender {
                     RecipientBubble(email: sender.email ?? "", label: sender.label, accountId: header.accountId)
                         .accessibilityLabel(Text("From \(sender.nameAndAddress)"))

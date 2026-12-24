@@ -103,6 +103,7 @@ Source: `lib/Db/MailAccount.php::toJson`.
   "draftsMailboxId": 12, "sentMailboxId": 13, "trashMailboxId": 14,
   "archiveMailboxId": 15, "snoozeMailboxId": null, "junkMailboxId": 16,
   "sieveEnabled": false,
+  "oauthNeedsReauth": false,         // main after 5.12 (nextcloud/mail#13317); see "OIDC accounts"
   "smimeCertificateId": null,
   "quotaPercentage": 42,
   "trashRetentionDays": 60,
@@ -111,6 +112,7 @@ Source: `lib/Db/MailAccount.php::toJson`.
   "debug": false,
   "classificationEnabled": true,
   "imipCreate": true,
+  "saveSentCopy": true,              // main after 5.12 (nextcloud/mail#13997); absent before — see below
   "protocol": "imap",
   "path": null,
   "aliases": [],                     // present on 5.12; absent from earlier revisions of this document
@@ -118,12 +120,59 @@ Source: `lib/Db/MailAccount.php::toJson`.
 }
 ```
 
+**`saveSentCopy`** (source, nextcloud/mail#13997 and #14209; not recorded — the recorded
+payloads predate it): a boolean, default `true`. Off, the send chain marks a sent message
+processed without the IMAP copy to the Sent mailbox, and a retry of a status-11 copy
+failure (`POST /api/outbox/{id}`) does the same: the message leaves the outbox uncopied.
+`PATCH /api/accounts/{id}` takes `saveSentCopy`; a provisioned account has it overwritten
+from its provisioning configuration on every provisioning update, so the web hides the
+switch there, and for `protocol: "jmap"`. A payload without the key is a server that always
+copies; the mirror reads it as `true` (`account.saveSentCopy`, schema v5, ADR-0121).
+
 v1 needs: `id`, `name`, `emailAddress`, `order`, and the six special mailbox ids. The rest
 is stored in `account.rawJSON` against future use.
 
 **Corrected.** `signatureMode` is an integer, not null, and the payload also carries
 `aliases` and `isDelegated`. `trashRetentionDays` is null on an account that never set one.
 None of it is modelled; all of it survives in `rawJSON`.
+
+**`protocol` and `path`** (Mail 5.11, `MailAccount::toJson`; recorded as `"imap"` / `null`
+in `accounts.json`): `protocol` is `imap` or `jmap`, absent before 5.11 — read as IMAP.
+`Account.mailProtocol` decodes it and the mirror keeps it in `account.mailProtocol`
+(schema v6). A JMAP account stores its HTTP endpoint in the `imap*` fields —
+`imapSslMode` is then `yes` (HTTPS) or `no` — has no `smtp*` fields, and `path` is its
+session resource's path, null for the server's `/.well-known/jmap`. The JMAP shape is read
+from `SetupService::createNewJmapAccount` and `AccountForm.vue` on nextcloud/mail main, not
+recorded: no fixture server has a JMAP account.
+
+**Creating a JMAP account** (Mail 6.0, nextcloud/mail#14216; source, not recorded):
+`POST /api/accounts` (and `PUT /api/accounts/{id}` for one that exists) with
+`{"protocol":"jmap","accountName","emailAddress","imapHost","imapPort","imapSslMode":"yes"|"no","imapUser","imapPassword","path":…|null,"authMethod":"password","classificationEnabled"}`
+and no SMTP fields. `authMethod` other than `password` is a 422 `INVALID_AUTH_METHOD`; an
+IMAP create without SMTP fields a 422 `SMTP_REQUIRED`. A 5.x server ignores `protocol` and
+treats the request as an IMAP create (ADR-0125).
+
+**Unified discovery** (Mail 6.0, nextcloud/mail#14215; `DiscoveryController`,
+`DiscoveryEvent::jsonSerialize`, `src/service/DiscoveryService.ts`; source, not recorded):
+`POST /api/discovery` with `{"email": …}` answers `application/x-ndjson`, one event per
+line, framed by `{"type":"control","disposition":"start"}` and `…"end"}` (no end event =
+aborted). Between them:
+
+```jsonc
+{"type":"probe","protocol":"jmap","step":"srv","status":"running"}   // step: autoconfig|srv|well-known|guess; status: running|found|none
+{"type":"candidate","protocol":"imap","source":"autoconfig","config":{"imap":{
+  "incoming":{"username":"…","host":"…","port":993,"security":"ssl"},   // security: ssl|tls|none
+  "outgoing":{…}|null}}}                                                // null: no SMTP server found
+{"type":"candidate","protocol":"jmap","source":"well-known","config":{"jmap":{
+  "endpoint":{"username":"…","host":"…","port":443,"security":"ssl"},
+  "path":"/.well-known/jmap","authentication":["password","oauth2"]}}}  // empty when unknown
+{"type":"complete","protocol":"imap","found":true}
+```
+
+At most one candidate per protocol. 403 when new accounts are disabled, 422 for an unusable
+address, rate limited 10 per 10 minutes; a server before 6.0 answers 404. `MailClient.postLines`
+decodes each line as `DiscoveryEvent` (unknown types become `.other`), and the `discover`
+command writes the candidates to a `serverResult` row (`discovery`, keyed by address).
 
 Special mailbox ids may be `null` on a freshly provisioned account — and on an
 established one: the test account has no archive mailbox at all, so `archiveMailboxId` is
@@ -136,10 +185,36 @@ a decent empty-state message, not a greyed button with no explanation.
 `error-account-create-wrong-password.json` / `error-account-create-unreachable.json`):
 HTTP 400, `{"status":"fail","data":{"error":"AUTHENTICATION_WRONG_PASSWORD","service":"IMAP","host":"…","port":993}}`.
 `error` is one of `CONNECTION_ERROR`, `AUTHENTICATION`, `AUTHENTICATION_WRONG_PASSWORD`,
-`AUTHENTICATION_DENIED`, `OTHER`; `service` is `IMAP` or `SMTP`. `MailClient` maps it to
+`AUTHENTICATION_DENIED`, `OTHER`; `service` is `IMAP` or `SMTP`, or `JMAP` for a JMAP
+account on Mail 6.0 (source, not recorded). `MailClient` maps it to
 `MailError.connectFailed(service:reason:)`; the setup sheet's §1.5 strings key off both.
 An `authMethod: "xoauth2"` create is not connection-tested: it succeeds, and
 `GET /api/accounts/{id}/test` answers `{"data":false}` until the OAuth token lands.
+
+### OIDC accounts (nextcloud/mail#13317, main after 5.12)
+
+*Read from the PR and `nextcloud/mail` main (`PageController::index`,
+`OidcIntegrationController`, `MailAccount::toJson`); not recorded — the test server has no
+provider. Native mapping and why: ADR-0124.*
+
+- **Provider list**: only the web page's `oidc_providers` initial state, an array of
+  `{"name", "emailDomain", "imapHost", "imapPort", "imapSslMode", "smtpHost", "smtpPort",
+  "smtpSslMode", "authorizeUrl"}` (ports integers, SSL modes `none`/`ssl`/`tls`).
+  `authorizeUrl` is absolute: `…/index.php/apps/mail/integration/oidc-auth/start?providerId=N&state=_state_`.
+  `GET/POST/PUT/DELETE /api/integration/oidc/providers[/{id}]` is the admin CRUD (no
+  `#[NoAdminRequired]`; client secrets masked); a normal user cannot read it.
+- **Sign-in**: create the account with `authMethod: "xoauth2"` and no passwords, mint
+  `POST /api/oauth/state` for it, and open `authorizeUrl` with `_state_` replaced in a
+  browser. `oidc-auth/start` (logged-in, no CSRF) resolves the discovery document and 302s
+  to the identity provider; its callback `GET /integration/oidc-auth?code&state` consumes
+  the state, matches the account's domain to a provider, exchanges the code, stores the
+  tokens and syncs the mailboxes, then renders the "you can close this window" page. As for
+  Google and Microsoft, completion is visible to a client only as the connection test
+  turning true.
+- **`oauthNeedsReauth`** on the account: true once a server-side token refresh failed and
+  the user has to consent again. The refresh runs when an IMAP client is built, so the web
+  client re-reads the account after each connection test; the flag can be true while the
+  test still passes on the old access token. The callback clears it.
 
 ## Mailbox
 
@@ -462,11 +537,32 @@ apply it at launch before the first frame to avoid a visible re-theme.
 
 `GET /api/preferences/{key}`: `sort-order` (changes cursor semantics — see above),
 `layout-message-view` (`threaded` or `singleton` default), `external-avatars`,
-`auto-mark-as-read`. v1 reads them; it does not write them.
+`auto-mark-as-read`. v1 reads them; it does not write them. v2 mirrors every key in
+`ServerStateConfiguration.webClientPreferenceKeys`, including
+`always-show-external-images` (nextcloud/mail#13947, `'true'`/`'false'`, read with default
+`'false'`). Its shape comes from the web PR's `PageController` and `AppSettingsMenu.vue`,
+not from a recording.
 
 The response is `{"value": …}`, not the bare value, and `value` is **null** for any key the
 user never set — which is all four of them on a fresh instance. Null means "the server
 default", so `sort-order` unset is `newest`. Do not treat the null as a failure.
+
+`thread-order` (nextcloud/mail#12510, after 5.12): `oldest` or `newest`, default `oldest`,
+saved through the same `PUT /api/preferences/thread-order`. Taken from the PR's
+`PageController::index` and `AppSettingsMenu.vue`, not recorded: no fixture exists for it,
+and an older server simply answers null, which reads as the default.
+
+**`account-settings`** holds the web's per-account navigation state, one JSON array per
+Nextcloud user: `[{"accountId": 7, "collapsed": false, "folded": true}]`. `accountId` is the
+server's account id (`AccountRecord.remoteId`); `collapsed` is the web's "Show all folders"
+(true by default) and `folded` the account fold of nextcloud/mail#13736 (false by default).
+An entry may lack either key, and an account may have no entry. The web saves it with
+`PUT /api/preferences/account-settings` and `{"value": JSON.stringify(array)}` — the whole
+array every time — so the stored value is the array's JSON **text**. The app writes it the
+same way and keeps every entry and key it does not change
+([ADR-0116](../decisions/0116-account-fold-lives-in-the-account-settings-preference.md)).
+Shape from the web client's `setAccountSetting` and `PageController::index` at main
+0ce4d5b9f, not from a recorded response: no fixture carries it.
 
 `GET /api/trustedsenders` is the other read v1 makes, and it answers with the
 `JsonResponse::success` envelope, `{"status": "success", "data": [...]}`, rather than a bare
@@ -483,13 +579,14 @@ Where this table disagrees with `plan/API.md`, the table is what the server does
 | Route | Answer | Note |
 | --- | --- | --- |
 | `POST /api/accounts`, `PUT /api/accounts/{id}` | 201 / 200, **success envelope** around the account | source (`AccountsController::create`/`update`); not recorded — it needs a second real mailbox |
-| `PATCH /api/accounts/{id}` | 200, the **bare** account | unlike create and update |
+| `PATCH /api/accounts/{id}` | 200, the **bare** account | unlike create and update. Keys: the special mailbox ids, `editorMode`, `order`, `showSubscribedOnly`, `signatureAboveQuote`, `trashRetentionDays`, `searchBody`, `classificationEnabled`, `imipCreate`, `saveSentCopy` (the last from source, nextcloud/mail#13997) |
 | `PUT /api/accounts/{id}/signature` | `[]` | |
 | `PUT /api/accounts/{id}/smime-certificate` | `{"status":"success","data":null}` | |
 | `GET /api/accounts/{id}/quota` | envelope, `{"usage","limit"}` | |
 | `GET /api/accounts/{id}/test` | `{"data": true}` — **no `status` key** | the only envelope without one |
 | `GET/POST/PUT/DELETE /api/accounts/{id}/aliases[/{id}]` | bare alias (array for GET); create is 201; DELETE echoes the deleted alias | a fresh alias has `signature` and `signatureMode` null |
-| `GET /api/autoconfig/ispdb/{host}/{email}`, `/mx/{email}`, `/test` | envelope; ISPDB `{imapConfig, smtpConfig}`, MX `[host]`, test `true` | rate limited |
+| `GET /api/autoconfig/ispdb/{host}/{email}`, `/mx/{email}`, `/test` | envelope; ISPDB `{imapConfig, smtpConfig}`, MX `[host]`, test `true` | rate limited; replaced by `/api/discovery` in the web client from Mail 6.0, still asked of older servers |
+| `POST /api/discovery` | NDJSON event stream, see [Account](#account) | Mail 6.0; source, not recorded; 404 before 6.0 (ADR-0125) |
 | `GET/POST/DELETE /api/delegations/{accountId}[/{userId}]` | bare `[{id, accountId, userId, displayName}]`; POST 201 with one; DELETE `[]` | self-delegation 400 `{"message": …}`, duplicate 409, provisioned 403 |
 | `POST /api/oauth/state` | envelope `{"state": …}` | |
 | `GET /ocs/v2.php/apps/mail/account/list` | OCS, `[{id, email, isDelegated, aliases: [{id, email, name}]}]` | the aliases are trimmed too: `email`, not `alias` |
@@ -529,8 +626,9 @@ Where this table disagrees with `plan/API.md`, the table is what the server does
 | `PUT /api/sieve/account/{id}` | `{"sieveEnabled": …}` | |
 | `GET`/`PUT /api/filter/{accountId}` | **500 with an HTML error page** with Sieve off | no message to show |
 | `GET /api/filter/{accountId}` (Sieve on) | **bare** array, `[]` with no filters — no envelope | `Endpoint<[MailFilter]>`; fixture `filters-enabled.json` |
+| `PUT /api/filter/{accountId}` (nextcloud/mail#13915) | `operator` is `allof`, `anyof` or `true`; `true` only with `tests: []` (compiled to `if true`). The new `FilterValidator` answers **422** for any invalid filter in the list (unknown operator, empty name, tests under `true`, …) | read from the PR's `FilterValidator.php` and `UpdateModal.vue`, not recorded; `MailFilterDraft.forSaving` sends `tests: []` for `true` |
 | `POST /api/follow-up/check-message-ids` | envelope `{"wasFollowedUp": [ids]}` | a read; retried |
-| quick actions, action steps | envelope around the object; DELETE `data: null` | |
+| quick actions, action steps | envelope around the object; DELETE `data: null` | step `name` may also be `removeTags` on Mail main (nextcloud/mail#13362), with `tagId` and `mailboxId` null; taken from `QuickActionsService::AVAILABLE_ACTION_STEPS` and the PR's unit test, not recorded |
 | `GET /api/textBlocks`, create, update, `…/{id}/shares` | envelope | |
 | `GET /api/textBlockshares` | envelope around **text blocks** shared with the user | plan says "lists all shares"; it lists blocks |
 | `POST`/`DELETE /api/textBlockshares` | `{"status":"success","data":null}` | |
@@ -569,7 +667,9 @@ ADR-0080) and read from the nextcloud/mail source where noted.*
   `{"status":"error", …, "data":[<the message>]}` (source); the row stays in the outbox
   with its `status`. Status 11 (`STATUS_IMAP_SENT_MAILBOX_FAIL`) means SMTP succeeded and
   only the Sent copy failed; the web client's "Copy to Sent" is the same
-  `POST /api/outbox/{id}`, and the chain resumes at the copy step.
+  `POST /api/outbox/{id}`, and the chain resumes at the copy step — unless the account's
+  `saveSentCopy` is now off, when the server skips the copy and drops the message
+  (source, nextcloud/mail#13997).
 - **Recently contacted:** each send made from a user request dispatches
   `ContactInteractedWithEvent` for every recipient, and the `contactsinteraction` app
   updates its address book `z-app-generated--contactsinteraction--recent`. Verified: the
@@ -698,3 +798,23 @@ OCS envelope `{"ocs": {"meta": {status, statuscode, message}, "data": …}}`.*
   `["instagram","mastodon","tumblr","diaspora","xing","telegram","gravatar"]`; web Contacts
   offers those the card has an `X-SOCIALPROFILE`/`IMPP` of that type for, plus `gravatar`
   when it has an `EMAIL`. There is no API for the list, so the app carries it.
+
+## iMIP answers: forwarding and `Schedule-Reply` (parity, nextcloud/mail#14578)
+
+*Taken from the web client's code (`src/components/Imip.vue` and `src/util/imip.js` at
+nextcloud/mail 0ce4d5b9f) and RFC 6638. Not measured: this row was built without a live
+server, and no fixture was recorded.*
+
+- **`X-NC-INVITATION-FORWARDING`** on the attached VEVENT. When its value is `FALSE` (compared
+  case-insensitively), a recipient who is not on the invitation may not answer it. When the
+  property is absent or has any other value, they may. The web reads it with
+  `allowsInvitationForwarding(vEvent)`.
+- **Uninvited answer.** The web adds `ATTENDEE;CN=<display name>:mailto:<address>`, with no
+  PARTSTAT, ROLE or RSVP, using `addAttendeeFromNameAndEMail`. It then sets PARTSTAT on that
+  line and saves the event like any other answer. This app adds the same line for the account
+  the message arrived in (ADR-0123).
+- **`Schedule-Reply: F`** request header on the CalDAV PUT, when "Send a reply to the
+  organizer" is off. The web passes it as `{ headers: { 'Schedule-Reply': 'F' } }` to
+  `createVObject` and to `update`. It sends no header when the switch is on, and drops the
+  comment when it is off. RFC 6638 §8.1: the server stores the change without sending the
+  scheduling message.

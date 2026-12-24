@@ -19,6 +19,11 @@ struct ComposerCommandActions {
     var canSend: Bool
     /// Heading 1–3 in the rich editor; nil in plain text, which has no headings.
     var heading: (@MainActor (Int) -> Void)?
+    /// Sets the selected image's alignment, or clears the one it has; nil unless exactly
+    /// one image is selected in the rich editor.
+    var toggleImageAlignment: (@MainActor (EditorImageAlignment) -> Void)?
+    /// The selected image's alignment, for the menu's checkmark.
+    var imageAlignment: EditorImageAlignment?
 }
 
 extension FocusedValues {
@@ -104,6 +109,26 @@ struct ComposerMenuItems: View {
         case .heading1, .heading2, .heading3:
             if let level = command.headingLevel { composer.heading?(level) }
         case .newMessage: break
+        }
+    }
+}
+
+/// Format ▸ Left Aligned / Centred / Right Aligned Image: the web's image toolbar
+/// (nextcloud/mail#13509). Checkable, so the active one clears; no keys, as the web has none.
+struct ComposerImageAlignmentItems: View {
+    @FocusedValue(\.composerCommands) private var composer
+
+    var body: some View {
+        ForEach(EditorImageAlignment.allCases, id: \.self) { alignment in
+            Toggle(
+                alignment.title,
+                isOn: Binding {
+                    composer?.imageAlignment == alignment
+                } set: { _ in
+                    composer?.toggleImageAlignment?(alignment)
+                }
+            )
+            .disabled(composer?.toggleImageAlignment == nil)
         }
     }
 }

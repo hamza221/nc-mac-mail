@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import Foundation
+import NCMailCore
 import NCMailNet
 import Testing
 
@@ -173,6 +174,117 @@ struct AccountSetupFormTests {
         #expect(url?.absoluteString == "https://accounts.google.com/o?state=abc&login_hint=a%2Bb%40gmail.com")
     }
 
+    // MARK: - OIDC (nextcloud/mail#13317)
+
+    /// The `oidc_providers` initial-state entry's shape, as `PageController::index` builds it.
+    static func oidc(
+        name: String = "Corp SSO", domain: String = "corp.example", imapHost: String = "imap.corp.example"
+    ) -> OidcProvider {
+        OidcProvider(
+            name: name, emailDomain: domain, imapHost: imapHost, imapPort: 143, imapSslMode: "tls",
+            smtpHost: "smtp.corp.example", smtpPort: 465, smtpSslMode: "ssl",
+            authorizeUrl:
+                "https://cloud.example.com/index.php/apps/mail/integration/oidc-auth/start?providerId=3&state=_state_")
+    }
+
+    @Test func providersMatchTheDomainAfterTheLastAtCaseInsensitively() {
+        let corp = Self.oidc()
+        let other = Self.oidc(name: "Other", domain: "other.example")
+        #expect(OidcProvider.matching("Alice@CORP.Example", in: [other, corp]) == corp)
+        #expect(OidcProvider.matching("\"a@b\"@other.example", in: [corp, other]) == other)
+        #expect(OidcProvider.matching("alice@sub.corp.example", in: [corp]) == nil)
+        #expect(OidcProvider.matching("alice", in: [corp]) == nil)
+        #expect(OidcProvider.matching("alice@corp.example", in: []) == nil)
+    }
+
+    @Test func aMatchingAddressPrefillsTheProvidersServersWithTheAddressAsUser() {
+        var form = AccountSetupForm()
+        form.oidcProviders = [Self.oidc()]
+        form.emailAddress = "alice@corp.example"
+        #expect(form.imapHost == "imap.corp.example" && form.imapPort == 143 && form.imapSecurity == .tls)
+        #expect(form.smtpHost == "smtp.corp.example" && form.smtpPort == 465 && form.smtpSecurity == .ssl)
+        #expect(form.imapUser == "alice@corp.example" && form.smtpUser == "alice@corp.example")
+
+        // A list that arrives after the address was typed fills them in just the same.
+        var late = AccountSetupForm()
+        late.emailAddress = "bob@corp.example"
+        #expect(late.imapHost.isEmpty)
+        late.oidcProviders = [Self.oidc()]
+        #expect(late.imapHost == "imap.corp.example" && late.smtpUser == "bob@corp.example")
+    }
+
+    @Test func anOIDCAddressSignsInThroughItsProviderWithoutAPassword() {
+        var form = AccountSetupForm()
+        form.oidcProviders = [Self.oidc()]
+        form.emailAddress = "alice@corp.example"
+        #expect(form.provider == .oidc("Corp SSO"))
+        #expect(form.isOidcAccount && form.usesOAuth)
+        #expect(form.canSubmitAuto)
+        #expect(!form.isMissingPassword)
+        #expect(form.submitLabel == "Connect to Corp SSO")
+        form.setMode(.manual)
+        #expect(form.canSubmitManual)
+        #expect(form.submitLabel == "Connect to Corp SSO")
+
+        let request = form.request
+        #expect(request.authMethod == "xoauth2")
+        #expect(request.imapPassword == nil && request.smtpPassword == nil)
+        #expect(request.imapHost == "imap.corp.example" && request.smtpPort == 465)
+    }
+
+    @Test func theAuthorizeURLCarriesTheMintedState() {
+        var form = AccountSetupForm()
+        form.oidcProviders = [Self.oidc()]
+        form.emailAddress = "alice@corp.example"
+        #expect(
+            form.oauthURL(state: "1.abc", email: form.emailAddress)?.absoluteString
+                == "https://cloud.example.com/index.php/apps/mail/integration/oidc-auth/start?providerId=3&state=1.abc")
+    }
+
+    @Test func aNamelessProviderIsCalledByItsDomain() {
+        var form = AccountSetupForm()
+        form.oidcProviders = [Self.oidc(name: "")]
+        form.emailAddress = "alice@corp.example"
+        #expect(form.submitLabel == "Connect to corp.example")
+    }
+
+    @Test func googlesServersWinOverAMatchedDomain() {
+        var form = AccountSetupForm()
+        form.oidcProviders = [Self.oidc(imapHost: "imap.gmail.com")]
+        form.emailAddress = "alice@corp.example"
+        #expect(form.provider == .google)
+        #expect(!form.isOidcAccount && !form.usesOAuth)
+        #expect(!form.canSubmitAuto)
+    }
+
+    @Test func noMatchingProviderKeepsThePasswordRules() {
+        var form = AccountSetupForm()
+        form.oidcProviders = [Self.oidc()]
+        form.emailAddress = "alice@example.com"
+        #expect(form.provider == nil && !form.usesOAuth)
+        #expect(form.imapHost.isEmpty)
+        #expect(!form.canSubmitAuto)
+        #expect(form.request.authMethod == "password")
+    }
+
+    @Test func theWebSetupIsOfferedOnlyWhileTheProvidersAreUnknown() throws {
+        var form = AccountSetupForm()
+        form.emailAddress = "alice@corp.example"
+        #expect(form.offersWebSetupForSingleSignOn)
+        form.setIMAPHost("imap.gmail.com")
+        #expect(!form.offersWebSetupForSingleSignOn)
+        form.setIMAPHost("")
+        form.oidcProviders = []
+        #expect(!form.offersWebSetupForSingleSignOn)
+
+        let server = try #require(URL(string: "https://cloud.example.com/nc"))
+        #expect(
+            MailWebPage.setup.url(server: server).absoluteString
+                == "https://cloud.example.com/nc/index.php/apps/mail/setup")
+        #expect(
+            MailWebPage.home.url(server: server).absoluteString == "https://cloud.example.com/nc/index.php/apps/mail/")
+    }
+
     @Test func discoveryFillsTheManualFieldsWithAutosPassword() {
         var form = AccountSetupForm()
         form.emailAddress = "name@example.com"
@@ -184,6 +296,98 @@ struct AccountSetupFormTests {
         #expect(form.imapUser == "name@example.com" && form.imapHost == "imap.example.com")
         #expect(form.imapPort == 143 && form.imapSecurity == .tls && form.imapPassword == "secret")
         #expect(form.smtpUser == "u" && form.smtpPort == 465 && form.smtpSecurity == .ssl)
+    }
+
+    // MARK: - JMAP (nextcloud/mail#14216, #14218)
+
+    @Test(
+        "the JMAP server field reads a host or an http(s) URL as AccountFormJmap does",
+        arguments: [
+            ("mail.example.com", JMAPServerLocation(host: "mail.example.com", port: 443, usesTLS: true, path: "")),
+            (
+                " https://Mail.Example.com/.well-known/jmap ",
+                JMAPServerLocation(host: "mail.example.com", port: 443, usesTLS: true, path: "/.well-known/jmap")
+            ),
+            (
+                "http://mail.example.com",
+                JMAPServerLocation(host: "mail.example.com", port: 80, usesTLS: false, path: "")
+            ),
+            (
+                "mail.example.com:8443/jmap/",
+                JMAPServerLocation(host: "mail.example.com", port: 8443, usesTLS: true, path: "/jmap/")
+            ),
+        ])
+    func jmapServerParses(text: String, location: JMAPServerLocation) {
+        #expect(JMAPServerLocation(text) == location)
+    }
+
+    @Test("anything else is not a JMAP server", arguments: ["", "   ", "ftp://mail.example.com", "https://"])
+    func jmapServerRejects(text: String) {
+        #expect(JMAPServerLocation(text) == nil)
+    }
+
+    @Test func theJMAPServerFieldLeavesOutTheSchemesDefaultPort() {
+        #expect(
+            JMAPServerLocation(host: "a.example", port: 443, usesTLS: true, path: "").formatted == "https://a.example")
+        #expect(
+            JMAPServerLocation(host: "a.example", port: 443, usesTLS: false, path: "/s").formatted
+                == "http://a.example:443/s")
+        #expect(JMAPServerLocation.empty.formatted == "")
+    }
+
+    @Test func manualJMAPSendsTheEndpointProtocolAndPathAndNoSMTP() throws {
+        var form = AccountSetupForm()
+        form.accountName = "J"
+        form.emailAddress = "j@example.com"
+        form.password = "secret"
+        form.setMode(.manual)
+        form.mailProtocol = .jmap
+        #expect(!form.canSubmit)
+
+        form.jmapServer = "https://jmap.example.com:8443/session"
+        #expect(form.jmapUser == "j@example.com" && form.jmapPassword == "secret")
+        #expect(form.canSubmit)
+
+        let body = try JSONSerialization.jsonObject(with: JSONEncoder().encode(form.request)) as? [String: Any]
+        let sent = try #require(body)
+        #expect(sent["protocol"] as? String == "jmap")
+        #expect(sent["imapHost"] as? String == "jmap.example.com")
+        #expect(sent["imapPort"] as? Int == 8443)
+        #expect(sent["imapSslMode"] as? String == "yes")
+        #expect(sent["imapUser"] as? String == "j@example.com")
+        #expect(sent["imapPassword"] as? String == "secret")
+        #expect(sent["path"] as? String == "/session")
+        #expect(sent["authMethod"] as? String == "password")
+        #expect(sent.keys.filter { $0.hasPrefix("smtp") }.isEmpty)
+    }
+
+    @Test func aJMAPServerWithoutAPathLetsTheServerPickIt() throws {
+        var form = AccountSetupForm()
+        form.mailProtocol = .jmap
+        form.jmapServer = "jmap.example.com"
+        let body = try JSONSerialization.jsonObject(with: JSONEncoder().encode(form.request)) as? [String: Any]
+        #expect(try #require(body)["path"] == nil)
+    }
+
+    @Test func goingBackToAutoOrLosingJMAPIsIMAPAgain() {
+        var form = AccountSetupForm()
+        form.setMode(.manual)
+        form.mailProtocol = .jmap
+        form.setMode(.auto)
+        #expect(form.mailProtocol == .imap)
+
+        form.mailProtocol = .jmap
+        form.offersJMAP = false
+        #expect(form.mailProtocol == .imap)
+    }
+
+    @Test func aJMAPAccountIsNeverAGoogleOrMicrosoftSignIn() {
+        var form = AccountSetupForm()
+        form.googleOAuthURL = "https://accounts.google.com/o?state=_state_"
+        form.setIMAPHost("imap.gmail.com")
+        #expect(form.usesOAuth)
+        form.mailProtocol = .jmap
+        #expect(form.provider == nil && !form.usesOAuth)
     }
 }
 
@@ -202,6 +406,11 @@ struct AccountSetupFeedbackTests {
             ("SMTP", "AUTHENTICATION", "SMTP authentication error"),
             ("IMAP", "OTHER", "IMAP connection failed"),
             ("SMTP", "OTHER", "SMTP connection failed"),
+            ("JMAP", "AUTHENTICATION_WRONG_PASSWORD", "JMAP username or password is wrong"),
+            ("JMAP", "CONNECTION_ERROR", "JMAP server is not reachable"),
+            ("JMAP", "AUTHENTICATION_DENIED", "JMAP server denied authentication"),
+            ("JMAP", "AUTHENTICATION", "JMAP connection failed"),
+            ("JMAP", "OTHER", "JMAP connection failed"),
             ("SIEVE", "CONNECTION_ERROR", "There was an error while setting up your account"),
         ])
     func connectFailures(service: String, reason: String, text: String) {
@@ -235,5 +444,8 @@ struct AccountSetupFeedbackTests {
             AccountSetupFeedback.linkProvider(.google).text
                 == "Account created. Please follow the pop-up instructions to link your Google account")
         #expect(!AccountSetupFeedback.linkProvider(.microsoft).isError)
+        #expect(
+            AccountSetupFeedback.linkProvider(.oidc("Corp SSO")).text
+                == "Account created. Please follow the pop-up instructions to link your Corp SSO account")
     }
 }

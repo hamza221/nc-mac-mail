@@ -35,10 +35,11 @@ enum SettingsFormatting {
     }()
 
     /// "3 minutes ago", or "never" for an account whose mirror has not synced yet.
-    static func lastSync(_ unixSeconds: Int64?) -> String {
+    static func lastSync(_ unixSeconds: Int64?, relativeTo now: Date = .now) -> String {
         guard let unixSeconds else { return String(localized: "Never") }
         let date = Date(timeIntervalSince1970: TimeInterval(unixSeconds))
-        return lastSyncFormatter.localizedString(for: date, relativeTo: Date())
+        guard now.timeIntervalSince(date) >= 1 else { return String(localized: "just now") }
+        return lastSyncFormatter.localizedString(for: date, relativeTo: now)
     }
 
     /// One line for the storage panel's second row: what stage the mirror is in, and how

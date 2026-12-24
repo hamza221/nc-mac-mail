@@ -131,7 +131,17 @@ appears at once; remove account, repair and delegation are online-only commands
 
 1. **Priority inbox** — always. **All inboxes** — only with more than one account; its count
    is the sum of every Inbox's unread. Both are `SidebarSelection` values, never folders.
-2. **One section per account**, in account order. The caption is the account's email address.
+2. **One section per account**, in account order. The header is the account's email address.
+   - **Fold** (nextcloud/mail#13736). A chevron before the address folds the account to its
+     header; "Collapse account" / "Expand account" in the account menu does the same. A folded
+     account hides every folder, Favorites and the folder toggle (the "Connection failed" row
+     stays) and shows its Inbox's unread count after the address. The address opens the
+     account's Inbox, folded or not; a folded account whose Inbox is open is highlighted
+     (Favorites does not count). A disabled account has no chevron and its address opens
+     nothing. The state is the server's `account-settings` preference, written through the
+     queue, so it follows the web client; adding a folder unfolds the account. A failed write
+     says "Could not save the expanded or collapsed state of the account section"
+     ([ADR-0116](../decisions/0116-account-fold-lives-in-the-account-settings-preference.md)).
    - Folders, as v1's tree. Under each top-level Inbox, a **Favorites** row (star) that selects
      `.favorites(inboxId:)`. It has no count.
    - **Folder collapse.** Inbox, Drafts, Sent and Trash (by role, or the account's configured
@@ -148,8 +158,13 @@ appears at once; remove account, repair and delegation are online-only commands
    - **Connection failed.** When the account's connection test (run once per account when the
      sidebar starts, `SettingsCommands.testConnection`) says the server cannot be reached with
      the stored credentials: a warning row "Connection failed. Please verify your information
-     and try again" with a "Change password" button that opens Settings on Accounts. The
-     folders stay listed — they are the mirror, readable offline.
+     and try again" with a "Change password" button that opens the account's Mail server
+     page in Settings — "Reconnect
+     to Mailbox" for an OAuth (`xoauth2`) account, which has no password. An account whose
+     payload says `oauthNeedsReauth` gets the row even while its test passes, reading "The
+     sign-in for {email} expired and could not be renewed automatically. Reconnect to keep
+     this account in sync." with "Reconnect to Mailbox". The folders stay listed — they are
+     the mirror, readable offline.
    - **Provisioned and disabled** ([ADR-0086](../decisions/0086-a-provisioned-account-that-cannot-connect-is-disabled.md)):
      a provisioned account whose connection test fails shows no folders, only the row
      "Provisioned account is disabled"; its account menu holds only the explanation "Please
@@ -213,8 +228,9 @@ none). Rights follow the server's `myAcls`; a server without ACL support allows 
 source mailbox, account; UTType `com.nextcloud.mail.message-drag`). A folder row accepts it
 when it is selectable, in the same account, not the source folder, not Drafts or Sent, and has
 right i; it highlights while targeted and moves the rows through the triage move (thread or
-message per the list view, with undo). Hovering a drag over "Show all folders" or a collapsed
-parent expands it for the drag; the collapsed state comes back after the drop.
+message per the list view, with undo). Hovering a drag over "Show all folders", a collapsed
+parent or a folded account's header expands it for the drag; the collapsed or folded state
+comes back after the drop.
 
 **Errors.** Queue failures after the fact use the footer's "actions waiting" (v1). Commands
 show their failure in an alert, with the server's message when there is one.
@@ -417,6 +433,7 @@ are pinned to the base font.
 | Subscript / superscript | `sub`, `sup`, mutually exclusive |
 | Insert image | Open panel (png/jpeg/gif/bmp/webp, >10 MB refused) → `img[src=data:…]`, embedded base64, width kept in the HTML |
 | Alignment | Menu: left, centre, right, justify → `text-align` on the paragraph |
+| Image alignment | Not on the toolbar: with exactly one image selected, Format ▸ Left Aligned / Centred / Right Aligned Image, and the same three at the top of the image's context menu (right-click selects the image). Checkable; choosing the active one clears it. Aligning splits the image out of surrounding text into its own paragraph, which goes out as the web's `figure.image` with the CKEditor class and inline margins ([ADR-0122](../decisions/0122-image-alignment-is-a-figure-paragraph.md)); text alignment applied to that paragraph moves the image with it. nextcloud/mail#13509 |
 | LTR / RTL | `dir` on the selected paragraphs |
 | Lists | Bulleted / numbered → `ul`/`ol` + `li`; toggling again lifts back to paragraphs |
 | Quote | `blockquote` around the selected paragraphs |
@@ -629,7 +646,9 @@ Add tag
 - Order: default tags (`$label2`…`$label5`, i.e. `isDefaultTag`), then tags set on *every*
   envelope, then alphabetical. `$label1` (Important) and the hidden system tags (`forwarded`,
   `hasattachment`, `has_cal`, `has cal`, `hasnoattachment`, `notjunk`, `loadremoteimages`,
-  `unsubscribe newsletter`, matched on lowercased display name) are never listed. `$follow_up`
+  `unsubscribe newsletter`, and `$hasattachment` / `$hasnoattachment` — the names a JMAP
+  account's server gives those keywords — matched on lowercased display name) are never
+  listed, nor shown as chips. `$follow_up`
   shows as "Follow up".
 - A row shows **Unset tag** when every envelope has it, else **Set tag**; one press applies to
   all envelopes and the chips update from the store observation. Undoable: the inverse
@@ -667,10 +686,12 @@ mark read and clear Important, as the web does. Undo restores flags and folders.
 
 **Quick actions (§4.4, §8.7).** *Message ▸ Quick Actions ▸* lists the selected messages'
 account's quick actions, filtered by ACL on the source mailbox (`myAcls`; absent = all
-rights): spam/tag/important/favorite need `w`, read/unread need `s`, move/delete need `t`+`e`.
+rights): spam/tag/remove tags/important/favorite need `w`, read/unread need `s`, move/delete need `t`+`e`.
 Steps run in order as queued operations, as one undo group. A tag step whose tag is gone
 shows "Could not apply tag, configured tag not found"; a move whose mailbox is gone, "Could
-not move thread, destination mailbox not found" (the remaining steps still run). Last item:
+not move thread, destination mailbox not found" (the remaining steps still run). **Remove
+tags** unsets every exposed tag (not Important, not the hidden system tags, not Follow up)
+on every selected message, or every message of the selected threads. Last item:
 **Manage Quick Actions…** opens Settings. Disabled with "No quick actions" when empty.
 
 **Move picker (§4.7).** *Message ▸ Move to Folder…* and the toolbar Move button open
@@ -718,6 +739,13 @@ Extends [Message list](#message-list); where the two disagree, this section is c
 | `horizontal-split` | Two columns: sidebar, then the list above the message, both full width. The divider opens half and half, keeps its proportion as the window resizes, and a drag sets the proportion, remembered on this Mac ([ADR-0109](../decisions/0109-the-horizontal-split-is-a-proportional-swiftui-split.md)) |
 | `no-split` | Two columns: sidebar, then the list full width; opening a message (double-click, Return) replaces the list with the message and a Back button |
 
+In both splits the message pane has a **Close message** button (×) beside the thread subject
+(nextcloud/mail#13912). It clears the selection, so the pane shows "No message selected",
+and gives keyboard focus back to the list, scrolled to the closed row; the next arrow key
+moves from that row. It marks nothing. It
+has no shortcut ([ADR-0118](../decisions/0118-close-message-has-no-shortcut.md)). The list
+layout has Back instead, and a message window closes as a window.
+
 The selection lives in the list's model, not in a view, so switching layout keeps the
 selected messages and the open message. `compact-mode` (`true`/`false`) drops the avatar to
 small, the preview line and the adornment line, leaving sender, subject, date and glyphs on
@@ -746,11 +774,15 @@ shows (`serverResult` kind `followUp`): a message whose reply has arrived
 (`wasFollowedUp: true`) is dropped from the section before the queued tag removal lands.
 
 **Date groups**, as the web client's `groupEnvelopesByDate`: Last hour, Today, Yesterday,
-Last week (7 days), Last month (one calendar month back), then each earlier month of the
+This week (from the start of the calendar week up to before yesterday), Last week (the
+previous calendar week), Last month (one calendar month back), then each earlier month of the
 current year by name, then each earlier year. A message from a previous year is always in its
 year's group, even when it is only a few weeks old (2 January shows December's mail under
 "2025", not "Last month" — the web's rule, kept for parity). A future date (clock skew) is
-"Last hour". With `oldest` first the groups run in reverse.
+"Last hour". With `oldest` first the groups run in reverse. The week starts on the Mac's first
+weekday (System Settings ▸ General ▸ Language & Region), not the Nextcloud locale's
+(ADR-0111). Early in the week This week is empty and not shown: on its first day yesterday
+belongs to the previous week, and on its second day yesterday is the first day.
 
 **Row adornments**, below the subject line, only when they apply and never in compact mode:
 
@@ -764,9 +796,12 @@ year's group, even when it is only a few weeks old (2 January shows December's m
 - **Drafts** — the subject reads "Draft: …".
 - **Important** gets its own glyph beside starred, answered and attachment.
 
-**Hover.** Pointing at a row shows quick actions on its trailing edge: Star, Mark
+**Hover.** Pointing at a row shows quick actions on its trailing edge: Reply, Star, Mark
 read/unread, Archive, Delete, and a "…" menu (the right-click menu plus Open in New Window).
-They act on that row only (WS-31's actions).
+They act on that row only (WS-31's actions). Reply follows the message pane's primary
+button: "Follow up" on a follow-up, Reply all (with a second "Reply to sender only") when To
+plus Cc hold more than one address, else Reply; it opens the composer without selecting the
+row (nextcloud/mail#13310).
 
 **Multi-select.** With two or more selected, a header above the list reads "N selected" with
 Mark read, Mark unread, Star, Archive, Delete and Clear selection. `⌘A` selects every loaded
@@ -786,7 +821,9 @@ Parity with the web client's §5 (checklist rows 5.1–5.8, 5.10, 5.12), except 
 mirror; the only things that reach the network are queue rows, `ServerResultFetcher.request`
 and the one-shot `MessageExporter`, none of which hands a response to a view.
 
-**Thread mode.** The detail column shows the whole conversation, oldest first, in one column:
+**Thread mode.** The detail column shows the whole conversation in one column, oldest first
+unless "Thread message order" says newest first
+([ADR-0115](../decisions/0115-thread-order-reorders-rows-not-expansion.md)):
 
 ```
 [ Thread summary — NCNoteCard .info ]            ≥ 3 messages, summaries not known-off
@@ -810,9 +847,15 @@ Subject                                          thread subject, "No subject" fa
   expanded header collapses it, except in a single-message thread. Selecting another thread
   resets expansion. Expanding an unread message marks it read through the same
   mark-as-read delay as opening it from the list.
+- Newest first reverses the envelopes and the whole-thread printout only: the selected
+  message is still the expanded one wherever it lands, and the subject line is still the
+  conversation's first message's.
 - Collapsed envelope: avatar, sender (semibold when unread), preview text or "Encrypted
   message", the per-message subject when it differs from the thread subject ignoring
   `Re:`/`Fwd:`/`Fw:`, the "Contains AI content" chip, date with the full date as tooltip.
+- Every message, collapsed or expanded, starts with its mailbox's icon (the sidebar's
+  glyph), the mailbox name (translated for special folders) as tooltip and VoiceOver label
+  (nextcloud/mail#13486, [ADR-0117](../decisions/0117-the-thread-mailbox-icon-shows-on-every-message.md)).
 - The rows above and below the expanded message each scroll inside a capped band, so a
   200-message thread costs 200 rows and one web view.
 
@@ -902,7 +945,10 @@ Embedded messages read "Embedded message".
 each message's escaped header then its body, separated by a rule, in one offscreen web view.
 A message whose body is not mirrored prints its header and "This message has not been
 downloaded yet."; a PGP message prints its header only. **Print message** in the ⋯ menu
-prints only that message. A second `⌘P` while a print is up is ignored.
+prints only that message. A second `⌘P` while a print is up is ignored. Each header ends,
+after the date, with `Attachments (N): a.pdf, b.xlsx` (`Attachment (1): …` for one) — the
+non-inline attachments the message view lists, a nameless one as "Unnamed" — and has no
+such line when there are none.
 
 ## Calendar in the message view (WS-34)
 
@@ -925,23 +971,31 @@ and description; buttons sit beside the card, not in it.
 
 | Method / situation | Card title | Below the card |
 | --- | --- | --- |
-| REQUEST, the user is an attendee, no answer, ahead | You have been invited to an event | **Accept** · Decline · Tentatively accept · More options |
+| REQUEST, the user is an attendee, no answer, ahead | {address} has been invited to this event (the address as the invitation spells it) | **Accept** · Decline · Tentatively accept · More options / Fewer options |
+| REQUEST, no ORGANIZER/ATTENDEE matches an account or alias address, the organiser allows forwarding (no `X-NC-INVITATION-FORWARDING:FALSE`), no answer, ahead | You are not on the guest list. Your response is mailed to the organizer, whose calendar decides whether to add you. | **Accept** · Decline · Tentatively accept · More options / Fewer options |
 | REQUEST, answered here (queued or sent) or already answered in the attached copy | You accepted / tentatively accepted / declined this invitation (else "You already reacted to this invitation") | — |
-| REQUEST, dates behind us (a series: its `UNTIL`) | You have been invited to an event | "This message has an attached invitation but the invitation dates are in the past" |
-| REQUEST, no ORGANIZER/ATTENDEE matches an account or alias address | Calendar event | "…does not contain a participant that matches any configured mail account address" |
+| REQUEST, dates behind us (a series: its `UNTIL`) | The attendee or not-on-the-guest-list title above | "This message has an attached invitation but the invitation dates are in the past" |
+| REQUEST, no ORGANIZER/ATTENDEE matches an account or alias address and the organiser forbids forwarding | Calendar event | "…does not contain a participant that matches any configured mail account address" |
 | REPLY from one attendee | {name} accepted / tentatively accepted / declined / reacted to your invitation | — |
 | REPLY with zero or several attendees | This event was updated | — |
 | CANCEL | This event was cancelled (error card) | — |
 
-**More options** opens "Save to" (only when more than one calendar can take it; hidden when
-the account's "create tentative appointments" `imipCreate` is on — the server puts the event
-in the default calendar itself, so the answer has to update that copy, and a caption says so)
-and a **Comment** field. The answer is the attached object without METHOD, with PARTSTAT on
-the user's own ATTENDEE line in every VEVENT, RSVP cleared, and the comment as
-`X-RESPONSE-COMMENT` and COMMENT. Nextcloud's scheduling sends the organiser the REPLY;
-when the calendar already holds the UID the write lands on that copy (ADR-0093). A reopened
-card shows an answer still waiting in the queue; once sent, it shows the buttons again,
-because calendar objects are not mirrored
+**More options** opens, and **Fewer options** closes again, three things. First, "Save to":
+a picker when more than one calendar can take events, the calendar's name when only one can.
+When the account's "create tentative appointments" `imipCreate` is on, a caption takes its
+place: the server puts the event in the default calendar itself, so the answer has to update
+that copy. Second, a **Send a reply to the organizer** switch, on for each new card. Third, a
+**Comment** field, shown only while the switch is on. The answer is the attached object
+without METHOD, with PARTSTAT on the user's own ATTENDEE line in every VEVENT, RSVP cleared,
+and the comment as `X-RESPONSE-COMMENT` and COMMENT. A user the invitation does not list is
+first added to every VEVENT as `ATTENDEE;CN=<account name>:mailto:<account address>`, using
+the account the message arrived in
+([ADR-0123](../decisions/0123-an-uninvited-recipient-answers-as-the-receiving-account.md)).
+Nextcloud's scheduling sends the organiser the REPLY. With the switch off, the put goes out
+with `Schedule-Reply: F`, carries no comment, and the pane says "Your answer will be saved to
+your calendar." When the calendar already holds the UID, the write lands on that copy
+(ADR-0093). A reopened card shows an answer still waiting in the queue; once sent, it shows
+the buttons again, because calendar objects are not mirrored
 ([ADR-0101](../decisions/0101-an-answered-invitation-shows-its-buttons-again-once-sent.md)).
 
 **Itinerary cards** — the `itinerary` server result for the message (kept 30 days), one card
@@ -1137,7 +1191,8 @@ time, "Could not copy to "Sent" folder" (status 11), "Mail server error" (10) or
 could not be sent". Empty: "No messages in this folder — Pending or not sent messages will
 show up here"; a failed observation: "Could not open outbox". Double-click (or "Edit
 message") opens the composer; Sent-copy failures do not open. Context menu: Send now (not on
-Sent-copy failures), Copy to "Sent" Folder (only on them), Delete, with "Message sent" /
+Sent-copy failures), Copy to "Sent" Folder (only on them, and not when the account's "Save a
+copy of sent messages" is off — the server would drop the message uncopied), Delete, with "Message sent" /
 "Could not send message", "Message copied…" / error, "Message deleted" / "Could not delete
 message" at the bottom of the list.
 
@@ -1184,8 +1239,8 @@ or Delegation) shows General.
 Every section reads the store. Writes go one of two ways (ADR-0068):
 
 - **Queued** (offline-safe, applied locally at once): writing mode, signatures, the six
-  default folders, trash retention, body search, classification, calendar, aliases, quick
-  actions. No toast, as the web; a refused replay surfaces later in the status footer.
+  default folders and the sent-copy switch, trash retention, body search, classification,
+  calendar, aliases, quick actions. No toast, as the web; a refused replay surfaces later in the status footer.
 - **Commands** (online only, spinner on the button, inline error under it — "Oh Snap!
   {message}" with the server's text): alias certificate, autoresponder, mail server,
   connection test, Sieve server, Sieve script, filters, delegation.
@@ -1197,8 +1252,8 @@ Every section reads the store. Writes go one of two ways (ADR-0068):
 | Aliases, Alias certificates, Writing mode, Signature, Default folders, Automatic trash deletion, Folder search, Autoresponder, Classification, Quick actions | always |
 | Calendar | when the server's account payload carries `imipCreate` (Mail on NC ≥ 33) |
 | Filters | always: the list when Sieve is on, otherwise the hint card |
-| Mail server | not delegated; provisioned → locked |
-| Sieve server | provisioned → locked |
+| Mail server | not delegated; provisioned → locked; a JMAP account's shows its JMAP server instead of IMAP and SMTP |
+| Sieve server | provisioned → locked (also for a JMAP account, as on the web: ManageSieve is its own server) |
 | Sieve script | Sieve on |
 | Delegation | not delegated, not provisioned |
 
@@ -1238,7 +1293,11 @@ messages will use rich text, even though your writing mode is set to plain text.
 signature* (queued, no toast) and *Delete* (only when one exists).
 
 **Default folders (§8.3).** Six `InlineMailboxPicker`s — Drafts, Sent, Deleted (trash),
-Archived, Snoozed, Junk — each saves on change as one `patchAccount` field.
+Archived, Snoozed, Junk — each saves on change as one `patchAccount` field. Under Sent, the
+switch "Save a copy of sent messages" (`saveSentCopy`, queued, saves on change; web
+nextcloud/mail#13997): shown only when the account payload carries `saveSentCopy`, the
+account is not JMAP (`account.mailProtocol`) and it is not provisioned — the administrator's
+provisioning sets it there (#14209), and the web hides it too (ADR-0121).
 
 **Automatic trash deletion (§8.3).** "Days after which messages in Trash will automatically
 be deleted:" number ≥ 0, saved 1 s after the last keystroke; 0 or empty disables it.
@@ -1279,10 +1338,17 @@ with: name "New filter", enabled, all conditions, one Subject + "is exactly" con
 Move into folder action, priority max + 10. The sheet does not close on an outside click;
 its title is the filter's name.
 Editor: Name; operator pop-up "If all the conditions are met" / "If any of the conditions
-are met"; a help popover ("contains" matches part of the text, "matches" takes `*` and `?`);
-condition rows Subject / Sender / Recipient × is exactly / contains / matches × values
-(comma-separated tokens); *Add condition*. Actions: Mark message as (Answered, Deleted,
-Draft, Flagged, Seen), Add flag (text), Move into folder (`InlineMailboxPicker`; the server
+are met" / "Perform the actions on all incoming messages" (operator `true`, nextcloud/mail#13915,
+offered on Mail 6.0 or newer; an operator the app does not know shows as its raw value and is kept); a help popover
+("contains" matches part of the text, "matches" takes `*` and `?`); condition rows Subject /
+Sender / Recipient × is exactly / contains / matches × values (comma-separated tokens); *Add
+condition*. All and any need at least one condition (nextcloud/mail#13867): with none, Save is
+disabled and an error note says "Add at least one condition." "All incoming messages" hides
+the Conditions section without clearing it, so switching back restores the rows; Save then
+sends `tests: []` (ADR-0120). Under it, a Move into folder action shows the warning "All
+incoming messages will be moved out of your inbox." and a Stop action "Filters after this one
+and the autoresponder will not run for any incoming message." Actions: Mark message as
+(Answered, Deleted, Draft, Flagged, Seen), Add flag (text), Move into folder (`InlineMailboxPicker`; the server
 wants the folder's path), Stop ("Stop ends all processing", always kept last); *Add action*
 inserts before a Stop. Priority (required) and "Enable filter". *Save filter* → the whole
 list goes up as one `saveFilters` command; "Filter saved" / "Could not save filter"; the
@@ -1292,7 +1358,7 @@ this was built against does not compile it into Sieve.
 **Quick actions (§8.7).** Empty: "No quick actions yet." Rows with *Edit* / *Delete*
 ("Quick action deleted" / "Failed to delete quick action"). *Add quick action* / *Edit*
 opens a sheet: Name; "Do the following actions" — the steps in order; *Add another action*
-menu: Mark as spam, Tag, Move thread, Delete thread, Mark as read, Mark as unread, Mark as
+menu: Mark as spam, Tag, Remove tags (Mail 6.0 or newer), Move thread, Delete thread, Mark as read, Mark as unread, Mark as
 important, Mark as favorite. **Terminal steps** (spam, move, delete) end the run, so: at most
 one, always last; once present the menu offers only non-terminal steps and inserts them
 before it; it cannot be moved. Reorder with ↑/↓ (never past the terminal step). Remove (✕)
@@ -1312,8 +1378,17 @@ for {name}" / "Could not revoke delegation".
 password (blank keeps the stored one; no password fields on an OAuth account); prefilled from
 the account. *Save* runs `updateMailServer` → "Mail server saved" or "Oh Snap! {message}";
 the command re-reads the account after the PUT, whose answer is partial (server-findings 33).
+A **JMAP account** (`account.mailProtocol == .jmap`) has no IMAP or SMTP group: one "JMAP"
+group with *JMAP Server* (a host or an http(s) URL with optional port and session path,
+written back as `imapHost`/`imapPort`/`imapSslMode` `yes`|`no`/`path`), *JMAP User* and
+*JMAP Password*; the PUT sends `protocol: "jmap"` and no SMTP fields. The web hid the whole
+section for JMAP in nextcloud/mail#14130 and showed this form instead in #14216; the client
+follows the later state.
 *Test connection* runs `testConnection` and shows "Connection successful" / "Could not
-connect" from its `serverResult` row.
+connect" from its `serverResult` row. An OAuth account gets a *Sign-in* section first: the
+expiry line when `oauthNeedsReauth` is set, "This account signs in through its provider.
+Reconnecting opens Nextcloud Mail on the web." and *Reconnect in browser*, which opens the
+web client's start page (ADR-0124).
 
 ## Mail account setup (WS-40)
 
@@ -1338,13 +1413,28 @@ password becomes optional only when *both* Google and Microsoft OAuth URLs are k
 web client's rule).
 
 **Button label sequence** while running, on the Connect button itself:
-"Looking up configuration" (ISPDB for the address's domain; then MX; then ISPDB for the
-first MX host's last two labels — the known `.co.uk` limitation is kept) → "Checking mail
-host connectivity" (first MX host, ports 993/143/465/587 in parallel; IMAP needs 993,
-SMTP 465 or 587) → "Testing authentication" (`createAccount`) → ["Awaiting user consent"
-for OAuth] → "Loading account" (until the new account's mailboxes are mirrored, at most
-30 s). Every field is disabled and a spinner shows while it runs. Whatever discovery found
-is written into the Manual fields, so switching to Manual after a failure shows it.
+"Looking up configuration" → "Testing authentication" (`createAccount`) → ["Awaiting user
+consent" for OAuth] → "Loading account" (until the new account's mailboxes are mirrored, at
+most 30 s). Every field is disabled and a spinner shows while it runs. Whatever discovery
+found is written into the Manual fields, so switching to Manual after a failure shows it.
+
+"Looking up configuration" is the **unified discovery** (Mail 6.0, `POST /api/discovery`,
+`discover` command): IMAP and JMAP candidates, JMAP preferred. Only usable ones count — IMAP
+with an SMTP server, JMAP that accepts a password. None usable: the first candidate goes
+into the Manual fields, the form switches to Manual and shows "Configuration discovery
+failed. Please use the manual settings". One: it is used. Both: the form is replaced by
+"Setting up your account" with a radio choice — "JMAP" (badge "Recommended", hint "Newer
+protocol with faster synchronization", preselected) and "IMAP" ("Widely supported, sends
+mail through SMTP") — under "Your mail server supports more than one protocol. Choose how
+to connect." and a *Continue* button. The web's per-step progress lines are not shown: the
+stream is read whole into a `serverResult` row (ADR-0125). A refused create of a discovered
+configuration (`connectFailed`) switches to Manual with it filled in.
+
+On a **server before Mail 6.0** the discovery route answers 404 and the same run falls back
+to the old lookups (ADR-0125): ISPDB for the address's domain; then MX; then ISPDB for the
+first MX host's last two labels — the known `.co.uk` limitation is kept — then "Checking
+mail host connectivity" (first MX host, ports 993/143/465/587 in parallel; IMAP needs 993,
+SMTP 465 or 587). A mirrored account payload without `protocol` skips the discovery request.
 
 **Manual mode.** IMAP group (Host, Security None / SSL/TLS / STARTTLS, Port, User,
 Password) and the same for SMTP. Defaults IMAP 993 SSL/TLS, SMTP 587 STARTTLS. Picking a
@@ -1353,6 +1443,16 @@ SSL/TLS → 465. Entering Manual fills empty users with the address and empty pa
 the Auto password. Editing IMAP host, user or password mirrors into SMTP until any SMTP
 field is edited; from then on the two are independent. Save is disabled until every field
 is filled; hosts are trimmed when sent.
+
+Above the groups, a segmented "IMAP/SMTP" / "JMAP" choice ("Mail server protocol", label
+hidden) unless the server is known to predate JMAP creation (ADR-0125); going back to Auto
+resets it to IMAP/SMTP. **JMAP** replaces both groups with "JMAP Settings": *JMAP Server*
+(placeholder "For example mail.example.com or https://mail.example.com/.well-known/jmap"; a
+bare host is HTTPS on 443 and the server's default session path; anything that is not a host
+or an http(s) URL shows "Enter a server name or an http(s) address"), *JMAP User*, *JMAP
+Password*, and the classification switch. The create sends `protocol: "jmap"`, the endpoint
+in the `imap*` fields (`imapSslMode` `yes`/`no`), `path` (omitted when empty), `authMethod`
+`password` and no SMTP fields. Google/Microsoft detection does not apply to JMAP.
 
 **Google / Microsoft.** `imap.gmail.com`/`smtp.gmail.com` and `outlook.office365.com` are
 detected. Without the provider's OAuth URL on the login row a hint shows (Google: app
@@ -1366,10 +1466,25 @@ default browser opens instead and the same poll runs, with a Cancel button. Clos
 window, Cancel, or the 10 min limit → "Authorization pop-up closed" and the temporary
 account is deleted (`deleteAccount`).
 
+**OIDC (nextcloud/mail#13317).** Given the admin's OIDC providers, an address whose domain
+(after the last `@`, any case) matches one is an OIDC account unless the servers are
+Google's or Microsoft's: the provider's IMAP/SMTP host, port and security fill the Manual
+fields with the address as both users as soon as the domain matches; the Auto password field
+disappears and Auto needs no password; the note "This email domain uses single sign-on. You
+will be redirected to your identity provider to grant access to your mail account." shows;
+the button reads "Connect to {provider}" (its name, else its domain) in both modes. Auto
+skips discovery. Then the Google flow above with "Account created. Please follow the pop-up
+instructions to link your {provider} account" and the provider's `authorizeUrl` (`_state_`
+filled). No server gives the app that list today (ADR-0124), so instead every address that
+is not Google's or Microsoft's shows "Does your email domain use single sign-on? Add the
+account in Nextcloud Mail on the web." with *Open in browser*, which opens the web client's
+setup page; the account it creates mirrors like any other.
+
 **Errors (§1.5)**, one line under the form, cleared by editing any field:
-"IMAP/SMTP username or password is wrong", "IMAP/SMTP server is not reachable",
-"IMAP/SMTP server denied authentication", "IMAP/SMTP authentication error", "IMAP/SMTP
-connection failed", "Configuration discovery failed. Please use the manual settings",
+"IMAP/SMTP/JMAP username or password is wrong", "IMAP/SMTP/JMAP server is not reachable",
+"IMAP/SMTP/JMAP server denied authentication", "IMAP/SMTP authentication error",
+"IMAP/SMTP/JMAP connection failed" (also JMAP's `AUTHENTICATION`),
+"Configuration discovery failed. Please use the manual settings",
 "Configuration discovery temporarily not available. Please try again later." (any 429),
 "Authorization pop-up closed", "Password required", "There was an error while setting up
 your account" (anything else).
@@ -1431,7 +1546,9 @@ two-question flow (pending actions, then keep or remove local copies).
 **Appearance** — the web's §2.4 controls over the same preferences WS-29 reads
 (`MessageListPreferenceStore`): "Show all messages in thread" (`layout-message-view`,
 `threaded`/`singleton`, default off), "Sort favorites up", Layout (Vertical split /
-Horizontal split / List), "Use compact mode", Sorting (Newest first / Oldest first). The
+Horizontal split / List), "Use compact mode", Sorting (Newest first / Oldest first),
+"Thread message order" (Oldest first / Newest first; `thread-order`, default `oldest`,
+nextcloud/mail#12510). The
 local Threaded/Flat picker that lived in General moves here as "Group messages" ("Kept on
 this Mac only."); it groups list rows and is not the server preference.
 
@@ -1443,7 +1560,8 @@ local delay is written in the same action so opening a message follows it at onc
 "Reply position" Top / Bottom (`reply-mode`), then **Text blocks**:
 
 - List of own blocks with title and a one-line plain-text preview, a share glyph on blocks
-  that have shares, Edit (pencil, "Edit {title}") and Delete (trash, no confirmation). Empty:
+  that have shares, Edit (pencil, "Edit {title}") and Delete (trash; asks "Delete text block?" / "The text block {title} will be
+  permanently deleted." with Cancel / Delete first). Empty:
   "No text blocks available". Below, "Shared with me" with blocks others shared, opening a
   read-only view.
 - "New text block" sheet: title field + `RichTextEditor` (with the composer's toolbar);
@@ -1455,7 +1573,11 @@ local delay is written in the same action so opening a message follows it at onc
   deleted for {name}"; Ok queues `updateTextBlock`.
 
 **Privacy** — "Data collection" (`collect-data`, default on, "Allow the app to collect and
-process data locally to adapt to your preferences"). "Always show images from": the
+process data locally to adapt to your preferences"). "Always show images"
+(`always-show-external-images`, default off, "Load remote images in all messages without
+asking. Senders can then track when you open their messages."): while on, every message
+loads remote content with no blocked-content bar and no sender trusted (ADR-0114), and the
+list below is hidden. "Always show images from": the
 `trustedSender` rows, domain glyph for domains, person glyph for addresses, Remove on each
 (queued `trustDomain`/`trustSender` with `trusted: false`). Empty: "No senders are trusted at
 the moment."
@@ -1465,8 +1587,9 @@ internal-address list, domains first, Remove on each; "Add internal address" she
 field: `@example.com` → domain `example.com`, `a@b` → address; Cancel / Add. Queued
 `addInternalAddress`/`removeInternalAddress`. Then **S/MIME** → "Manage certificates…" sheet:
 
-- Table Certificate name / E-mail address / Valid until, delete button per row (no
-  confirmation). Empty: "No certificate imported yet". Opening the sheet asks the server
+- Table Certificate name / E-mail address / Valid until, delete button per row asking
+  "Delete certificate" / "The certificate {name} ({email}) will be deleted. Messages that
+  require it can no longer be signed or decrypted." with Cancel / Delete first. Empty: "No certificate imported yet". Opening the sheet asks the server
   state mirror for a fresh pass (`settingsOpened`).
 - "Import certificate": PKCS #12 (default) or PEM. PKCS #12: one `.p12`/`.pfx` file and a
   password field; PEM: a certificate file (`.crt`/`.pem`) and an optional private key

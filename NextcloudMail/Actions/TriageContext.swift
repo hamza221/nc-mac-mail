@@ -166,6 +166,22 @@ final class TriageContext {
         )
     }
 
+    /// The mode the hover Reply takes for one row (nextcloud/mail#13310), read from the
+    /// mirror because a list row carries neither recipients nor tags. Same rule as the
+    /// message pane: "several" is To plus Cc above one, as `MessageHeader` counts it.
+    func primaryReplyMode(for messageId: Int64) async -> ReplyMode {
+        let addresses = (try? await store.addresses(messageId: messageId)) ?? []
+        let tags = (try? await store.tags(messageId: messageId)) ?? []
+        return .primary(
+            severalRecipients: addresses.count { $0.kind == .to || $0.kind == .cc } > 1,
+            isFollowUp: tags.contains { $0.imapLabel == MessageViewModel.followUpLabel })
+    }
+
+    /// Opens a reply to one row without selecting it, as the other hover actions do.
+    func reply(to messageId: Int64, mode: ReplyMode) {
+        openComposer?(.reply(messageId: messageId, mode: mode))
+    }
+
     private func perform(_ action: TriageAction, selection: Selection) async {
         switch action {
         case .archive: await actions.archive(selection)
@@ -255,22 +271,5 @@ final class TriageContext {
     }
 
     /// `←` and `→`: one row back, one row on, in the list's own order.
-    ///
-    /// With nothing selected, either key selects the first row, so the keyboard alone can get
-    /// into a list it has never clicked.
-    private func step(_ offset: Int) {
-        guard let listStore else { return }
-        let rows = listStore.rows
-        guard let first = rows.first else { return }
-        guard
-            let current = listStore.selection.first,
-            let index = rows.firstIndex(where: { $0.id == current })
-        else {
-            listStore.selection = [first.id]
-            return
-        }
-        let target = index + offset
-        guard rows.indices.contains(target) else { return }
-        listStore.selection = [rows[target].id]
-    }
+    private func step(_ offset: Int) { listStore?.step(offset) }
 }
