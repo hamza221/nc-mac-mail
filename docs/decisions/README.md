@@ -124,7 +124,7 @@ old one stays.*
 | [0140](0140-v3-calendar-parity-scope.md) | v3 is every signed-in feature of the Nextcloud Calendar web client, integrated with mail and contacts | Accepted |
 | [0141](0141-calendar-lives-in-mail-and-opens-full-from-a-button.md) | Calendar lives in mail as an agenda panel and a card that knows the calendar; a toolbar button opens the full view and returns to the same message | Proposed |
 | [0142](0142-calendar-objects-are-mirrored-whole-and-expanded-on-read.md) | Calendar objects are mirrored whole; occurrences are computed on read | Proposed |
-| [0143](0143-our-own-recurrence-engine-tested-against-the-server.md) | Recurrence is our own code, tested against the server's expansion | Proposed |
+| [0143](0143-our-own-recurrence-engine-tested-against-the-server.md) | Recurrence is our own code, tested against the server's expansion | Accepted, refined by 0170 |
 | [0144](0144-a-calendar-conflict-merges-details-and-stops-on-time.md) | A calendar 412 merges details, and asks when both sides moved the event | Proposed |
 | [0145](0145-the-calendar-grid-is-ours.md) | The calendar grid is our own component, with no mail or store types | Proposed |
 | [0146](0146-calendar-preferences-are-local-and-written-through.md) | Calendar preferences live on this Mac and are written through, because the server's cannot be read | Proposed |
@@ -133,6 +133,9 @@ old one stays.*
 | [0149](0149-calendar-and-contact-writes-belong-to-the-login.md) | Calendar and contact writes belong to the Nextcloud login, not to a mail account | Accepted |
 | [0150](0150-stable-from-prod-beta-from-main.md) | Stable versions are released from `prod`, betas from `main`; the feed stays on `main`, and version order must match build order | Accepted — refines 0108 |
 | [0151](0151-server-features-come-from-the-version-and-the-app-list.md) | A feature the server lacks is hidden: minimum versions are in code, read from release tags; both are read at setup, at every launch and on request; plain CalDAV needs neither | Accepted |
+| [0170](0170-the-rfc-wins-where-the-server-drops-part-of-a-series.md) | Recurrence follows the server where the RFC is silent, and the RFC where the server drops part of a series | Accepted, refines 0143 |
+| [0171](0171-this-and-future-keeps-deleted-dates.md) | "This and future" keeps deleted dates deleted, and starts over on changed ones | Accepted |
+| [0172](0172-only-a-new-time-asks-people-again.md) | Only a new time asks people again; a new text only raises `SEQUENCE` | Accepted |
 
 ## Which ones matter most
 
