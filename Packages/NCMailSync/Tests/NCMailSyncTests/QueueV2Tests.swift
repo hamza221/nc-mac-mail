@@ -397,9 +397,12 @@ struct QueueV2Tests {
     /// or its settings would offer the IMAP and SMTP form until the next account sync.
     @Test func anAccountPatchKeepsTheAccountsProtocol() async throws {
         let fixture = try await QueueV2Test.make()
-        var account = AccountWrite(record: try #require(try await fixture.store.account(id: fixture.accountId)))
-        account.mailProtocol = .jmap
-        try await fixture.store.upsert(accounts: [account])
+        let seeded = try #require(try await fixture.store.account(id: fixture.accountId))
+        try await fixture.store.upsert(accounts: [
+            AccountWrite(
+                identity: seeded.identity, remoteId: seeded.remoteId, name: seeded.name,
+                emailAddress: seeded.emailAddress, rawJSON: seeded.rawJSON, mailProtocol: .jmap)
+        ])
 
         try await fixture.queue.perform(
             .patchAccount(AccountPatch(showSubscribedOnly: true)), accountId: fixture.accountId)

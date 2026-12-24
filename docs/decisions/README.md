@@ -134,6 +134,7 @@ old one stays.*
 | [0123](0123-an-uninvited-recipient-answers-as-the-receiving-account.md) | Someone an invitation does not list answers it as the mail account it arrived in, added as ATTENDEE to every VEVENT; "Send a reply" off is `Schedule-Reply: F` on the queued put | Accepted |
 | [0124](0124-oidc-accounts-are-set-up-in-the-browser-until-mail-exposes-its-providers.md) | OIDC accounts are set up and reconnected in the browser until Mail exposes its provider list; the native OIDC flow is built and tested | Accepted |
 | [0125](0125-unified-discovery-is-gated-on-the-routes-own-404.md) | Unified IMAP/JMAP discovery and JMAP account creation are gated on the discovery route's own 404, not on a version or the payload's `protocol` | Accepted |
+| [0130](0130-queued-settings-are-column-changes-and-a-refused-signature-is-reported.md) | Queued account and alias changes are column changes the store re-applies over a refresh; a signature the server refuses is put back and reported | Accepted |
 | [0131](0131-draft-rows-keep-the-signature-and-quote-apart.md) | Draft rows keep the signature and quote apart from the editor, and reopened bodies are taken apart by their markers | Accepted — amends 0089 |
 | [0132](0132-the-signature-editor-never-loses-text-silently.md) | The signature editor never loses text silently, and ⌘Z belongs to text | Accepted |
 | [0150](0150-stable-from-prod-beta-from-main.md) | Stable versions are released from `prod`, betas from `main`; the feed stays on `main`, and version order must match build order | Accepted — refines 0108 |

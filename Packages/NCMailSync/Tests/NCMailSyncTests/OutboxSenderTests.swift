@@ -499,9 +499,13 @@ struct OutboxSenderTests {
     @Test func copyToSentIsNotAttemptedWhenTheAccountSavesNoCopy() async throws {
         let fixture = try await OutboxTest.make()
         try await OutboxTest.stubHappyPath(fixture.transport)
-        var account = AccountWrite(record: try #require(try await fixture.store.account(id: fixture.accountId)))
-        account.saveSentCopy = false
-        try await fixture.store.upsert(accounts: [account])
+        try await fixture.store.finish(
+            ids: [],
+            applying: [
+                LocalEffect(
+                    messageIds: [],
+                    rows: [.setAccountColumns(accountId: fixture.accountId, [.saveSentCopy: .flag(false)])])
+            ])
         try await fixture.store.replaceOutbox(
             [OutboxMessageRecord(accountId: fixture.accountId, remoteId: 52, failed: true, syncedAt: 0)],
             accountId: fixture.accountId

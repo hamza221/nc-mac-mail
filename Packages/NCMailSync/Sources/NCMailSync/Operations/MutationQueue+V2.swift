@@ -276,27 +276,21 @@ extension MutationQueue {
                 }
                 remote[field] = mailbox.remoteId
             }
-            var write = AccountWrite(record: account)
-            write.apply(patch, remoteMailboxIds: remote)
             return [
-                settingUnit(
+                columnUnit(
                     .patchAccount, accountId: accountId,
                     intent: OperationIntent(accountPatch: patch, accountPatchRemote: remote),
-                    before: RowSnapshot(account: account),
-                    rows: [.upsertAccount(write)]
+                    before: RowSnapshot(account: account)
                 )
             ]
 
         case .setSignature(let signature):
             let account = try await accountRecord(accountId)
-            var write = AccountWrite(record: account)
-            write.signature = signature
             return [
-                settingUnit(
+                columnUnit(
                     .setSignature, accountId: accountId,
                     intent: OperationIntent(text: signature),
-                    before: RowSnapshot(account: account),
-                    rows: [.upsertAccount(write)]
+                    before: RowSnapshot(account: account)
                 )
             ]
 
@@ -316,13 +310,11 @@ extension MutationQueue {
         case .updateAlias(let aliasRemoteId, let email, let name):
             let alias = try await store.alias(accountId: accountId, remoteId: aliasRemoteId)
             return [
-                aliasUnit(
-                    .updateAlias, accountId: accountId, remoteId: aliasRemoteId, alias: alias,
-                    intent: OperationIntent(targetRemoteId: aliasRemoteId, name: name, email: email)
-                ) { row in
-                    row.email = email
-                    row.name = name
-                }
+                columnUnit(
+                    .updateAlias, accountId: accountId,
+                    intent: OperationIntent(targetRemoteId: alias?.remoteId ?? aliasRemoteId, name: name, email: email),
+                    before: RowSnapshot(existed: alias != nil, alias: alias)
+                )
             ]
 
         case .deleteAlias(let aliasRemoteId):
@@ -330,7 +322,7 @@ extension MutationQueue {
             return [
                 settingUnit(
                     .deleteAlias, accountId: accountId,
-                    intent: OperationIntent(targetRemoteId: aliasRemoteId),
+                    intent: OperationIntent(targetRemoteId: alias?.remoteId ?? aliasRemoteId),
                     before: RowSnapshot(existed: alias != nil, alias: alias),
                     rows: [.deleteAlias(accountId: accountId, remoteId: aliasRemoteId)]
                 )
@@ -339,12 +331,11 @@ extension MutationQueue {
         case .setAliasSignature(let aliasRemoteId, let signature):
             let alias = try await store.alias(accountId: accountId, remoteId: aliasRemoteId)
             return [
-                aliasUnit(
-                    .setAliasSignature, accountId: accountId, remoteId: aliasRemoteId, alias: alias,
-                    intent: OperationIntent(targetRemoteId: aliasRemoteId, text: signature)
-                ) { row in
-                    row.signature = signature
-                }
+                columnUnit(
+                    .setAliasSignature, accountId: accountId,
+                    intent: OperationIntent(targetRemoteId: alias?.remoteId ?? aliasRemoteId, text: signature),
+                    before: RowSnapshot(existed: alias != nil, alias: alias)
+                )
             ]
 
         // MARK: Text blocks
@@ -621,22 +612,17 @@ extension MutationQueue {
         return unit
     }
 
-    private func aliasUnit(
-        _ kind: OperationKind,
-        accountId: Int64,
-        remoteId: Int64,
-        alias: AliasRecord?,
-        intent: OperationIntent,
-        _ change: (inout AliasRecord) -> Void
+    /// An account or alias change whose local effect is exactly the columns the row sets.
+    /// `before` stays the whole record: it is only ever read for those same columns.
+    private func columnUnit(
+        _ kind: OperationKind, accountId: Int64, intent: OperationIntent, before: RowSnapshot
     ) -> Unit {
-        var rows: [RowEffect] = []
-        if var updated = alias {
-            change(&updated)
-            rows = [.upsertAlias(updated)]
-        }
-        return settingUnit(
-            kind, accountId: accountId, intent: intent, before: RowSnapshot(existed: alias != nil, alias: alias),
-            rows: rows)
+        var unit = settingUnit(kind, accountId: accountId, intent: intent, before: before, rows: [])
+        unit.effect.rows =
+            SettingsChange(kind: unit.record.kind, payloadJSON: unit.record.payloadJSON)
+            .flatMap { $0.columnEffect(accountId: accountId) }
+            .map { [$0] } ?? []
+        return unit
     }
 
     private func shareUnit(
@@ -828,59 +814,31 @@ extension MutationQueue {
 
 // MARK: - Writes from rows
 
-extension AccountWrite {
-    /// The write that leaves `record` exactly as it is, for a change of a few columns.
-    init(record: AccountRecord) {
-        self.init(
-            identity: record.identity,
-            remoteId: record.remoteId,
-            name: record.name,
-            emailAddress: record.emailAddress,
-            sortOrder: record.sortOrder,
-            draftsMailboxId: record.draftsMailboxId,
-            sentMailboxId: record.sentMailboxId,
-            trashMailboxId: record.trashMailboxId,
-            archiveMailboxId: record.archiveMailboxId,
-            junkMailboxId: record.junkMailboxId,
-            snoozeMailboxId: record.snoozeMailboxId,
-            showSubscribedOnly: record.showSubscribedOnly,
-            quotaPercentage: record.quotaPercentage,
-            signature: record.signature,
-            rawJSON: record.rawJSON,
-            editorMode: record.editorMode,
-            signatureAboveQuote: record.signatureAboveQuote,
-            trashRetentionDays: record.trashRetentionDays,
-            searchBody: record.searchBody,
-            classificationEnabled: record.classificationEnabled,
-            imipCreate: record.imipCreate,
-            sieveEnabled: record.sieveEnabled,
-            signatureMode: record.signatureMode,
-            smimeCertificateRemoteId: record.smimeCertificateRemoteId,
-            outOfOfficeFollowsSystem: record.outOfOfficeFollowsSystem,
-            provisioningId: record.provisioningId,
-            isDelegated: record.isDelegated,
-            saveSentCopy: record.saveSentCopy,
-            mailProtocol: record.mailProtocol
-        )
+extension SettingsChange {
+    /// The columns this change sets, as the write that sets them. Nil for a create or delete.
+    func columnEffect(accountId: Int64) -> RowEffect? {
+        switch self {
+        case .account(let columns): .setAccountColumns(accountId: accountId, columns)
+        case .alias(let remoteId, let columns): .setAliasColumns(accountId: accountId, remoteId: remoteId, columns)
+        case .createAlias, .deleteAlias: nil
+        }
     }
 
-    /// `patch` applied. Special mailboxes take the server numbers the account columns hold.
-    mutating func apply(_ patch: AccountPatch, remoteMailboxIds: [String: Int64]) {
-        if let value = patch.editorMode { editorMode = value }
-        if let value = patch.order { sortOrder = value }
-        if let value = patch.showSubscribedOnly { showSubscribedOnly = value }
-        if let value = remoteMailboxIds["draftsMailboxId"] { draftsMailboxId = value }
-        if let value = remoteMailboxIds["sentMailboxId"] { sentMailboxId = value }
-        if let value = remoteMailboxIds["trashMailboxId"] { trashMailboxId = value }
-        if let value = remoteMailboxIds["archiveMailboxId"] { archiveMailboxId = value }
-        if let value = remoteMailboxIds["snoozeMailboxId"] { snoozeMailboxId = value }
-        if let value = remoteMailboxIds["junkMailboxId"] { junkMailboxId = value }
-        if let value = patch.signatureAboveQuote { signatureAboveQuote = value }
-        if let value = patch.trashRetentionDays { trashRetentionDays = value }
-        if let value = patch.searchBody { searchBody = value }
-        if let value = patch.classificationEnabled { classificationEnabled = value }
-        if let value = patch.imipCreate { imipCreate = value }
-        if let value = patch.saveSentCopy { saveSentCopy = value }
+    /// The write that puts the same columns, and no others, back to what `before` held.
+    func columnReversal(accountId: Int64, before: RowSnapshot) -> RowEffect? {
+        switch self {
+        case .account(let columns):
+            guard let account = before.account else { return nil }
+            let values = columns.keys.map { ($0, $0.value(in: account)) }
+            return .setAccountColumns(accountId: accountId, Dictionary(uniqueKeysWithValues: values))
+        case .alias(let remoteId, let columns):
+            guard let alias = before.alias else { return nil }
+            let values = columns.keys.map { ($0, $0.value(in: alias)) }
+            return .setAliasColumns(
+                accountId: accountId, remoteId: remoteId, Dictionary(uniqueKeysWithValues: values))
+        case .createAlias, .deleteAlias:
+            return nil
+        }
     }
 }
 

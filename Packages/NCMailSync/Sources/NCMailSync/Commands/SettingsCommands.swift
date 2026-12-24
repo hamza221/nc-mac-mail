@@ -283,8 +283,10 @@ public actor SettingsCommands {
     // MARK: - Writing what the server now holds
 
     private func refreshAccount(_ account: AccountRecord) async throws -> AccountRecord {
+        let mark = store.settingsReadMark()
         let answer = try await client.get(Endpoint.account(id: Int(account.remoteId)))
-        let rows = try await store.upsert(accounts: [try MirrorMapping.accountWrite(answer, identity: identity)])
+        let rows = try await store.upsert(
+            accounts: [try MirrorMapping.accountWrite(answer, identity: identity)], readAt: mark)
         return rows.first ?? account
     }
 
@@ -320,6 +322,7 @@ public actor SettingsCommands {
     }
 
     private func refreshAliases(_ account: AccountRecord) async throws {
+        let mark = store.settingsReadMark()
         let aliases = try await client.get(Endpoint.aliases(accountId: Int(account.remoteId)))
         let previous = try await store.aliases(accountId: account.id)
         try await store.replaceAliases(
@@ -335,7 +338,8 @@ public actor SettingsCommands {
                     rawJSON: previous.first { $0.remoteId == Int64(alias.id) }?.rawJSON ?? "{}"
                 )
             },
-            accountId: account.id
+            accountId: account.id,
+            readAt: mark
         )
     }
 

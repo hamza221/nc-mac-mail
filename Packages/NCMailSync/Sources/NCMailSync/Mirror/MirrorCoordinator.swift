@@ -127,9 +127,10 @@ public actor MirrorCoordinator {
         client: MailClient,
         identity: ServerIdentity
     ) async throws -> [AccountRecord] {
+        let mark = store.settingsReadMark()
         let accounts = try await client.get(.accounts)
         return try await store.upsert(
-            accounts: try accounts.map { try MirrorMapping.accountWrite($0, identity: identity) }
+            accounts: try accounts.map { try MirrorMapping.accountWrite($0, identity: identity) }, readAt: mark
         )
     }
 
@@ -318,9 +319,11 @@ public actor MirrorCoordinator {
         self.account = account
 
         do {
+            let mark = store.settingsReadMark()
             let accounts = try await client.get(.accounts)
             try await store.upsert(
-                accounts: try accounts.map { try MirrorMapping.accountWrite($0, identity: account.identity) }
+                accounts: try accounts.map { try MirrorMapping.accountWrite($0, identity: account.identity) },
+                readAt: mark
             )
         } catch let error as MailError {
             try rethrowIfUnrecoverable(error)

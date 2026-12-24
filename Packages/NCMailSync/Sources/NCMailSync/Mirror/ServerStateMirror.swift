@@ -171,6 +171,15 @@ public actor ServerStateMirror {
         return report
     }
 
+    /// Re-reads the accounts, their settings and their aliases now, and nothing else. The
+    /// operation queue asks after the server refused a change, to learn what it holds instead.
+    public func refreshAccounts() async {
+        guard !conditions.isOffline else { return }
+        // `mirrorAccounts` wants a report to write into; nobody reads this one.
+        var report = ServerStateRefreshReport(trigger: .launch)
+        _ = await mirrorAccounts(into: &report)
+    }
+
     /// Re-reads the outbox now. The outbox engine (WS-23) calls this after it enqueues,
     /// sends or deletes; the poll calls it every minute while the outbox is non-empty.
     public func refreshOutbox() async {
@@ -344,15 +353,17 @@ public actor ServerStateMirror {
     private func mirrorAccounts(into report: inout ServerStateRefreshReport) async -> [AccountRecord] {
         var records: [AccountRecord] = []
         await attempt(.accounts, into: &report) {
+            let mark = store.settingsReadMark()
             let payload = try await get(.accounts)
             records = try await store.upsert(
-                accounts: try payload.map { try MirrorMapping.accountWrite($0, identity: identity) }
+                accounts: try payload.map { try MirrorMapping.accountWrite($0, identity: identity) }, readAt: mark
             )
             let byRemote = Dictionary(records.map { ($0.remoteId, $0.id) }, uniquingKeysWith: { first, _ in first })
             for account in payload {
                 guard let accountId = byRemote[Int64(account.value.id)] else { continue }
                 try await store.replaceAliases(
-                    try MirrorMapping.aliasRecords(account, accountId: accountId), accountId: accountId)
+                    try MirrorMapping.aliasRecords(account, accountId: accountId), accountId: accountId,
+                    readAt: mark)
             }
         }
         if records.isEmpty {
