@@ -80,17 +80,15 @@ struct RootSplitView: View {
                 layout: listPreferences.preferences.layout,
                 openedMessageId: $messageList.openedMessageId
             ) {
-                SidebarView(model: sidebar, navigation: session.navigation)
-                    .navigationSplitViewColumnWidth(
-                        min: ColumnWidth.sidebar.min, ideal: sidebarWidth, max: ColumnWidth.sidebar.max
-                    )
-                    .trackingWidth($sidebarWidth)
-                    .safeAreaInset(edge: .bottom) {
-                        VStack(spacing: 0) {
-                            UpdateAvailableBanner(updater: updater)
-                            StatusFooter(status: session.status, retry: { session.engine.retryFailedActions() })
-                        }
-                    }
+                VStack(spacing: 0) {
+                    SidebarView(model: sidebar, navigation: session.navigation)
+                    UpdateAvailableBanner(updater: updater)
+                    StatusFooter(status: session.status, retry: { session.engine.retryFailedActions() })
+                }
+                .navigationSplitViewColumnWidth(
+                    min: ColumnWidth.sidebar.min, ideal: sidebarWidth, max: ColumnWidth.sidebar.max
+                )
+                .trackingWidth($sidebarWidth)
             } content: {
                 contentColumn
                     .navigationSplitViewColumnWidth(
