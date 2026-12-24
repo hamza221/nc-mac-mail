@@ -414,6 +414,24 @@ struct AppSettingsModelTests {
         #expect(await settled { model.ownTextBlocks.isEmpty })
     }
 
+    @Test func deletingACertificateSendsItsRemoteId() async throws {
+        try await seed([first])
+        let recorder = Recorder()
+        let model = makeModel(recorder: recorder)
+        model.start()
+        defer { model.stop() }
+        #expect(await settled { !model.logins.isEmpty })
+        let row = SmimeCertificateRow(SmimeCertificateRecord(loginId: 1, remoteId: 7, emailAddress: "l@example.com"))
+
+        #expect(await model.deleteCertificate(row) == nil)
+        guard case .deleteSMIME(let remoteId)? = recorder.commands.first else {
+            Issue.record("no deleteSMIME command")
+            return
+        }
+        #expect(remoteId == 7)
+        #expect(recorder.commands.count == 1)
+    }
+
     @Test func shareeSearchAsksTheFetcherAndReadsTheRow() async throws {
         let ids = try await seed([first])
         let recorder = Recorder()
