@@ -1475,7 +1475,11 @@ local delay is written in the same action so opening a message follows it at onc
   deleted for {name}"; Ok queues `updateTextBlock`.
 
 **Privacy** — "Data collection" (`collect-data`, default on, "Allow the app to collect and
-process data locally to adapt to your preferences"). "Always show images from": the
+process data locally to adapt to your preferences"). "Always show images"
+(`always-show-external-images`, default off, "Load remote images in all messages without
+asking. Senders can then track when you open their messages."): while on, every message
+loads remote content with no blocked-content bar and no sender trusted (ADR-0114), and the
+list below is hidden. "Always show images from": the
 `trustedSender` rows, domain glyph for domains, person glyph for addresses, Remove on each
 (queued `trustDomain`/`trustSender` with `trusted: false`). Empty: "No senders are trusted at
 the moment."

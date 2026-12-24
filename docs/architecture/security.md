@@ -52,7 +52,10 @@ message never reaches our disk at all.
 
 ### Tracking and IP leakage
 
-- Remote content is blocked by default, per the server's transformation.
+- Remote content is blocked by default, per the server's transformation. "Always show
+  images" (`always-show-external-images`) unblocks it for every message through the same
+  policy flag as **Show images**, not a route of its own
+  ([ADR-0114](../decisions/0114-always-show-images-reads-the-messages-login.md)).
 - Unblocking fetches through the server's **proxy** endpoint, so the user's IP is never
   exposed to the sender — the same property the web client has.
 - Proxy responses are **not** stored ([ADR-0010](../decisions/0010-webview-scheme-handler.md)).
