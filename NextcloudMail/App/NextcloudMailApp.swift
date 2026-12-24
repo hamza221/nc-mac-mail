@@ -69,6 +69,9 @@ struct NextcloudMailApp: App {
         KeyboardShortcutsWindow()
         ComposerScene(session: session)
         MessageWindowScene(session: session)
+        #if DEBUG
+        CalendarGridPlaygroundScene()
+        #endif
         Settings {
             SettingsScene()
                 .environment(session)

@@ -1768,9 +1768,11 @@ rows grow to show everything and the month scrolls.
 | Task, completed task | Empty or ticked box; completed is struck through | "task", "completed task" |
 | Past | Fainter fill, title in regular weight | — (the date is read) |
 
-Timed events of one day in a month cell have a dot instead of a fill: solid, hollow for the
-outlined styles, dashed for proposed. With Increase Contrast, fills and stripes become the plain
-page background with a full-strength border; the bar, outline and glyphs stay.
+Timed events of one day in a month cell have a marker instead of a fill: a solid dot, a hollow bar
+for free, a ring for the outlined styles, a dashed ring for proposed. With Increase Contrast every
+event gets a full border in its colour, darkened or lightened until it reaches 3:1 against the
+page, and the fill gets paler; the bars, outlines and glyphs stay, so the styles are still told
+apart. The web drops the stripes there and loses "tentative".
 `CalendarGridLegend` shows the same list for Settings.
 
 **States.** Loading and errors belong to the caller, since the grid reads what is already on
