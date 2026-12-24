@@ -102,7 +102,7 @@ struct MigrationTests {
 
         let applied = try await queue.read { db in try MailStoreMigrations.migrator.appliedMigrations(db) }
         #expect(applied == ["v1", "v2", "v3", "v4"])
-        #expect(MailStoreMigrations.currentVersion == "calendarObjects")
+        #expect(MailStoreMigrations.currentVersion == "calendarRemoval")
         let book = try await queue.read { db in try AddressBookRecord.fetchOne(db) }
         #expect(book?.displayName == "Book")
         #expect(book?.isEnabled == false)

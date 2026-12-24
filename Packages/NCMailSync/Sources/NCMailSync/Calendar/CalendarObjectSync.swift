@@ -38,6 +38,8 @@ struct CalendarObjectSync: Sendable {
         /// Every path a write has covered at any time since the round began. It only grows: an
         /// answer asked for before a write arrived is still old after it did.
         var held: Set<String>
+        /// Fetch every object, also one whose ETag is the mirrored one.
+        let refetches: Bool
         /// The server has something this round left out, so the next one has to hear of it again.
         var isIncomplete = false
     }
@@ -49,11 +51,13 @@ struct CalendarObjectSync: Sendable {
 
     /// - Parameters:
     ///   - listedToken: the token in the home's listing, nil when the round was asked for alone.
+    ///   - refetching: whether to read every object again, whatever the token and the ETags say.
     ///   - unreadable: href to ETag of the objects that could not be read before. They are not
     ///     asked for again until they change.
     func run(
         _ calendar: CalendarRecord,
         listedToken: String?,
+        refetching: Bool = false,
         unreadable: inout [String: String],
         report: inout CalendarSyncReport
     ) async throws {
@@ -62,14 +66,15 @@ struct CalendarObjectSync: Sendable {
         // or still covered by its write.
         let local = try await store.calendarObjectETags(calendarId: calendarId)
         var round = Round(
-            calendarId: calendarId, collection: url, local: local, held: try await heldHrefs())
+            calendarId: calendarId, collection: url, local: local, held: try await heldHrefs(), refetches: refetching)
 
+        if refetching { unreadable = [:] }
         // `sync-collection` on a subscription reads the change log of an unrelated calendar that
         // happens to have the same number (server finding 45).
         if calendar.sourceURL != nil {
             try await compareAll(&round, unreadable: &unreadable, report: &report)
         } else {
-            let token = Self.usableToken(of: calendar, listed: listedToken, now: now())
+            let token = refetching ? nil : Self.usableToken(of: calendar, listed: listedToken, now: now())
             try await syncChanges(from: token, &round, unreadable: &unreadable, report: &report)
         }
     }
@@ -178,7 +183,7 @@ struct CalendarObjectSync: Sendable {
         let wanted = members.filter { member in
             guard let etag = member.etag else { return true }
             // Our own write coming back, or an object an interrupted round already wrote.
-            return round.local[member.href] != etag && unreadable[member.href] != etag
+            return (round.refetches || round.local[member.href] != etag) && unreadable[member.href] != etag
         }
         var start = 0
         while start < wanted.count {
@@ -205,7 +210,7 @@ struct CalendarObjectSync: Sendable {
             // An edit may have been made, or even sent, while the answer was on its way.
             round.held.formUnion(try await heldHrefs())
             objects = leavingOutHeld(objects, href: \.href, &round, report: &report)
-            objects = try await leavingOutNewer(objects, round)
+            objects = try await leavingOutSettled(objects, round)
             try await store.upsert(calendarObjects: objects, calendarId: round.calendarId)
             report.objectsWritten += objects.count
         }
@@ -303,10 +308,11 @@ struct CalendarObjectSync: Sendable {
         return free
     }
 
-    /// Drops the objects whose row is no longer the one this round began with: a write was queued
+    /// Drops the objects that are mirrored already, and those whose row is no longer the one this
+    /// round began with: a write was queued
     /// and sent while the answer was on its way, and the answer is older than the row. The
     /// server's change log has that write after our new token, so the next round sees it.
-    private func leavingOutNewer(
+    private func leavingOutSettled(
         _ objects: [CalendarObjectWrite], _ round: Round
     ) async throws -> [CalendarObjectWrite] {
         var current: [CalendarObjectWrite] = []
@@ -314,6 +320,8 @@ struct CalendarObjectSync: Sendable {
             if let before = round.local[object.href] {
                 let row = try await store.calendarObject(calendarId: round.calendarId, href: object.href)
                 guard let row, row.etag ?? "" == before else { continue }
+                // Read again and found to be the same: writing it would wake every observer.
+                if row.etag == object.etag, row.ics == object.ics { continue }
             }
             current.append(object)
         }

@@ -74,6 +74,14 @@ extension CalendarSync: EnginePart {
     nonisolated func engineWake() async { await wake() }
 }
 
+/// A login's drainer. A mail account's is driven by its `SyncScheduler` and is not a part.
+extension OperationDrainer: EnginePart {
+    nonisolated func engineStart() async { await start() }
+    nonisolated func engineStop() async { await stop() }
+    nonisolated func engineApply(_ conditions: MirrorConditions) async { await apply(conditions: conditions) }
+    nonisolated func engineWake() async { await wake() }
+}
+
 /// On demand only: nothing to start, and offline is how it stops taking requests.
 extension ServerResultFetcher: EnginePart {
     nonisolated func engineStart() async {}
@@ -99,9 +107,12 @@ extension ServerStateMirror: EnginePart {
 nonisolated struct LoginEngines: Sendable {
     /// In start order. Stopped in reverse.
     var parts: [any EnginePart]
-    /// Carries the login's `ContactWriteHandler`, so every queue and drainer of its accounts
-    /// can apply and send the contact and calendar kinds.
+    /// Carries the login's `ContactWriteHandler`, so every queue of the login can apply the
+    /// contact kinds.
     var queueConfiguration = MutationQueueConfiguration()
+    /// Sends the login's contact and calendar writes, whether or not it has a mail account
+    /// (ADR-0149).
+    var drainer: OperationDrainer?
     /// The scheduler's deep-reconcile trigger and the outbox engine's `refreshOutbox` hook.
     var serverState: ServerStateMirror?
     var results: ServerResultFetcher?
@@ -125,6 +136,14 @@ nonisolated struct AccountEngines: Sendable {
     var wakeDrainer: @Sendable () async -> Void = {}
 }
 
+/// What a login's engines ask of the ``AccountEngine`` that runs them.
+nonisolated struct LoginHooks: Sendable {
+    /// These messages were answered: their `$follow_up` tag comes off.
+    var followedUp: @Sendable ([Int64]) async -> Void
+    /// Another login's drainer has something to do.
+    var wakeLogin: @Sendable (Int64) async -> Void
+}
+
 /// How ``AccountEngine`` builds what it runs. ``live`` is the app; a test passes parts that
 /// record their calls and a discovery that opens no socket.
 struct EngineFactory {
@@ -136,7 +155,7 @@ struct EngineFactory {
             _ store: MailStore,
             _ session: AccountSession,
             _ loginId: Int64,
-            _ followedUp: @escaping @Sendable ([Int64]) async -> Void
+            _ hooks: LoginHooks
         ) -> LoginEngines
     var account:
         @MainActor (_ store: MailStore, _ row: AccountRecord, _ session: AccountSession, _ login: LoginEngines) ->
@@ -151,7 +170,7 @@ struct EngineFactory {
             )
             AccountEngine.logger.info("discovered \(rows.count, privacy: .public) account(s) for one identity")
         },
-        login: { store, session, loginId, followedUp in
+        login: { store, session, loginId, hooks in
             let pendingWrites = MutationQueue(store: store)
             let contacts = ContactsSync(
                 store: store,
@@ -172,22 +191,28 @@ struct EngineFactory {
             let handler = ContactWriteHandler(
                 store: store,
                 client: session.dav,
-                afterSend: { write in
-                    if write.kind == .calendarPut { await calendars.wake() } else { await contacts.wake() }
-                }
+                afterSend: { _ in await contacts.wake() }
             )
+            let configuration = MutationQueueConfiguration(
+                dav: handler,
+                calendar: CalendarWriteSender(store: store, client: session.dav),
+                refreshCalendars: { await calendars.refresh(calendarIds: $0) },
+                wakeLogin: hooks.wakeLogin
+            )
+            let drainer = OperationDrainer(store: store, loginId: loginId, configuration: configuration)
             let results = ServerResultFetcher(store: store, client: session.client, identity: session.identity)
             let files = FilesListingSync(store: store, dav: session.dav, client: session.client, loginId: loginId)
             let serverState = ServerStateMirror(
                 store: store,
                 client: session.client,
                 identity: session.identity,
-                onFollowedUp: followedUp
+                onFollowedUp: hooks.followedUp
             )
             let notices = ServerNotificationPoller(store: store, client: session.client, identity: session.identity)
             return LoginEngines(
-                parts: [features, calendars, contacts, results, files, serverState, notices],
-                queueConfiguration: MutationQueueConfiguration(dav: handler),
+                parts: [drainer, features, calendars, contacts, results, files, serverState, notices],
+                queueConfiguration: configuration,
+                drainer: drainer,
                 serverState: serverState,
                 results: results,
                 files: files,

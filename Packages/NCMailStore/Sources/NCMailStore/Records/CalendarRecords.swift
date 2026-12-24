@@ -52,6 +52,10 @@ public struct CalendarRecord: Codable, FetchableRecord, MutablePersistableRecord
     public var defaultAlarmFullDay: Int?
     /// `disable-alarm-notifications`: no reminder of this calendar is shown.
     public var isMuted: Bool
+    /// Deleted here, and the server has not been told yet. No query returns such a calendar or
+    /// what is in it; its rows stay so that **Discard** can bring them back (ADR-0197). Only the
+    /// queue changes it, and a list merge keeps it.
+    public internal(set) var isRemoved = false
 
     public init(
         id: Int64? = nil,

@@ -51,38 +51,93 @@ struct CalendarSyncTests {
         #expect(subscribed.sourceURL == "https://holidays.example.org/ws46.ics" && !subscribed.isWritable)
     }
 
-    @Test func aCalendarWithAWaitingWriteKeepsItsRow() async throws {
+    /// The app's queue, whose calendar writes wait because nothing sends them.
+    private func queued() async throws -> (harness: CalendarHarness, sync: CalendarSync, queue: MutationQueue) {
         let harness = try await H()
         try await harness.stubDefaults()
-        let pending = PendingWrites()
-        let sync = harness.calendarSync(pending: { await pending.writes })
+        let queue = MutationQueue(store: harness.store)
+        let loginId = harness.loginId
+        let sync = harness.calendarSync(pending: { try await queue.pendingDAVWrites(loginId: loginId) })
         _ = await sync.syncNow()
-        var renamed = try await harness.calendar()
-        renamed.displayName = "Renamed offline"
-        try await harness.store.upsert(calendar: renamed)
-        let new = "https://cloud.example.com/remote.php/dav/calendars/user/made-offline/"
-        try await harness.store.upsert(calendar: CalendarRecord(loginId: harness.loginId, url: new, fetchedAt: 1))
-        await pending.set([
-            DAVWrite(
-                operationId: 1, kind: .calendarCollectionUpdate,
-                payload: DAVWritePayload(loginId: harness.loginId, href: H.path)),
-            DAVWrite(
-                operationId: 2, kind: .calendarCollectionCreate,
-                payload: DAVWritePayload(
-                    loginId: harness.loginId, href: "/remote.php/dav/calendars/user/made-offline/")),
-        ])
+        return (harness, sync, queue)
+    }
+
+    @Test func aCalendarMadeOfflineKeepsItsRowAndItsEvents() async throws {
+        let (harness, sync, queue) = try await queued()
+        try await queue.calendar.createCalendar(
+            CalendarChange(name: "Made offline"), components: ["VEVENT"], loginId: harness.loginId)
+        let made = try #require(
+            try await harness.store.calendars(loginId: harness.loginId).first { $0.displayName == "Made offline" })
+        let id = try #require(made.id)
+        let event = try ICalendar.parse(try #require(try await harness.object("single.ics")).ics)
+        let href = try await queue.calendar.create(event, in: id)
+
+        let report = try #require(await sync.syncNow())
+
+        #expect(report.calendarsFailed == 0)
+        #expect(try await harness.store.calendar(id: id) != nil)
+        #expect(try await harness.store.calendarObject(calendarId: id, href: href) != nil)
+    }
+
+    @Test func aCalendarDeletedOfflineStaysAway() async throws {
+        let (harness, sync, queue) = try await queued()
+        let id = try #require(try await harness.calendar().id)
+        try await queue.calendar.deleteCalendar(id)
+        let asked = await harness.bodies(H.sync).count
 
         _ = await sync.syncNow()
 
-        #expect(try await harness.calendar().displayName == "Renamed offline")
-        #expect(try await harness.names().count == 4)
-        _ = try await harness.calendar(new)
+        #expect(try await !harness.store.calendars(loginId: harness.loginId).contains { $0.url == H.scratch })
+        // Kept out of sight with its events, for a Discard.
+        #expect(try await harness.store.calendar(id: id) != nil)
+        #expect(try await harness.store.calendarObjectETags(calendarId: id).count == 4)
+        #expect(await harness.bodies(H.sync).count == asked)
+    }
 
-        // Discarded: the server's list is the truth again.
-        await pending.set([])
+    /// Sent while the listing was on its way: the row is gone and the listing still has it.
+    @Test func aListingFromBeforeADeletionDoesNotBringItBack() async throws {
+        let (harness, _, _) = try await queued()
+        let id = try #require(try await harness.calendar().id)
+        let deletion = DAVWrite(
+            operationId: 1, kind: .calendarCollectionDelete,
+            payload: DAVWritePayload(loginId: harness.loginId, calendarId: id, href: H.path))
+        let (store, transport) = (harness.store, harness.transport)
+        let listings = await harness.bodies(H.home).count
+        let sync = harness.calendarSync(pending: {
+            guard await transport.requests.filter(H.home.matches).count > listings else { return [deletion] }
+            try await store.deleteCalendar(id: id)
+            return []
+        })
+
         _ = await sync.syncNow()
-        #expect(try await harness.calendar().displayName == "WS49 scratch")
-        #expect(try await !harness.store.calendars(loginId: harness.loginId).contains { $0.url == new })
+
+        #expect(try await !store.calendars(loginId: harness.loginId).contains { $0.url == H.scratch })
+    }
+
+    @Test func anEditedPropertyKeepsItsValueUntilItIsSent() async throws {
+        let (harness, sync, queue) = try await queued()
+        let before = try await harness.calendar()
+        let id = try #require(before.id)
+        // A value of the server's that is out of date here.
+        var stale = before
+        stale.ownerName = "somebody"
+        try await harness.store.upsert(calendar: stale)
+        try await queue.calendar.update(
+            calendarId: id,
+            CalendarChange(
+                name: "Renamed offline", color: "#ff0000", order: 42, isEnabled: false, isTransparent: true,
+                isMuted: true, defaultAlarmPartDay: .seconds(-600), defaultAlarmFullDay: .seconds(3600)))
+        try await harness.store.setCalendarSyncToken(nil, lastSyncAt: 0, calendarId: id)
+
+        _ = await sync.syncNow()
+
+        let after = try await harness.calendar()
+        #expect(after.displayName == "Renamed offline" && after.color == "#ff0000" && after.position == 42)
+        #expect(!after.isEnabled && after.isTransparent && after.isMuted)
+        #expect(after.defaultAlarmPartDay == -600 && after.defaultAlarmFullDay == 3600)
+        // The rest follows the server, and the events go on being mirrored.
+        #expect(after.ownerName == before.ownerName)
+        #expect(after.syncToken == "http://sabre.io/ns/sync/5")
     }
 
     // MARK: - Objects
@@ -104,7 +159,7 @@ struct CalendarSyncTests {
         #expect(task.component == "VTODO")
         // The login's address, as its principal lists it.
         #expect(try await harness.object("allday.ics")?.ownPartstat == "ACCEPTED")
-        let key = CalendarSync.ownAddressesKey(loginId: harness.loginId)
+        let key = MailStore.calendarOwnAddressesKey(loginId: harness.loginId)
         #expect(try await harness.store.metaValue(forKey: key) == #"["admin@example.net"]"#)
     }
 
@@ -496,6 +551,50 @@ struct CalendarSyncTests {
         #expect(report.calendarsSynced == 1)
         let new = await harness.transport.requests.dropFirst(before)
         #expect(new.count == 1 && new.allSatisfy(H.sync.matches))
+    }
+
+    /// The token did not move and the row has the server's ETag, over a text that is not the
+    /// server's.
+    @Test func aRefreshReadsTheObjectsAgainWhateverTheTokenSays() async throws {
+        let harness = try await H()
+        try await harness.stubDefaults()
+        let sync = harness.calendarSync()
+        _ = await sync.syncNow()
+        let right = try #require(try await harness.object("single.ics"))
+        let text = right.ics.replacing("WS49 single", with: "Edited here")
+        try await harness.store.upsert(
+            calendarObjects: [
+                try #require(
+                    CalendarObjectWrite(
+                        calendar: try ICalendar.parse(text), ics: text, href: right.href, etag: right.etag,
+                        ownAddresses: []))
+            ], calendarId: right.calendarId)
+
+        // Asked for offline, it is made up for afterwards.
+        await sync.apply(conditions: MirrorConditions(isOffline: true))
+        await sync.refresh(calendarIds: [right.calendarId])
+        #expect(await sync.syncNow() == nil)
+        await sync.apply(conditions: MirrorConditions())
+        _ = await sync.syncNow()
+
+        #expect(try await harness.object("single.ics")?.ics == right.ics)
+        // The other three were the same and were not written.
+        #expect(try await harness.object("series.ics")?.version == 1)
+        let asked = await harness.bodies(H.multiget).count
+        _ = await sync.syncNow()
+        #expect(await harness.bodies(H.multiget).count == asked)
+    }
+
+    @Test func aRefreshOfTheListReadsTheHomes() async throws {
+        let harness = try await H()
+        try await harness.stubDefaults()
+        let sync = harness.calendarSync()
+
+        await sync.refresh(calendarIds: [])
+        _ = await sync.syncNow(calendarId: 0)
+
+        #expect(await harness.bodies(H.home).count == 1)
+        #expect(try await harness.names().count == 4)
     }
 
     @Test func aRequestDuringAPassGetsAPassOfItsOwn() async throws {

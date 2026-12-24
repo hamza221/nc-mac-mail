@@ -100,7 +100,8 @@ Every offline-capable v2 mutation is a queue kind and goes through the same
 | `trustDomain` | `trustedSender` row, `type=domain` | `PUT` / `DELETE /api/trustedsenders/{domain}?type=domain` |
 | `sendMDN` | `isMdnSent` | `POST /api/messages/{id}/mdn` |
 | `unsubscribe` / `saveToFiles` | none — the effect is on the server or in Files | `POST /api/list/unsubscribe/{id}` / `POST /api/messages/{id}/file` or `…/attachment/{attachmentId}` `{targetPath}` |
-| `contactPut` / `contactDelete` / `addressBookCreate` / `addressBookUpdate` / `addressBookDelete` / `addressBookShare` / `calendarPut` | applied by the contacts sync's `DAVWriteHandling` | CardDAV/CalDAV through `DAVClient`: `PUT` with `If-Match`, `DELETE`, extended `MKCOL`, `PROPPATCH`, `oc:share` |
+| `contactPut` / `contactDelete` / `addressBookCreate` / `addressBookUpdate` / `addressBookDelete` / `addressBookShare` | applied by the contacts sync's `DAVWriteHandling` | CardDAV through `DAVClient`: `PUT` with `If-Match`, `DELETE`, extended `MKCOL`, `PROPPATCH`, `oc:share` |
+| the `calendar…` kinds | `CalendarEffect`s in the queue's transaction | [below](#calendar-writes-ws-50) |
 
 **Every kind carries a `before` snapshot**, exactly as the v1 kinds do: the rows it changed,
 as they were (`OperationSnapshot.rows`), or for DAV kinds the previous vCard/iCalendar text,
@@ -123,9 +124,9 @@ Everything else belongs to a mail account; preferences, text blocks, internal ad
 trusted domains go under the login's first one (lowest `account.id` for the login's
 `ServerIdentity`), with the `loginId` in the payload.
 
-**Who sends it.** Each mail account's drainer sends its own rows. The first one also sends the
-login's, in the same `id` order, until the login has a drainer of its own
-([ADR-0181](../decisions/0181-the-first-mail-account-drains-the-logins-rows.md)).
+**Who sends it.** Each mail account's drainer sends its own rows. Each login has a drainer as well,
+which runs by itself and does not try while offline
+([ADR-0195](../decisions/0195-a-logins-drainer-runs-by-itself.md)).
 
 **Collapsing** extends naturally. Each v2 row has a subject — the message and label for a
 tag, the mailbox, the preference key, the entity's server id for a settings row, the href
@@ -141,20 +142,21 @@ transaction that deletes the queue row (`MailStore.finish(ids:applying:)`): the
 mailbox exactly as the server answered it, so the server's own naming wins. Everything
 else is already right locally.
 
-**DAV kinds** are executed by whoever conforms to `DAVWriteHandling` — the contacts sync
+**Contact kinds** are executed by whoever conforms to `DAVWriteHandling` — the contacts sync
 (WS-24) — injected through `MutationQueueConfiguration.dav`. The queue calls `apply` right
 after the row is queued, the drainer calls `send` in queue order, and Discard calls
 `revert`. `DAVWriteSender` is the plain `DAVClient` implementation of `send`. Status mapping:
 404/410 drops the row quietly; a 412 the handler could not resolve keeps the row as a
 **conflict** — attempts set to the visibility threshold so it appears in the popover,
 `lastError = "conflict"`, and no automatic retry until **Retry now**.
-`MutationQueue.pendingDAVWrites(loginId:)` is what the contacts sync reads so a
-`sync-collection` does not overwrite an href with a queued write.
+
+`MutationQueue.pendingDAVWrites(loginId:)` is what both DAV syncs read so a `sync-collection` does
+not overwrite a path with a queued write. `DAVWrite.hrefs` is every path the write covers.
 
 **Atomicity.** The message-shaped effects (flags, moves, removals) and the row effects
 (`LocalEffect.rows`, NCMailStore's `RowEffect`) are applied by
 `MailStore.enqueue(_:applying:)` in the same transaction as the row insert, as ADR-0005
-requires — rows first, then the message part. DAV `apply` is the handler's own write and is
+requires — rows first, then the message part. A contact kind's `apply` is the handler's own write and is
 the one second transaction: the row is queued first, so a crash between the two loses the
 optimistic view of the edit and never the edit.
 
@@ -167,6 +169,41 @@ calls after a relaunch (`QueueV2Tests.everyV2KindSurvivesQuitAndDrainsOnReconnec
 the live test server, 4 offline-queued rows (create + edit of a text block and a tag, both
 by placeholder) drained in 0.82 s and their 2 deletes in 0.42 s
 (`QueueV2LiveTests.queuedCreatesAndDeletesDrainLive`).
+
+## Calendar writes (WS-50)
+
+`queue.calendar` is the way in, a `CalendarWriter`: `create`, `save(_:to:)` for what
+`ICalendar.changing` and `deleting` return, `delete`, `move`, `answer`, and the calendars
+themselves. `CalendarWriteSender` sends them.
+
+| Kind | Request |
+| --- | --- |
+| `calendarCreate` | `PUT`, `If-None-Match: *` |
+| `calendarUpdate` | `PUT`, `If-Match` |
+| `calendarDelete` | `DELETE`, `If-Match`; a 412 deletes the newer version |
+| `calendarMove` | `MOVE`, `Overwrite: F`, then a `PUT` if it was edited too |
+| `calendarSplit` ("this and future") | `PUT` the new series, then `PUT` the shortened one |
+| `calendarAnswer`, stored as `calendarPut` | `PUT`; a 409 naming the server's copy answers there ([ADR-0199](../decisions/0199-an-answer-goes-onto-the-event-the-calendar-has.md)) |
+| `calendarCollectionCreate`, `calendarSubscribe` | extended `MKCOL`, then `PROPPATCH` for what it cannot carry |
+| `calendarCollectionUpdate` | one `PROPPATCH` |
+| `calendarCollectionDelete` | `DELETE`: deletes one's own calendar, leaves a shared one |
+
+**After a write** the row has the server's ETag. When the server changed the object, which
+scheduling does, it sends none, and the object is read back.
+
+**Folding** and what an interruption leaves behind:
+[ADR-0196](../decisions/0196-one-shape-for-every-change-of-a-calendar-object.md).
+
+**A 412** merges by property and by person, and stops when both sides changed the time
+([ADR-0144](../decisions/0144-a-calendar-conflict-merges-details-and-stops-on-time.md)). What stops
+is parked with a reason. `CalendarConflict.all(in:)` over `store.observePendingOperations(loginId:)`
+lists it with both versions, and `queue.calendar.resolve(_:loginId:keeping:)` ends it
+([ADR-0198](../decisions/0198-a-refused-calendar-write-waits-for-the-user.md)).
+
+Measured against the dev server (`CalendarWritesLiveTests`), idle and with other work on it: a
+create with three edits folded in 0.5 to 1.0 s, an update 0.5 to 2.3 s, a merged 412 1.5 to 3.8 s,
+"this and future" 0.9 to 2.3 s, a move with two edits 1.0 to 1.9 s, an answer onto scheduling's copy
+2.1 to 3.7 s. A `MOVE` keeps the ETag and tells no attendee.
 
 ## Settings commands (ADR-0068)
 
@@ -214,7 +251,7 @@ the flag used to be.
 
 ## Draining
 
-`OperationDrainer` is an actor per account. One operation in flight at a time per account,
+`OperationDrainer` is an actor per mail account and per login. One operation in flight at a time per queue,
 in `id` order — mail actions are causally ordered (star then move then delete) and
 parallelising them buys milliseconds while risking a wrong final state.
 
@@ -229,6 +266,7 @@ wake ─▶ any rows where state='pending' and (nextAttemptAt is null or nextAtt
              404 / 410 ──────▶ delete row; delete the local message (it is gone)
              403 ────────────▶ delete row; refresh the account; surface once
              409 / 412 ──────▶ delete row; force a sync of that mailbox; let the server win
+                               (a calendar row is parked in all four cases above, ADR-0198)
              429 / 503 ──────▶ honour Retry-After, requeue, do not count as a failure
              5xx / offline ──▶ attempts++, nextAttemptAt = now + backoff, state=pending
 ```

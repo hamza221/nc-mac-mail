@@ -6,34 +6,8 @@ import Foundation
 import NCMailCore
 import NCMailStore
 
-/// Naming, shaping and choosing calendars for the objects the message view writes through
-/// `calendarPut`. Values only: nothing here reads the store or the network.
+/// Shaping the objects the message view writes, and choosing calendars for them. Values only: nothing here reads the store or the network.
 enum CalendarObjects {
-    /// The host-relative path of a calendar collection, slash-terminated, as a multistatus
-    /// spells it.
-    static func collectionPath(calendarURL: String) -> String? {
-        guard let url = URL(string: calendarURL) else { return nil }
-        var path = url.path(percentEncoded: true)
-        guard !path.isEmpty else { return nil }
-        if !path.hasSuffix("/") { path += "/" }
-        return path
-    }
-
-    /// The host-relative href of a new object in `calendarURL`, named like the web client's
-    /// `importCalendarEvent` (a random name, `.ics`).
-    static func newHref(calendarURL: String, name: String = UUID().uuidString) -> String? {
-        collectionPath(calendarURL: calendarURL).map { $0 + name + ".ics" }
-    }
-
-    /// `calendar` as a CalDAV server stores it. Sabre refuses an object with a `METHOD`
-    /// property — 415 "A calendar object on a CalDAV server MUST NOT have a METHOD property",
-    /// measured on the dev server — so an iMIP copy loses it before it is written.
-    static func storable(_ calendar: ICalendar) -> ICalendar {
-        var stored = calendar
-        stored.root.removeProperties("METHOD")
-        return stored
-    }
-
     /// One object per UID, each carrying the file's VTIMEZONEs — the split the web client's
     /// `importCalendarEvent` makes, because a CalDAV object holds exactly one UID. A component
     /// without a UID gets a fresh one rather than being refused by the server. Order follows

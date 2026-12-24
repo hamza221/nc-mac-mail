@@ -296,8 +296,10 @@ Models are in `NCMailCore/Models/Calendar`. Measured on Nextcloud 36:
 - **`calendarHome`** reads the home twice, with and without `X-NC-CalDAV-Webcal-Caching`, and
   joins the answers ([ADR-0176](../decisions/0176-the-calendar-home-is-read-twice.md)).
   Requests inside a calendar always carry the header.
-- **A subscription the server has not fetched yet refuses its first `sync-collection`** with 403
-  `InvalidSyncToken`, although it lists a token. It means "nothing here yet", not a lost token.
+- **Never send `sync-collection` to a subscription.** The server looks up the change log of the
+  calendar that has the same number: 403 `InvalidSyncToken` when there is none, another calendar's
+  file names when there is. The token it lists is right; its members have to be listed by PROPFIND
+  ([ADR-0191](../decisions/0191-the-change-log-is-not-always-believed.md)).
 - **`put(createOnly:)`** sends `If-None-Match: *`; **`move`** sends `Overwrite: F`. Both answer an
   occupied name with `preconditionFailed`. MOVE sends no ETag back.
 - **Publishing** answers 202 with no address; `publish` asks for `cs:publish-url` afterwards. It

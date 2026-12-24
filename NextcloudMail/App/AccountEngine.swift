@@ -27,13 +27,13 @@ extension NetworkConditions {
 /// Two levels ([ADR-0084](../../docs/decisions/0084-the-shell-starts-logins-before-accounts.md)):
 ///
 /// - **Per login** (one ``AccountSession``): `ServerFeatureCheck`, `CalendarSync`, `ContactsSync`,
-///   `ServerResultFetcher` and `ServerStateMirror`, plus the `ContactWriteHandler` every
-///   queue and drainer of the login carries. Started when the session is, once its `login`
+///   `ServerResultFetcher` and `ServerStateMirror`, and the `OperationDrainer` that sends the
+///   login's contact and calendar writes. Started when the session is, once its `login`
 ///   row exists.
 /// - **Per account row**: `MirrorCoordinator`, `SyncScheduler` (with its `OperationDrainer`),
 ///   `AvatarFetcher` and `OutboxSender`. Started from `store.observeAccounts()`, and only
 ///   once the row's login is running, because the scheduler and the outbox call into the
-///   login's server-state mirror and the drainer sends through its contact handler.
+///   login's server-state mirror.
 ///
 /// Signing out stops the accounts first, then the login, in reverse start order; nothing for
 /// that session is left running. `SettingsCommands` is never running at all: it is built on
@@ -101,6 +101,8 @@ final class AccountEngine {
     private var rows: [AccountRecord] = []
     private var progress: [Int64: MirrorProgress] = [:]
     private var failures: [Int64: Int] = [:]
+    /// The same for the logins' own drainers, by session id.
+    private var loginFailures: [String: Int] = [:]
     private var conditions = NetworkConditions()
     private var selectedMailboxId: Int64?
     private var expiry = SessionExpiryTrigger()
@@ -234,9 +236,13 @@ final class AccountEngine {
         }
     }
 
-    /// The footer's Retry: every account's drainer clears its backoff and takes everything
-    /// at once.
+    /// The footer's Retry: every drainer, the accounts' and the logins', clears its backoff and
+    /// takes everything at once.
     func retryFailedActions() {
+        for login in logins.values {
+            guard let drainer = login.engines.drainer else { continue }
+            login.tasks.append(Task { await drainer.retryAll() })
+        }
         for entry in running.values {
             let retry = entry.engines.retryFailed
             entry.tasks.append(Task { await retry() })
@@ -300,23 +306,29 @@ final class AccountEngine {
     }
 
     /// A queue for one account that can take every kind, the contact and calendar ones
-    /// included, and wakes that account's drainer after each commit.
+    /// included, and wakes the drainer that sends it after each commit.
     func mutationQueue(accountId: Int64) -> MutationQueue {
         let entry = running[accountId]
-        let configuration = entry.flatMap { logins[$0.session.id] }?.engines.queueConfiguration
+        let login = entry.flatMap { logins[$0.session.id] }?.engines
         return MutationQueue(
             store: store,
             drainer: entry?.engines.drainer,
-            configuration: configuration ?? MutationQueueConfiguration()
+            loginDrainer: login?.drainer,
+            configuration: login?.queueConfiguration ?? MutationQueueConfiguration()
         )
     }
 
-    /// The queue for a login's contact and calendar writes. They belong to the login, and the
-    /// drainer of its lowest-id mail account sends them until it has one of its own (ADR-0181).
-    func contactsQueue(sessionId: String) -> MutationQueue? {
-        let ids = running.filter { $0.value.session.id == sessionId }.keys
-        guard let accountId = ids.min() else { return nil }
-        return mutationQueue(accountId: accountId)
+    /// The queue for a login's contact and calendar writes, there as soon as the login runs and
+    /// with no mail account needed.
+    func loginQueue(sessionId: String) -> MutationQueue? {
+        guard let login = logins[sessionId]?.engines else { return nil }
+        return MutationQueue(store: store, loginDrainer: login.drainer, configuration: login.queueConfiguration)
+    }
+
+    /// The login's own drainer, for the question about unsent work at sign-out. The running one
+    /// and not a second over the same rows: two would send a row twice.
+    func loginDrainer(sessionId: String) -> OperationDrainer? {
+        logins[sessionId]?.engines.drainer
     }
 
     /// Settings' validated commands for one login, built fresh for each use and not kept:
@@ -415,14 +427,31 @@ final class AccountEngine {
     }
 
     private func run(login session: AccountSession, loginId: Int64) {
-        let engines = factory.login(store, session, loginId) { [weak self] messageIds in
-            await self?.clearFollowUps(messageIds)
-        }
+        let hooks = LoginHooks(
+            followedUp: { [weak self] in await self?.clearFollowUps($0) },
+            wakeLogin: { [weak self] in await self?.wakeLogin($0) })
+        let engines = factory.login(store, session, loginId, hooks)
         let entry = RunningLogin(session: session, loginId: loginId, engines: engines)
         logins[session.id] = entry
         entry.starts = start(engines.parts)
+        if let stream = engines.drainer?.pendingCount {
+            entry.tasks.append(
+                Task { [weak self] in
+                    for await summary in stream {
+                        guard let self, !Task.isCancelled else { return }
+                        loginFailures[session.id] = summary.failing
+                        refreshStatus()
+                    }
+                }
+            )
+        }
         Self.logger.info("login \(loginId, privacy: .public) running")
         apply(rows: rows)
+    }
+
+    /// One login's drainer finished something another login was waiting for.
+    private func wakeLogin(_ loginId: Int64) async {
+        await logins.values.first { $0.loginId == loginId }?.engines.drainer?.wake()
     }
 
     /// `ServerStateMirror.checkFollowUps` found these answered: their `$follow_up` tag comes
@@ -584,6 +613,7 @@ final class AccountEngine {
             accountStops.append(Self.stop(entry.engines.parts, starts: entry.starts, cancelling: entry.tasks))
         }
         let login = logins.removeValue(forKey: sessionId)
+        loginFailures[sessionId] = nil
         refreshStatus()
         let loginParts = login?.engines.parts ?? []
         let loginStarts = login?.starts ?? []
@@ -619,7 +649,7 @@ final class AccountEngine {
 
     private func refreshStatus() {
         status.mirror = AccountEngine.combined(progress: Array(progress.values))
-        status.pendingFailures = failures.values.reduce(0, +)
+        status.pendingFailures = failures.values.reduce(0, +) + loginFailures.values.reduce(0, +)
     }
 
     /// One footer line for any number of accounts: the counts are added up.

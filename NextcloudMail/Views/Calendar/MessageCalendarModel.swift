@@ -14,7 +14,7 @@ nonisolated let calendarLog = Logger(subsystem: "com.nextcloud.mail.macos", cate
 ///
 /// Reads: the body row (`schedulingJSON`, attachments), the login's calendars, the
 /// account's `imipCreate`, the login's account and alias addresses, and the `itinerary`
-/// server result (ADR-0067). Writes: `calendarPut` rows through `CalendarActions`. Nothing
+/// server result (ADR-0067). Writes: queued rows through `CalendarActions`. Nothing
 /// here reads a network response; the one network-adjacent call is
 /// `ServerResultFetcher.request`, which answers nothing.
 @MainActor
@@ -243,8 +243,9 @@ final class MessageCalendarModel {
     private static func sentence(for error: any Error) -> String {
         switch error {
         case CalendarActions.Failure.noQueue: String(localized: "Calendar changes need the account to be signed in.")
-        case CalendarActions.Failure.readOnly: String(localized: "That calendar is read-only.")
-        case CalendarActions.Failure.nothingToImport: String(localized: "The file has no events or tasks to import.")
+        case CalendarWriteError.readOnly: String(localized: "That calendar is read-only.")
+        case CalendarActions.Failure.nothingToImport, CalendarWriteError.nothingToSave:
+            String(localized: "The file has no events or tasks to import.")
         case is DirectoryParseError: String(localized: "The file is not a calendar file this app can read.")
         default: String(localized: "Could not save to the calendar.")
         }

@@ -177,7 +177,7 @@ struct CalendarMirrorLiveTests {
         case 1: return "BEGIN:VEVENT\r\n\(common)\r\nDTSTART;VALUE=DATE:\(day)\r\nEND:VEVENT"
         case 2: return "BEGIN:VEVENT\r\n\(common)\r\n\(timed)\r\nRRULE:FREQ=WEEKLY\r\nEND:VEVENT"
         case 3:
-            return "BEGIN:VEVENT\r\n\(common)\r\n\(timed)\r\nRRULE:FREQ=DAILY;COUNT=200\r\nLOCATION:Room 1\r\nEND:VEVENT"
+            return "BEGIN:VEVENT\r\n\(common)\r\n\(timed)\r\nRRULE:FREQ=DAILY;COUNT=200\r\nEND:VEVENT"
         default:
             return
                 "BEGIN:VEVENT\r\n\(common)\r\n\(timed)\r\nLOCATION:Room \(index % 7)\r\nDESCRIPTION:"

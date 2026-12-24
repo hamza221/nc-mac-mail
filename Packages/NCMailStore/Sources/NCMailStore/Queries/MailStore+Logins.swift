@@ -74,6 +74,14 @@ extension MailStore {
                 sql: "DELETE FROM account WHERE serverURL = ? AND loginName = ?",
                 arguments: [identity.serverURL, identity.loginName]
             )
+            // `meta` cascades from nothing, and these are the user's own addresses.
+            if let loginId = try Int64.fetchOne(
+                db, sql: "SELECT id FROM login WHERE serverURL = ? AND loginName = ?",
+                arguments: [identity.serverURL, identity.loginName])
+            {
+                try db.execute(
+                    sql: "DELETE FROM meta WHERE key = ?", arguments: [Self.calendarOwnAddressesKey(loginId: loginId)])
+            }
             try db.execute(
                 sql: "DELETE FROM login WHERE serverURL = ? AND loginName = ?",
                 arguments: [identity.serverURL, identity.loginName]
@@ -82,4 +90,8 @@ extension MailStore {
         }
         storeLog.info("login removed from the mirror")
     }
+
+    /// The `meta` key holding the login's own calendar-user addresses: a JSON array of lowercased
+    /// addresses without `mailto:`. The calendar sync writes it, the queue reads it offline.
+    public static func calendarOwnAddressesKey(loginId: Int64) -> String { "calendar.ownAddresses.\(loginId)" }
 }

@@ -125,7 +125,7 @@ old one stays.*
 | [0141](0141-calendar-lives-in-mail-and-opens-full-from-a-button.md) | Calendar lives in mail as an agenda panel and a card that knows the calendar; a toolbar button opens the full view and returns to the same message | Proposed |
 | [0142](0142-calendar-objects-are-mirrored-whole-and-expanded-on-read.md) | Calendar objects are mirrored whole; occurrences are computed on read | Proposed |
 | [0143](0143-our-own-recurrence-engine-tested-against-the-server.md) | Recurrence is our own code, tested against the server's expansion | Accepted, refined by 0170 |
-| [0144](0144-a-calendar-conflict-merges-details-and-stops-on-time.md) | A calendar 412 merges details, and asks when both sides moved the event | Proposed |
+| [0144](0144-a-calendar-conflict-merges-details-and-stops-on-time.md) | A calendar 412 merges details, and asks when both sides moved the event | Accepted |
 | [0145](0145-the-calendar-grid-is-ours.md) | The calendar grid is our own component, with no mail or store types | Proposed |
 | [0146](0146-calendar-preferences-are-local-and-written-through.md) | Calendar preferences live on this Mac and are written through, because the server's cannot be read | Proposed |
 | [0147](0147-reminders-are-scheduled-from-the-mirror.md) | Reminders are scheduled on this Mac from the mirror | Proposed |
@@ -139,8 +139,16 @@ old one stays.*
 | [0175](0175-a-rate-limited-route-carries-its-window.md) | A 429 has no retry time, so the route carries its window; it surfaces at once and is an upper bound | Accepted |
 | [0176](0176-the-calendar-home-is-read-twice.md) | The calendar home is read with and without the webcal header and joined; a property answered 404 is nil and never means "not supported" | Accepted |
 | [0180](0180-the-invitation-uid-is-a-message-column.md) | The invitation's UID is a column on `message`, written with the body | Accepted |
-| [0181](0181-the-first-mail-account-drains-the-logins-rows.md) | Until the login has a drainer, its first mail account's drainer sends its contact and calendar rows | Accepted, until WS-50 |
+| [0181](0181-the-first-mail-account-drains-the-logins-rows.md) | Until the login has a drainer, its first mail account's drainer sends its contact and calendar rows | Superseded by 0195 |
 | [0182](0182-a-calendar-object-counts-its-versions.md) | A calendar object counts its own versions; with its id that is the expansion cache key | Accepted |
+| [0195](0195-a-logins-drainer-runs-by-itself.md) | A login's drainer is an engine of its own, and offline it does not try | Accepted — supersedes 0181 |
+| [0196](0196-one-shape-for-every-change-of-a-calendar-object.md) | Every change of a calendar object is one shape; folding adds them up, and every step can be repeated | Accepted |
+| [0197](0197-a-deleted-calendar-is-hidden-until-the-server-agrees.md) | A deleted calendar is hidden, not removed, until the server agrees | Accepted |
+| [0198](0198-a-refused-calendar-write-waits-for-the-user.md) | A calendar write the server refuses is parked with a reason, never dropped | Accepted |
+| [0199](0199-an-answer-goes-onto-the-event-the-calendar-has.md) | An answer goes onto the event the calendar has, part by part | Accepted — amends 0093 |
+| [0190](0190-the-calendar-token-waits-for-what-was-held.md) | A calendar's sync token does not move past a change a waiting write held back; a discard reads the calendar again | Accepted |
+| [0191](0191-the-change-log-is-not-always-believed.md) | Subscriptions, and tokens older than 7 days or from another calendar, are compared by ETag instead of trusting `sync-collection` | Accepted |
+| [0192](0192-a-delegators-home-is-mirrored-without-our-own-calendars.md) | A delegator's home is mirrored without the calendars the login owns | Accepted |
 
 ## Which ones matter most
 

@@ -32,34 +32,78 @@ struct CalendarListSync: Sendable {
     let principal: URL
     let now: @Sendable () -> Date
 
-    /// Reads the home and merges it, leaving alone every calendar a waiting write covers.
+    /// Reads the home and merges it. What a waiting write says about a calendar wins over the
+    /// listing, which does not know it yet: one made here is kept, one deleted here stays away,
+    /// and an edited property keeps its new value. Everything else follows the server.
     ///
-    /// - Parameter pending: the login's waiting and parked writes, read before this call.
-    /// - Returns: the home's calendars as they now stand, without those a write covers.
-    func run(_ home: Home, pending: [DAVWrite]) async throws -> [Listed] {
+    /// - Returns: the listed calendars to mirror, as they now stand.
+    func run(
+        _ home: Home, pendingWrites: @Sendable () async throws -> [DAVWrite]
+    ) async throws -> [Listed] {
+        // Read on both sides of the request: a write sent while the answer was on its way is in
+        // the first only, and the answer may be from before it.
+        let before = try await pendingWrites()
         let listing = try await client.calendarHome(home.url)
-        let delegatorURL = home.delegator?.absoluteString
-        let held = Set(pending.filter(\.kind.isCalendarCollection).flatMap(\.hrefs).map(Self.collectionPath))
-        let isHeld = { (url: String) in URL(string: url).map { held.contains(Self.collectionPath(of: $0)) } ?? false }
+        let writes = WaitingWrites(try await before + pendingWrites())
 
+        let delegatorURL = home.delegator?.absoluteString
         var tokens: [String: String] = [:]
         var rows: [CalendarRecord] = []
         for (index, calendar) in listing.calendars.enumerated() {
-            let url = collectionURLString(calendar.url)
+            let path = WaitingWrites.path(of: calendar.url)
             // Shared by the login to its own delegator: it is in the login's home already, and
             // mirrored twice every event in it would be drawn twice.
             if home.delegator != nil, isOwn(calendar.ownerPrincipal) { continue }
-            guard !isHeld(url) else { continue }
+            // Its row is there and hidden, for as long as the deletion can be discarded. Without
+            // one the deletion has just gone through.
+            if let deletion = writes.deletions[path], try await !hasRow(deletion) { continue }
+            let url = collectionURLString(calendar.url)
             tokens[url] = calendar.syncToken
-            rows.append(row(calendar, url: url, position: index, home: home))
+            let row = row(calendar, url: url, position: index, home: home)
+            rows.append(writes.changes[path]?.applied(to: row) ?? row)
         }
-        // A created calendar is not listed yet, and an edited one is listed as it was.
-        let local = try await store.calendars(loginId: loginId)
-            .filter { $0.delegatorURL == delegatorURL && isHeld($0.url) }
+        // Not listed yet, and somebody may already have put events in it.
         let listed = Set(rows.map(\.url))
-        return try await store.syncCalendars(rows + local, loginId: loginId, delegatorURL: delegatorURL)
+        let made = try await store.calendars(loginId: loginId).filter { calendar in
+            guard calendar.delegatorURL == delegatorURL, !listed.contains(calendar.url),
+                let url = URL(string: calendar.url)
+            else { return false }
+            return writes.creations.contains(WaitingWrites.path(of: url))
+        }
+        // The store leaves out what is deleted here.
+        return try await store.syncCalendars(rows + made, loginId: loginId, delegatorURL: delegatorURL)
             .filter { $0.delegatorURL == delegatorURL && listed.contains($0.url) }
             .map { Listed(row: $0, syncToken: tokens[$0.url]) }
+    }
+
+    private func hasRow(_ write: DAVWrite) async throws -> Bool {
+        guard let id = write.payload.calendarId else { return false }
+        return try await store.calendar(id: id) != nil
+    }
+
+    /// The writes of calendars themselves, by path.
+    private struct WaitingWrites {
+        var creations: Set<String> = []
+        var deletions: [String: DAVWrite] = [:]
+        var changes: [String: CalendarChange] = [:]
+
+        init(_ writes: [DAVWrite]) {
+            for write in writes {
+                guard write.kind.isCalendarCollection, let path = write.payload.href.map(Self.path) else { continue }
+                switch write.kind {
+                case .calendarCollectionDelete: deletions[path] = write
+                case .calendarCollectionCreate, .calendarSubscribe: creations.insert(path)
+                default: break
+                }
+                if let change = write.payload.calendarChange {
+                    changes[path] = changes[path]?.merging(change) ?? change
+                }
+            }
+        }
+
+        static func path(of url: URL) -> String { path(url.path(percentEncoded: true)) }
+
+        private static func path(_ href: String) -> String { href.hasSuffix("/") ? href : href + "/" }
     }
 
     /// An unanswered property becomes the column's "not known": nil where the column allows it,
@@ -108,8 +152,4 @@ struct CalendarListSync: Sendable {
         // Strings and a Bool: there is nothing in a share that can fail to encode.
         return (try? encoder.encode(shares)).map { String(decoding: $0, as: UTF8.self) } ?? "[]"
     }
-
-    private static func collectionPath(of url: URL) -> String { collectionPath(url.path(percentEncoded: true)) }
-
-    private static func collectionPath(_ href: String) -> String { href.hasSuffix("/") ? href : href + "/" }
 }

@@ -116,6 +116,45 @@ struct ICalendarTests {
         #expect(ICalendar.reply(to: invitation, from: "nobody@example.net", partstat: .declined) == nil)
     }
 
+    /// A series and one moved date, both with the attendee on them.
+    private func seriesInvitation() throws -> ICalendar {
+        let person = "ORGANIZER:mailto:boss@example.net\r\nATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:me@example.net\r\n"
+        return try ICalendar.parse(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nMETHOD:REQUEST\r\n"
+                + "BEGIN:VEVENT\r\nUID:s\r\nDTSTART:20270104T090000Z\r\nRRULE:FREQ=DAILY;COUNT=5\r\n\(person)END:VEVENT\r\n"
+                + "BEGIN:VEVENT\r\nUID:s\r\nRECURRENCE-ID:20270105T090000Z\r\nDTSTART:20270105T120000Z\r\n"
+                + "\(person)END:VEVENT\r\nEND:VCALENDAR\r\n")
+    }
+
+    @Test func aReplyAnswersEveryPartAndNamesItsDate() throws {
+        let reply = try #require(
+            ICalendar.reply(to: try seriesInvitation(), from: "me@example.net", partstat: .accepted))
+        #expect(reply.events.map { $0.component.property("RECURRENCE-ID")?.rawValue } == [nil, "20270105T090000Z"])
+        #expect(reply.events.allSatisfy { $0.attendees.map(\.partstat) == [.accepted] })
+    }
+
+    /// An invitation to one date holds only the override. Answering it used to answer the series.
+    @Test func aReplyToOneDateIsNotAboutTheSeries() throws {
+        var invitation = try seriesInvitation()
+        invitation.root.components.removeFirst()
+        let reply = try #require(ICalendar.reply(to: invitation, from: "me@example.net", partstat: .declined))
+        #expect(reply.events.map { $0.component.property("RECURRENCE-ID")?.rawValue } == ["20270105T090000Z"])
+    }
+
+    @Test func oneDateOfASeriesCanBeAnsweredAlone() throws {
+        let reply = try #require(
+            ICalendar.reply(
+                to: try seriesInvitation(), from: "me@example.net", partstat: .declined,
+                recurrenceID: ICalRecurrenceID(rawValue: "20270106T090000Z")))
+        #expect(reply.events.count == 1)
+        #expect(reply.events.first?.component.property("RECURRENCE-ID")?.rawValue == "20270106T090000Z")
+        #expect(reply.events.first?.start?.raw == "20270106T090000Z")
+        #expect(
+            ICalendar.reply(
+                to: try seriesInvitation(), from: "me@example.net", partstat: .declined,
+                recurrenceID: ICalRecurrenceID(rawValue: "20270120T090000Z")) == nil)
+    }
+
     @Test func buildsACancellation() throws {
         let invitation = try ICalendar.parse(try FixtureBytes.data("event-standup.ics"))
         let cancel = try #require(ICalendar.cancel(invitation))

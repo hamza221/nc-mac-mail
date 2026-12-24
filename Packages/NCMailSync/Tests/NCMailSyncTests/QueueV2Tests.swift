@@ -81,10 +81,6 @@ struct QueueV2Tests {
             .addressBookDelete(QueueV2Test.davPayload(loginId, href: "/remote.php/dav/addressbooks/users/alice/old/")),
             .addressBookShare(
                 QueueV2Test.davPayload(loginId, href: "/remote.php/dav/addressbooks/users/alice/shared/")),
-            .calendarPut(
-                QueueV2Test.davPayload(
-                    loginId, href: "/remote.php/dav/calendars/alice/personal/e.ics",
-                    body: "BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n")),
             .contactFavorite(
                 QueueV2Test.davPayload(loginId, href: "/remote.php/dav/addressbooks/users/alice/contacts/c.vcf")),
             .contactSocialAvatar(
@@ -150,28 +146,31 @@ struct QueueV2Tests {
         }
         let queued = try await fixture.rows()
         let queuedKinds = Set(queued.compactMap { OperationKind(rawValue: $0.kind) })
-        let v2Kinds = Set(OperationKind.allCases).subtracting([
+        let v2Kinds = Set(OperationKind.allCases.filter { !$0.isCalendar }).subtracting([
             .setFlags, .move, .delete, .moveThread, .deleteThread, .trustSender,
         ])
         #expect(queuedKinds == v2Kinds, "missing: \(v2Kinds.subtracting(queuedKinds))")
-        #expect(await dav.applied.count == 9)
+        #expect(await dav.applied.count == 8)
 
         // Offline: the network is gone, nothing is lost and nothing is counted twice.
         await fixture.transport.fail(.any, times: 10_000, then: .status(200))
+        await dav.failNextSends(with: [DAVError.transport(URLError(.notConnectedToInternet))])
         await fixture.drainer.drain()
+        await fixture.loginDrainer.drain()
         #expect(try await fixture.rows().count == queued.count)
 
         // Quit. A second store over the same file, a second drainer, a working network.
         let reopened = try MailStore(url: url)
-        #expect(try await reopened.pendingOperations(drainedByAccount: fixture.accountId).count == queued.count)
+        #expect(try await fixture.rows(in: reopened).count == queued.count)
         let online = FakeTransport()
         try await QueueV2Test.stubV2(online)
         let drainer = try fixture.drainer(store: reopened, transport: online)
         // The offline pass backed off the one row it tried; the relaunch comes later.
         fixture.base.clock.advance(by: 60)
         await drainer.drain()
+        await OperationDrainer(store: reopened, loginId: fixture.loginId, configuration: fixture.configuration).drain()
 
-        let left = try await reopened.pendingOperations(drainedByAccount: fixture.accountId)
+        let left = try await fixture.rows(in: reopened)
         #expect(left.isEmpty, "left: \(left.map { "\($0.kind) \($0.lastError ?? "")" })")
         let sent = await online.requests.map { "\($0.httpMethod ?? "") \($0.url?.path ?? "")" }
         for (kind, method, matches) in Self.expectedRequests {
@@ -180,7 +179,7 @@ struct QueueV2Tests {
                 "\(kind.rawValue): no \(method) request matched"
             )
         }
-        #expect(await Set(dav.sent.map(\.kind)) == Set(OperationKind.allCases.filter(\.isDAV)))
+        #expect(await Set(dav.sent.map(\.kind)) == Set(OperationKind.allCases.filter { $0.isDAV && !$0.isCalendar }))
 
         // Creates wrote the server's ids over their placeholders.
         #expect(
@@ -234,6 +233,7 @@ struct QueueV2Tests {
         )
 
         await fixture.drainer.discardAll()
+        await fixture.loginDrainer.discardAll()
 
         #expect(try await fixture.rows().isEmpty)
         #expect(try await fixture.store.mailbox(id: fixture.base.archiveId)?.name == "Archive")
@@ -421,6 +421,7 @@ struct QueueV2Tests {
 
         try await QueueV2Test.stubV2(fixture.transport)
         await fixture.drainer.drain()
+        await fixture.loginDrainer.drain()
         let requests = await fixture.transport.requests
         let patches = requests.filter { $0.httpMethod == "PATCH" }
         #expect(patches.count == 1)
@@ -441,19 +442,19 @@ struct QueueV2Tests {
             ),
             loginId: fixture.loginId
         )
-        await fixture.drainer.drain()
+        await fixture.loginDrainer.drain()
 
         let rows = try await fixture.rows()
         #expect(rows.count == 1)
         #expect(rows.first?.lastError == DAVWrite.conflictMarker)
-        #expect(await fixture.drainer.summary().failing == 1)
+        #expect(await fixture.loginDrainer.summary().failing == 1)
         #expect(try await fixture.queue.pendingDAVWrites(loginId: fixture.loginId).first?.isConflicted == true)
 
         // Parked: another pass does not send it again.
-        await fixture.drainer.drain()
+        await fixture.loginDrainer.drain()
         #expect(await fixture.dav.sent.isEmpty)
 
-        await fixture.drainer.retryAll()
+        await fixture.loginDrainer.retryAll()
         #expect(try await fixture.rows().isEmpty)
         #expect(await fixture.dav.sent.count == 1)
     }

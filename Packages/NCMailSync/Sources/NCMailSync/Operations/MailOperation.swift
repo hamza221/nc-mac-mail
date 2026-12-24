@@ -106,7 +106,8 @@ public enum MailOperation: Sendable, Equatable {
     /// The whole message as `.eml` when `attachmentId` is nil.
     case saveToFiles(messageId: Int64, attachmentId: String?, targetPath: String)
 
-    // MARK: v2 — contacts and calendars, executed by `DAVWriteHandling`
+    // MARK: v2 — contacts, executed by `DAVWriteHandling`. Calendar edits have methods of their
+    // own on `MutationQueue` (`create(_:in:)`, `save(_:to:)`…).
 
     case contactPut(DAVWritePayload)
     case contactDelete(DAVWritePayload)
@@ -114,11 +115,23 @@ public enum MailOperation: Sendable, Equatable {
     case addressBookUpdate(DAVWritePayload)
     case addressBookDelete(DAVWritePayload)
     case addressBookShare(DAVWritePayload)
-    case calendarPut(DAVWritePayload)
     /// Web Contacts' favourite marker: PROPPATCH `nc:favorite` on the card (ADR-0092).
     case contactFavorite(DAVWritePayload)
     /// The Contacts app's server-side social-avatar fetch for one card (WS-35).
     case contactSocialAvatar(DAVWritePayload)
+}
+
+extension MailOperation {
+    /// Whether it changes contacts, which belong to the login and not to a mail account.
+    var isDAV: Bool {
+        switch self {
+        case .contactPut, .contactDelete, .addressBookCreate, .addressBookUpdate, .addressBookDelete,
+            .addressBookShare, .contactFavorite, .contactSocialAvatar:
+            true
+        default:
+            false
+        }
+    }
 }
 
 /// What one queue row does, which is not quite the same list as ``MailOperation``.
@@ -179,7 +192,9 @@ public enum OperationKind: String, Sendable, Codable, CaseIterable {
     case addressBookUpdate
     case addressBookDelete
     case addressBookShare
-    case calendarPut
+    /// The answer to an invitation. Every calendar write was this kind before 1.1, and rows of
+    /// that name may still be waiting in a user's mirror; sending them this way is right.
+    case calendarAnswer = "calendarPut"
     case calendarCreate
     case calendarUpdate
     case calendarDelete
@@ -213,14 +228,15 @@ public enum OperationKind: String, Sendable, Codable, CaseIterable {
         case .setFlags, .move, .moveThread, .trustSender, .updateTag, .renameMailbox, .moveMailbox,
             .setMailboxSubscribed, .setMailboxSyncInBackground, .setPreference, .patchAccount,
             .setSignature, .updateAlias, .setAliasSignature, .updateTextBlock, .updateQuickAction,
-            .upsertActionStep, .trustDomain, .contactPut, .addressBookUpdate, .calendarPut, .contactFavorite:
+            .upsertActionStep, .trustDomain, .contactPut, .addressBookUpdate, .contactFavorite:
             true
         default:
             false
         }
     }
 
-    /// Executed by ``DAVWriteHandling`` rather than through `MailClient`.
+    /// Sent over DAV and owned by the login: by ``DAVWriteHandling``, or by
+    /// ``CalendarWriteSender`` when it ``isCalendar``.
     public var isDAV: Bool {
         switch self {
         case .contactPut, .contactDelete, .addressBookCreate, .addressBookUpdate, .addressBookDelete,
@@ -246,7 +262,7 @@ public enum OperationKind: String, Sendable, Codable, CaseIterable {
 
     var isCalendarObject: Bool {
         switch self {
-        case .calendarPut, .calendarCreate, .calendarUpdate, .calendarDelete, .calendarMove, .calendarSplit: true
+        case .calendarAnswer, .calendarCreate, .calendarUpdate, .calendarDelete, .calendarMove, .calendarSplit: true
         default: false
         }
     }

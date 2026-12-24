@@ -10,8 +10,7 @@ import Testing
 
 @testable import NextcloudMail
 
-/// The calendar writes with no drainer — offline: each one waits in the queue as one
-/// `calendarPut` row, and the cards read their own answer back from it.
+/// The calendar writes with no drainer — offline: each one waits in the queue as one row, and the cards read their own answer back from it.
 @Suite("Calendar writes, offline")
 @MainActor
 struct CalendarActionsTests {
@@ -32,7 +31,7 @@ struct CalendarActionsTests {
     private func fixture() async throws -> Fixture {
         let store = try MailStore.inMemory()
         let loginId = try #require(try await store.ensureLogin(Self.identity).id)
-        _ = try await store.upsert(accounts: [
+        let accounts = try await store.upsert(accounts: [
             AccountWrite(
                 identity: Self.identity, remoteId: 1, name: "Me", emailAddress: "user@example.com", rawJSON: "{}")
         ])
@@ -50,19 +49,13 @@ struct CalendarActionsTests {
             ],
             loginId: loginId)
         let calendars = try await store.calendars(loginId: loginId)
-        let client = DAVClient(
-            server: try #require(URL(string: "https://cal.example.invalid/")),
-            credentials: BasicCredentials(loginName: "me", appPassword: "x"))
-        let queue = MutationQueue(
-            store: store,
-            configuration: MutationQueueConfiguration(dav: ContactWriteHandler(store: store, client: client)))
-        let accountId = try await queue.queueAccountId(loginId: loginId)
+        let queue = MutationQueue(store: store)
         return Fixture(
             store: store, queue: queue, actions: CalendarActions(loginId: loginId, queue: queue),
             personal: try #require(calendars.first { $0.displayName == "Personal" }),
             readOnly: try #require(calendars.first { !$0.isWritable }),
             tasks: try #require(calendars.first { $0.supportsTasks }),
-            loginId: loginId, accountId: accountId)
+            loginId: loginId, accountId: try #require(accounts.first).id)
     }
 
     @Test func calendarChoicesFollowTheMirror() async throws {
@@ -78,12 +71,12 @@ struct CalendarActionsTests {
         let invitation = try #require(
             CalendarInvitation.invitations(schedulingJSON: try CalendarInvitationTests.recordedSchedulingJSON()).first)
         try await f.actions.answer(
-            invitation, .accepted, comment: "Yes", addresses: CalendarInvitationTests.me, in: f.personal)
+            invitation, .accepted, comment: "  See you there ", addresses: CalendarInvitationTests.me, in: f.personal)
 
         let writes = try await f.queue.pendingDAVWrites(loginId: f.loginId)
         let write = try #require(writes.first)
         #expect(writes.count == 1)
-        #expect(write.kind == .calendarPut)
+        #expect(write.kind == .calendarAnswer)
         #expect(write.payload.calendarId == f.personal.id)
         #expect(write.payload.collectionHref == "/remote.php/dav/calendars/me/personal/")
         #expect(write.payload.href?.hasPrefix("/remote.php/dav/calendars/me/personal/") == true)
@@ -93,7 +86,14 @@ struct CalendarActionsTests {
         #expect(!body.contains("METHOD"))
         let event = try #require(try ICalendar.parse(body).events.first)
         #expect(event.uid == invitation.uid)
-        #expect(event.attendee(matching: "user@example.com")?.partstat == .accepted)
+        // The user's line only, with the comment in both places the web writes it.
+        let mine = try #require(event.attendee(matching: "user@example.com"))
+        #expect(mine.partstat == .accepted)
+        #expect(!mine.rsvp)
+        #expect(mine.responseComment == "See you there")
+        #expect(event.comment == "See you there")
+        #expect(event.attendee(matching: "alice@example.net")?.role == "CHAIR")
+        #expect(try await f.store.calendarObjects(uid: try #require(event.uid), loginId: f.loginId).count == 1)
 
         // A reopened card reads the waiting answer back from the queue.
         let pending = await f.actions.pendingAnswer(
@@ -130,7 +130,7 @@ struct CalendarActionsTests {
         let f = try await fixture()
         var empty = ICalendar()
         empty.root.components = []
-        await #expect(throws: CalendarActions.Failure.readOnly) {
+        await #expect(throws: CalendarWriteError.readOnly) {
             try await f.actions.put(empty, into: f.readOnly)
         }
         await #expect(throws: CalendarActions.Failure.nothingToImport) {

@@ -20,6 +20,7 @@ extension OperationDrainer {
 
     func sendV2(_ item: CollapsedOperation) async throws -> [LocalEffect] {
         guard let intent = item.payload.intent else { throw MailError.notFound }
+        let accountId = try accountId
         switch item.kind {
         // MARK: Tags
         case .setTag, .unsetTag:
@@ -320,7 +321,7 @@ extension OperationDrainer {
         return []
     }
 
-    /// Hands a DAV row to the contacts sync's handler and maps what it throws.
+    /// Hands a contact row to the contacts sync's handler and maps what it throws.
     func sendDAV(_ item: CollapsedOperation) async throws {
         guard let payload = item.payload.dav else { throw MailError.notFound }
         guard let handler = configuration.dav else {
@@ -343,8 +344,6 @@ extension OperationDrainer {
         case .notFound: MailError.notFound
         case .preconditionFailed: DAVConflict()
         case .collectionConflict(let status, let message): MailError.server(status: status, message: message)
-        // Still conflicting after the handler's one re-PUT at the server's href: park it
-        // for the user like a 412 (ADR-0093).
         case .uidConflict: DAVConflict()
         case .propertyUpdateFailed(let status, _): MailError.server(status: status, message: nil)
         case .server(let status, _, let message): MailError.server(status: status, message: message)
@@ -353,11 +352,12 @@ extension OperationDrainer {
         }
     }
 
+    /// Ten years: "until the user says so", in a column that has to hold a time.
+    var parkedUntil: Int64 { configuration.now() + 10 * 365 * 24 * 3600 }
+
     /// Keeps a conflicted DAV row: visible at once, never retried on its own. `retryAll`
     /// clears the wait and the marker; `discard` reverts through the handler.
     func park(_ item: CollapsedOperation) async {
-        // Ten years: "until the user says so", in a column that has to hold a time.
-        let parkedUntil = configuration.now() + 10 * 365 * 24 * 3600
         try? await store.reschedule(
             ids: item.absorbedIds,
             attempts: max(item.attempts, configuration.visibleAfterAttempts),
@@ -379,9 +379,9 @@ extension OperationDrainer {
 
     /// The row effects that put a v2 kind's settings rows back to `before.rows`.
     func rowReversal(of item: CollapsedOperation) -> [RowEffect] {
-        guard let before = item.payload.before.rows, let intent = item.payload.intent else { return [] }
         // Only a mail account's kinds have rows to put back; a login's go through `revertDAV`.
-        let account = accountId
+        guard let before = item.payload.before.rows, let intent = item.payload.intent, let account = try? accountId
+        else { return [] }
         switch item.kind {
         case .setTag, .unsetTag:
             guard let label = intent.imapLabel, let tags = before.messageTags else { return [] }
@@ -470,7 +470,7 @@ extension OperationDrainer {
     }
 
     private func accountRemoteId() async throws -> Int64 {
-        guard let account = try await store.account(id: accountId) else { throw MailError.notFound }
+        guard let account = try await store.account(id: try accountId) else { throw MailError.notFound }
         return account.remoteId
     }
 
@@ -527,7 +527,7 @@ extension OperationDrainer {
         after item: CollapsedOperation, targeting placeholder: Int64, kinds: Set<OperationKind>
     ) async throws -> Bool {
         let absorbed = Set(item.absorbedIds)
-        return try await store.pendingOperations(accountId: accountId).contains { row in
+        return try await store.pendingOperations(accountId: try accountId).contains { row in
             guard let id = row.id, id > item.id, !absorbed.contains(id),
                 let kind = OperationKind(rawValue: row.kind), kinds.contains(kind)
             else { return false }

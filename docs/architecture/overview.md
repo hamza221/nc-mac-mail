@@ -175,8 +175,8 @@ See [concurrency.md](concurrency.md) for the rules. The short version:
   UI arrive as `ValueObservation` on the main actor.
 - `NCMailSync` is a set of actors that each own their state and talk to each other with
   messages, not locks. `AccountEngine` (app target) is the only place one is started, at two
-  levels: per Nextcloud login `CalendarListSync`, `ContactsSync`, `ServerResultFetcher` and
-  `ServerStateMirror`; then per mail account row `MirrorCoordinator`, `SyncScheduler` (with
+  levels: per Nextcloud login `ServerFeatureCheck`, `CalendarSync`, `ContactsSync`,
+  `ServerResultFetcher` and `ServerStateMirror`; then per mail account row `MirrorCoordinator`, `SyncScheduler` (with
   its `OperationDrainer`), `AvatarFetcher` and `OutboxSender`. Sign-out stops them in reverse
   ([ADR-0084](../decisions/0084-the-shell-starts-logins-before-accounts.md));
   `SettingsCommands` is built per use, never running.

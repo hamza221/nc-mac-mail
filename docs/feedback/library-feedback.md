@@ -1984,3 +1984,7 @@ where calendar colour and order live, was not among the six, so `CalendarListSyn
 `DAV:calendar-color`, which no server has. The decoding tests passed because the recorder spells
 the namespace right on its own. Apple's namespace is known now. The lesson is for tests: when a
 request is built from names, assert the request as well as the answer.
+
+### WS-49: nothing new
+**Workstream:** WS-49 · **Component:** none
+Nothing on screen, so nothing from `NextcloudUI`.

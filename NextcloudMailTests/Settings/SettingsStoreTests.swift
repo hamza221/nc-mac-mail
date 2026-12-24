@@ -153,5 +153,15 @@ struct SettingsStoreTests {
         )
 
         #expect(await settingsStore.pendingQueueCount(for: account) == 1)
+
+        // Signing out ends the login, so its contact and calendar writes count too.
+        let loginId = try #require(try await store.ensureLogin(account.identity).id)
+        try await store.enqueue(
+            [
+                PendingOperationRecord(
+                    kind: "calendarUpdate", loginId: loginId, payloadJSON: "{}", createdAt: 0, baseSyncedAt: 0)
+            ],
+            applying: [])
+        #expect(await settingsStore.pendingQueueCount(for: account) == 2)
     }
 }

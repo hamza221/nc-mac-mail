@@ -17,9 +17,9 @@ public import NCMailStore
 /// | `addressBookUpdate` | `href`, `displayName`, `color` |
 /// | `addressBookDelete` | `href` |
 /// | `addressBookShare` | `href`, `sharee`, `shareReadOnly` |
-/// | `calendarPut` | `href`, `body` (the iCalendar object), `etag` |
 /// | `calendarCreate`, `calendarUpdate`, `calendarDelete`, `calendarMove`, `calendarSplit` | `href`, \
 /// `body`, `etag`, `destinationHref`, `created`: one change of one object |
+/// | `calendarAnswer` | the same, and `attendee` |
 /// | `calendarCollection…`, `calendarSubscribe` | `href` (the calendar), `calendarChange`, `components`, \
 /// `sourceURL` |
 /// | `contactFavorite` | `contactId`, `href`, `enabled` (the new favourite state), `before.isFavorite` |
@@ -60,6 +60,17 @@ public struct DAVWritePayload: Codable, Sendable, Equatable {
     /// New objects that belong to this change and are sent before it: the second half of
     /// "this and future".
     public var created: [CalendarNewObject]?
+    /// What a `calendarCollection…` or `calendarSubscribe` sets.
+    public internal(set) var calendarChange: CalendarChange?
+    /// `VEVENT` and `VTODO`, which only the creation of a calendar decides.
+    public internal(set) var components: [String]?
+    /// The feed of a `calendarSubscribe`.
+    public internal(set) var sourceURL: String?
+    /// The address an invitation was answered for.
+    public internal(set) var attendee: String?
+    /// Set while the row waits for the user's decision.
+    var conflict: CalendarStop?
+    var transfer: CalendarTransfer?
     public var before: DAVWriteSnapshot
 
     public init(
@@ -157,6 +168,8 @@ public struct DAVWriteSnapshot: Codable, Sendable, Equatable {
     /// The card's favourite flag before a `contactFavorite`, so Discard of two folded toggles
     /// goes back to where the user started rather than inverting the last one.
     public var isFavorite: Bool?
+    /// The calendar before a change of its own.
+    public internal(set) var calendar: CalendarRecord?
 
     public init(
         existed: Bool = true,
@@ -219,14 +232,23 @@ public struct DAVWrite: Sendable, Equatable {
         )
     }
 
+    /// A folded write. Nil for a mail operation.
+    init?(_ item: CollapsedOperation) {
+        guard item.kind.isDAV, let payload = item.payload.dav else { return nil }
+        self.init(
+            operationId: item.id, kind: item.kind, payload: payload, isConflicted: item.isParked, hrefs: item.hrefs)
+    }
+
     /// `pendingOperation.lastError` of a parked conflict.
     public static let conflictMarker = "conflict"
 }
 
-/// Who applies, sends and reverts the DAV kinds: the contacts and calendar sync (WS-24).
+/// Who applies, sends and reverts the contact kinds: the contacts sync (WS-24). The calendar
+/// kinds change the mirror in the queue's own transaction and are sent by
+/// ``CalendarWriteSender``.
 ///
-/// The queue owns ordering, persistence, backoff and the popover; the handler owns the
-/// vCard/iCalendar mapping onto the mirror's contact rows and the 412 recovery. Errors from
+/// The queue owns ordering, persistence, backoff and the popover; the handler owns the vCard
+/// mapping onto the mirror's contact rows and the 412 recovery. Errors from
 /// ``send(_:)`` may be `DAVError` or `MailError`; the drainer maps both.
 public protocol DAVWriteHandling: Sendable {
     /// The optimistic local change, called right after the row is queued.
@@ -237,7 +259,7 @@ public protocol DAVWriteHandling: Sendable {
     func revert(_ write: DAVWrite) async
 }
 
-/// The plain `DAVClient` verbs for each DAV kind, with no recovery of its own.
+/// The plain `DAVClient` verbs for each contact kind, with no recovery of its own.
 ///
 /// A handler's ``DAVWriteHandling/send(_:)`` delegates here and wraps the 412 case.
 public struct DAVWriteSender: Sendable {
@@ -259,13 +281,6 @@ public struct DAVWriteSender: Sendable {
                 url,
                 data: Data((payload.body ?? "").utf8),
                 contentType: "text/vcard; charset=utf-8",
-                ifMatch: payload.etag
-            )
-        case .calendarPut:
-            return try await client.put(
-                url,
-                data: Data((payload.body ?? "").utf8),
-                contentType: "text/calendar; charset=utf-8",
                 ifMatch: payload.etag
             )
         case .contactDelete, .addressBookDelete:

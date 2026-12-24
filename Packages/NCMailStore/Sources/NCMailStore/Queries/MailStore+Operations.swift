@@ -172,32 +172,29 @@ extension MailStore {
         }
     }
 
-    /// Every row the drainer of `accountId` sends, in `id` order: the account's own, and its
-    /// login's when it is the login's first mail account.
-    ///
-    /// The second half stands in for the login's own drainer until WS-50 adds it (ADR-0181).
-    /// "First" is asked on every read, so when that account is removed the next one picks the
-    /// waiting rows up.
-    public func pendingOperations(drainedByAccount accountId: Int64) async throws -> [PendingOperationRecord] {
-        try await dbQueue.read { db in
-            try PendingOperationRecord.fetchAll(
-                db,
-                sql: """
-                    SELECT * FROM pendingOperation
-                     WHERE accountId = :id
-                        OR loginId = (
-                            SELECT l.id FROM login l
-                              JOIN account a ON a.serverURL = l.serverURL AND a.loginName = l.loginName
-                             GROUP BY l.id HAVING min(a.id) = :id
-                        )
-                     ORDER BY id
-                    """,
-                arguments: ["id": accountId]
-            )
+    /// A login's rows whose payload holds one of `names`, in `id` order. What a sent write asks
+    /// about the object it wrote, for every object of an import: reading and decoding the whole
+    /// queue each time would make that quadratic.
+    public func pendingOperations(loginId: Int64, mentioning names: [String]) async throws -> [PendingOperationRecord] {
+        guard !names.isEmpty else { return [] }
+        return try await dbQueue.read { db in
+            let matches = names.map { _ in "instr(payloadJSON, ?) > 0" }.joined(separator: " OR ")
+            return try PendingOperationRecord.fetchAll(
+                db, sql: "SELECT * FROM pendingOperation WHERE loginId = ? AND (\(matches)) ORDER BY id",
+                arguments: [loginId] + StatementArguments(names))
         }
     }
 
-    /// Claims rows for a request, so a second drain of the same account cannot send them
+    /// ``pendingOperations(loginId:)``, live. A view that marks an event in conflict reads it
+    /// through `CalendarConflict.all(in:)`.
+    public func observePendingOperations(loginId: Int64) -> StoreObservation<[PendingOperationRecord]> {
+        observation { db in
+            try PendingOperationRecord.fetchAll(
+                db, sql: "SELECT * FROM pendingOperation WHERE loginId = ? ORDER BY id", arguments: [loginId])
+        }
+    }
+
+    /// Claims rows for a request, so a second drain of the same queue cannot send them
     /// twice.
     public func markInFlight(ids: [Int64]) async throws {
         guard !ids.isEmpty else { return }

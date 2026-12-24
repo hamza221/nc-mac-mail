@@ -26,14 +26,20 @@ public actor MutationQueue {
     /// Woken after each commit. Optional so a test can watch the queue fill without anything
     /// draining it, which is exactly the offline case.
     private let drainer: OperationDrainer?
+    private let loginDrainer: OperationDrainer?
 
+    /// - Parameters:
+    ///   - drainer: the mail account's.
+    ///   - loginDrainer: the login's, which sends contact and calendar writes.
     public init(
         store: MailStore,
         drainer: OperationDrainer? = nil,
+        loginDrainer: OperationDrainer? = nil,
         configuration: MutationQueueConfiguration = MutationQueueConfiguration()
     ) {
         self.store = store
         self.drainer = drainer
+        self.loginDrainer = loginDrainer
         self.configuration = configuration
     }
 
@@ -49,10 +55,17 @@ public actor MutationQueue {
     ///   from the mirror — in which case nothing is queued, because there is no local change
     ///   to describe and a request would only earn a 404.
     public func perform(_ operation: MailOperation, accountId: Int64) async throws {
+        guard !operation.isDAV else {
+            try await enqueue(try await v2Units(for: operation, accountId: accountId))
+            return
+        }
         guard try await store.account(id: accountId) != nil else {
             throw OperationError.accountNotMirrored(accountId: accountId)
         }
-        let units = try await units(for: operation, accountId: accountId)
+        try await enqueue(try await units(for: operation, accountId: accountId))
+    }
+
+    private func enqueue(_ units: [Unit]) async throws {
         guard !units.isEmpty else { throw OperationError.noSuchMessages }
         if units.contains(where: { $0.dav != nil }), configuration.dav == nil {
             throw OperationError.noDAVHandler
@@ -61,50 +74,55 @@ public actor MutationQueue {
         let ids = try await store.enqueue(units.map(\.record), applying: units.map(\.effect))
         OperationLog.queue.info(
             """
-            account \(accountId, privacy: .public) queued \(units.count, privacy: .public) \
+            queued \(units.count, privacy: .public) \
             \(units.first?.record.kind ?? "?", privacy: .public) operation(s)
             """
         )
         await applyDAV(units, ids: ids)
-        await drainer?.wake()
+        if units.contains(where: { $0.record.accountId != nil }) { await drainer?.wake() }
+        if units.contains(where: { $0.record.loginId != nil }) { await loginDrainer?.wake() }
     }
 
-    /// ``perform(_:accountId:)`` for a login-scoped operation — preferences, text blocks,
-    /// internal addresses, trusted domains, contacts and calendars.
-    ///
-    /// A contact or calendar row belongs to the login (ADR-0149), any other to the login's first
-    /// mail account (the lowest local id). That account's drainer sends both (ADR-0181), so a
-    /// login without a mail account is refused rather than left with a row nobody sends.
-    public func perform(_ operation: MailOperation, loginId: Int64) async throws {
-        try await perform(operation, accountId: try await queueAccountId(loginId: loginId))
-    }
-
-    /// The account whose drainer sends a login's login-scoped rows.
-    public func queueAccountId(loginId: Int64) async throws -> Int64 {
-        guard
-            let login = try await store.logins().first(where: { $0.id == loginId }),
-            let account = try await store.accounts(identity: login.identity).min(by: { $0.id < $1.id })
-        else { throw OperationError.noAccountForLogin(loginId: loginId) }
-        return account.id
-    }
-
-    /// Every queued contact and calendar write of a login, collapsed, oldest first, in every
-    /// state — including parked conflicts. What the contacts sync reads so a
-    /// `sync-collection` does not overwrite an href with a write still waiting to go.
-    public func pendingDAVWrites(loginId: Int64) async throws -> [DAVWrite] {
-        let rows = try await store.pendingOperations(loginId: loginId)
-        return OperationCollapse.collapse(rows).compactMap { item in
-            guard item.kind.isDAV, let payload = item.payload.dav else { return nil }
-            return DAVWrite(
-                operationId: item.id,
-                kind: item.kind,
-                payload: payload,
-                isConflicted: item.lastError == DAVWrite.conflictMarker
-            )
+    /// The drainers of these logins have something to send. Usually that is this queue's own; a
+    /// copy to another login concerns two.
+    func wake(logins: Set<Int64>) async {
+        for loginId in logins {
+            if let loginDrainer, await loginDrainer.loginId == loginId {
+                await loginDrainer.wake()
+            } else {
+                await configuration.wakeLogin?(loginId)
+            }
         }
     }
 
-    /// The DAV kinds' optimistic effect, which is the handler's own write and so a second
+    /// ``perform(_:accountId:)`` for a login-scoped operation — preferences, text blocks,
+    /// internal addresses, trusted domains and contacts. Calendars have ``calendar``.
+    ///
+    /// A contact row belongs to the login (ADR-0149), which needs no mail account for it. The
+    /// others are settings of the Mail app and go under the login's first mail account (the
+    /// lowest local id).
+    public func perform(_ operation: MailOperation, loginId: Int64) async throws {
+        guard !operation.isDAV else {
+            try await enqueue(try await v2Units(for: operation, accountId: 0))
+            return
+        }
+        guard
+            let login = try await store.logins().first(where: { $0.id == loginId }),
+            let account = try await store.accounts(identity: login.identity).min(by: { $0.id < $1.id })
+        else { throw OperationError.noMailAccount(loginId: loginId) }
+        try await perform(operation, accountId: account.id)
+    }
+
+    /// Every queued contact and calendar write of a login, collapsed, oldest first, in every
+    /// state — including parked conflicts. What the syncs read so a
+    /// `sync-collection` does not overwrite an href with a write still waiting to go: every path
+    /// is in ``DAVWrite/hrefs``.
+    public func pendingDAVWrites(loginId: Int64) async throws -> [DAVWrite] {
+        let rows = try await store.pendingOperations(loginId: loginId)
+        return OperationCollapse.collapse(rows).compactMap { DAVWrite($0) }
+    }
+
+    /// The contact kinds' optimistic effect, which is the handler's own write and so a second
     /// transaction. The row is already queued, so a crash here loses the optimistic view of
     /// the edit and never the edit.
     private func applyDAV(_ units: [Unit], ids: [Int64]) async {

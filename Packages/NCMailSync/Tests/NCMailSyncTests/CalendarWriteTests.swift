@@ -1,0 +1,468 @@
+// SPDX-FileCopyrightText: Hamza Mahjoubi
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import Foundation
+import NCMailCore
+import NCMailNet
+import NCMailStore
+import Testing
+
+@testable import NCMailSync
+
+/// Each kind of calendar write on a login that has no mail account: drawn at once, sent once,
+/// and settled with the server's ETag.
+@Suite("Calendar writes")
+struct CalendarWriteTests {
+    private typealias Harness = CalendarWriteHarness
+
+    private func event(_ uid: String) -> ICalendar {
+        var calendar = ICalendar()
+        calendar.root.components = [
+            ICalEvent(
+                uid: uid, summary: "Tasting",
+                start: ICalEvent.dateTimeProperty("DTSTART", utc: Date(timeIntervalSince1970: 1_800_000_000)),
+                end: ICalEvent.dateTimeProperty("DTEND", utc: Date(timeIntervalSince1970: 1_800_003_600))
+            ).component
+        ]
+        return calendar
+    }
+
+    // MARK: - One of each
+
+    @Test func aCreatedEventIsThereAtOnceAndSentOnce() async throws {
+        let h = try await Harness()
+        let href = try await h.writer.create(event("new"), in: h.personal)
+        #expect(try await h.object(uid: "new").etag == nil)
+
+        await h.drainer.drain()
+        #expect(await h.server.log == ["PUT \(href)"])
+        #expect(await h.server.headers.first?["If-None-Match"] == "*")
+        #expect(try await h.object(uid: "new").etag == h.server.objects[href]?.etag)
+        #expect(try await h.rows().isEmpty)
+    }
+
+    @Test func anEditSendsTheETagAndStoresTheNewOne() async throws {
+        let h = try await Harness()
+        let seeded = try await h.seed()
+        try await h.edit { $0.setProperty("SUMMARY", to: "Renamed") }
+        let drawn = try await h.object()
+        #expect(drawn.summary == "Renamed")
+        #expect(drawn.id == seeded.id)
+
+        await h.drainer.drain()
+        #expect(await h.server.headers.first?["If-Match"] == seeded.etag)
+        #expect(try await h.isSettled(seeded.href))
+        #expect(try await h.object().etag != seeded.etag)
+    }
+
+    /// Scheduling rewrites an organiser's object, and then the PUT answers without an ETag.
+    @Test func theServersTextIsReadBackWhenItChangedIt() async throws {
+        let h = try await Harness()
+        try await h.seed()
+        await h.server.setRewritesOnPut()
+        try await h.edit { $0.setProperty("SUMMARY", to: "Renamed") }
+        await h.drainer.drain()
+
+        #expect(try await h.object().ics.contains("SCHEDULE-STATUS"))
+        #expect(try await h.isSettled(Harness.personalPath + "a.ics"))
+    }
+
+    @Test func aDeletedEventIsGoneAndComesBackWhole() async throws {
+        let h = try await Harness()
+        try await h.seed()
+        let before = try await h.snapshot()
+        try await h.writer.delete(try await h.object())
+        #expect(try await h.snapshot().isEmpty)
+        #expect(try await h.store.searchCalendarObjects("standup").isEmpty)
+
+        await h.drainer.discardAll()
+        #expect(try await h.snapshot() == before)
+        #expect(before.first?.attendees.count == 3)
+        #expect(try await h.store.searchCalendarObjects("standup").count == 1)
+
+        try await h.writer.delete(try await h.object())
+        await h.drainer.drain()
+        #expect(await h.server.objects.isEmpty)
+        #expect(try await h.rows().isEmpty)
+    }
+
+    @Test func aMoveIsOneRequestAndKeepsTheRow() async throws {
+        let h = try await Harness()
+        let seeded = try await h.seed()
+        try await h.writer.move(seeded, to: h.work)
+        let moved = try await h.object()
+        #expect(moved.calendarId == h.work)
+        #expect(moved.id == seeded.id)
+        let pending = try #require(try await h.queue.pendingDAVWrites(loginId: h.loginId).first)
+        #expect(pending.hrefs == [seeded.href, moved.href])
+
+        await h.drainer.drain()
+        #expect(await h.server.log == ["MOVE \(seeded.href)"])
+        #expect(await h.server.objects.keys.sorted() == [moved.href])
+        #expect(try await h.object().etag == seeded.etag)
+    }
+
+    @Test func thisAndFutureSendsTheNewSeriesFirst() async throws {
+        let h = try await Harness()
+        let seeded = try await h.seed()
+        try await split(h)
+        #expect(try await h.rows().count == 1)
+        #expect(try await h.store.calendarObjects(overlapping: 0..<4_000_000_000).count == 2)
+
+        await h.drainer.drain()
+        let log = await h.server.log
+        #expect(log.count == 2)
+        #expect(log.last == "PUT \(seeded.href)")
+        #expect(await h.server.objects.count == 2)
+        #expect(try await h.onServer().recurrenceRule?.contains("UNTIL") == true)
+    }
+
+    /// Renames the series from its second week on.
+    private func split(_ h: Harness) async throws {
+        let object = try await h.object()
+        let calendar = try ICalendar.parse(object.ics)
+        let id = ICalRecurrenceID(rawValue: "20261012T073000Z")
+        var component = try #require(calendar.component(at: id))
+        component.setProperty("SUMMARY", to: "Later standup")
+        try await h.writer.save(
+            try calendar.changing(id, to: component, scope: .future, newUID: "future"), to: object)
+    }
+
+    @Test func aSplitDiscardedLeavesOneSeries() async throws {
+        let h = try await Harness()
+        try await h.seed()
+        let before = try await h.snapshot()
+        try await split(h)
+        await h.drainer.discardAll()
+        #expect(try await h.snapshot() == before)
+        #expect(try await h.snapshot(uid: "future").isEmpty)
+        #expect(await h.server.log.isEmpty)
+    }
+
+    // MARK: - Answers
+
+    /// The invitation as the mail has it: METHOD, and the user has not answered.
+    private func invitation() throws -> ICalendar {
+        var invitation = try Harness.standup()
+        invitation.root.setProperty("METHOD", to: "REQUEST")
+        return invitation
+    }
+
+    @Test func anAnswerGoesOntoTheCopyTheCalendarHas() async throws {
+        let h = try await Harness()
+        // Newer than the mail: the organiser has renamed it since.
+        let seeded = try await h.seed(
+            try Harness.standup().edited {
+                $0.setProperty("SEQUENCE", to: "1"); $0.setProperty("SUMMARY", to: "Renamed since")
+            })
+        try await h.writer.answer(try invitation(), as: .accepted, addresses: [Harness.me], in: h.work)
+        #expect(try await h.object().ownPartstat == "ACCEPTED")
+
+        await h.drainer.drain()
+        #expect(await h.server.log == ["PUT \(seeded.href)"])
+        let event = try await h.onServer()
+        #expect(event.attendee(matching: Harness.me)?.partstat == .accepted)
+        #expect(event.summary == "Renamed since")
+    }
+
+    /// ADR-0093: scheduling delivered the event under a name of its own, and the mirror has not
+    /// seen it yet.
+    @Test func anAnswerFindsTheCopySchedulingDelivered() async throws {
+        let h = try await Harness()
+        let delivered = Harness.personalPath + "sabredav-1.ics"
+        await h.server.write(
+            try Harness.standup().edited {
+                $0.setProperty("SEQUENCE", to: "1"); $0.setProperty("LOCATION", to: "Room 9")
+            }.text, at: delivered)
+        try await h.writer.answer(try invitation(), as: .tentative, addresses: [Harness.me], in: h.personal)
+        await h.drainer.drain()
+
+        let event = try await h.onServer(delivered)
+        #expect(event.attendee(matching: Harness.me)?.partstat == .tentative)
+        #expect(event.location == "Room 9")
+        #expect(await h.server.objects.count == 1)
+        // One row, where the server has it.
+        let row = try await h.object()
+        #expect(row.href == delivered)
+        #expect(await h.server.objects[delivered]?.etag == row.etag)
+    }
+
+    /// The mirror got scheduling's copy while the answer was on its way.
+    @Test func thereIsOneRowWhenTheMirrorWasFaster() async throws {
+        let h = try await Harness()
+        try await h.writer.answer(try invitation(), as: .accepted, addresses: [Harness.me], in: h.personal)
+        try await h.seed(name: "sabredav-1.ics")
+        await h.drainer.drain()
+        #expect(try await h.snapshot().map(\.object.href) == [Harness.personalPath + "sabredav-1.ics"])
+    }
+
+    @Test func answeringOneDateLeavesTheSeriesAlone() async throws {
+        let h = try await Harness()
+        try await h.seed()
+        var oneDate = try invitation()
+        oneDate = oneDate.edited {
+            $0.removeProperties("RRULE")
+            let zone = [DirectoryParameter(name: "TZID", values: ["Europe/Berlin"])]
+            $0.setProperty("RECURRENCE-ID", to: "20261007T093000", parameters: zone)
+            $0.setTime("20261007T110000", "20261007T111500")
+        }
+        try await h.writer.answer(oneDate, as: .declined, addresses: [Harness.me], in: h.personal)
+        await h.drainer.drain()
+
+        let held = try #require(await h.server.objects[Harness.personalPath + "a.ics"])
+        let events = try ICalendar.parse(held.text).events
+        #expect(events.map { $0.attendee(matching: Harness.me)?.partstat } == [.needsAction, .declined])
+    }
+
+    @Test func answeringASeriesAnswersItsChangedDatesToo() async throws {
+        let h = try await Harness()
+        var series = try invitation()
+        var changed = try #require(series.events.first).component
+        changed.removeProperties("RRULE")
+        changed.setProperty("RECURRENCE-ID", to: "20261007T073000Z")
+        series.root.components.append(changed)
+        try await h.writer.answer(
+            series, as: .tentative, comment: "  Maybe ", addresses: [Harness.me], in: h.personal)
+        let events = try ICalendar.parse(try await h.object().ics).events
+        #expect(events.map { $0.attendee(matching: Harness.me)?.partstat } == [.tentative, .tentative])
+        #expect(events.allSatisfy { $0.comment == "Maybe" })
+    }
+
+    @Test func aStrangerCannotAnswer() async throws {
+        let h = try await Harness()
+        await #expect(throws: CalendarWriteError.notInvited) {
+            try await h.writer.answer(try invitation(), as: .accepted, addresses: ["x@y.example"], in: h.personal)
+        }
+    }
+
+    /// A row written by 1.0, which knew one calendar kind and no local object.
+    @Test func anAnswerQueuedByAnOlderVersionStillGoesOut() async throws {
+        let h = try await Harness()
+        let href = Harness.personalPath + "old.ics"
+        let payload = DAVWritePayload(
+            loginId: h.loginId, calendarId: h.personal, href: href, body: try Harness.standup().text,
+            before: DAVWriteSnapshot(existed: false))
+        let json = try OperationPayload(dav: payload).encoded()
+        try await h.store.enqueue(
+            [
+                PendingOperationRecord(
+                    kind: "calendarPut", loginId: h.loginId, payloadJSON: json, createdAt: 1, baseSyncedAt: 1)
+            ], applying: [])
+        await h.drainer.drain()
+        #expect(await h.server.objects[href] != nil)
+        #expect(try await h.rows().isEmpty)
+    }
+
+    // MARK: - Calendars
+
+    @Test func aNewCalendarTakesEventsBeforeItExists() async throws {
+        let h = try await Harness()
+        let calendar = try await h.writer.createCalendar(
+            CalendarChange(name: "Été & Co", color: "#ff0000", isMuted: true), components: ["VEVENT", "VTODO"],
+            loginId: h.loginId)
+        let id = try #require(calendar.id)
+        #expect(calendar.supportsTasks)
+        #expect(calendar.url.hasPrefix("https://cloud.example.com" + Harness.home))
+        // A move into it queued for an older event must not overtake the MKCOL.
+        let moved = try await h.seed()
+        try await h.edit { $0.setProperty("SUMMARY", to: "Renamed") }
+        try await h.writer.move(moved, to: id)
+        await h.drainer.drain()
+
+        #expect(await h.server.log.map { $0.prefix { $0 != " " } } == ["MKCOL", "PROPPATCH", "MOVE", "PUT"])
+        #expect(await h.server.bodies.first?.contains("Été &amp; Co") == true)
+        #expect(try await h.rows().isEmpty)
+    }
+
+    @Test func eventsWaitForACalendarThatCannotBeCreatedYet() async throws {
+        let h = try await Harness()
+        await h.server.refuse("MKCOL", with: 429)
+        let calendar = try await h.writer.createCalendar(CalendarChange(name: "New"), loginId: h.loginId)
+        try await h.writer.create(event("inside"), in: try #require(calendar.id))
+        let other = try await h.writer.create(event("other"), in: h.personal)
+        await h.drainer.drain()
+        // The limit is on calendars: an event elsewhere is not held up by it.
+        #expect(await h.server.log.last == "PUT \(other)")
+        #expect(try await h.rows().count == 2)
+
+        await h.server.accept("MKCOL")
+        h.clock.advance(by: 3601)
+        await h.drainer.drain()
+        #expect(try await h.rows().isEmpty)
+        #expect(await h.server.objects.count == 2)
+    }
+
+    @Test func calendarPropertiesFoldAndComeBack() async throws {
+        let h = try await Harness()
+        let before = try await h.store.calendar(id: h.personal)
+        try await h.writer.update(calendarId: h.personal, CalendarChange(name: "Mine", isEnabled: false))
+        try await h.writer.update(
+            calendarId: h.personal,
+            CalendarChange(name: "Home", isTransparent: true, isMuted: true, defaultAlarmPartDay: .seconds(-900)))
+        try await h.writer.update(
+            calendarId: h.personal, CalendarChange(defaultAlarmFullDay: CalendarChange.Reminder.none))
+        #expect(try await h.store.calendar(id: h.personal)?.displayName == "Home")
+        #expect(try await h.store.calendar(id: h.personal)?.defaultAlarmPartDay == -900)
+
+        await h.drainer.discardAll()
+        #expect(try await h.store.calendar(id: h.personal) == before)
+
+        try await h.writer.update(calendarId: h.personal, CalendarChange(name: "Mine", isEnabled: false))
+        try await h.writer.update(calendarId: h.personal, CalendarChange(color: "#00ff00"))
+        await h.drainer.drain()
+        #expect(await h.server.count("PROPPATCH") == 1)
+        let body = try #require(await h.server.bodies.last)
+        #expect(body.contains("Mine") && body.contains("#00ff00") && body.contains("calendar-enabled"))
+    }
+
+    @Test func reorderingSendsOnlyWhatMoved() async throws {
+        let h = try await Harness()
+        let birthdays = try #require(try await h.store.calendars(loginId: h.loginId).last?.id)
+        try await h.writer.reorder(calendarIds: [h.work, h.personal, birthdays])
+        #expect(try await h.store.calendars(loginId: h.loginId).map(\.id) == [h.work, h.personal, birthdays])
+        await h.drainer.drain()
+        #expect(await h.server.count("PROPPATCH") == 2)
+    }
+
+    @Test func aDeletedCalendarComesBackWithItsEvents() async throws {
+        let h = try await Harness()
+        try await h.seed()
+        // Still waiting when the calendar is deleted. Discarding the deletion brings it back too.
+        try await h.edit { $0.setProperty("SUMMARY", to: "Renamed") }
+        let before = try await h.snapshot()
+        try await h.writer.deleteCalendar(h.personal)
+        #expect(try await h.store.calendars(loginId: h.loginId).map(\.displayName) == ["Work", nil])
+        #expect(try await h.snapshot().isEmpty)
+
+        let deletion = try #require(try await h.rows().last?.id)
+        await h.drainer.discard(operationId: deletion)
+        #expect(try await h.snapshot() == before)
+        #expect(try await h.rows().count == 1)
+
+        try await h.writer.deleteCalendar(h.personal)
+        await h.drainer.drain()
+        #expect(await h.server.log == ["DELETE \(Harness.personalPath)"])
+        #expect(try await h.store.calendar(id: h.personal) == nil)
+        #expect(try await h.rows().isEmpty)
+    }
+
+    @Test func leavingAReadOnlyShareNeedsNoRights() async throws {
+        let h = try await Harness()
+        let shared = try #require(try await h.store.calendars(loginId: h.loginId).last?.id)
+        try await h.writer.leaveCalendar(shared)
+        await h.drainer.drain()
+        // Not on this server: gone is as good as left.
+        #expect(try await h.store.calendar(id: shared) == nil)
+        #expect(try await h.rows().isEmpty)
+    }
+
+    @Test func aSubscriptionIsReadOnlyFromTheStart() async throws {
+        let h = try await Harness()
+        let feed = try #require(URL(string: "https://feeds.example.org/holidays.ics"))
+        let row = try await h.writer.subscribe(to: feed, CalendarChange(name: "Holidays"), loginId: h.loginId)
+        #expect(!row.isWritable)
+        #expect(row.sourceURL == feed.absoluteString)
+        await #expect(throws: CalendarWriteError.readOnly) {
+            try await h.writer.create(event("x"), in: try #require(row.id))
+        }
+        await h.drainer.drain()
+        #expect(await h.server.log.map { $0.prefix { $0 != " " } } == ["MKCOL", "PROPPATCH"])
+        #expect(await h.server.bodies.first?.contains(feed.absoluteString) == true)
+    }
+
+    @Test func aCalendarNobodyHeardOfIsNotDeletedThere() async throws {
+        let h = try await Harness()
+        let calendar = try await h.writer.createCalendar(CalendarChange(name: "Oops"), loginId: h.loginId)
+        let id = try #require(calendar.id)
+        try await h.writer.create(event("inside"), in: id)
+        try await h.writer.deleteCalendar(id)
+        await h.drainer.drain()
+        #expect(await h.server.log.isEmpty)
+        #expect(try await h.rows().isEmpty)
+        #expect(try await h.store.calendar(id: id) == nil)
+    }
+
+    // MARK: - Refusals before anything is queued
+
+    @Test func whatCannotWorkIsNotQueued() async throws {
+        let h = try await Harness()
+        var task = ICalendar()
+        task.root.components = [ICalTodo(uid: "t", summary: "Buy").component]
+        await #expect(throws: CalendarWriteError.unsupportedComponent) {
+            try await h.writer.create(task, in: h.work)
+        }
+        await #expect(throws: CalendarWriteError.nothingToSave) {
+            try await h.writer.create(ICalendar(), in: h.personal)
+        }
+        await #expect(throws: CalendarWriteError.noSuchCalendar) {
+            try await h.writer.create(event("x"), in: 999)
+        }
+        // Saving without having changed anything.
+        let seeded = try await h.seed()
+        try await h.writer.save(.updated(try ICalendar.parse(seeded.ics)), to: seeded)
+        #expect(try await h.rows().isEmpty)
+
+        try await h.writer.create(task, in: h.personal)
+        #expect(try await h.object(uid: "t").component == "VTODO")
+    }
+
+    // MARK: - To another login
+
+    @Test func anEventMovesToAnotherLoginAsACopyAndADeletion() async throws {
+        let store = try MailStore.inMemory()
+        let here = try await Harness(store: store)
+        let there = try await Harness(loginName: "second", store: store)
+        let seeded = try await here.seed(event("solo"))
+        try await here.writer.move(seeded, to: there.personal)
+        #expect(try await store.calendarObjects(uid: "solo", loginId: here.loginId).isEmpty)
+        #expect(try await store.calendarObjects(uid: "solo", loginId: there.loginId).count == 1)
+
+        // The copy has not arrived, so the original stays on the server.
+        await here.drainer.drain()
+        #expect(await here.server.log.isEmpty)
+
+        await there.drainer.drain()
+        #expect(await there.server.objects.count == 1)
+        await here.drainer.drain()
+        #expect(await here.server.objects.isEmpty)
+        #expect(try await here.rows().isEmpty)
+    }
+
+    @Test func discardingEitherHalfBringsTheEventBack() async throws {
+        for half in [true, false] {
+            let store = try MailStore.inMemory()
+            let here = try await Harness(store: store)
+            let there = try await Harness(loginName: "second", store: store)
+            try await here.writer.move(try await here.seed(event("solo")), to: there.personal)
+            await (half ? here : there).drainer.discardAll()
+            #expect(try await store.calendarObjects(uid: "solo", loginId: here.loginId).count == 1)
+            #expect(try await store.calendarObjects(uid: "solo", loginId: there.loginId).isEmpty)
+            #expect(try await here.rows().isEmpty)
+            #expect(try await there.rows().isEmpty)
+        }
+    }
+
+    /// Removing the other login takes the copy with it. The original must not follow.
+    @Test func theOriginalStaysWhenTheOtherLoginGoes() async throws {
+        let store = try MailStore.inMemory()
+        let here = try await Harness(store: store)
+        let there = try await Harness(loginName: "second", store: store)
+        try await here.writer.move(try await here.seed(event("solo")), to: there.personal)
+        try await store.deleteLogin(ServerIdentity(serverURL: "https://cloud.example.com", loginName: "second"))
+        await here.drainer.drain()
+        #expect(await here.server.objects.count == 1)
+        #expect(try await store.calendarObjects(uid: "solo", loginId: here.loginId).count == 1)
+        #expect(try await here.rows().isEmpty)
+    }
+
+    @Test func aMeetingDoesNotLeaveItsLogin() async throws {
+        let store = try MailStore.inMemory()
+        let here = try await Harness(store: store)
+        let there = try await Harness(loginName: "second", store: store)
+        let meeting = try await here.seed()
+        await #expect(throws: CalendarWriteError.hasAttendees) {
+            try await here.writer.move(meeting, to: there.personal)
+        }
+        #expect(try await here.rows().isEmpty)
+    }
+}

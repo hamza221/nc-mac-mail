@@ -42,10 +42,6 @@ public actor CalendarSync {
     /// Between passes when nothing wakes it.
     public static let interval: Duration = .seconds(600)
 
-    /// `meta` key of the login's own calendar addresses, a JSON array of lowercased email
-    /// addresses, for whoever has to know offline which attendee the user is.
-    public static func ownAddressesKey(loginId: Int64) -> String { "calendar.ownAddresses.\(loginId)" }
-
     private enum Scope {
         case everything
         case calendars(Set<Int64>)
@@ -70,6 +66,9 @@ public actor CalendarSync {
     private var ownAddresses: Set<String>?
     /// By calendar, href to ETag. Kept in memory only: a new version of the app may read them.
     private var unreadable: [Int64: [String: String]] = [:]
+
+    /// Calendars to read again as a whole, until a round has done it.
+    private var refetchDue: Set<Int64> = []
 
     private var loop: Task<Void, Never>?
     private var running: Pass?
@@ -129,10 +128,21 @@ public actor CalendarSync {
         _ = request(.everything)
     }
 
-    /// One calendar only: after an answer, a discarded edit or a resolved conflict. Cheaper than
-    /// ``wake()`` by the listings of every home.
+    /// What changed in one calendar. Cheaper than ``wake()`` by the listings of every home.
     public func wake(calendarId: Int64) {
         _ = request(.calendars([calendarId]))
+    }
+
+    /// A waiting write was discarded or given up, so the rows it covered may be anything. Every
+    /// object of these calendars is read again, although neither their token nor an ETag has to
+    /// have changed: the row put back can carry the ETag of a text it no longer has. Empty means
+    /// the list of calendars changed.
+    ///
+    /// Offline, or when the round fails, it is made up for by the next pass.
+    public func refresh(calendarIds: Set<Int64>) {
+        guard !calendarIds.isEmpty else { return wake() }
+        refetchDue.formUnion(calendarIds)
+        _ = request(.calendars(calendarIds))
     }
 
     /// Offline, every pass is a no-op and nothing is touched. Coming back online wakes.
@@ -226,9 +236,8 @@ public actor CalendarSync {
         if ownAddresses == nil { _ = try await ownPrincipal() }
         let rows = try await store.calendars(loginId: loginId)
             .filter { $0.id.map(ids.contains) ?? false }
-        for row in rows {
-            try await syncObjects(of: row, listedToken: nil, report: &report)
-        }
+        try await syncObjects(
+            rows.map { CalendarListSync.Listed(row: $0, syncToken: nil) }, report: &report)
         return report
     }
 
@@ -252,7 +261,7 @@ public actor CalendarSync {
         let addresses = Set(principal.addresses.map { $0.lowercased() })
         ownAddresses = addresses
         let text = String(decoding: try JSONEncoder().encode(addresses.sorted()), as: UTF8.self)
-        let key = Self.ownAddressesKey(loginId: loginId)
+        let key = MailStore.calendarOwnAddressesKey(loginId: loginId)
         if try await store.metaValue(forKey: key) != text { try await store.setMetaValue(text, forKey: key) }
         return principal
     }
@@ -265,7 +274,7 @@ public actor CalendarSync {
         into homes: inout [[CalendarListSync.Listed]], report: inout CalendarSyncReport
     ) async {
         do {
-            let calendars = try await lists.run(home, pending: pendingWrites())
+            let calendars = try await lists.run(home, pendingWrites: pendingWrites)
             homes.append(calendars)
             report.homesListed += 1
             report.calendarsListed += calendars.count
@@ -316,7 +325,9 @@ public actor CalendarSync {
     private func syncObjects(
         _ calendars: [CalendarListSync.Listed], report: inout CalendarSyncReport
     ) async throws {
-        let moved = calendars.filter { $0.syncToken == nil || $0.syncToken != $0.row.syncToken }
+        let moved = calendars.filter {
+            $0.syncToken == nil || $0.syncToken != $0.row.syncToken || refetchDue.contains($0.row.id ?? 0)
+        }
         for calendar in moved.filter(\.row.isEnabled) + moved.filter({ !$0.row.isEnabled }) {
             guard !conditions.isOffline else { return }
             do {
@@ -341,7 +352,15 @@ public actor CalendarSync {
             store: store, client: client, ownAddresses: ownAddresses ?? [], pendingWrites: pendingWrites, now: now)
         var known = unreadable[id] ?? [:]
         defer { unreadable[id] = known.isEmpty ? nil : known }
-        try await objects.run(row, listedToken: listedToken, unreadable: &known, report: &report)
+        // Taken out before the round and not after it: a request made meanwhile is a new one.
+        let refetching = refetchDue.remove(id) != nil
+        do {
+            try await objects.run(
+                row, listedToken: listedToken, refetching: refetching, unreadable: &known, report: &report)
+        } catch {
+            if refetching { refetchDue.insert(id) }
+            throw error
+        }
         report.calendarsSynced += 1
     }
 

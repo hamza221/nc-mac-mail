@@ -109,48 +109,6 @@ struct CalendarInvitationTests {
         #expect(ended.state(addresses: Self.me, now: Self.after) == .past)
     }
 
-    /// The web card's write: PARTSTAT on the user's line only, RSVP cleared, the comment in
-    /// both places, and no METHOD (Sabre 415s an object with one, measured).
-    @Test func answerWritesPartstatOnTheUsersLineOnly() throws {
-        let invitation = try #require(
-            CalendarInvitation.invitations(schedulingJSON: try Self.recordedSchedulingJSON()).first)
-        let answered = try #require(invitation.answer(.accepted, comment: "  See you there ", addresses: Self.me))
-        let text = String(decoding: answered.serialize(), as: UTF8.self)
-        let event = try #require(answered.events.first)
-        let mine = try #require(event.attendee(matching: "user@example.com"))
-        let alice = try #require(event.attendee(matching: "alice@example.net"))
-        #expect(answered.method == nil)
-        #expect(!text.contains("METHOD"))
-        #expect(mine.partstat == .accepted)
-        #expect(!mine.rsvp)
-        #expect(mine.responseComment == "See you there")
-        #expect(event.comment == "See you there")
-        #expect(alice.partstat == .accepted)
-        #expect(alice.role == "CHAIR")
-        #expect(event.uid == invitation.uid)
-
-        let declined = try #require(invitation.answer(.declined, comment: "   ", addresses: Self.me))
-        let line = try #require(declined.events.first?.attendee(matching: "user@example.com"))
-        #expect(line.partstat == .declined)
-        #expect(line.responseComment == nil)
-        #expect(declined.events.first?.comment == nil)
-        #expect(invitation.answer(.accepted, comment: nil, addresses: ["stranger@example.org"]) == nil)
-    }
-
-    @Test func answerCoversEveryOccurrenceOverride() throws {
-        let ics =
-            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\nMETHOD:REQUEST\r\n"
-            + "BEGIN:VEVENT\r\nUID:series\r\nDTSTART:20261112T090000Z\r\nRRULE:FREQ=DAILY;COUNT=3\r\n"
-            + "ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:user@example.com\r\nEND:VEVENT\r\n"
-            + "BEGIN:VEVENT\r\nUID:series\r\nRECURRENCE-ID:20261113T090000Z\r\nDTSTART:20261113T100000Z\r\n"
-            + "ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:user@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
-        let invitation = try #require(
-            CalendarInvitation.invitations(schedulingJSON: try Self.scheduling(method: "REQUEST", ics)).first)
-        let answered = try #require(invitation.answer(.tentative, comment: nil, addresses: Self.me))
-        #expect(answered.events.count == 2)
-        #expect(answered.events.allSatisfy { $0.attendee(matching: "user@example.com")?.partstat == .tentative })
-    }
-
     @Test func unreadableEntriesAreDropped() throws {
         #expect(CalendarInvitation.invitations(schedulingJSON: nil).isEmpty)
         #expect(CalendarInvitation.invitations(schedulingJSON: "not json").isEmpty)

@@ -110,7 +110,7 @@ struct CalendarHarness {
 
     func put(_ name: String) -> DAVWrite {
         DAVWrite(
-            operationId: 1, kind: .calendarPut,
+            operationId: 1, kind: .calendarUpdate,
             payload: DAVWritePayload(loginId: loginId, href: Self.path + name, body: ""))
     }
 }

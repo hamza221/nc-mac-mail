@@ -73,8 +73,7 @@ struct ContactCardLiveTests {
         #expect(try await store.contacts(withEmail: "second-\(email)").count == 1)
 
         // Reconnect: the drainer sends the queue.
-        let accountId = try await queue.queueAccountId(loginId: loginId)
-        let drainer = OperationDrainer(store: store, client: mail, accountId: accountId, configuration: configuration)
+        let drainer = OperationDrainer(store: store, loginId: loginId, configuration: configuration)
         let drainStart = ContinuousClock.now
         await drainer.drain()
         let drainElapsed = ContinuousClock.now - drainStart

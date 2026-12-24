@@ -335,28 +335,88 @@ struct CalendarStoreTests {
 
     // MARK: The queue's owners
 
-    @Test func aLoginsRowsAreDrainedByItsFirstAccountUntilThatIsRemoved() async throws {
-        let store = try MailStore.inMemory()
-        let loginId = try #require(try await store.ensureLogin(Seed.identity).id)
-        let accounts = try await store.upsert(accounts: [Seed.account(remoteId: 1), Seed.account(remoteId: 2)])
-        let (first, second) = (try #require(accounts.first).id, try #require(accounts.last).id)
-        func row(_ kind: String, accountId: Int64? = nil, loginId: Int64? = nil) -> PendingOperationRecord {
-            PendingOperationRecord(
-                kind: kind, accountId: accountId, loginId: loginId, payloadJSON: "{}", createdAt: 1, baseSyncedAt: 1)
-        }
-        try await store.enqueue(
+    @Test func aQueueRowIsReadByItsOwnerOnly() async throws {
+        let f = try await fixture()
+        let accounts = try await f.store.upsert(accounts: [Seed.account(remoteId: 1)])
+        let account = try #require(accounts.first).id
+        try await f.store.enqueue(
             [
-                row("move", accountId: first), row("calendarPut", loginId: loginId), row("junk", accountId: second),
-                row("delete", accountId: first),
+                PendingOperationRecord(
+                    kind: "move", accountId: account, payloadJSON: "{}", createdAt: 1, baseSyncedAt: 1),
+                PendingOperationRecord(
+                    kind: "calendarPut", loginId: f.loginId, payloadJSON: "{}", createdAt: 1, baseSyncedAt: 1),
             ], applying: [])
 
-        #expect(try await store.pendingOperations(accountId: first).map(\.kind) == ["move", "delete"])
-        #expect(try await store.pendingOperations(loginId: loginId).map(\.kind) == ["calendarPut"])
-        #expect(
-            try await store.pendingOperations(drainedByAccount: first).map(\.kind) == ["move", "calendarPut", "delete"])
-        #expect(try await store.pendingOperations(drainedByAccount: second).map(\.kind) == ["junk"])
+        #expect(try await f.store.pendingOperations(accountId: account).map(\.kind) == ["move"])
+        #expect(try await f.store.pendingOperations(loginId: f.loginId).map(\.kind) == ["calendarPut"])
+    }
 
-        try await store.deleteAccount(id: first)
-        #expect(try await store.pendingOperations(drainedByAccount: second).map(\.kind) == ["calendarPut", "junk"])
+    // MARK: What a queued calendar write does
+
+    private func apply(_ effects: [CalendarEffect], to store: MailStore) async throws {
+        try await store.finish(
+            ids: [], applying: [LocalEffect(messageIds: [], rows: effects.map(RowEffect.calendar))])
+    }
+
+    /// Discard has to bring back the events too, and a list pass in between still lists the
+    /// calendar, because the server has not been told.
+    @Test func aRemovedCalendarIsHiddenAndComesBackWhole() async throws {
+        let f = try await fixture()
+        let object = Self.object("a", start: 1000)
+        let ids = try await f.store.upsert(calendarObjects: [object], calendarId: f.personalId)
+        try await apply([.setCalendarRemoved(calendarId: f.personalId, true)], to: f.store)
+
+        #expect(try await !f.store.calendars(loginId: f.loginId).contains { $0.id == f.personalId })
+        #expect(try await f.store.calendarObjects(overlapping: 0..<5000).isEmpty)
+        #expect(try await f.store.calendarObjects(uid: "a", loginId: f.loginId).isEmpty)
+        let listed = try await f.store.syncCalendars(
+            [CalendarRecord(loginId: f.loginId, url: Self.personal, displayName: "Listed", fetchedAt: 2)],
+            loginId: f.loginId)
+        #expect(listed.isEmpty)
+
+        try await apply([.setCalendarRemoved(calendarId: f.personalId, false)], to: f.store)
+        #expect(try await f.store.calendars(loginId: f.loginId).map(\.displayName) == ["Listed"])
+        #expect(try await f.store.calendarObjects(overlapping: 0..<5000).map(\.id) == ids)
+    }
+
+    @Test func aMovedObjectKeepsItsRow() async throws {
+        let f = try await fixture()
+        let ids = try await f.store.upsert(calendarObjects: [Self.object("a", start: 1000)], calendarId: f.personalId)
+        let before = try #require(try await f.store.calendarObjects(uid: "a", loginId: f.loginId).first)
+        try await apply(
+            [
+                .moveObject(
+                    fromCalendarId: f.personalId, fromHref: before.href, toCalendarId: f.workId, toHref: "/new.ics")
+            ],
+            to: f.store)
+
+        let after = try #require(try await f.store.calendarObject(calendarId: f.workId, href: "/new.ics"))
+        #expect(after.id == ids.first)
+        #expect(after.version == before.version)
+        #expect(try await f.store.calendarObject(calendarId: f.personalId, href: before.href) == nil)
+    }
+
+    /// The server's answer to one edit must not draw over the next one.
+    @Test func anAnswerDoesNotOverwriteALaterEdit() async throws {
+        let f = try await fixture()
+        var edited = Self.object("a", start: 1000)
+        edited.ics = "second edit"
+        try await f.store.upsert(calendarObjects: [edited], calendarId: f.personalId)
+        var answer = edited
+        answer.ics = "server"
+        answer.etag = "new"
+        try await apply([.settleObject(answer, calendarId: f.personalId, sent: "first edit")], to: f.store)
+        #expect(try await f.store.calendarObject(calendarId: f.personalId, href: edited.href)?.ics == "second edit")
+        try await apply([.settleObject(answer, calendarId: f.personalId, sent: "second edit")], to: f.store)
+        #expect(try await f.store.calendarObject(calendarId: f.personalId, href: edited.href)?.etag == "new")
+    }
+
+    /// A calendar that vanished takes its objects along; the queue's transaction still commits.
+    @Test func anEffectOnAMissingCalendarDoesNothing() async throws {
+        let f = try await fixture()
+        try await apply(
+            [.upsertObject(Self.object("a", start: 1), calendarId: 999), .deleteCalendar(calendarId: 999)],
+            to: f.store)
+        #expect(try await f.store.calendarObjects(uid: "a", loginId: f.loginId).isEmpty)
     }
 }
