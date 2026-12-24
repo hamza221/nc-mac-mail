@@ -119,7 +119,8 @@ struct CalendarMirrorLiveTests {
             "series.ics",
             "BEGIN:VEVENT\r\nUID:ws49-live-series\r\nDTSTAMP:20261224T110000Z\r\nDTSTART:20270104T090000Z\r\nDTEND:20270104T093000Z\r\nRRULE:FREQ=WEEKLY\r\nSUMMARY:WS49 renamed\r\nSEQUENCE:1\r\nEND:VEVENT"
         )
-        try await live.dav.delete(live.calendar.appending(path: "single.ics"))
+        // Not into the trash: the server refuses to put a second object of this name there.
+        try await live.dav.delete(live.calendar.appending(path: "single.ics"), permanently: true)
 
         let id = try #require(try await live.row().id)
         let second = try #require(await live.sync.syncNow(calendarId: id))
