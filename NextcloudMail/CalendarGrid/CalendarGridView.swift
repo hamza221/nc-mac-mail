@@ -88,6 +88,11 @@ struct CalendarGridView: View {
             if selection != new { selection = new }
         }
         let dates = CalendarGridDates(configuration)
+        // Once here, or every day and week would go through everything the caller has.
+        let interval = dates.interval(for: mode, containing: date)
+        let items = items.filter {
+            $0.start < interval.end && ($0.end > interval.start || $0.start >= interval.start)
+        }
         let context = CalendarGridContext(
             configuration: configuration, dates: dates,
             labels: CalendarGridLabels(calendar: configuration.calendar, locale: locale),
@@ -106,7 +111,7 @@ struct CalendarGridView: View {
                 YearGridView(months: dates.months(inYearOf: date), items: items, context: context)
             case .list, .yearList:
                 ListGridView(
-                    interval: dates.interval(for: mode, containing: date), date: date, items: items, context: context)
+                    interval: interval, date: date, items: items, context: context)
             }
         }
     }

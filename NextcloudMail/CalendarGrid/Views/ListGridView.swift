@@ -111,7 +111,8 @@ struct ListGridView: View {
             .padding(.horizontal, theme.metrics.spacing.comfortable)
             .padding(.vertical, theme.metrics.spacing.tight)
             .background(.background)
-            .overlay(alignment: .bottom) { Divider() }
+            // Not a `Divider`: inside a stack that scrolls it would draw a vertical one here.
+            .overlay(alignment: .bottom) { Rectangle().fill(.separator).frame(height: 1) }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

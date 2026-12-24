@@ -5,45 +5,50 @@ import NextcloudUI
 import SwiftUI
 
 /// The bars and lines of one row of days, with "+N more" where they do not fit.
-struct DayRowBars: View {
+///
+/// Built day by day, each day's heading before the events that start on it: VoiceOver reads
+/// views in the order they are made, and `accessibilitySortPriority` did not change that for
+/// views at different depths. Anything behind the bars has to be drawn before this view, since
+/// a bar reaches over the days after its own.
+struct DayRowBars<Heading: View>: View {
     let layout: DayRowLayout
     let days: [CalendarGridDay]
     let dayWidth: CGFloat
+    /// From the top of the row to its first bar.
+    let top: CGFloat
     let context: CalendarGridContext
-    /// Reading priority of the row's first day: a week of a month interleaves day numbers and
-    /// events, so that VoiceOver finishes a day before the next one.
-    var isGroupedByDay = false
+    @ViewBuilder let heading: (Int) -> Heading
 
     var body: some View {
-        ForEach(layout.visible) { bar in
-            let width = CGFloat(bar.lastDay - bar.firstDay + 1) * dayWidth
-            DayRowEventView(
-                placement: bar, width: width - Self.gap, isPast: context.isPast(bar.item),
-                isSelected: context.isSelected(bar.item), labels: context.labels, interaction: context.interaction
-            )
-            .equatable()
-            .accessibilitySortPriority(isGroupedByDay ? Self.priority(day: bar.firstDay, lane: bar.lane + 1) : 0)
-            .offset(x: CGFloat(bar.firstDay) * dayWidth + 1, y: CGFloat(bar.lane) * CalendarGridMetrics.laneHeight)
-        }
+        let bars = Dictionary(grouping: layout.visible, by: \.firstDay)
         ForEach(Array(days.enumerated()), id: \.element.id) { index, day in
+            heading(index)
+                .frame(width: dayWidth)
+                .offset(x: CGFloat(index) * dayWidth)
+            ForEach((bars[index] ?? []).sorted { $0.lane < $1.lane }) { bar in
+                DayRowEventView(
+                    placement: bar, width: CGFloat(bar.lastDay - bar.firstDay + 1) * dayWidth - gap,
+                    isPast: context.isPast(bar.item), isSelected: context.isSelected(bar.item), labels: context.labels,
+                    interaction: context.interaction
+                )
+                .equatable()
+                .offset(
+                    x: CGFloat(index) * dayWidth + 1, y: top + CGFloat(bar.lane) * CalendarGridMetrics.laneHeight)
+            }
             if layout.hiddenCounts[index] > 0 {
                 CalendarMoreButton(
                     count: layout.hiddenCounts[index], day: day, items: layout.items(onDay: index), context: context
                 )
-                .frame(width: dayWidth - Self.gap, height: CalendarGridMetrics.laneHeight)
-                .accessibilitySortPriority(isGroupedByDay ? Self.priority(day: index, lane: layout.laneCount) : 0)
+                .frame(width: dayWidth - gap, height: CalendarGridMetrics.laneHeight)
                 .offset(
                     x: CGFloat(index) * dayWidth + 1,
-                    y: CGFloat(max(0, layout.laneCount - 1)) * CalendarGridMetrics.laneHeight)
+                    y: top + CGFloat(max(0, layout.laneCount - 1)) * CalendarGridMetrics.laneHeight)
             }
         }
     }
 
-    /// Higher is read first.
-    static func priority(day: Int, lane: Int) -> Double { Double(-day * 1_000 - lane) }
-
     /// Between bars that meet at midnight.
-    private static let gap: CGFloat = 3
+    private var gap: CGFloat { 3 }
 }
 
 /// A range of whole days in one row.
@@ -87,7 +92,7 @@ struct DayRowDragPreview: View {
                             isSelected: true, labels: context.labels, interaction: context.interaction
                         )
                         .background(.background)
-                        .shadow(radius: CalendarGridMetrics.barWidth)
+                        .shadow(color: .black.opacity(0.25), radius: CalendarGridMetrics.barWidth)
                         .offset(x: CGFloat(bar.firstDay) * dayWidth)
                     }
                     .allowsHitTesting(false)
@@ -216,28 +221,22 @@ private struct MonthWeekRow: View {
             if surface.gutter > 0, let first = row.days.first {
                 CalendarWeekNumberButton(day: first.start, context: context)
                     .frame(width: surface.gutter, height: surface.dayNumberHeight)
-                    .accessibilitySortPriority(DayRowBars.priority(day: -1, lane: 0))
             }
             ZStack(alignment: .topLeading) {
                 ForEach(Array(row.days.enumerated()), id: \.element.id) { index, day in
-                    cell(day, index: index)
+                    background(day)
                         .frame(width: dayWidth, height: row.height)
-                        .accessibilitySortPriority(DayRowBars.priority(day: index, lane: 0))
                         .offset(x: CGFloat(index) * dayWidth)
                 }
+                .accessibilityHidden(true)
                 if let range = context.selectedRange {
                     DayRowRange(range: range, days: row.days, dayWidth: dayWidth, height: row.height)
                 }
-                ZStack(alignment: .topLeading) {
-                    DayRowBars(
-                        layout: row.layout, days: row.days, dayWidth: dayWidth, context: context, isGroupedByDay: true)
-                }
-                .offset(y: surface.dayNumberHeight)
-                // Dropping goes on the day, so the copy is drawn at the top of the cell and the
-                // highlight over all of it.
+                DayRowBars(
+                    layout: row.layout, days: row.days, dayWidth: dayWidth, top: surface.dayNumberHeight,
+                    context: context, heading: dayNumber)
                 DayRowDragPreview(
-                    days: row.days, dayWidth: dayWidth, isAllDayArea: false, height: row.height, context: context
-                )
+                    days: row.days, dayWidth: dayWidth, isAllDayArea: false, height: row.height, context: context)
             }
             .offset(x: surface.gutter)
         }
@@ -246,36 +245,41 @@ private struct MonthWeekRow: View {
             context.labels.weekNumber(row.days.first.map { context.dates.weekNumber(of: $0.start) } ?? 0))
     }
 
-    private func cell(_ day: CalendarGridDay, index: Int) -> some View {
-        let isToday = day.contains(context.now)
-        let isOutside = !month.contains(day.start) || day.start == month.end
+    private func isOutside(_ day: CalendarGridDay) -> Bool { day.start < month.start || day.start >= month.end }
+
+    private func background(_ day: CalendarGridDay) -> some View {
+        ZStack(alignment: .leading) {
+            if day.contains(context.now) {
+                Rectangle().fill(theme.colors.primarySurface.opacity(0.6))
+            } else if isOutside(day) {
+                Rectangle().fill(.quinary)
+            } else {
+                Color.clear
+            }
+            Rectangle().fill(.separator).frame(width: 1)
+        }
+    }
+
+    private func dayNumber(_ index: Int) -> some View {
+        let day = row.days[index]
         // The first of a month says which, or a grid of six weeks shows two "3"s.
         let isFirst = context.calendar.component(.day, from: day.start) == 1
-        return ZStack(alignment: .top) {
-            if isToday {
-                Rectangle().fill(theme.colors.primarySurface.opacity(0.6))
-            } else if isOutside {
-                Rectangle().fill(.quinary)
-            }
-            Rectangle().fill(.separator).frame(width: 1).frame(maxWidth: .infinity, alignment: .leading)
-            Button {
-                context.interaction.send(.showDay(day.start))
-            } label: {
-                CalendarDayNumber(
-                    text: isFirst ? context.labels.dayAndMonth(day.start) : context.labels.dayNumber(day.start),
-                    isToday: isToday
-                )
-                .font(.subheadline)
-                .lineLimit(1)
-                .frame(height: surface.dayNumberHeight)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(isOutside ? .secondary : .primary)
-            .accessibilityLabel(
-                context.labels.spokenDay(day, now: context.now, eventCount: row.layout.items(onDay: index).count)
+        return Button {
+            context.interaction.send(.showDay(day.start))
+        } label: {
+            CalendarDayNumber(
+                text: isFirst ? context.labels.dayAndMonth(day.start) : context.labels.dayNumber(day.start),
+                isToday: day.contains(context.now), isDimmed: isOutside(day)
             )
-            .accessibilityAddTraits(.isHeader)
+            .font(.subheadline)
+            .lineLimit(1)
+            .frame(height: surface.dayNumberHeight)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(
+            context.labels.spokenDay(day, now: context.now, eventCount: row.layout.items(onDay: index).count)
+        )
+        .accessibilityAddTraits(.isHeader)
     }
 }

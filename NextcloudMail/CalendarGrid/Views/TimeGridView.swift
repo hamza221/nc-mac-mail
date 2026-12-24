@@ -72,7 +72,8 @@ private struct TimeGridHeader: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Group {
+            // Not a `Group`: without a week number that would be no view at all, and no gutter.
+            ZStack {
                 if context.configuration.showsWeekNumbers, let first = days.first {
                     CalendarWeekNumberButton(day: first.start, context: context)
                 }
@@ -106,6 +107,7 @@ private struct TimeGridHeader: View {
 struct CalendarDayNumber: View {
     let text: String
     let isToday: Bool
+    var isDimmed = false
 
     @Environment(\.ncTheme) private var theme
 
@@ -113,7 +115,9 @@ struct CalendarDayNumber: View {
         Text(text)
             .fontWeight(isToday ? .bold : .regular)
             .monospacedDigit()
-            .foregroundStyle(isToday ? AnyShapeStyle(theme.colors.onPrimary) : AnyShapeStyle(.primary))
+            .foregroundStyle(
+                isToday ? AnyShapeStyle(theme.colors.onPrimary) : AnyShapeStyle(isDimmed ? .secondary : .primary)
+            )
             .padding(.horizontal, theme.metrics.spacing.tight)
             .background {
                 if isToday {
@@ -316,7 +320,9 @@ private struct TimeGridAllDayArea: View {
                         range: range, days: surface.days, dayWidth: surface.dayWidth, height: surface.allDayHeight)
                 }
                 DayRowBars(
-                    layout: surface.allDay, days: surface.days, dayWidth: surface.dayWidth, context: context)
+                    layout: surface.allDay, days: surface.days, dayWidth: surface.dayWidth,
+                    top: TimeGridSurface.allDayInset, context: context
+                ) { _ in EmptyView() }
                 DayRowDragPreview(days: surface.days, dayWidth: surface.dayWidth, isAllDayArea: true, context: context)
             }
             .offset(x: surface.gutter)
@@ -434,7 +440,7 @@ private struct TimeGridLines: View {
                     }
                     Rectangle().fill(.separator).frame(width: 1)
                 }
-                .frame(width: surface.dayWidth)
+                .frame(width: surface.dayWidth, alignment: .topLeading)
                 .offset(x: surface.gutter + CGFloat(index) * surface.dayWidth)
             }
             TimeGridRules(count: isAxis ? 24 : 1).fill(.separator)
@@ -554,7 +560,7 @@ private struct TimeGridDragPreview: View {
                         placement: placement, size: frame.size, isPast: false, isSelected: true, labels: context.labels,
                         interaction: context.interaction
                     )
-                    .shadow(radius: CalendarGridMetrics.barWidth)
+                    .shadow(color: .black.opacity(0.25), radius: CalendarGridMetrics.barWidth)
                     .offset(x: frame.minX, y: frame.minY)
                 }
                 .allowsHitTesting(false)

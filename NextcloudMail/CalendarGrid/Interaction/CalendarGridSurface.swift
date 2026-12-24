@@ -28,6 +28,8 @@ nonisolated struct TimeGridSurface: CalendarGridSurface {
     /// How close to an end of an event a drag resizes it. Capped at a quarter of the event, or
     /// a short one could not be moved.
     static let edgeReach: CGFloat = 6
+    /// Between the top of the all-day area and its first bar.
+    static let allDayInset: CGFloat = 2
 
     let days: [CalendarGridDay]
     /// Leading space taken by the hours.
@@ -61,7 +63,8 @@ nonisolated struct TimeGridSurface: CalendarGridSurface {
         let x = point.x - gutter
         guard slot.minute != nil else {
             return DayRowSurface.hit(
-                x: x, lane: Int(point.y / laneHeight), dayWidth: dayWidth, in: allDay) ?? .slot(slot)
+                x: x, lane: Int(max(0, point.y - Self.allDayInset) / laneHeight), dayWidth: dayWidth, in: allDay)
+                ?? .slot(slot)
         }
         let onAxis = CGPoint(x: x, y: point.y - allDayHeight + scrollOffset)
         for placement in placements.reversed() {

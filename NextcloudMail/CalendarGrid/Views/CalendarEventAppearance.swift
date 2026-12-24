@@ -74,7 +74,7 @@ struct CalendarEventBackground: View {
         shape
             .fill(.background)
             .overlay {
-                if !item.isOutlined || isSelected { shape.fill(item.color.color.opacity(tint)) }
+                if !item.isOutlined { shape.fill(item.color.color.opacity(tint)) }
             }
             .overlay {
                 if item.isTentative { CalendarEventStripes().fill(item.color.color.opacity(0.25)).clipShape(shape) }
@@ -170,20 +170,26 @@ struct CalendarEventTitle: View {
     @Environment(\.ncTheme) private var theme
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: theme.metrics.spacing.hairline) {
-            if showsTaskBox, case .task(let isCompleted) = item.kind {
-                glyph(isCompleted ? .taskCompleted : .taskOpen)
-            }
-            if item.answer == .allDeclined { glyph(.warning) }
-            if item.isTentative { glyph(.eventTentative) }
-            if item.hasAttendees, item.kind == .event { glyph(.eventAttendees) }
-            Text(title)
-                .fontWeight(isPast ? .regular : theme.typography.element)
-                .strikethrough(item.isStruckThrough)
-        }
+        // One text with the glyphs in it, not a stack: in a narrow event the title wraps under
+        // the glyphs instead of being squeezed beside them.
+        let title = Text(title).strikethrough(item.isStruckThrough)
+        glyphs.reduce(Text(verbatim: "")) { Text("\($0)\(Text($1.tabImage).font(.caption2)) ") }
+            .appending(title)
+            .fontWeight(isPast ? .regular : theme.typography.element)
     }
 
-    private func glyph(_ symbol: MailSymbol) -> some View {
-        symbol.tabImage.imageScale(.small).accessibilityHidden(true)
+    private var glyphs: [MailSymbol] {
+        var glyphs: [MailSymbol] = []
+        if showsTaskBox, case .task(let isCompleted) = item.kind {
+            glyphs.append(isCompleted ? .taskCompleted : .taskOpen)
+        }
+        if item.answer == .allDeclined { glyphs.append(.warning) }
+        if item.isTentative { glyphs.append(.eventTentative) }
+        if item.hasAttendees, item.kind == .event { glyphs.append(.eventAttendees) }
+        return glyphs
     }
+}
+
+extension Text {
+    fileprivate func appending(_ other: Text) -> Text { Text("\(self)\(other)") }
 }

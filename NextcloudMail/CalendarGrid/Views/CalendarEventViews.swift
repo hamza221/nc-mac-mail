@@ -51,7 +51,10 @@ struct TimeGridEventView: View, Equatable {
             CalendarEventTitle(item: item, title: labels.title(item), isPast: isPast)
                 .lineLimit(size.height < Self.twoLines ? 1 : nil)
             if size.height >= Self.twoLines {
-                Text(labels.times(item.range)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                // Side by side, events get narrow; the start is the half that matters.
+                Text(size.width < Self.widthForTimes ? labels.time(item.start) : labels.times(item.range)).font(
+                    .caption
+                ).foregroundStyle(.secondary).lineLimit(1)
                     .layoutPriority(1)
             }
             if size.height >= Self.threeLines, let location = item.location, !location.isEmpty {
@@ -70,6 +73,7 @@ struct TimeGridEventView: View, Equatable {
         .modifier(CalendarEventElement(item: item, isSelected: isSelected, labels: labels, interaction: interaction))
     }
 
+    private static let widthForTimes: CGFloat = 100
     private static let twoLines: CGFloat = 34
     private static let threeLines: CGFloat = 50
 
@@ -100,12 +104,19 @@ struct DayRowEventView: View, Equatable {
     var body: some View {
         let item = placement.item
         Group {
-            if TimeGridLayout.isOnTimeAxis(item) { line(item) } else { bar(item) }
+            if isBar { bar(item) } else { line(item) }
         }
         .font(.subheadline)
         .lineLimit(1)
         .frame(width: width, height: CalendarGridMetrics.laneHeight - theme.metrics.spacing.hairline)
         .modifier(CalendarEventElement(item: item, isSelected: isSelected, labels: labels, interaction: interaction))
+    }
+
+    /// Everything that covers more than its one day: a line across two days would have its marker
+    /// on one and its time on the other.
+    private var isBar: Bool {
+        !TimeGridLayout.isOnTimeAxis(placement.item) || placement.firstDay != placement.lastDay
+            || placement.continuesBefore || placement.continuesAfter
     }
 
     private func bar(_ item: CalendarGridItem) -> some View {
