@@ -54,6 +54,9 @@ Three things had to be chosen natively:
   the menu without a refresh.
 - Native differs from the web in one place: the web still offers Copy to Sent with the
   setting off, and the message then disappears uncopied while the web reports it copied.
+- `v5` also adds `saveSentCopy` to the account snapshots inside queued operations. Without it,
+  an account or signature change queued offline before the update would no longer decode, and
+  the queue would drop it unsent.
 - `v5` is the first numbered migration since `v4`. A parallel change that also adds `v5`
   has to be renumbered when the two meet.
 

@@ -142,6 +142,45 @@ struct MigrationTests {
         #expect(account?.saveSentCopy == true)
     }
 
+    /// A change queued offline by an older build is still sent after the upgrade: the account
+    /// it stored has to decode with the columns added since.
+    @Test func upgradingKeepsQueuedAccountSnapshotsDecodable() async throws {
+        let queue = try DatabaseQueue()
+        try MailStoreMigrations.migrator.migrate(queue, upTo: "purgeRemovedSearchPostings")
+        let current = AccountRecord(
+            id: 1, identity: ServerIdentity(serverURL: "https://one.example.invalid/", loginName: "ada"),
+            remoteId: 1, name: "Test", emailAddress: "t@example.invalid", rawJSON: "{}")
+        var old = try #require(
+            try JSONSerialization.jsonObject(with: JSONEncoder().encode(current)) as? [String: Any])
+        for added in ["saveSentCopy"] { old[added] = nil }
+        let snapshot = try JSONSerialization.data(withJSONObject: ["before": ["rows": ["account": old]]])
+        let payloads = [String(decoding: snapshot, as: UTF8.self), #"{"before":{"flags":{}}}"#]
+        try await queue.write { db in
+            try db.execute(
+                sql: """
+                    INSERT INTO account (serverURL, loginName, remoteId, name, emailAddress, rawJSON)
+                    VALUES ('https://one.example.invalid/', 'ada', 1, 'Test', 't@example.invalid', '{}')
+                    """
+            )
+            for payload in payloads {
+                try db.execute(
+                    sql: """
+                        INSERT INTO pendingOperation (kind, accountId, payloadJSON, createdAt, baseSyncedAt)
+                        VALUES ('setSignature', 1, ?, 0, 0)
+                        """, arguments: [payload])
+            }
+        }
+
+        try MailStoreMigrations.migrator.migrate(queue)
+
+        let migrated = try await queue.read { db in
+            try String.fetchAll(
+                db, sql: "SELECT coalesce(payloadJSON -> '$.before.rows.account', payloadJSON) FROM pendingOperation")
+        }
+        #expect(try JSONDecoder().decode(AccountRecord.self, from: Data(migrated[0].utf8)) == current)
+        #expect(migrated[1] == payloads[1])
+    }
+
     @Test func foreignKeysAreEnforced() async throws {
         let store = try MailStore.inMemory()
         await #expect(throws: DatabaseError.self) {

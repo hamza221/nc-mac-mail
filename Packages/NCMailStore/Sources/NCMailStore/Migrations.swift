@@ -730,7 +730,16 @@ enum MailStoreMigrations {
     /// message in Sent (nextcloud/mail#13997). The default is 1 because that is what every
     /// server did before the setting existed, and what its own column defaults to; the next
     /// accounts refresh writes the real value.
+    ///
+    /// A queued account or signature change carries the whole `AccountRecord` it replaced, for
+    /// Discard. One queued before this version has no `saveSentCopy` in it, would not decode,
+    /// and the drainer would drop the change unsent. So every new column of `account` that is
+    /// not optional has to be added to those snapshots too.
     private static let v5 = """
         ALTER TABLE account ADD COLUMN saveSentCopy INTEGER NOT NULL DEFAULT 1;
+
+        UPDATE pendingOperation
+           SET payloadJSON = json_set(payloadJSON, '$.before.rows.account.saveSentCopy', json('true'))
+         WHERE json_type(payloadJSON, '$.before.rows.account') = 'object';
         """
 }

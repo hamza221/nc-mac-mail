@@ -53,6 +53,8 @@ public struct AccountRecord: Codable, FetchableRecord, PersistableRecord, Sendab
     /// Whether the server files a copy of each sent message in Sent (Mail's `saveSentCopy`,
     /// v5). True on a server that predates the setting, which always copies.
     public var saveSentCopy: Bool
+    // Queued operations store this record as JSON. A new property that is not optional needs a
+    // migration of those rows as well as a column, as `v5` does, or they no longer decode.
 
     /// Where this account's credentials live, and what makes ``remoteId`` mean something.
     public var identity: ServerIdentity {
