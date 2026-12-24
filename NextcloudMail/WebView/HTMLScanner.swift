@@ -48,7 +48,7 @@ nonisolated struct HTMLAttribute: Equatable {
 /// the first tag is read.
 nonisolated struct HTMLScanner {
     private let html: String
-    private var index: String.Index
+    private(set) var index: String.Index
 
     init(_ html: String) {
         self.html = html

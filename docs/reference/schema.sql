@@ -3,7 +3,8 @@
 --
 -- Canonical schema for the local mirror, version 6. Migration
 -- `purgeRemovedSearchPostings` changes no object here; it rebuilds `messageSearch` and
--- `contactSearch` once (ADR-0105).
+-- `contactSearch` once (ADR-0105). Migration `draftSignatureAndQuote` adds the last six
+-- columns of `draft` (ADR-0131).
 --
 -- This file is the contract. `Packages/NCMailStore/Sources/NCMailStore/Migrations.swift`
 -- must produce exactly this schema, and `MigrationTests.testSchemaMatchesReference`
@@ -450,7 +451,8 @@ CREATE TABLE draft (
     subject                  TEXT,
     bodyPlain                TEXT,
     bodyHtml                 TEXT,
-    editorBody               TEXT,                      -- the editor's own HTML, round-trippable
+    editorBody               TEXT,                      -- the editor's own HTML (text if not isHtml);
+                                                        -- the whole body if signatureFollowsFrom IS NULL
     isHtml                   INTEGER NOT NULL DEFAULT 1,
     inReplyToMessageId       TEXT,                      -- RFC 5322 Message-ID
     smimeSign                INTEGER NOT NULL DEFAULT 0,
@@ -467,8 +469,15 @@ CREATE TABLE draft (
     -- v3 (ALTER TABLE, so rendered last): the drafts engine's send intent.
     sendState TEXT,                                    -- NULL = not requested
     sendRequestedAt INTEGER,                           -- unix seconds
-    replacesMessageId INTEGER                          -- IMAP remote id of the superseded
+    replacesMessageId INTEGER,                         -- IMAP remote id of the superseded
                                                        -- Drafts-folder copy (server draftId)
+    -- draftSignatureAndQuote: what the composer keeps outside its editor (ADR-0131).
+    signature TEXT,
+    quoteHtml TEXT,
+    quotePlain TEXT,
+    signatureFollowsFrom INTEGER,                      -- NULL = written by the first release
+    signatureAboveQuote INTEGER,
+    replyBelowQuote INTEGER
 );
 
 CREATE INDEX idxDraftAccount ON draft(accountId, updatedAt DESC);

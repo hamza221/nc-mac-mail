@@ -35,14 +35,16 @@ extension MailStore {
                         accountId = ?, aliasId = ?, subject = ?, isHtml = ?, bodyHtml = ?, bodyPlain = ?,
                         editorBody = ?, inReplyToMessageId = ?, replacesMessageId = ?, requestMdn = ?,
                         isAiGenerated = ?, smimeSign = ?, smimeEncrypt = ?, smimeCertificateRemoteId = ?,
-                        sendAt = ?, updatedAt = MAX(?, updatedAt + 1)
+                        sendAt = ?, signature = ?, quoteHtml = ?, quotePlain = ?, signatureFollowsFrom = ?,
+                        signatureAboveQuote = ?, replyBelowQuote = ?, updatedAt = MAX(?, updatedAt + 1)
                     WHERE id = ?
                     """,
                 arguments: [
                     draft.accountId, draft.aliasId, draft.subject, draft.isHtml, draft.bodyHtml, draft.bodyPlain,
                     draft.editorBody, draft.inReplyToMessageId, draft.replacesMessageId, draft.requestMdn,
                     draft.isAiGenerated, draft.smimeSign, draft.smimeEncrypt, draft.smimeCertificateRemoteId,
-                    draft.sendAt, draft.updatedAt, id,
+                    draft.sendAt, draft.signature, draft.quoteHtml, draft.quotePlain, draft.signatureFollowsFrom,
+                    draft.signatureAboveQuote, draft.replyBelowQuote, draft.updatedAt, id,
                 ]
             )
         }

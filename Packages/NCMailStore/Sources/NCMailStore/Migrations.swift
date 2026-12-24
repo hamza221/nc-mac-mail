@@ -44,6 +44,10 @@ enum MailStoreMigrations {
         migrator.registerMigration("v6") { db in
             try db.execute(sql: v6)
         }
+        // Named rather than numbered so it cannot collide with a version another branch takes.
+        migrator.registerMigration("draftSignatureAndQuote") { db in
+            try db.execute(sql: draftSignatureAndQuote)
+        }
         return migrator
     }
 
@@ -714,6 +718,19 @@ enum MailStoreMigrations {
         ALTER TABLE draft ADD COLUMN sendState TEXT;
         ALTER TABLE draft ADD COLUMN sendRequestedAt INTEGER;
         ALTER TABLE draft ADD COLUMN replacesMessageId INTEGER;
+        """
+
+    /// The pieces of a message the composer keeps outside its editor (ADR-0131), all nullable
+    /// ALTER TABLE columns, which `schema.sql` lists after v3's. Existing rows keep NULL in
+    /// `signatureFollowsFrom`, which is how the composer knows their `editorBody` is the whole
+    /// composed body.
+    private static let draftSignatureAndQuote = """
+        ALTER TABLE draft ADD COLUMN signature TEXT;
+        ALTER TABLE draft ADD COLUMN quoteHtml TEXT;
+        ALTER TABLE draft ADD COLUMN quotePlain TEXT;
+        ALTER TABLE draft ADD COLUMN signatureFollowsFrom INTEGER;
+        ALTER TABLE draft ADD COLUMN signatureAboveQuote INTEGER;
+        ALTER TABLE draft ADD COLUMN replyBelowQuote INTEGER;
         """
 
     /// Everything v4 adds, for the contacts and calendar mirror, all ALTER TABLE columns — so

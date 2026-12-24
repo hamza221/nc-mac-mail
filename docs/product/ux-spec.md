@@ -1092,7 +1092,7 @@ row and hands it to `OutboxSender` (ADR-0066, ADR-0083); it never makes a reques
 ├──────────────────────────────────────────────────────────────────────────┤
 │ [ editor toolbar ]                                                       │
 │ what the user writes                                                     │
-│ -- signature (read-only, follows From)                                   │
+│ signature (read-only, follows From)                                      │
 │ [Hide quoted text]                               [Edit quoted text]      │
 │ "Alice" alice@example.com – 4 October 2026 at 09:12                      │
 │ ▌ original, sanitised server HTML, read-only (message web view)          │
@@ -1134,7 +1134,9 @@ close draft" asks once, then `discardDraft`. A restored window resumes its own r
 
 **Fields.** From lists every account and alias as "Name <email>"; changing it replaces the
 signature, switches to rich text when the new signature has an image, and turns S/MIME off
-with a notice when the new identity has no certificate. To/Cc/Bcc are chip fields over
+with a notice when the new identity has no certificate. Another account also brings its
+"Place signature above quoted text", and turns a plain message rich when its writing mode is
+rich; a rich message is never turned plain by From. To/Cc/Bcc are chip fields over
 WS-26's `RecipientSuggestionProvider` (local first, server rows merged as they land):
 Enter/blur/`,`/`;` turn valid text into chips, invalid text stays to be fixed, pasted lists
 become several chips with names, duplicates are refused case-insensitively, ⌫ in an empty
@@ -1142,13 +1144,26 @@ field removes the last chip, more than three chips collapse to "+N" while unfocu
 rows show when toggled or prefilled. With `internal-addresses` configured, external chips
 are red. Chip tooltip = address. New message focuses To, everything else the body.
 
-**Signature and quote (§6.6).** The signature is not in the editor: it is shown read-only
-under it and follows From, so changing identity replaces it exactly; plain mode prefixes
-"-- ". Reopened drafts and outbox edits get none added. The quote is the server's sanitised
-HTML in `<blockquote type="cite">` under a `"Name" email – <date>` header (plain: "> "
-lines), drawn read-only with the message web view and remote images blocked. "Edit quoted
-text" imports it into the editor (lossy, ADR-0065). Order at send time follows the account's
-"Place signature above quoted text" and the `reply-mode` preference (Top/Bottom).
+**Signature and quote (§6.6).** The signature is not in the editor: it is shown read-only and
+follows From, so changing identity replaces it exactly. In rich mode it is drawn as it is
+sent, formatted and with its embedded images, in the message web view with remote images
+blocked; plain mode shows the text under "-- ", which only plain mode adds and never twice. In
+the plain-text part a table is one line per row with a space between cells. A stored signature
+with no visible text and no image counts as none. The quote is the server's sanitised HTML in
+`<blockquote type="cite">` under a `"Name" email – <date>` header (plain: "> " lines), drawn
+the same way. A plain-text original is quoted in a rich message as escaped text with its line
+breaks. "Edit quoted text" imports the quote into the editor (lossy, ADR-0065).
+
+The signature, the quote and the editor are drawn in the order they are sent, which follows the
+account's "Place signature above quoted text" and the `reply-mode` preference: with Top the
+quote is under the editor and the signature above or below it; with Bottom the order is quote,
+editor, signature.
+
+The draft row keeps the three apart, so a restored composer is the same composer
+([ADR-0131](../decisions/0131-draft-rows-keep-the-signature-and-quote-apart.md)); opening one
+does not rewrite it. Outbox edits, Edit as new and server drafts have their signature block and
+quote taken out of the body on opening. When the body has no signature block, none is added,
+also not by changing From: its signature, if any, is ordinary text and would be doubled.
 
 **Attachments (§6.7).** Paperclip menu: Upload attachment (open panel, multiple), Add
 attachment from Files, Add share link from Files (WS-33's picker; the link goes in at the
