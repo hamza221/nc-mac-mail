@@ -7,13 +7,16 @@ import SwiftUI
 
 /// The grid with real events: the full view and the agenda panel both draw this.
 ///
-/// It keeps its ``CalendarEventsSource`` on what is on screen, shows the summary of an event that
-/// is opened, and says which series are not complete. WS-52 adds what the grid's other intents do.
+/// It keeps its ``CalendarEventsSource`` on what is on screen, puts the quick event editor on an
+/// event that is opened, and says which series are not complete. WS-52 adds what the grid's other
+/// intents do.
 struct CalendarSurface: View {
     let shell: CalendarShell
     let source: CalendarEventsSource
     let mode: CalendarGridMode
     let date: Date
+    /// Which quick editor is this surface's.
+    let place: EventEditorPlace
     /// The open message's invitation, which no calendar has yet.
     var proposal: CalendarGridItem?
     /// A fixed "now" for pictures and tests.
@@ -22,10 +25,11 @@ struct CalendarSurface: View {
     /// Everything but opening an event.
     let onIntent: (CalendarGridIntent) -> Void
 
-    /// The event whose summary is open, and whether a click opened it. Closing one that was
-    /// clicked clears the selection, so that a second click opens it again.
+    /// What was opened, and whether a click opened it. Closing one that was clicked clears the
+    /// selection, so that a second click opens it again.
     @State private var opened: (id: CalendarGridItem.ID, byClick: Bool)?
     @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.locale) private var locale
     @Environment(\.ncTheme) private var theme
 
     private var configuration: CalendarGridConfiguration {
@@ -39,7 +43,15 @@ struct CalendarSurface: View {
     }
 
     private var items: [CalendarGridItem] {
-        source.snapshot.items + (proposal.map { [$0] } ?? [])
+        source.snapshot.items + [proposal, newItem].compactMap(\.self)
+    }
+
+    private var session: EventEditorCenter.Session? { shell.eventEditor?.quickSession(at: place) }
+
+    /// The new event in the editor, here or in the panel above this day.
+    private var newItem: CalendarGridItem? {
+        let panel = place == .agenda ? shell.eventEditor?.quickSession(at: .panel) : nil
+        return (session ?? panel).flatMap { $0.model.isNew ? $0.model.gridItem : nil }
     }
 
     var body: some View {
@@ -47,10 +59,10 @@ struct CalendarSurface: View {
             CalendarGridView(
                 mode: mode, date: date, items: items, configuration: configuration, now: now, selection: $selection
             ) { intent in
-                if case .open(let id) = intent { opened = (id, false) } else { onIntent(intent) }
+                if case .open(let id) = intent { open(id, byClick: false) } else { onIntent(intent) }
             }
             .overlayPreferenceValue(CalendarGridSelectionAnchor.self) { anchor in
-                GeometryReader { proxy in summary(at: anchor.map { proxy[$0] }, in: proxy.size) }
+                GeometryReader { proxy in popover(at: anchor.map { proxy[$0] }, in: proxy.size) }
                     .allowsHitTesting(false)
             }
             if let notice = CalendarSeriesNotice.text(for: source.snapshot.notices) {
@@ -70,6 +82,18 @@ struct CalendarSurface: View {
         .onChange(of: query, initial: true) { _, new in source.show(new) }
         .onDisappear { source.stop() }
         .onChange(of: selection) { _, new in selectionChanged(new) }
+        // The popover points at what is selected.
+        .onChange(of: session?.id, initial: true) { _, id in
+            if id != nil, let newItem { selection = .item(newItem.id) }
+            if id == nil, let opened, source.snapshot.entries[opened.id]?.event.details.kind == .event { closed() }
+        }
+    }
+
+    private func open(_ id: CalendarGridItem.ID, byClick: Bool) {
+        opened = (id, byClick)
+        guard let entry = source.snapshot.entries[id], entry.event.details.kind == .event else { return }
+        shell.eventEditor?.open(
+            .existing(objectId: entry.event.objectId, recurrenceID: entry.event.recurrenceID), at: place)
     }
 
     /// A click selects an event and asks for its summary. Moving the selection with the keyboard
@@ -79,19 +103,38 @@ struct CalendarSurface: View {
             opened = nil
             return
         }
-        if NSApp.currentEvent?.type != .keyDown { opened = (id, true) } else if opened?.id != id { opened = nil }
+        // The new event is selected by its editor.
+        guard id != newItem?.id else { return }
+        if NSApp.currentEvent?.type != .keyDown { open(id, byClick: true) } else if opened?.id != id { opened = nil }
     }
 
-    private func summary(at frame: CGRect?, in size: CGSize) -> some View {
+    private func closed() {
+        guard let closed = opened else { return }
+        opened = nil
+        if closed.byClick, selection == .item(closed.id) { selection = nil }
+    }
+
+    private func popover(at frame: CGRect?, in size: CGSize) -> some View {
         // An event inside "+N more" has no place of its own in the grid.
         let frame = frame ?? CGRect(x: size.width / 2, y: size.height / 3, width: 1, height: 1)
         // The anchor is measured from the left, and an offset goes from the leading edge.
         let leading = layoutDirection == .rightToLeft ? size.width - frame.maxX : frame.minX
-        return EventPopover(isPresented: isSummaryShown, edge: mode == .compactDay ? .leading : .trailing) {
-            if let item = openedItem {
-                CalendarEventSummary(
-                    item: item, entry: source.snapshot.entries[item.id], calendar: shell.clock.calendar,
-                    login: login(of: item))
+        let edge: HorizontalEdge = mode == .compactDay ? .leading : .trailing
+        return EventPopover(
+            isPresented: isPopoverShown, edge: edge, isSticky: session?.model.isEditing == true,
+            mayClose: { session == nil || shell.eventEditor?.requestClose() != false }
+        ) {
+            if let center = shell.eventEditor, let session {
+                QuickEventEditor(center: center, model: session.model).frame(width: QuickEventEditor.popoverWidth)
+            } else if let item = readOnlyItem {
+                let text = EventEditorText(calendar: shell.clock.calendar, locale: locale)
+                EventViewer(
+                    facts: EventFacts(
+                        item: item, entry: source.snapshot.entries[item.id], login: login(of: item), text: text),
+                    text: text
+                )
+                .frame(width: QuickEventEditor.popoverWidth - 2 * theme.metrics.spacing.comfortable)
+                .padding(theme.metrics.spacing.comfortable)
             }
         }
         .frame(width: frame.width, height: frame.height)
@@ -99,17 +142,17 @@ struct CalendarSurface: View {
         .accessibilityHidden(true)
     }
 
-    private var openedItem: CalendarGridItem? {
-        opened.flatMap { opened in items.first { $0.id == opened.id } }
+    /// A task, or the open message's invitation: there is no editor for them.
+    private var readOnlyItem: CalendarGridItem? {
+        guard let opened, source.snapshot.entries[opened.id]?.event.details.kind != .event else { return nil }
+        return items.first { $0.id == opened.id }
     }
 
-    private var isSummaryShown: Binding<Bool> {
+    private var isPopoverShown: Binding<Bool> {
         Binding {
-            openedItem != nil
+            session != nil || readOnlyItem != nil
         } set: { isShown in
-            guard !isShown, let closed = opened else { return }
-            opened = nil
-            if closed.byClick, selection == .item(closed.id) { selection = nil }
+            if !isShown { closed() }
         }
     }
 

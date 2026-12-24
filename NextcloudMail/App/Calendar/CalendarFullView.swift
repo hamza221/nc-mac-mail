@@ -39,8 +39,8 @@ struct CalendarFullView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             CalendarSurface(
-                shell: shell, source: source, mode: view.mode, date: view.date, now: now, selection: $view.selection,
-                onIntent: handle)
+                shell: shell, source: source, mode: view.mode, date: view.date,
+                place: .calendar(ObjectIdentifier(view)), now: now, selection: $view.selection, onIntent: handle)
         }
     }
 

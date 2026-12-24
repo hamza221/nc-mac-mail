@@ -80,7 +80,10 @@ struct CalendarWindow: View {
                 .toolbar { CalendarToolbar(view: view) }
         }
         .background(CalendarWindowBridge(commands: shell.commands, isMain: false, calendar: view))
+        .modifier(EventEditorSheet(shell: shell, view: view))
         .onAppear(perform: restore)
+        .onChange(of: shell.editor != nil, initial: true) { view.newEvent = shell.eventEditor?.newEvent(in: view) }
+        .onDisappear { shell.eventEditor?.windowClosed(view) }
         .onChange(of: view.mode) { _, mode in savedMode = mode.rawValue }
     }
 

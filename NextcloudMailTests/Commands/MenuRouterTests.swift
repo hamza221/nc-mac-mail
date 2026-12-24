@@ -52,6 +52,14 @@ struct MenuRouterTests {
         }
     }
 
+    @Test("the keys of an open event are nobody else's, except Send, which a composer has")
+    func eventKeys() {
+        let others =
+            CalendarCommand.allCases.compactMap(\.shortcut) + TriageAction.allCases.compactMap(\.shortcut)
+            + ComposerCommand.allCases.filter { $0 != .sendNow }.map(\.shortcut) + [CalendarCommand.toggleShortcut]
+        #expect(Set(others).isDisjoint(with: EventCommand.allCases.map(\.shortcut)))
+    }
+
     @Test("an item is asked for its key, and the key belongs to what is on screen")
     func resolve() {
         typealias Router = MenuRouter

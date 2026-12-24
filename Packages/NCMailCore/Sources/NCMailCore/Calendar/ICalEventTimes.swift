@@ -177,6 +177,12 @@ public struct ICalEventTimes: Sendable, Hashable {
         component.setTime(endValue, "DTEND", after: "DTSTART")
     }
 
+    /// Writes both ends onto an event that has no times yet.
+    public func write(to component: inout ICalComponent) {
+        component.setTime(startValue, "DTSTART", after: "DTSTAMP")
+        component.setTime(endValue, "DTEND", after: "DTSTART")
+    }
+
     var startValue: ICalDateTime { value(CivilTime.seconds(start), startZone) }
     var endValue: ICalDateTime {
         value(CivilTime.seconds(end) + (isAllDay ? CivilTime.secondsPerDay : 0), endZone)

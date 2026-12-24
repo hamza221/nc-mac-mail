@@ -45,6 +45,9 @@ final class ShellHost {
         }
         let session = AppSession(store: mirror.store, initialTheme: .nextcloud, accounts: accounts)
         self.session = session
+        session.calendar.editor = EventEditorCenter(shell: session.calendar, mirror: mirror.store) {
+            [navigation = session.navigation] in navigation.isShowingCalendar
+        }
         defaultsName = "shell-host-\(UUID().uuidString)"
         let updater = AppUpdater(defaults: try #require(UserDefaults(suiteName: defaultsName)))
         let root = content?(session) ?? AnyView(RootSplitView(session: session))

@@ -158,6 +158,11 @@ old one stays.*
 | [0202](0202-a-key-follows-what-the-window-shows.md) | One menu follows the window, and what a key does is decided when it is pressed | Accepted |
 | [0203](0203-a-source-per-surface-over-one-expander.md) | Each calendar surface has its own events source, over one shared expander | Accepted |
 | [0204](0204-a-day-is-a-date-and-today-moves.md) | A remembered day is a date without a time; "today" moves at midnight and is where a relaunch opens | Accepted |
+| [0210](0210-the-editor-writes-only-what-changed.md) | The event editor writes only what changed; a time is a clock reading with a zone | Accepted |
+| [0211](0211-a-vtimezone-is-read-off-the-system-zone.md) | A missing `VTIMEZONE` is read off the system's zone, as a yearly rule where there is one | Accepted |
+| [0212](0212-the-repeat-rule-follows-the-event.md) | The repeat rule follows the event to its new day, and the last day belongs to the series | Accepted |
+| [0213](0213-one-editor-session-that-outlives-its-view.md) | One event is open in the editor; it outlives its view and asks before changes are lost | Accepted |
+| [0214](0214-event-files-are-uploaded-first-and-shared-when-saving.md) | A local file is uploaded when attached, and shared with guests when the event is saved | Accepted |
 
 ## Which ones matter most
 

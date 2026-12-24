@@ -73,6 +73,8 @@ struct MailCommands: Commands {
 
         CommandMenu(router.calendar == nil ? Text("Message") : Text("Calendar")) {
             ContextMenuItems(router: router)
+            Divider()
+            EventMenuItems(shell: shell)
         }
 
         CommandMenu(String(localized: "Format")) {

@@ -40,7 +40,7 @@ public enum ICalPartstat: Sendable, Equatable {
 public struct ICalAttendee: Sendable, Equatable {
     public var property: DirectoryProperty
 
-    init(property: DirectoryProperty) {
+    public init(property: DirectoryProperty) {
         self.property = property
     }
 

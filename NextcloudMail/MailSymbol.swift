@@ -129,6 +129,9 @@ enum MailSymbol: CaseIterable {
     case previousPage
     case nextPage
     case checkmark
+    // WS-53 event editor
+    case collapse
+    case reminder
     // Settings tabs
     case settingsGeneral
     case settingsAccounts
@@ -271,6 +274,9 @@ enum MailSymbol: CaseIterable {
         case .previousPage: NCSymbol(asset: "chevron-backward", systemFallback: "chevron.backward")
         case .nextPage: NCSymbol(asset: "chevron-forward", systemFallback: "chevron.forward")
         case .checkmark: NCSymbol(asset: "check", systemFallback: "checkmark")
+        // MDI `chevron-up` and `bell-outline` — not in the catalogue.
+        case .collapse: NCSymbol(asset: "chevron-up", systemFallback: "chevron.up")
+        case .reminder: NCSymbol(asset: "bell-outline", systemFallback: "bell")
         // Settings tabs — macOS Settings-window glyphs; no MDI asset, so the fallback renders.
         case .settingsGeneral: NCSymbol(asset: "settings-general", systemFallback: "gearshape")
         case .settingsAccounts: NCSymbol(asset: "settings-accounts", systemFallback: "at")
@@ -394,6 +400,8 @@ enum MailSymbol: CaseIterable {
         case .previousPage: .text("Previous")
         case .nextPage: .text("Next")
         case .checkmark: .text("Selected")
+        case .collapse: .text("Collapse")
+        case .reminder: .text("Reminder")
         case .settingsGeneral: .text("General")
         case .settingsAccounts: .text("Accounts")
         case .settingsAppearance: .text("Appearance")

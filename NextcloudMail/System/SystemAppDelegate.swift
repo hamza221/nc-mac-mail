@@ -15,12 +15,20 @@ import OSLog
 /// - A Spotlight result (`CSSearchableItemActionType`).
 /// - The Services menu (``SystemServicesProvider``).
 final class SystemAppDelegate: NSObject, NSApplicationDelegate {
+    /// Whether nothing would be lost by quitting now. If something would, it is asked about in its
+    /// window, and the closure quits after all.
+    @MainActor static var mayQuit: (_ quit: @escaping @MainActor () -> Void) -> Bool = { _ in true }
+
     private let services = SystemServicesProvider()
     private static let logger = Logger(subsystem: "com.nextcloud.mail.macos", category: "system")
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.servicesProvider = services
         NSUpdateDynamicServices()
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        Self.mayQuit { NSApp.terminate(nil) } ? .terminateNow : .terminateCancel
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {

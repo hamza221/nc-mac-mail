@@ -31,32 +31,56 @@ struct AgendaPanel<Invitations: View>: View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: theme.metrics.spacing.standard) {
                 header
-                invitations()
-                MiniMonth(selected: focus.day, clock: shell.clock) { focus.pick($0) }
-                dayNavigation
+                if editing == nil {
+                    invitations()
+                    MiniMonth(selected: focus.day, clock: shell.clock) { focus.pick($0) }
+                    dayNavigation
+                }
             }
             .padding(theme.metrics.spacing.standard)
+            // The editor takes the place of the month, and the day under it is the event's.
+            if let editing, let center = shell.eventEditor {
+                Divider()
+                QuickEventEditor(center: center, model: editing)
+            }
             Divider()
             CalendarSurface(
-                shell: shell, source: source, mode: .compactDay, date: focus.date, proposal: focus.proposal, now: now,
-                selection: $selection, onIntent: handle)
+                shell: shell, source: source, mode: .compactDay, date: date, place: .agenda, proposal: focus.proposal,
+                now: now, selection: $selection, onIntent: handle)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Agenda"))
     }
 
+    private var editing: EventEditorModel? { shell.eventEditor?.quickSession(at: .panel)?.model }
+
+    private var date: Date {
+        guard let editing else { return focus.date }
+        let start = editing.draft.times.interval(in: editing.zones, displayZone: shell.clock.timeZone).start
+        return shell.clock.day(of: start).start(in: shell.clock.timeZone)
+    }
+
     private var header: some View {
         HStack {
-            Text("Agenda").font(.headline).accessibilityAddTraits(.isHeader)
+            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
             Spacer()
             Button {
-                shell.setAgendaOpen(false)
+                if editing != nil { shell.eventEditor?.requestClose() } else { shell.setAgendaOpen(false) }
             } label: {
-                MailSymbol.remove.view(size: .small, label: .text("Close agenda"))
+                MailSymbol.remove.view(size: .small, label: .content(closeTitle))
             }
             .buttonStyle(.borderless)
-            .help("Close agenda")
+            .help(closeTitle)
         }
+    }
+
+    private var title: LocalizedStringKey {
+        guard let editing else { return "Agenda" }
+        return editing.isNew ? "New event" : "Event"
+    }
+
+    private var closeTitle: String {
+        editing == nil ? String(localized: "Close agenda") : String(localized: "Close event")
     }
 
     private var dayNavigation: some View {
@@ -89,7 +113,7 @@ struct AgendaPanel<Invitations: View>: View {
     private func handle(_ intent: CalendarGridIntent) {
         switch intent {
         case .reveal(let date), .showDay(let date): focus.pick(shell.clock.day(of: date))
-        // Read-only until WS-52 and WS-53; a compact day has no weeks to show.
+        // Read-only until WS-52; a compact day has no weeks to show.
         case .open, .create, .move, .resize, .drop, .showWeek: break
         }
     }

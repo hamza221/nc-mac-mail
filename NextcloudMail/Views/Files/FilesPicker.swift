@@ -17,7 +17,13 @@ struct FilesPicker: View {
         case folder
     }
 
-    let accountId: Int64
+    /// Whose Files: a mail account's login, or a login by its session.
+    private enum Owner: Hashable {
+        case account(Int64)
+        case session(String)
+    }
+
+    private let owner: Owner
     let mode: Mode
     let onChoose: @MainActor (FilesPickerChoice) -> Void
 
@@ -30,7 +36,16 @@ struct FilesPicker: View {
     @State private var selection = Set<String>()
 
     init(accountId: Int64, mode: Mode, onChoose: @escaping @MainActor (FilesPickerChoice) -> Void) {
-        self.accountId = accountId
+        self.init(owner: .account(accountId), mode: mode, onChoose: onChoose)
+    }
+
+    /// For a login that may have no mail account, such as a calendar's.
+    init(sessionId: String, mode: Mode, onChoose: @escaping @MainActor (FilesPickerChoice) -> Void) {
+        self.init(owner: .session(sessionId), mode: mode, onChoose: onChoose)
+    }
+
+    private init(owner: Owner, mode: Mode, onChoose: @escaping @MainActor (FilesPickerChoice) -> Void) {
+        self.owner = owner
         self.mode = mode
         self.onChoose = onChoose
         if case .files(let filter, _) = mode {
@@ -246,7 +261,12 @@ struct FilesPicker: View {
 
     private func start() async {
         guard model == nil else { return }
-        guard let context = await FilesContext.resolve(accountId: accountId, session: session) else {
+        let resolved: FilesContext? =
+            switch owner {
+            case .account(let id): await .resolve(accountId: id, session: session)
+            case .session(let id): await .resolve(sessionId: id, session: session)
+            }
+        guard let context = resolved else {
             unavailable = true
             return
         }

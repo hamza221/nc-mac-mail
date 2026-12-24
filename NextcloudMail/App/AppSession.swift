@@ -192,12 +192,30 @@ final class AppSession {
     private func connectCalendar() {
         calendar.visibility = CalendarVisibilityQueue(engine: engine)
         calendar.writer = { [engine] in engine.loginQueue(sessionId: $0)?.calendar }
+        connectEventEditor()
 
         // Behind the calendar no mailbox is on screen, so new mail in the selected one is news.
         let isMainWindowKey = notifier.isMainWindowKey
         notifier.isMainWindowKey = { [weak navigation] in
             navigation?.isShowingCalendar != true && isMainWindowKey()
         }
+    }
+
+    /// The one event editor, and everything that waits for there to be one (WS-53).
+    private func connectEventEditor() {
+        var services = EventEditorServices(
+            store: store, clock: calendar.clock, logins: { [calendar] in calendar.catalog.logins },
+            writer: calendar.writer)
+        services.files = { [engine] in engine.files(sessionId: $0) }
+        services.results = { [engine] in engine.serverResults(sessionId: $0) }
+        services.isOffline = { [status] in status.isOffline }
+        let editor = EventEditorCenter(
+            shell: calendar, services: services,
+            isShowingCalendar: { [weak navigation] in navigation?.isShowingCalendar == true })
+        calendar.editor = editor
+        calendar.view.newEvent = editor.newEvent(in: calendar.view)
+        SystemAppDelegate.mayQuit = { [weak editor] quit in editor?.mayQuit(then: quit) ?? true }
+        Task { await editor.load() }
     }
 
     /// What the detail column needs to draw one message: the mirror it reads from, the client

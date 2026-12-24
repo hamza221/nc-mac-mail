@@ -13,6 +13,10 @@ import SwiftUI
 struct EventPopover<Content: View>: NSViewRepresentable {
     @Binding var isPresented: Bool
     let edge: HorizontalEdge
+    /// Stays while the user clicks elsewhere in the app, as an editor does.
+    var isSticky = false
+    /// Asked before Escape or a click elsewhere closes it.
+    var mayClose: () -> Bool = { true }
     @ViewBuilder let content: () -> Content
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -22,6 +26,8 @@ struct EventPopover<Content: View>: NSViewRepresentable {
     func updateNSView(_ view: EventPopoverAnchor, context: Context) {
         let coordinator = context.coordinator
         coordinator.dismissed = { isPresented = false }
+        coordinator.mayClose = mayClose
+        coordinator.behavior = isSticky ? .semitransient : .transient
         guard isPresented else {
             coordinator.close()
             return
@@ -44,6 +50,8 @@ struct EventPopover<Content: View>: NSViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, NSPopoverDelegate {
         var dismissed: () -> Void = {}
+        var mayClose: () -> Bool = { true }
+        var behavior = NSPopover.Behavior.transient { didSet { popover?.behavior = behavior } }
         private var popover: NSPopover?
 
         func show(_ root: AnyView, at view: NSView, edge: NSRectEdge) {
@@ -56,7 +64,7 @@ struct EventPopover<Content: View>: NSViewRepresentable {
             let controller = NSHostingController(rootView: root)
             controller.sizingOptions = .preferredContentSize
             let popover = NSPopover()
-            popover.behavior = .transient
+            popover.behavior = behavior
             popover.delegate = self
             popover.contentViewController = controller
             self.popover = popover
@@ -70,6 +78,8 @@ struct EventPopover<Content: View>: NSViewRepresentable {
             popover.delegate = nil
             popover.close()
         }
+
+        func popoverShouldClose(_ popover: NSPopover) -> Bool { mayClose() }
 
         /// The user clicked elsewhere or pressed Escape.
         func popoverDidClose(_ notification: Notification) {

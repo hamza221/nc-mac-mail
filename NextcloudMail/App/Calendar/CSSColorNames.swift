@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Hamza Mahjoubi
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import Foundation
 import NextcloudUI
 
 /// The colour names of CSS, which is how iCalendar's `COLOR` spells an event's own colour
@@ -8,6 +9,30 @@ import NextcloudUI
 nonisolated enum CSSColorNames {
     static func color(_ name: String) -> NCRGB? {
         values[name.lowercased()].map { NCRGB(packed: $0) }
+    }
+
+    /// The name whose colour looks closest: the web client's choice too (`closestColor.js`), measured
+    /// in CIELAB. Of two names for one colour, the first in the alphabet.
+    static func closest(to color: NCRGB) -> String {
+        let wanted = lab(color)
+        func distance(_ other: NCRGB) -> Double {
+            let other = lab(other)
+            return zip(wanted, other).reduce(0) { $0 + ($1.0 - $1.1) * ($1.0 - $1.1) }
+        }
+        return values.map { (name: $0.key, distance: distance(NCRGB(packed: $0.value))) }
+            .min { ($0.distance, $0.name) < ($1.distance, $1.name) }?.name ?? "gray"
+    }
+
+    private static func lab(_ color: NCRGB) -> [Double] {
+        func linear(_ value: Double) -> Double {
+            value > 0.04045 ? pow((value + 0.055) / 1.055, 2.4) : value / 12.92
+        }
+        func curve(_ value: Double) -> Double { value > 0.008856 ? cbrt(value) : 7.787 * value + 16 / 116 }
+        let (red, green, blue) = (linear(color.red), linear(color.green), linear(color.blue))
+        let x = curve((red * 0.4124 + green * 0.3576 + blue * 0.1805) / 0.95047)
+        let y = curve(red * 0.2126 + green * 0.7152 + blue * 0.0722)
+        let z = curve((red * 0.0193 + green * 0.1192 + blue * 0.9505) / 1.08883)
+        return [116 * y - 16, 500 * (x - y), 200 * (y - z)]
     }
 
     private static let values: [String: UInt32] = [
