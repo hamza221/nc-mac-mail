@@ -180,6 +180,18 @@ public enum OperationKind: String, Sendable, Codable, CaseIterable {
     case addressBookDelete
     case addressBookShare
     case calendarPut
+    case calendarCreate
+    case calendarUpdate
+    case calendarDelete
+    /// To another calendar of the same login.
+    case calendarMove
+    /// "This and future": the shortened series and the new one, in one row.
+    case calendarSplit
+    case calendarCollectionCreate
+    case calendarCollectionUpdate
+    /// Also how somebody a calendar was shared with leaves it.
+    case calendarCollectionDelete
+    case calendarSubscribe
     case contactFavorite
     case contactSocialAvatar
 
@@ -212,10 +224,30 @@ public enum OperationKind: String, Sendable, Codable, CaseIterable {
     public var isDAV: Bool {
         switch self {
         case .contactPut, .contactDelete, .addressBookCreate, .addressBookUpdate, .addressBookDelete,
-            .addressBookShare, .calendarPut, .contactFavorite, .contactSocialAvatar:
+            .addressBookShare, .contactFavorite, .contactSocialAvatar:
+            true
+        default:
+            isCalendar
+        }
+    }
+
+    /// Writes of events, tasks and calendars.
+    public var isCalendar: Bool { isCalendarCollection || isCalendarObject }
+
+    /// A write of a calendar itself, whose path ends in a slash.
+    public var isCalendarCollection: Bool {
+        switch self {
+        case .calendarCollectionCreate, .calendarCollectionUpdate, .calendarCollectionDelete, .calendarSubscribe:
             true
         default:
             false
+        }
+    }
+
+    var isCalendarObject: Bool {
+        switch self {
+        case .calendarPut, .calendarCreate, .calendarUpdate, .calendarDelete, .calendarMove, .calendarSplit: true
+        default: false
         }
     }
 }
