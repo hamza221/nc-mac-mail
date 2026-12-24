@@ -189,7 +189,7 @@ struct MessageView: View {
                 ThreadEnvelopeRow(
                     row: row,
                     threadSubject: model.threadSubject,
-                    mailbox: model.mailboxBadge(for: row),
+                    mailbox: model.mailboxBadge,
                     toggle: { model.toggle(row.id) }
                 )
                 Divider()
@@ -205,7 +205,7 @@ struct MessageView: View {
                     MessageHeaderView(
                         header: header,
                         security: model.security,
-                        mailbox: model.mailboxBadge(messageId: header.messageId),
+                        mailbox: model.mailboxBadge,
                         canCollapse: model.thread.count > 1,
                         collapse: { model.toggle(header.messageId) },
                         reply: reply,

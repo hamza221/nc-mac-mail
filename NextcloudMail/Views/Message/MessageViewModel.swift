@@ -160,10 +160,11 @@ final class MessageViewModel {
     /// The thread as the mirror delivers it, oldest first, so a change of order does not
     /// wait for the next delivery and the subject does not move with the order.
     private var chronological: [MessageRow] = []
-    /// Each thread message's mailbox, by mailbox id, for the icon beside its sender
-    /// (nextcloud/mail#13486). A message whose mailbox row is not in the mirror has none,
-    /// and shows no icon, as the web's `v-if="mailbox"`.
-    private(set) var threadMailboxes: [Int64: ThreadMailboxBadge] = [:]
+    /// The open message's mailbox, for the icon beside each sender (nextcloud/mail#13486).
+    /// One for the whole thread, because the thread is one mailbox (ADR-0117), and there for
+    /// a message with no thread too. Nil, and no icon, while the mailbox row is not in the
+    /// mirror, as the web's `v-if="mailbox"`.
+    private(set) var mailboxBadge: ThreadMailboxBadge?
     /// The message drawn in full, or nil when the reader collapsed it.
     private(set) var expandedId: Int64?
     private(set) var hasBlockedRemoteContent = false
@@ -221,6 +222,7 @@ final class MessageViewModel {
     /// `present`.
     private var bodyObservation: Task<Void, Never>?
     private var threadObservation: Task<Void, Never>?
+    private var mailboxObservation: Task<Void, Never>?
     private var loginObservation: Task<Void, Never>?
     private var resultObservations: [String: Task<Void, Never>] = [:]
     private var bodyState: BodyState?
@@ -256,10 +258,12 @@ final class MessageViewModel {
         guard newId != messageId else { return }
         threadObservation?.cancel()
         threadObservation = nil
+        mailboxObservation?.cancel()
+        mailboxObservation = nil
         messageId = newId
         chronological = []
         thread = []
-        threadMailboxes = [:]
+        mailboxBadge = nil
         conversationSize = 0
         threadSummary = .idle
         cancelResult(prefix: ServerResultKind.threadSummary.rawValue)
@@ -267,6 +271,7 @@ final class MessageViewModel {
 
         guard let newId else { return }
         threadObservation = Task { [weak self] in await self?.observeThread(messageId: newId) }
+        mailboxObservation = Task { [weak self] in await self?.observeMailbox(messageId: newId) }
     }
 
     /// Draws the thread newest first or oldest first. Expansion is untouched: the selected
@@ -396,8 +401,6 @@ final class MessageViewModel {
             ) {
                 chronological = rows
                 thread = Self.ordered(rows, threadOrder)
-                await loadMailboxes(of: rows, accountId: record.accountId)
-                guard !Task.isCancelled else { return }
                 let size = await size(of: record, shown: rows.count)
                 guard !Task.isCancelled else { return }
                 conversationSize = size
@@ -410,26 +413,21 @@ final class MessageViewModel {
         }
     }
 
-    /// The badge for `row`'s mailbox, nil while or when its mailbox row is not mirrored.
-    func mailboxBadge(for row: MessageRow) -> ThreadMailboxBadge? {
-        threadMailboxes[row.mailboxId]
-    }
-
-    /// The badge for the thread message `messageId`, for the expanded message's header.
-    func mailboxBadge(messageId: Int64) -> ThreadMailboxBadge? {
-        thread.first { $0.id == messageId }.flatMap(mailboxBadge(for:))
-    }
-
-    /// Read again with each thread delivery rather than cached for the selection: a sync
-    /// that renamed the folder delivers the thread again, and a thread is a mailbox or two.
-    private func loadMailboxes(of rows: [MessageRow], accountId: Int64) async {
-        let snoozeMailboxId = (try? await services.store.account(id: accountId))?.snoozeMailboxId
-        var badges: [Int64: ThreadMailboxBadge] = [:]
-        for mailboxId in Set(rows.map(\.mailboxId)) {
-            guard let mailbox = try? await services.store.mailbox(id: mailboxId) else { continue }
-            badges[mailboxId] = ThreadMailboxBadge(mailbox: mailbox, snoozeMailboxId: snoozeMailboxId)
+    /// Its own observation rather than a read with each thread delivery: renaming a folder
+    /// writes only the mailbox row, which does not deliver the thread again.
+    private func observeMailbox(messageId: Int64) async {
+        guard let record = try? await services.store.message(id: messageId) else { return }
+        do {
+            for try await mailbox in services.store.observeMailbox(id: record.mailboxId) {
+                let snoozeMailboxId = (try? await services.store.account(id: record.accountId))?.snoozeMailboxId
+                guard !Task.isCancelled else { return }
+                let badge = mailbox.map { ThreadMailboxBadge(mailbox: $0, snoozeMailboxId: snoozeMailboxId) }
+                // Every sync writes the row's progress columns; only a visible change redraws.
+                if badge != mailboxBadge { mailboxBadge = badge }
+            }
+        } catch {
+            renderLog.error("mailbox observation stopped: \(RenderFailure.label(error), privacy: .public)")
         }
-        if badges != threadMailboxes { threadMailboxes = badges }
     }
 
     /// ``conversationSize`` for the thread `record` is in; never less than what is shown.

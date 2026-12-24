@@ -26,8 +26,10 @@ across mailboxes (`conversationSize`).
 Match the web's rule: every message of the thread view, collapsed row and expanded header,
 shows its own mailbox's icon, with the mailbox's name (the sidebar's translated name for a
 top-level special folder) as `.help` tooltip and VoiceOver label. The icon comes from the
-sidebar's table (`MailSymbol.mailbox(role:isShared:isSnooze:)`), now shared by both. A
-message whose mailbox row is not mirrored shows none.
+sidebar's table (`MailSymbol.mailbox(role:isShared:isSnooze:)`), now shared by both. The
+open message's mailbox row is observed once for the whole thread, so a message with no
+thread has its icon too and a renamed folder is renamed here. A message whose mailbox row is
+not mirrored shows none.
 
 The thread query is not widened to the account in this change.
 
@@ -36,8 +38,9 @@ The thread query is not widened to the account in this change.
 - Until the thread spans mailboxes, every icon in one thread names the same mailbox: right,
   but redundant with the sidebar's selection.
 - Widening `observeThread` to the account is its own change: it touches what actions,
-  print and the summary gate act on, and the list's thread counts. When it lands, the icon
-  needs no change; it is already per message.
+  print and the summary gate act on, and the list's thread counts. When it lands,
+  `MessageViewModel.mailboxBadge` becomes one per mailbox; the views already take one per
+  message.
 
 ## Alternatives considered
 

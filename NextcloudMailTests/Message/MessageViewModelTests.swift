@@ -468,19 +468,29 @@ struct MessageViewModelTests {
         #expect(split.after.map(\.id) == [sibling])
     }
 
-    @Test("every message of the thread carries its mailbox's icon and name; a stranger to the thread none")
-    func threadMessagesCarryTheirMailbox() async throws {
+    @Test("a message with no thread carries its mailbox's icon and name, and a folder rename reaches it")
+    func mailboxBadgeNeedsNoThreadAndFollowsARename() async throws {
         let mirror = try await Self.seed()
-        let sibling = try await Self.addSibling(mirror)
-        mirror.model.present(messageId: mirror.messageId)
+        let ids = try await mirror.store.upsert(envelopes: [
+            EnvelopeWrite(
+                remoteId: 9_002, mailboxId: mirror.mailboxId, accountId: mirror.accountId,
+                sentAt: 1_789_930_000, syncedAt: 1_789_930_001, subject: "Alone")
+        ])
+        mirror.model.present(messageId: ids.first)
 
-        #expect(await Self.waitUntil { mirror.model.thread.count == 2 && !mirror.model.threadMailboxes.isEmpty })
-        for row in mirror.model.thread {
-            let badge = try #require(mirror.model.mailboxBadge(for: row))
-            #expect(badge.symbol == .folder && badge.name == "Inbox")
-        }
-        #expect(mirror.model.mailboxBadge(messageId: sibling)?.name == "Inbox")
-        #expect(mirror.model.mailboxBadge(messageId: -1) == nil)
+        #expect(await Self.waitUntil { mirror.model.mailboxBadge?.name == "Inbox" })
+        #expect(mirror.model.mailboxBadge?.symbol == .folder)
+        #expect(mirror.model.thread.isEmpty)
+
+        _ = try await mirror.store.upsert(
+            mailboxes: [
+                MailboxWrite(accountId: mirror.accountId, remoteId: 5, name: "Renamed", displayName: "Renamed")
+            ],
+            accountId: mirror.accountId)
+        #expect(await Self.waitUntil { mirror.model.mailboxBadge?.name == "Renamed" })
+
+        mirror.model.present(messageId: nil)
+        #expect(mirror.model.mailboxBadge == nil)
     }
 
     @Test("expanding a sibling draws it in place and collapses the other; the selection stays")
