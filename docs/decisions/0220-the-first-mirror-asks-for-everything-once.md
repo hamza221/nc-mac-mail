@@ -32,11 +32,19 @@ fetched at a time, and each held its slot until its own database write had finis
   folder starts one more pass of the queue, and the last starts after the last envelope.
 - **Three bodies at a time per account, until the first 429 or 503.** Then one for the ten
   minute cooldown and two afterwards, until relaunch. The total stays four, so no account can
-  hold every slot, and an account waiting out `Retry-After` gives its shared slot back.
+  hold every slot. The mirror waits out `Retry-After` without the shared slot. `MailClient`
+  has by then waited up to three times with it, so two refusing accounts can still hold up a
+  third.
 - **The bodies of about a second are stored in one transaction**, at most 16, after their slots
   are free.
 
 ## Consequences
+
+Measured in a release build against a fake server with real latencies (`/body` 1.0 s, `/html`
+0.33 s) and the app's live queries open, 400 messages, 71% of them HTML: 257 s became 137 s,
+and the first inbox body came after 2.8 s instead of 5.6 s. With 2,000 messages, 3,456 requests
+became 2,035, 86.8 MB became 45.7 MB, and 2,032 transactions touching `message` became 699. At
+that latency three bodies share a transaction. The limit of 16 is for faster servers.
 
 The number of write transactions no longer follows the number of bodies, which is what makes
 three at a time affordable before #41 is done. A killed app loses at most the bodies waiting for

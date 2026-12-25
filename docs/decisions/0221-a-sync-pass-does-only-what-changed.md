@@ -33,6 +33,16 @@ The deep reconcile repeated that read from the top on every page.
 
 ## Consequences
 
+Measured on 50,000 messages with the app's live queries open and no network latency:
+
+| | Before | After |
+| --- | --- | --- |
+| Quiet pass, inbox | 2 requests, 765 ms | 1 request, 156 ms |
+| Quiet pass, 30 folders | 60 requests, 9.7 MB, 21.9 s | 30 requests, 1.4 MB, 1.9 s |
+| Deep reconcile | 252 s | 10 s |
+
+Rewriting 250 envelopes whose flags did change costs 4 to 6% more, for the comparison.
+
 An unchanged mailbox costs one request and one small write. `message.syncedAt` now says when
 the row last changed here, not when the server last confirmed it; nothing compares it.
 
