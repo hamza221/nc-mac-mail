@@ -141,6 +141,9 @@ old one stays.*
 | [0134](0134-images-resize-by-an-overlay-and-one-width.md) | Images resize through an overlay of corner handles, and a resize is one change of `width` | Accepted |
 | [0150](0150-stable-from-prod-beta-from-main.md) | Stable versions are released from `prod`, betas from `main`; the feed stays on `main`, and version order must match build order | Accepted — refines 0108 |
 | [0159](0159-shortcuts-are-configurable-and-unique.md) | Shortcuts are configurable, kept per Mac, and never shared by two commands | Accepted — extends 0049 |
+| [0160](0160-typed-text-is-never-dropped.md) | A send, search or save takes in the text still in a field, or stops and says why; Undo ends with the sender's deadline | Accepted — refines 0066 |
+| [0161](0161-one-zoom-and-one-undo-target.md) | One zoom for every message body; Edit ▸ Undo acts on the focused text or the list, and is grey when there is nothing to undo | Accepted — refines 0051 |
+| [0162](0162-blocked-images-show-their-alt-text.md) | A blocked image shows its alt text, which counts as link text | Accepted — extends 0106 |
 
 ## Which ones matter most
 

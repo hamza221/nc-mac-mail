@@ -94,15 +94,16 @@ struct ProportionalVSplit<Top: View, Bottom: View>: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let available = max(proxy.size.height - Self.dividerHitHeight, 0)
+            let split = SplitProportion(
+                available: max(proxy.size.height - Self.dividerHitHeight, 0), minimumPaneHeight: minimumPaneHeight)
             VStack(spacing: 0) {
                 // Clipped: the panes' contents do not stay inside a fixed frame on their own,
                 // and the message's subject drew over the list's last row.
                 top()
                     .frame(maxWidth: .infinity)
-                    .frame(height: topHeight(for: fraction, available: available))
+                    .frame(height: split.topHeight(for: fraction))
                     .clipped()
-                divider(available: available)
+                divider(split)
                 bottom()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .clipped()
@@ -110,14 +111,7 @@ struct ProportionalVSplit<Top: View, Bottom: View>: View {
         }
     }
 
-    /// The list's height, kept between the two panes' minimums; a window too short for both
-    /// splits evenly.
-    private func topHeight(for fraction: Double, available: CGFloat) -> CGFloat {
-        guard available > 2 * minimumPaneHeight else { return available / 2 }
-        return min(max(available * fraction, minimumPaneHeight), available - minimumPaneHeight)
-    }
-
-    private func divider(available: CGFloat) -> some View {
+    private func divider(_ split: SplitProportion) -> some View {
         Divider()
             .frame(maxWidth: .infinity, minHeight: Self.dividerHitHeight)
             .contentShape(Rectangle())
@@ -127,27 +121,80 @@ struct ProportionalVSplit<Top: View, Bottom: View>: View {
                 // shrink every translation and the divider would trail the pointer.
                 DragGesture(minimumDistance: 1, coordinateSpace: .global)
                     .onChanged { value in
-                        guard available > 0 else { return }
                         let origin = dragOrigin ?? fraction
                         dragOrigin = origin
-                        let height = topHeight(for: origin, available: available) + value.translation.height
-                        fraction = topHeight(for: height / available, available: available) / available
+                        fraction = split.moved(origin, by: value.translation.height)
                     }
                     .onEnded { _ in dragOrigin = nil }
             )
-            .accessibilityElement()
-            .accessibilityLabel(Text("Divider between the list and the message"))
-            .accessibilityValue(Text(fraction, format: .percent.precision(.fractionLength(0))))
-            .accessibilityAdjustableAction { direction in
-                guard available > 0 else { return }
-                let step = direction == .increment ? Self.accessibilityStep : -Self.accessibilityStep
-                fraction = topHeight(for: fraction + step, available: available) / available
+            // `.activate`: a stop for Tab under Keyboard Navigation, as a button is, but a
+            // click on the divider does not take the arrows away from the list.
+            .focusable(interactions: .activate)
+            .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { press in
+                fraction = split.stepped(fraction, by: press.key == .downArrow ? 1 : -1)
+                return .handled
+            }
+            // A slider, which is what an adjustable proportion is: on the divider itself the
+            // adjustable action came without a role or an AXValue.
+            .accessibilityRepresentation {
+                Slider(
+                    value: Binding(
+                        get: { split.shown(fraction) },
+                        set: { fraction = split.moved($0, by: 0) }),
+                    in: 0...1
+                ) {
+                    Text("Divider between the list and the message")
+                }
+                .accessibilityValue(Text(split.shown(fraction), format: .percent.precision(.fractionLength(0))))
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: fraction = split.stepped(fraction, by: 1)
+                    case .decrement: fraction = split.stepped(fraction, by: -1)
+                    @unknown default: break
+                    }
+                }
             }
     }
 
     /// The divider's grab area: the visible line is one point, which is too thin to hit.
     /// The window's shape, like `minimumPaneHeight`, not a spacing token.
     private static var dividerHitHeight: CGFloat { 7 }
-    /// How far one VoiceOver increment moves the divider.
-    private static var accessibilityStep: Double { 0.05 }
+}
+
+/// Where the divider is for a saved fraction, and where it goes from there.
+///
+/// Every move starts from the height on screen, not from the saved fraction: the panes'
+/// minimums can hold the divider somewhere else (25% saved is 40% of a 400 pt window), and a
+/// step measured from the saved number was swallowed by the clamp without moving anything.
+nonisolated struct SplitProportion: Equatable {
+    let available: CGFloat
+    let minimumPaneHeight: CGFloat
+
+    /// How far one arrow key or one VoiceOver adjustment moves the divider.
+    static let step = 0.05
+
+    /// False in a window too short for both minimums, which splits evenly whatever is saved.
+    private var canMove: Bool { available > 2 * minimumPaneHeight }
+
+    /// The list's height, kept between the two panes' minimums.
+    func topHeight(for fraction: Double) -> CGFloat {
+        guard canMove else { return available / 2 }
+        return min(max(available * fraction, minimumPaneHeight), available - minimumPaneHeight)
+    }
+
+    /// The list's share as drawn.
+    func shown(_ fraction: Double) -> Double {
+        canMove ? topHeight(for: fraction) / available : 0.5
+    }
+
+    /// The fraction after moving the drawn divider by `offset` points. Unchanged where it
+    /// cannot move, so a short window does not overwrite the saved proportion.
+    func moved(_ fraction: Double, by offset: CGFloat) -> Double {
+        guard canMove else { return fraction }
+        return shown((topHeight(for: fraction) + offset) / available)
+    }
+
+    func stepped(_ fraction: Double, by steps: Int) -> Double {
+        moved(fraction, by: available * Double(steps) * Self.step)
+    }
 }

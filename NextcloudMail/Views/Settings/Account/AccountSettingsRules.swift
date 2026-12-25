@@ -22,6 +22,14 @@ enum ConnectionSecurity: String, CaseIterable, Sendable {
     }
 }
 
+/// The reason a server form's Save is disabled when a field it needs is blank.
+enum RequiredField {
+    static func problem(_ fields: [(title: String, value: String)]) -> String? {
+        fields.first { $0.value.trimmingCharacters(in: .whitespaces).isEmpty }
+            .map { String(format: String(localized: "%@ is required."), $0.title) }
+    }
+}
+
 /// The Mail server form (§8): prefilled from the account, saved through `updateMailServer`.
 ///
 /// A JMAP account has no IMAP or SMTP server: the form shows its JMAP server, user and
@@ -69,12 +77,21 @@ struct MailServerDraft: Equatable, Sendable {
 
     var isJMAP: Bool { mailProtocol == .jmap }
 
-    var isValid: Bool {
+    /// The first field that keeps the form from saving, for the line above Save. A port is
+    /// not among them: ``ServerPortField`` shows its own reason.
+    var problem: String? {
         if isJMAP {
-            return JMAPServerLocation(jmapServer) != nil && !imapUser.trimmingCharacters(in: .whitespaces).isEmpty
+            return JMAPServerLocation.problem(in: jmapServer)
+                ?? RequiredField.problem([(String(localized: "JMAP User"), imapUser)])
         }
-        return ![imapHost, imapUser, smtpHost, smtpUser].contains { $0.trimmingCharacters(in: .whitespaces).isEmpty }
-            && (1...65_535).contains(imapPort) && (1...65_535).contains(smtpPort)
+        return RequiredField.problem([
+            (String(localized: "IMAP Host"), imapHost), (String(localized: "IMAP User"), imapUser),
+            (String(localized: "SMTP Host"), smtpHost), (String(localized: "SMTP User"), smtpUser),
+        ])
+    }
+
+    var isValid: Bool {
+        problem == nil && (isJMAP || (ServerPort.isValid(imapPort) && ServerPort.isValid(smtpPort)))
     }
 
     /// An OAuth account (Google, Microsoft, OIDC) signs in with a token; it has no password
@@ -141,11 +158,15 @@ struct SieveServerDraft: Equatable, Sendable {
         customCredentials = !user.isEmpty && user != facts.imapUser
     }
 
-    var isValid: Bool {
-        guard enabled else { return true }
-        return !host.trimmingCharacters(in: .whitespaces).isEmpty && (1...65_535).contains(port)
-            && (!customCredentials || !user.trimmingCharacters(in: .whitespaces).isEmpty)
+    /// As ``MailServerDraft/problem``.
+    var problem: String? {
+        guard enabled else { return nil }
+        var fields = [(title: String(localized: "Sieve host"), value: host)]
+        if customCredentials { fields.append((String(localized: "Sieve User"), user)) }
+        return RequiredField.problem(fields)
     }
+
+    var isValid: Bool { problem == nil && (!enabled || ServerPort.isValid(port)) }
 
     /// Empty user and password tell the server to reuse the IMAP credentials.
     var request: SieveAccountRequest {

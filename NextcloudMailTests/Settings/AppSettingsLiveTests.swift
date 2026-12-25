@@ -89,7 +89,7 @@ struct AppSettingsLiveTests {
         // Security: an internal domain added and removed.
         let suffix = String(UUID().uuidString.prefix(6)).lowercased()
         let domain = "ws38-\(suffix).example"
-        #expect(await model.addInternalAddress("@\(domain)"))
+        #expect(await model.addInternalAddress("@\(domain)") == nil)
         try await roundTrip()
         #expect(await settled { model.internalAddresses.contains { $0.address == domain && $0.type == "domain" } })
         let added = try #require(model.internalAddresses.first { $0.address == domain })
@@ -109,7 +109,7 @@ struct AppSettingsLiveTests {
 
         // §7.1: a text block, shared with a group the sharee search found, then unshared and gone.
         let title = "WS38 Live \(suffix)"
-        #expect(await model.createTextBlock(title: title, content: "<p>Hello from WS-38</p>"))
+        #expect(await model.createTextBlock(title: title, content: "<p>Hello from WS-38</p>") == nil)
         try await roundTrip()
         #expect(await settled { model.ownTextBlocks.contains { $0.title == title && $0.remoteId > 0 } })
         let block = try #require(model.ownTextBlocks.first { $0.title == title })
@@ -118,11 +118,11 @@ struct AppSettingsLiveTests {
         model.searchSharees("admin", for: block)
         #expect(await settled(seconds: 10) { model.sharees.contains { $0.type == "group" && $0.shareWith == "admin" } })
         let group = try #require(model.sharees.first { $0.type == "group" && $0.shareWith == "admin" })
-        #expect(await model.share(block, with: group))
+        #expect(await model.share(block, with: group) == nil)
         if let shareUser = Self.environment["NCMAIL_LIVE_SHARE_USER"] {
             #expect(
                 await model.share(
-                    block, with: ShareeSuggestion(shareWith: shareUser, type: "user", displayName: shareUser)))
+                    block, with: ShareeSuggestion(shareWith: shareUser, type: "user", displayName: shareUser)) == nil)
         }
         try await roundTrip()
         #expect(
@@ -131,11 +131,11 @@ struct AppSettingsLiveTests {
         #expect(remote.data.contains { $0.shareWith == "admin" })
         let refreshed = current()
         for share in model.shares(of: refreshed) {
-            #expect(await model.unshare(refreshed, share: share))
+            #expect(await model.unshare(refreshed, share: share) == nil)
         }
         try await roundTrip()
         #expect(await settled { model.shares(of: current()).isEmpty })
-        #expect(await model.updateTextBlock(current(), title: title + " edited", content: "<p>Edited</p>"))
+        #expect(await model.updateTextBlock(current(), title: title + " edited", content: "<p>Edited</p>") == nil)
         try await roundTrip()
         #expect(await settled { model.ownTextBlocks.contains { $0.title == title + " edited" } })
         await model.deleteTextBlock(try #require(model.ownTextBlocks.first { $0.remoteId == block.remoteId }))

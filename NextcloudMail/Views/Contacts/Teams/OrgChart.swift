@@ -73,7 +73,17 @@ nonisolated struct OrgChart: Sendable, Equatable {
         let person: OrgPerson
         /// 0 for the top of a chart.
         let depth: Int
+        /// The person one level up, nil for the top of a chart.
+        let managerName: String?
         var id: Int64 { person.id }
+
+        /// What the indentation and the bold name show, in words.
+        func spokenPlace(isCurrent: Bool) -> String {
+            var parts = [String(localized: "Level \(depth + 1)")]
+            if let managerName { parts.append(String(localized: "reports to \(managerName)")) }
+            if isCurrent { parts.append(String(localized: "current contact")) }
+            return parts.joined(separator: ", ")
+        }
     }
 
     private(set) var people: [Int64: OrgPerson] = [:]
@@ -155,11 +165,15 @@ nonisolated struct OrgChart: Sendable, Equatable {
         var visited: Set<Int64> = []
         func walk(_ id: Int64, depth: Int) {
             guard let person = people[id], visited.insert(id).inserted else { return }
-            rows.append(Row(person: person, depth: depth))
+            rows.append(Row(person: person, depth: depth, managerName: managerName(of: id)))
             for report in reportsOf[id] ?? [] { walk(report, depth: depth + 1) }
         }
         for root in roots { walk(root, depth: 0) }
         return rows
+    }
+
+    private func managerName(of id: Int64) -> String? {
+        managerOf[id].flatMap { people[$0]?.name }
     }
 
     /// The managers above a card, nearest first.
@@ -190,7 +204,7 @@ nonisolated struct OrgChart: Sendable, Equatable {
         var rows: [Row] = []
         func walk(_ id: Int64, depth: Int) {
             guard let person = people[id] else { return }
-            rows.append(Row(person: person, depth: depth))
+            rows.append(Row(person: person, depth: depth, managerName: managerName(of: id)))
             for report in reportsOf[id] ?? [] { walk(report, depth: depth + 1) }
         }
         walk(top, depth: 0)

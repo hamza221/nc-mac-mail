@@ -45,6 +45,7 @@ struct TriageButton: View {
 
     var body: some View {
         let availability = context.availability(of: action)
+        let title = context.title(of: action)
         let isRunning = action == .refresh && context.isRefreshing?() == true
         Button {
             Task { await context.perform(action) }
@@ -56,12 +57,12 @@ struct TriageButton: View {
                     .controlSize(.small)
                     .accessibilityLabel(Text("Refreshing"))
             } else {
-                (action.symbol ?? .folder).view(label: .text(action.label))
+                (action.symbol ?? .folder).view(label: .content(title))
             }
         }
         .buttonStyle(.icon)
-        .help(isRunning ? "Refreshing…" : action.help(reason: availability.reason))
-        .accessibilityLabel(Text(action.label))
+        .help(isRunning ? "Refreshing…" : action.help(title: title, reason: availability.reason))
+        .accessibilityLabel(Text(verbatim: title))
         .triageReason(availability.reason)
         .disabled(isRunning || !context.isEnabled(action))
     }

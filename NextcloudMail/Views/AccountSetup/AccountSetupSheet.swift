@@ -80,6 +80,7 @@ struct AccountSetupFormView: View {
     @Environment(\.ncTheme) private var theme
     @Environment(\.openURL) private var openURL
     @FocusState private var nameFocused: Bool
+    @AccessibilityFocusState private var feedbackFocused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
@@ -115,12 +116,12 @@ struct AccountSetupFormView: View {
                     }
                     providerHint
                     webSetupHandoff
-                    feedbackSection
                 }
                 .formStyle(.grouped)
                 .disabled(model.isRunning)
             }
             Divider()
+            feedback
             buttons
         }
         .onAppear { nameFocused = true }
@@ -206,9 +207,9 @@ struct AccountSetupFormView: View {
                 String(localized: "JMAP Server"), text: $model.form.jmapServer,
                 prompt: Text("For example mail.example.com or https://mail.example.com/.well-known/jmap"))
             if !model.form.jmapServer.trimmingCharacters(in: .whitespaces).isEmpty,
-                JMAPServerLocation(model.form.jmapServer) == nil
+                let problem = JMAPServerLocation.problem(in: model.form.jmapServer)
             {
-                Text("Enter a server name or an http(s) address")
+                Text(problem)
                     .font(.callout)
                     .foregroundStyle(theme.colors.error.element)
             }
@@ -232,9 +233,7 @@ struct AccountSetupFormView: View {
                 ForEach(AccountSetupForm.Security.allCases) { Text($0.label).tag($0) }
             }
             .pickerStyle(.segmented)
-            TextField(
-                imap ? String(localized: "IMAP Port") : String(localized: "SMTP Port"),
-                value: port(imap), format: .number.grouping(.never))
+            ServerPortField(imap ? String(localized: "IMAP Port") : String(localized: "SMTP Port"), port: port(imap))
             TextField(imap ? String(localized: "IMAP User") : String(localized: "SMTP User"), text: user(imap))
             if !model.form.usesOAuth {
                 SecureField(
@@ -300,16 +299,20 @@ struct AccountSetupFormView: View {
         }
     }
 
+    /// Beside the buttons, not in the form: that one scrolls, and is disabled while the
+    /// consent instruction shows. The model announces it.
     @ViewBuilder
-    private var feedbackSection: some View {
+    private var feedback: some View {
         if let feedback = model.feedback {
-            Section {
-                Text(feedback.text)
-                    .foregroundStyle(
-                        feedback.isError ? AnyShapeStyle(theme.colors.error.element) : AnyShapeStyle(.secondary)
-                    )
-                    .accessibilityAddTraits(.updatesFrequently)
-            }
+            NCNoteCard(feedback.isError ? .error : .info) { Text(feedback.text) }
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityFocused($feedbackFocused)
+                // Each run clears the line, so an error is a new element that can take the
+                // focus only once it is on screen.
+                .task(id: feedback.text) {
+                    if feedback.isError { feedbackFocused = true }
+                }
+                .padding([.horizontal, .top], theme.metrics.spacing.loose)
         }
     }
 

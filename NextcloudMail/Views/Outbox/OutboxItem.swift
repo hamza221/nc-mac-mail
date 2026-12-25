@@ -36,6 +36,8 @@ nonisolated struct OutboxItem: Identifiable, Equatable, Sendable {
 
     let id: Int64
     let accountId: Int64
+    /// The server's id, which outlives the row: a refresh rewrites the table with new `id`s.
+    let remoteId: Int64
     let subject: String
     let recipients: [Recipient]
     let attachments: [Attachment]
@@ -49,6 +51,7 @@ nonisolated struct OutboxItem: Identifiable, Equatable, Sendable {
     init(_ record: OutboxMessageRecord, savesSentCopy: Bool = true) {
         id = record.id ?? 0
         accountId = record.accountId
+        remoteId = record.remoteId
         subject = record.subject ?? ""
         recipients = Self.decode([Recipient].self, record.recipientsJSON) ?? []
         attachments = Self.decode([Attachment].self, record.attachmentsJSON) ?? []

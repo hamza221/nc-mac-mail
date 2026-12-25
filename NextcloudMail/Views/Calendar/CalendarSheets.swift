@@ -17,47 +17,26 @@ struct MeetingSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.ncTheme) private var theme
     @State private var form = MeetingForm()
-    @State private var newAddress = ""
     @State private var saving = false
+    @FocusState private var addressFocused: Bool
 
     var body: some View {
-        @Bindable var form = form
         VStack(alignment: .leading, spacing: 0) {
-            Form {
-                TextField("Title", text: $form.draft.title)
-                if form.generation == .pending {
-                    HStack {
-                        ProgressView().controlSize(.small)
-                        Text("Generating event details…").foregroundStyle(.secondary)
+            if let missing = calendar.missingEventCalendar {
+                ContentUnavailableView {
+                    Label {
+                        Text(missing.reason)
+                    } icon: {
+                        MailSymbol.calendar.view(size: .large, label: .decorative)
                     }
+                } description: {
+                    Text(MissingEventCalendar.recovery)
+                } actions: {
+                    OpenCalendarButton(server: calendar.services.server)
                 }
-                Toggle("All day", isOn: $form.draft.isAllDay)
-                DatePicker("From", selection: $form.draft.start, displayedComponents: components)
-                DatePicker(
-                    "To", selection: $form.draft.end, in: form.draft.start..., displayedComponents: components)
-                CalendarPicker(title: "Calendar", calendars: calendar.eventCalendars, selection: $form.calendarId)
-                Section("Attendees") {
-                    ForEach(form.draft.attendees) { person in
-                        HStack {
-                            Text(verbatim: person.name.map { "\($0) <\(person.email)>" } ?? person.email)
-                            Spacer()
-                            Button {
-                                form.draft.attendees.removeAll { $0.id == person.id }
-                            } label: {
-                                MailSymbol.remove.view(size: .small, label: .text("Remove \(person.email)"))
-                            }
-                            .buttonStyle(.borderless)
-                        }
-                    }
-                    TextField("Add attendee", text: $newAddress)
-                        .onSubmit(addAttendee)
-                }
-                Section("Description") {
-                    TextEditor(text: $form.draft.description)
-                        .frame(minHeight: 100)
-                }
+            } else {
+                fields
             }
-            .formStyle(.grouped)
             if let failure = calendar.failure {
                 Text(failure).font(.caption).foregroundStyle(theme.colors.error.element).padding(.horizontal)
             }
@@ -73,6 +52,59 @@ struct MeetingSheet: View {
         }
         .frame(minWidth: 480, minHeight: 560)
         .task { await form.prepare(message: message, calendar: calendar) }
+        .onChange(of: calendar.eventCalendars) { old, new in form.calendarsChanged(from: old, to: new) }
+    }
+
+    private var fields: some View {
+        @Bindable var form = form
+        return Form {
+            TextField("Title", text: $form.draft.title)
+            if form.generation == .pending {
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Text("Generating event details…").foregroundStyle(.secondary)
+                }
+            }
+            Toggle("All day", isOn: $form.draft.isAllDay)
+            DatePicker("From", selection: $form.draft.start, displayedComponents: components)
+            DatePicker(
+                "To", selection: $form.draft.end, in: form.draft.start..., displayedComponents: components)
+            CalendarPicker(title: "Calendar", calendars: calendar.eventCalendars, selection: $form.calendarId)
+            Section("Attendees") { attendees }
+            Section("Description") {
+                TextEditor(text: $form.draft.description)
+                    .frame(minHeight: 100)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    @ViewBuilder
+    private var attendees: some View {
+        @Bindable var form = form
+        ForEach(form.draft.attendees) { person in
+            HStack {
+                Text(verbatim: person.name.map { "\($0) <\(person.email)>" } ?? person.email)
+                Spacer()
+                Button {
+                    form.draft.attendees.removeAll { $0.id == person.id }
+                } label: {
+                    MailSymbol.remove.view(size: .small, label: .text("Remove \(person.email)"))
+                }
+                .buttonStyle(.borderless)
+            }
+        }
+        HStack {
+            TextField("Add attendee", text: $form.newAddress)
+                .focused($addressFocused)
+                .onSubmit { resolveAttendees() }
+            Button("Add") { resolveAttendees() }
+                .accessibilityLabel(Text("Add attendee"))
+                .disabled(form.newAddress.trimmingCharacters(in: .whitespaces).isEmpty)
+        }
+        if let problem = form.attendeeProblem {
+            Text(problem.message).font(.caption).foregroundStyle(theme.colors.error.element)
+        }
     }
 
     private var components: DatePickerComponents { form.draft.isAllDay ? [.date] : [.date, .hourAndMinute] }
@@ -81,21 +113,24 @@ struct MeetingSheet: View {
         calendar.eventCalendars.first { $0.id == form.calendarId }
     }
 
-    private func addAttendee() {
-        let email = newAddress.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard email.contains("@"), !form.draft.attendees.contains(where: { $0.id == email.lowercased() }) else {
-            return
-        }
-        form.draft.attendees.append(MeetingAttendee(name: nil, email: email))
-        newAddress = ""
+    /// False when the field still holds something that is not an attendee: said, and focused.
+    @discardableResult
+    private func resolveAttendees() -> Bool {
+        form.resolveAttendees()
+        guard let problem = form.attendeeProblem else { return true }
+        addressFocused = true
+        Announcer.announce(problem.message, urgent: true)
+        return false
     }
 
     private func save() {
-        guard let target else { return }
+        guard let target, resolveAttendees() else { return }
         saving = true
         Task {
             if await calendar.create(meeting: form.draft, organizer: form.organizer, in: target) {
                 dismiss()
+            } else if let failure = calendar.failure {
+                Announcer.announce(failure, urgent: true)
             }
             saving = false
         }
@@ -114,11 +149,34 @@ struct MeetingSheet: View {
 final class MeetingForm {
     var draft = MeetingDraft(title: "", description: "", start: Date(), end: Date(), attendees: [])
     var calendarId: Int64?
+    /// What "Add attendee" holds: not an attendee until ``resolveAttendees()`` takes it.
+    var newAddress = ""
+    private var unresolved: (text: String, problem: AttendeeProblem)?
     private(set) var organizer: MeetingAttendee?
     /// Pending while the AI answer is on its way; nil when it was not asked for.
     private(set) var generation: ServerResultState<MeetingSuggestion>?
     /// The title and description as the form last wrote them.
     @ObservationIgnored private var written = (title: "", description: "")
+
+    /// Why the typed text was refused, until it is edited.
+    var attendeeProblem: AttendeeProblem? {
+        guard let unresolved, unresolved.text == newAddress else { return nil }
+        return unresolved.problem
+    }
+
+    /// Turns the typed text into attendees; what cannot be one stays, with ``attendeeProblem``.
+    func resolveAttendees() {
+        let (left, problem) = draft.addAttendees(typed: newAddress)
+        newAddress = left
+        unresolved = problem.map { (left, $0) }
+    }
+
+    /// Each pass of the calendar mirror writes new rows with new ids, so the chosen calendar is
+    /// found again by URL. This is also what fills the choice in once a first calendar exists.
+    func calendarsChanged(from old: [CalendarRecord], to new: [CalendarRecord]) {
+        let url = old.first { $0.id == calendarId }?.url
+        calendarId = (new.first { $0.url == url } ?? CalendarObjects.preferred(new))?.id
+    }
 
     func prepare(message: MessageViewModel, calendar: MessageCalendarModel) async {
         guard let header = message.header else { return }

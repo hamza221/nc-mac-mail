@@ -28,11 +28,12 @@ struct AddressBooksSheet: View {
 
     var body: some View {
         let model = browser.login(sessionId)
+        let labels = Self.switchLabels(model.books)
         VStack(alignment: .leading, spacing: theme.metrics.spacing.standard) {
             Text("Address books").font(.headline)
             List {
                 ForEach(model.books, id: \.url) { book in
-                    row(book)
+                    row(book, switchLabel: labels[book.url] ?? "")
                 }
             }
             .frame(minHeight: 220)
@@ -82,7 +83,7 @@ struct AddressBooksSheet: View {
     }
 
     @ViewBuilder
-    private func row(_ book: AddressBookRecord) -> some View {
+    private func row(_ book: AddressBookRecord, switchLabel: String) -> some View {
         let isOwn = book.sharedBy == nil
         let isRecent = ContactsListing.isRecentlyContacted(book)
         HStack(spacing: theme.metrics.spacing.standard) {
@@ -91,7 +92,7 @@ struct AddressBooksSheet: View {
                     get: { book.isEnabled },
                     set: { value in run { try await $0.setEnabled(value, book: book) } })
             ) {
-                EmptyView()
+                Text(verbatim: switchLabel)
             }
             .toggleStyle(.switch)
             .controlSize(.small)
@@ -135,11 +136,31 @@ struct AddressBooksSheet: View {
         .accessibilityElement(children: .contain)
     }
 
+    private static func ownerName(_ book: AddressBookRecord) -> String? {
+        book.sharedBy.map { owner in owner.split(separator: "/").last.map(String.init) ?? owner }
+    }
+
+    /// Each switch's accessible name by book URL. Two books may share a name — everyone's own is
+    /// "Contacts" — so those also say whose they are, or which address they have.
+    static func switchLabels(_ books: [AddressBookRecord]) -> [String: String] {
+        let labels = Disambiguation.labels(
+            books.map { book in
+                Disambiguation.Item(
+                    name: book.displayName ?? String(localized: "Address book"),
+                    extras: [
+                        ownerName(book).map { String(localized: "shared by \($0)") },
+                        book.url.split(separator: "/").last.map(String.init),
+                    ])
+            })
+        return Dictionary(
+            zip(books, labels).map { ($0.url, String(localized: "Show \($1.text) in Contacts")) },
+            uniquingKeysWith: { first, _ in first })
+    }
+
     private func subtitle(_ book: AddressBookRecord) -> String {
         let count = book.id.map { id in browser.login(sessionId).entries.count { $0.record.addressBookId == id } }
         var parts: [String] = []
-        if let owner = book.sharedBy {
-            let name = owner.split(separator: "/").last.map(String.init) ?? owner
+        if let name = Self.ownerName(book) {
             parts.append(String(localized: "Shared by \(name)"))
         }
         if book.isReadOnly { parts.append(String(localized: "Read-only")) }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import Foundation
+import NCMailCore
 import NCMailStore
 import NCMailSync
 import OSLog
@@ -20,10 +21,17 @@ final class ContactCardModel {
     private(set) var contacts: [ContactRecord] = []
     private(set) var books: [AddressBookRecord] = []
     /// "Add to contact" candidates for the current search text: people, in writable books.
-    private(set) var searchResults: [ContactSuggestionRow] = []
+    private(set) var searchResults: [SearchResult] = []
     /// One line of feedback after a write, or why it could not be made.
     private(set) var notice: Notice?
     private(set) var isWorking = false
+
+    /// A candidate, labelled so that namesakes differ: choosing one writes to it at once.
+    struct SearchResult: Equatable, Identifiable {
+        let row: ContactSuggestionRow
+        let label: Disambiguation.Label
+        var id: Int64 { row.contactId }
+    }
 
     enum Notice: Equatable {
         case added(name: String)
@@ -102,15 +110,39 @@ final class ContactCardModel {
         }
         do {
             let rows = try await store.contactSuggestions(matching: text, loginId: login.loginId, limit: 200)
+                .filter { !$0.isGroup && !$0.isReadOnlyBook }
+            // One row per address; the label names a contact by its first.
+            let emails = Dictionary(grouping: rows, by: \.contactId).mapValues { rows in
+                rows.sorted { ($0.emailPosition ?? 0) < ($1.emailPosition ?? 0) }.compactMap(\.email)
+            }
             var seen = Set<Int64>()
-            searchResults = rows.filter { !$0.isGroup && !$0.isReadOnlyBook && seen.insert($0.contactId).inserted }
+            let candidates = rows.filter { seen.insert($0.contactId).inserted }
                 .sorted {
                     (RecipientRanking.contactName($0) ?? "").localizedStandardCompare(
                         RecipientRanking.contactName($1) ?? "") == .orderedAscending
                 }
-                .prefix(20).map { $0 }
+                .prefix(20)
+            let names = Dictionary(grouping: candidates) { (RecipientRanking.contactName($0) ?? "").lowercased() }
+            var items: [Disambiguation.Item] = []
+            for row in candidates {
+                let name = RecipientRanking.contactName(row)
+                let addresses = emails[row.contactId] ?? []
+                var phones: [String] = []
+                // Phone numbers are only in the card, read when the row alone may not do.
+                if addresses.isEmpty || (names[(name ?? "").lowercased()]?.count ?? 0) > 1,
+                    let record = try await store.contact(id: row.contactId)
+                {
+                    phones = (try? VCardParser.parse(record.vcard))?.first?.phones.map(\.value) ?? []
+                }
+                items.append(
+                    .contact(
+                        name: name, emails: addresses, phones: phones, organization: row.organization,
+                        bookName: books.first { $0.id == row.addressBookId }?.displayName))
+            }
+            guard !Task.isCancelled else { return }
+            searchResults = zip(candidates, Disambiguation.labels(items)).map { SearchResult(row: $0, label: $1) }
         } catch {
-            searchResults = []
+            if !Task.isCancelled { searchResults = [] }
         }
     }
 

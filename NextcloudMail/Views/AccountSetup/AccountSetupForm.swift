@@ -291,8 +291,9 @@ struct AccountSetupForm: Equatable {
         if isJMAP {
             return JMAPServerLocation(jmapServer) != nil && !jmapUser.isEmpty && !jmapPassword.isEmpty
         }
-        return !imapHost.isEmpty && imapPort > 0 && !imapUser.isEmpty && (usesOAuth || !imapPassword.isEmpty)
-            && !smtpHost.isEmpty && smtpPort > 0 && !smtpUser.isEmpty && (usesOAuth || !smtpPassword.isEmpty)
+        return ServerPort.isValid(imapPort) && ServerPort.isValid(smtpPort)
+            && !imapHost.isEmpty && !imapUser.isEmpty && (usesOAuth || !imapPassword.isEmpty)
+            && !smtpHost.isEmpty && !smtpUser.isEmpty && (usesOAuth || !smtpPassword.isEmpty)
     }
 
     var canSubmit: Bool { mode == .auto ? canSubmitAuto : canSubmitManual }
@@ -479,10 +480,22 @@ nonisolated struct JMAPServerLocation: Equatable, Sendable {
         else { return nil }
         let usesTLS = scheme == "https"
         let port = url.port ?? Self.defaultPort(usesTLS: usesTLS)
-        guard (1...65_535).contains(port) else { return nil }
+        guard ServerPort.isValid(port) else { return nil }
         self.init(
             host: host.lowercased(), port: port, usesTLS: usesTLS,
             path: url.percentEncodedPath == "/" ? "" : url.percentEncodedPath)
+    }
+
+    /// Why `text` names no JMAP server, or nil when it does.
+    static func problem(in text: String) -> String? {
+        guard JMAPServerLocation(text) == nil else { return nil }
+        let input = text.trimmingCharacters(in: .whitespaces)
+        if let port = URLComponents(string: input.contains("://") ? input : "https://\(input)")?.port,
+            let problem = ServerPort.problem(port, field: String(localized: "The port of the JMAP server"))
+        {
+            return problem
+        }
+        return String(localized: "Enter a server name or an http(s) address")
     }
 
     /// `toJmapServerConfig`: discovery's `ssl` is HTTPS, anything else plain HTTP.

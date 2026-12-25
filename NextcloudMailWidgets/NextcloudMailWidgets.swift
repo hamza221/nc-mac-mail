@@ -103,6 +103,7 @@ struct InboxListView: View {
     let entry: InboxListEntry
 
     @Environment(\.widgetFamily) private var family
+    @ScaledMetric(relativeTo: .subheadline) private var unreadDotSize: CGFloat = 7
 
     /// How many rows fit: the snapshot carries up to seven.
     private var visibleCount: Int {
@@ -140,9 +141,17 @@ struct InboxListView: View {
     @ViewBuilder
     private func row(_ item: WidgetSnapshot.Item) -> some View {
         let content = VStack(alignment: .leading) {
-            Text(item.sender)
-                .font(.subheadline.weight(item.isUnread ? .semibold : .regular))
-                .lineLimit(1)
+            HStack {
+                // Its shape says "unread" where the sender's weight alone is easy to miss.
+                if item.isUnread {
+                    Circle()
+                        .fill(.tint)
+                        .frame(width: unreadDotSize, height: unreadDotSize)
+                }
+                Text(item.sender)
+                    .font(.subheadline.weight(item.isUnread ? .semibold : .regular))
+                    .lineLimit(1)
+            }
             Text(item.subject)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -150,8 +159,11 @@ struct InboxListView: View {
         }
         if let url = SystemLink.message(item.id).url {
             Link(destination: url) { content }
+                .accessibilityLabel(Text(item.accessibleName))
         } else {
             content
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(item.accessibleName))
         }
     }
 }

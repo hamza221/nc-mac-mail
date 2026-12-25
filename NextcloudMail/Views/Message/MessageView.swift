@@ -32,6 +32,9 @@ struct MessageView: View {
     @State private var model: MessageViewModel
     @State private var sheet: MessageSheet?
     @State private var unsubscribeOffer: UnsubscribeOffer?
+    @FocusState private var focusedDisclosure: ThreadDisclosure?
+    @AccessibilityFocusState private var voiceOverDisclosure: ThreadDisclosure?
+    @State private var pendingDisclosureFocus: PendingDisclosureFocus?
     /// Where `thread-order` comes from; absent in previews and tests, which draw oldest first.
     @Environment(MessageListPreferenceStore.self) private var listPreferences: MessageListPreferenceStore?
     @Environment(\.ncTheme) private var theme
@@ -66,7 +69,10 @@ struct MessageView: View {
                 conversation
             }
         }
-        .task(id: messageId) { model.present(messageId: messageId) }
+        .task(id: messageId) {
+            pendingDisclosureFocus = nil
+            model.present(messageId: messageId)
+        }
         .onChange(of: listPreferences?.preferences.threadOrder ?? .oldest, initial: true) { _, order in
             model.set(threadOrder: order)
         }
@@ -177,8 +183,15 @@ struct MessageView: View {
             if rows.count <= EnvelopeBand.unscrolledRows {
                 envelopeList(rows)
             } else {
-                ScrollView { envelopeList(rows) }
-                    .frame(maxHeight: EnvelopeBand.maximumHeight)
+                ScrollViewReader { proxy in
+                    ScrollView { envelopeList(rows) }
+                        .frame(maxHeight: EnvelopeBand.maximumHeight)
+                        // The rows are lazy: one below the fold does not exist to take focus.
+                        .task(id: pendingDisclosureFocus) {
+                            guard case .expand(let id) = pendingDisclosureFocus?.control else { return }
+                            proxy.scrollTo(id)
+                        }
+                }
             }
         }
     }
@@ -190,10 +203,28 @@ struct MessageView: View {
                     row: row,
                     threadSubject: model.threadSubject,
                     mailbox: model.mailboxBadge,
-                    toggle: { model.toggle(row.id) }
+                    toggle: { toggle(.expand(row.id), of: row.id) }
                 )
+                .modifier(disclosureFocus(.expand(row.id)))
                 Divider()
             }
+        }
+    }
+
+    /// Folds or unfolds a message, keeping the focus on the control that replaces the pressed
+    /// one: the press removes the view that had it.
+    private func toggle(_ pressed: ThreadDisclosure, of id: Int64) {
+        pendingDisclosureFocus = PendingDisclosureFocus(
+            pressed: pressed, keyboardFocus: focusedDisclosure, voiceOverFocus: voiceOverDisclosure)
+        model.toggle(id)
+    }
+
+    private func disclosureFocus(_ control: ThreadDisclosure) -> ThreadDisclosureFocus {
+        ThreadDisclosureFocus(control: control, keyboard: $focusedDisclosure, voiceOver: $voiceOverDisclosure) {
+            guard let pending = pendingDisclosureFocus, pending.control == $0 else { return }
+            pendingDisclosureFocus = nil
+            if pending.keyboard { focusedDisclosure = $0 }
+            if pending.voiceOver { voiceOverDisclosure = $0 }
         }
     }
 
@@ -206,8 +237,10 @@ struct MessageView: View {
                         header: header,
                         security: model.security,
                         mailbox: model.mailboxBadge,
-                        canCollapse: model.thread.count > 1,
-                        collapse: { model.toggle(header.messageId) },
+                        collapse: model.canCollapse
+                            ? { toggle(.collapse(header.messageId), of: header.messageId) } : nil,
+                        collapseFocus: disclosureFocus(.collapse(header.messageId)),
+                        primaryReplyMode: model.primaryReplyMode,
                         reply: reply,
                         forward: { openComposer(.forward(messageIds: [header.messageId], asAttachment: false)) }
                     ) {
@@ -328,9 +361,7 @@ struct MessageView: View {
     /// Reply all when there is more than one person to answer, "Follow up" on a follow-up.
     private func reply(_ mode: ReplyMode?) {
         guard let header = model.header else { return }
-        let resolved =
-            mode ?? .primary(severalRecipients: header.hasSeveralRecipients, isFollowUp: model.isFollowUp)
-        openComposer(.reply(messageId: header.messageId, mode: resolved))
+        openComposer(.reply(messageId: header.messageId, mode: mode ?? model.primaryReplyMode))
     }
 
     private var unsubscribeTitle: String {

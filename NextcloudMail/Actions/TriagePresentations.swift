@@ -39,6 +39,12 @@ private struct TriagePresentationHost: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .onChange(of: SelectedRows(context.listStore)) { old, new in
+                // A changed selection is `RootSplitView`'s to refresh. This is the same rows
+                // changing under it: read after a delay, or starred on another device.
+                guard old.ids == new.ids else { return }
+                Task { await context.refreshAvailability() }
+            }
             .sheet(item: $context.presentation) { presentation in
                 switch presentation {
                 case .tags(let selection, let accountId):
@@ -62,6 +68,17 @@ private struct TriagePresentationHost: ViewModifier {
                 let open = openComposer
                 context.openComposer = { open($0) }
             }
+    }
+}
+
+/// The selection as the list draws it, to notice when its flags change.
+private struct SelectedRows: Equatable {
+    let ids: Set<Int64>
+    let rows: [MessageRow]
+
+    init(_ store: MessageListStore?) {
+        ids = store?.selection ?? []
+        rows = store?.selectedRows ?? []
     }
 }
 
@@ -191,6 +208,7 @@ private struct TagEditorSheet: View {
                     }
                 }
                 .buttonStyle(.secondary)
+                .accessibilityLabel(Text(verbatim: TagRules.toggleLabel(of: tag, isSet: isSet)))
                 Menu {
                     Button(String(localized: "Edit name or color")) {
                         editName = tag.displayName
