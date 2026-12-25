@@ -65,7 +65,7 @@ private struct ContactsLoginSection: View {
 
     private func row(_ title: String, _ symbol: MailSymbol, _ scope: ContactsScope, count: Int) -> some View {
         NCNavigationItem(title, icon: symbol.symbol, count: count)
-            .accessibilityElement(children: .combine)
+            .sidebarRowAccessibility(title: title, count: .contacts(count))
             .tag(SidebarSelection.contacts(sessionId: model.sessionId, scope: scope))
     }
 }

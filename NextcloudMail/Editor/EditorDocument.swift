@@ -37,6 +37,16 @@ final class EditorDocument {
     @ObservationIgnored private var sourceDraft: String?
     /// "The selected image is too large to embed", for the view to alert on.
     var imageError: String?
+    /// Where the description editor points while it is open, in the scroll view's space.
+    var imageDescriptionAnchor: CGRect?
+
+    /// Whether ``undo()`` and ``redo()`` have anything to act on. `UndoManager` is not
+    /// observable, so these follow it through ``refreshUndoState()``.
+    private(set) var canUndo = false
+    private(set) var canRedo = false
+    /// The text's own history. The window's is shared with the fields around the editor, whose
+    /// edits would show up as ours, and which would lose theirs when the content is replaced.
+    @ObservationIgnored let undoManager = UndoManager()
 
     @ObservationIgnored let storage = NSTextStorage()
     @ObservationIgnored let metrics: EditorFontMetrics
@@ -101,7 +111,7 @@ final class EditorDocument {
     private func replaceContent(with text: NSAttributedString) {
         sourceDraft = nil
         storage.setAttributedString(text)
-        textView?.undoManager?.removeAllActions()
+        undoManager.removeAllActions()
         replacements += 1
         contentDidChange()
         refreshSelectionState()
@@ -110,11 +120,22 @@ final class EditorDocument {
     /// The source view's text, on every keystroke.
     func sourceDidChange(to html: String) {
         sourceDraft = html
+        // Owners that watch the storage to know when to save must hear of this edit too.
+        storage.edited(.editedAttributes, range: NSRange(location: 0, length: 0), changeInLength: 0)
         contentDidChange()
     }
 
     func contentDidChange() {
         revision += 1
+        refreshUndoState()
+    }
+
+    func refreshUndoState() {
+        if canUndo != undoManager.canUndo { canUndo = undoManager.canUndo }
+        // Not the manager's `canRedo`: reading that one posts a checkpoint, on which the text
+        // view may end the run of typing it is collecting into one undo step.
+        let hasRedo = undoManager.redoCount > 0
+        if canRedo != hasRedo { canRedo = hasRedo }
     }
 
     func baseAttributes() -> [NSAttributedString.Key: Any] {
@@ -468,6 +489,36 @@ final class EditorDocument {
         }
     }
 
+    /// Opens the description editor on the selected image.
+    func editImageDescription() {
+        guard let textView, let range = selectedImageRange else { return }
+        textView.scrollRangeToVisible(range)
+        let frame = textView.imageFrame(at: range.location) ?? .zero
+        guard let scrollView = textView.enclosingScrollView else {
+            imageDescriptionAnchor = frame
+            return
+        }
+        // Only the part on screen: a popover cannot point at the far edge of a tall image.
+        let visible = scrollView.convert(frame, from: textView).intersection(scrollView.bounds)
+        imageDescriptionAnchor = visible.isNull ? scrollView.bounds : visible
+    }
+
+    /// Describes the selected image. An empty description marks it as decorative; nil takes
+    /// the description off, which leaves a screen reader to say that there is an image.
+    func setImageAlt(_ alt: String?) {
+        guard let range = selectedImageRange,
+            var image = storage.attribute(.editorImage, at: range.location, effectiveRange: nil) as? EditorImage,
+            image.alt != alt
+        else { return }
+        image.alt = alt
+        let attachment = storage.attribute(.attachment, at: range.location, effectiveRange: nil) as? NSTextAttachment
+        let redrawn = attachment.flatMap { WebMarkupArt.redrawn($0, for: image) }
+        editAttributes(in: range, name: "Image Description") {
+            storage.addAttribute(.editorImage, value: image, range: $0)
+            if let redrawn { storage.addAttribute(.attachment, value: redrawn, range: $0) }
+        }
+    }
+
     // MARK: - Find and replace
 
     func showFindAndReplace() {
@@ -480,8 +531,8 @@ final class EditorDocument {
 
     // MARK: - Undo
 
-    func undo() { textView?.undoManager?.undo() }
-    func redo() { textView?.undoManager?.redo() }
+    func undo() { if textView != nil { undoManager.undo() } }
+    func redo() { if textView != nil { undoManager.redo() } }
 
     // MARK: - Trigger insertion
 
@@ -547,9 +598,10 @@ final class EditorDocument {
         state.script = attrs[.superscript] as? Int ?? 0
         state.hasLink = attrs[.link] != nil
         if range.length == 1, range.location < storage.length,
-            storage.attribute(.editorImage, at: range.location, effectiveRange: nil) != nil
+            let image = storage.attribute(.editorImage, at: range.location, effectiveRange: nil) as? EditorImage
         {
             state.isImageSelected = true
+            state.imageAlt = image.alt
             state.imageAlignment = storage.figureAlignment(at: range.location)
         }
         state.textColor = attrs[.foregroundColor] as? NSColor
@@ -599,12 +651,28 @@ final class EditorDocument {
         storage.beginEditing()
         edit(range)
         storage.endEditing()
+        updateTypingBlock()
         contentDidChange()
         refreshSelectionState()
     }
 
+    /// Hands a paragraph's new block and alignment to the caret in it. The text view reads them
+    /// only when the caret moves, so until then the toolbar would name the old ones and the
+    /// next letter would be typed in them.
+    private func updateTypingBlock() {
+        guard let textView, textView.selectedRange().length == 0 else { return }
+        let caret = textView.selectedRange().location
+        let paragraph = (storage.string as NSString).paragraphRange(for: NSRange(location: caret, length: 0))
+        guard paragraph.length > 0 else { return }
+        let stored = storage.attributes(at: max(paragraph.location, caret - 1), effectiveRange: nil)
+        var attrs = textView.typingAttributes
+        if attrs[.editorBlock] as? EditorBlock != stored[.editorBlock] as? EditorBlock { attrs[.font] = stored[.font] }
+        attrs[.editorBlock] = stored[.editorBlock]
+        attrs[.paragraphStyle] = stored[.paragraphStyle]
+        textView.typingAttributes = attrs
+    }
+
     private func registerAttributeUndo(in range: NSRange, actionName: String) {
-        guard let undoManager = textView?.undoManager else { return }
         let before = storage.attributedSubstring(from: range)
         undoManager.registerUndo(withTarget: self) { document in
             MainActor.assumeIsolated {
@@ -614,6 +682,7 @@ final class EditorDocument {
                 let selection = document.textView?.selectedRange()
                 document.storage.replaceCharacters(in: range, with: before)
                 if let selection { document.textView?.setSelectedRange(selection) }
+                document.updateTypingBlock()
                 document.contentDidChange()
                 document.refreshSelectionState()
             }
@@ -783,4 +852,6 @@ struct EditorSelectionState: Equatable {
     var isImageSelected = false
     /// The selected image's alignment as it will be sent; nil when it goes out unaligned.
     var imageAlignment: EditorImageAlignment?
+    /// The selected image's description: nil when it has none, empty when it is decorative.
+    var imageAlt: String?
 }

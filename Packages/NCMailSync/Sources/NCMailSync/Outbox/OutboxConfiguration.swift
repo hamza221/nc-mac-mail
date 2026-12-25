@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 public import Foundation
+public import NCMailStore
 
 /// Timings, the clock and the hooks ``OutboxSender`` needs from outside this folder.
 ///
@@ -10,6 +11,8 @@ public import Foundation
 /// `SyncScheduler.syncNow(mailboxId:)` and `ServerStateMirror.refreshOutbox()`, which is the
 /// only writer of `outboxMessage` (sync-engine.md, "Alongside: server state").
 public struct OutboxConfiguration: Sendable {
+    public static let defaultUndoWindow: Duration = .seconds(10)
+
     /// How long after the last `saveDraft` call the draft is flushed to the server.
     public var saveDebounce: Duration
     /// The undo window. Nothing leaves the machine inside it (ADR-0066).
@@ -30,7 +33,7 @@ public struct OutboxConfiguration: Sendable {
 
     public init(
         saveDebounce: Duration = .seconds(5),
-        undoWindow: Duration = .seconds(10),
+        undoWindow: Duration = OutboxConfiguration.defaultUndoWindow,
         serverSendGrace: Duration = .seconds(60),
         now: @escaping @Sendable () -> Date = { Date() },
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
@@ -44,6 +47,18 @@ public struct OutboxConfiguration: Sendable {
         self.sleep = sleep
         self.syncMailbox = syncMailbox
         self.refreshOutbox = refreshOutbox
+    }
+
+    /// When ``OutboxSender/undoSend(draftId:)`` starts refusing this draft, or nil when it
+    /// already does. The app shows Undo by the same rule the sender applies, because a row can
+    /// stay in `undo` past its window while another send holds the drain.
+    public static func undoDeadline(
+        of draft: DraftRecord, window: Duration = OutboxConfiguration.defaultUndoWindow
+    ) -> Date? {
+        guard draft.sendState == DraftSendState.undo.rawValue, let requestedAt = draft.sendRequestedAt else {
+            return nil
+        }
+        return Date(timeIntervalSince1970: TimeInterval(requestedAt + window.components.seconds))
     }
 
     var nowSeconds: Int64 { Int64(now().timeIntervalSince1970.rounded(.down)) }

@@ -132,6 +132,7 @@ enum HTMLSerializer {
         var img = "<img"
         if let style { img += " style=\"\(style)\"" }
         img += " src=\"\(HTMLEntities.escapeAttribute(image.src))\""
+        if let alt = image.alt { img += " alt=\"\(HTMLEntities.escapeAttribute(alt))\"" }
         if let width = image.width { img += " width=\"\(width)\"" }
         return img + ">"
     }

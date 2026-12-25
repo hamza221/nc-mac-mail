@@ -16,15 +16,10 @@ struct MessageReplyArea: View {
     @Environment(\.ncTheme) private var theme
     @Environment(\.openComposer) private var openComposer
 
-    private var primaryTitle: String {
-        if model.isFollowUp { return String(localized: "Follow up") }
-        return model.header?.hasSeveralRecipients == true ? String(localized: "Reply all") : String(localized: "Reply")
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: theme.metrics.spacing.tight) {
             HStack(spacing: theme.metrics.spacing.standard) {
-                Button(primaryTitle) { reply(nil) }
+                Button(model.primaryReplyMode.title) { reply(nil) }
                     .buttonStyle(.primary)
                 if model.offersSmartReplies, let replies = model.smartReplies.value, let id = model.expandedId {
                     ForEach(replies, id: \.self) { text in
@@ -51,6 +46,19 @@ struct MessageReplyArea: View {
         .padding(.horizontal, theme.metrics.spacing.loose)
         .padding(.vertical, theme.metrics.spacing.standard)
     }
+}
+
+/// What a reply button is called and drawn as, so the header's and the footer's say the same.
+extension ReplyMode {
+    var title: String {
+        switch self {
+        case .sender: String(localized: "Reply")
+        case .all: String(localized: "Reply all")
+        case .followUp: String(localized: "Follow up")
+        }
+    }
+
+    var symbol: MailSymbol { self == .all ? .replyAll : .answered }
 }
 
 /// The thread summary over the subject (ADR-0067 row): "Summarizing thread…" while pending,

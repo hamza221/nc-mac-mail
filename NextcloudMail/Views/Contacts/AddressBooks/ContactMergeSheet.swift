@@ -21,6 +21,8 @@ struct ContactMergeSheet: View {
     @State private var keepsFirst: Bool
     @State private var plan: ContactMergePlan?
     @State private var status: String?
+    /// The two cards by name and a detail that tells them apart: the one not kept is deleted.
+    @State private var labels = (first: "", second: "")
 
     init(sessionId: String, first: ContactRecord, second: ContactRecord) {
         self.sessionId = sessionId
@@ -34,19 +36,29 @@ struct ContactMergeSheet: View {
     private var kept: ContactRecord { keepsFirst ? first : second }
     private var other: ContactRecord { keepsFirst ? second : first }
 
+    private func label() {
+        let login = browser.login(sessionId)
+        let found = Disambiguation.labels(
+            [first, second].map { .contact($0, bookName: login.book(id: $0.addressBookId)?.displayName) })
+        labels = (found[0].text, found[1].text)
+    }
+
     var body: some View {
+        let otherName = keepsFirst ? labels.second : labels.first
         VStack(alignment: .leading, spacing: theme.metrics.spacing.standard) {
             Text("Merge contacts").font(.headline)
             Picker("Keep", selection: $keepsFirst) {
-                Text(Self.name(first)).tag(true)
-                Text(Self.name(second)).tag(false)
+                Text(verbatim: labels.first).tag(true)
+                Text(verbatim: labels.second).tag(false)
             }
-            .pickerStyle(.segmented)
-            Text("The other contact is deleted. Anything this sheet does not list stays as the kept contact has it.")
+            // Radio buttons rather than segments, which cut long labels short.
+            .pickerStyle(.radioGroup)
+            Text("\(otherName) is deleted. Anything this sheet does not list stays as the kept contact has it.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             if let plan {
-                form(plan)
+                form(plan, otherName: otherName)
             } else {
                 Text("These contacts cannot be read.").foregroundStyle(.secondary)
             }
@@ -65,12 +77,15 @@ struct ContactMergeSheet: View {
         .padding(theme.metrics.spacing.comfortable)
         .frame(width: 560)
         .frame(minHeight: 420)
-        .onAppear(perform: rebuild)
+        .onAppear {
+            label()
+            rebuild()
+        }
         .onChange(of: keepsFirst) { _, _ in rebuild() }
     }
 
     @ViewBuilder
-    private func form(_ plan: ContactMergePlan) -> some View {
+    private func form(_ plan: ContactMergePlan, otherName: String) -> some View {
         Form {
             if !plan.singles.isEmpty {
                 Section("Choose one") {
@@ -93,7 +108,7 @@ struct ContactMergeSheet: View {
                                 Text(Self.title(row.name)).foregroundStyle(.secondary)
                                 Text(ContactMergePlan.display(row.property))
                                 if row.side == .other {
-                                    Text("from \(Self.name(other))").font(.caption).foregroundStyle(.secondary)
+                                    Text("from \(otherName)").font(.caption).foregroundStyle(.secondary)
                                 }
                             }
                         }
@@ -156,10 +171,6 @@ struct ContactMergeSheet: View {
                 status = AddressBookActions.message(for: error)
             }
         }
-    }
-
-    static func name(_ record: ContactRecord) -> String {
-        record.displayName.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "Unnamed contact")
     }
 
     /// The detail pane's labels for the properties the merge lists.

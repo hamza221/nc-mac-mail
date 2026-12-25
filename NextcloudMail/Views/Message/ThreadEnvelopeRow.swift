@@ -57,10 +57,77 @@ struct ThreadEnvelopeRow: View {
             .help(Text(verbatim: "\(senderNameAndAddress)\n\(sentAt.formatted(date: .complete, time: .standard))"))
         }
         .buttonStyle(.plain)
-        // The row's own label replaces its children's, so the icon's mailbox name rides here.
-        .accessibilityLabel(
-            mailbox.map { Text("Expand message from \(senderNameAndAddress) in \($0.name)") }
-                ?? Text("Expand message from \(senderNameAndAddress)"))
+        .accessibilityLabel(Text(verbatim: spokenDescription))
+        .accessibilityValue(Text("Collapsed"))
+        .accessibilityHint(Text("Expands this message"))
+    }
+
+    /// "Unread, from Sookie St. James <sookie@dragonfly.example>, See you Friday, 3 Oct 2026
+    /// at 10:12, in Inbox." One person's messages in a thread differ in everything but the
+    /// name. The row's own label replaces its children's, so the icon's mailbox name rides here.
+    var spokenDescription: String {
+        var parts: [String] = []
+        if !row.isSeen { parts.append(String(localized: "Unread")) }
+        parts.append(String(localized: "from \(senderNameAndAddress)"))
+        if !subtitle.isEmpty {
+            parts.append(subtitle)
+        } else if let subject = row.subject, !subject.isEmpty {
+            // Nothing drawn under the sender, but "no preview" is not a description.
+            parts.append(subject)
+        } else {
+            parts.append(String(localized: "No subject"))
+        }
+        parts.append(sentAt.formatted(date: .abbreviated, time: .shortened))
+        if let mailbox { parts.append(String(localized: "in \(mailbox.name)")) }
+        return parts.joined(separator: ", ")
+    }
+}
+
+/// The two controls that fold and unfold one message of the thread: its collapsed row, and
+/// the button in its expanded header. Only one of them exists at a time.
+nonisolated enum ThreadDisclosure: Hashable {
+    case expand(Int64)
+    case collapse(Int64)
+
+    /// The control that takes this one's place once it has been pressed.
+    var counterpart: Self {
+        switch self {
+        case .expand(let id): .collapse(id)
+        case .collapse(let id): .expand(id)
+        }
+    }
+}
+
+/// The control waiting to appear and be focused, and the kinds of focus its counterpart had
+/// when it was pressed. A click moves neither.
+struct PendingDisclosureFocus: Equatable {
+    let control: ThreadDisclosure
+    let keyboard: Bool
+    let voiceOver: Bool
+
+    /// Nil when the pressed control was not focused, which leaves nothing to preserve.
+    init?(pressed: ThreadDisclosure, keyboardFocus: ThreadDisclosure?, voiceOverFocus: ThreadDisclosure?) {
+        guard keyboardFocus == pressed || voiceOverFocus == pressed else { return nil }
+        control = pressed.counterpart
+        keyboard = keyboardFocus == pressed
+        voiceOver = voiceOverFocus == pressed
+    }
+}
+
+/// Ties a disclosure control to the pane's focus state, and tells the pane when the control
+/// is on screen. The expanded header appears only after the mirror is read, so the pane
+/// cannot move focus to it at the moment of the press.
+struct ThreadDisclosureFocus: ViewModifier {
+    let control: ThreadDisclosure
+    let keyboard: FocusState<ThreadDisclosure?>.Binding
+    let voiceOver: AccessibilityFocusState<ThreadDisclosure?>.Binding
+    let appeared: (ThreadDisclosure) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .focused(keyboard, equals: control)
+            .accessibilityFocused(voiceOver, equals: control)
+            .task(id: control) { appeared(control) }
     }
 }
 

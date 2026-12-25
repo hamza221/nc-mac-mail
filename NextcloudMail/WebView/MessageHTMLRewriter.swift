@@ -137,12 +137,20 @@ nonisolated struct MessageHTMLRewriter {
                     continue
                 }
                 if tag.name == "style" { styleDepth += 1 }
+                let imageText = styleDepth == 0 ? BlockedImageText(tag) : nil
                 rewriteAttributes(of: &tag, result: &result)
                 if tag.name == "a" {
                     finishAnchor()
                     anchorHref = tag.attributes.first { $0.name == "href" }?.value
                 }
                 out += Self.serialise(tag)
+                // No `src` left is a picture that will not be drawn. Its words are then what
+                // the reader sees, so they count as the link's text as well: an `alt` that
+                // names another host is asked about like any other lie (ADR-0106).
+                if let imageText, !tag.attributes.contains(where: { $0.name == "src" }) {
+                    out += imageText.html(baseFontSize: baseFontSize)
+                    if anchorHref != nil { anchorText.append(" \(imageText.escaped) ") }
+                }
 
             case .endTag(let name):
                 if name == "style" { styleDepth = max(0, styleDepth - 1) }

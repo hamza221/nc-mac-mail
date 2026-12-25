@@ -59,6 +59,9 @@ final class ComposerTextView: NSTextView {
         let view = ComposerTextView(frame: .zero, textContainer: container)
         view.document = document
         document.textView = view
+        // Steps recorded by the view before this one would act on that view.
+        document.undoManager.removeAllActions()
+        document.refreshUndoState()
         view.allowsUndo = true
         view.isRichText = true
         view.usesFindBar = true
@@ -77,6 +80,8 @@ final class ComposerTextView: NSTextView {
         view.textContainerInset = inset
         return view
     }
+
+    override var undoManager: UndoManager? { document?.undoManager ?? super.undoManager }
 
     // MARK: - Pasteboard restriction
 
@@ -297,7 +302,7 @@ final class ComposerTextView: NSTextView {
     // MARK: - Image menu
 
     /// Right-clicking an image selects it and offers the web's three image styles at the
-    /// top of the menu, where CKEditor shows its image toolbar, then its width.
+    /// top of the menu, where CKEditor shows its image toolbar, then its width and description.
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = super.menu(for: event) ?? NSMenu()
         guard let document, document.mode == .rich, let image = imageRange(under: event) else { return menu }
@@ -312,8 +317,12 @@ final class ComposerTextView: NSTextView {
             return item
         }
         items.append(.separator())
-        let sizes = imageSizeMenuItems(at: image.location)
-        if !sizes.isEmpty { items += sizes + [.separator()] }
+        items += imageSizeMenuItems(at: image.location)
+        let description = NSMenuItem(
+            title: String(localized: "Image Description…"), action: #selector(editImageDescription(_:)),
+            keyEquivalent: "")
+        description.target = self
+        items += [description, .separator()]
         for (index, item) in items.enumerated() { menu.insertItem(item, at: index) }
         return menu
     }
@@ -353,6 +362,10 @@ final class ComposerTextView: NSTextView {
         guard let raw = sender.representedObject as? String, let alignment = EditorImageAlignment(rawValue: raw)
         else { return }
         document?.toggleImageAlignment(alignment)
+    }
+
+    @objc private func editImageDescription(_ sender: NSMenuItem) {
+        document?.editImageDescription()
     }
 
     // MARK: - Triggers

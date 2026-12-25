@@ -102,6 +102,40 @@ struct MeetingDraft: Equatable {
     }
 }
 
+/// Why typed text did not become an attendee.
+nonisolated enum AttendeeProblem: Equatable, Sendable {
+    case invalid(String)
+    case duplicate(String)
+
+    var message: String {
+        switch self {
+        case .invalid(let text): String(localized: "“\(text)” is not an email address.")
+        case .duplicate(let email): String(localized: "\(email) is already an attendee.")
+        }
+    }
+}
+
+extension MeetingDraft {
+    /// Adds every address in `text`, read as the composer reads a recipient field. What cannot
+    /// be added is handed back to stay in the field, with the first reason.
+    mutating func addAttendees(typed text: String) -> (left: String, problem: AttendeeProblem?) {
+        var left: [String] = []
+        var problem: AttendeeProblem?
+        for address in AddressParser.parseList(text) {
+            if !address.isValid {
+                problem = problem ?? .invalid(address.formatted)
+                left.append(address.formatted)
+            } else if attendees.contains(where: { $0.id == address.key }) {
+                problem = problem ?? .duplicate(address.email)
+                left.append(address.formatted)
+            } else {
+                attendees.append(MeetingAttendee(name: address.label, email: address.email))
+            }
+        }
+        return (left.joined(separator: ", "), problem)
+    }
+}
+
 /// The "Create task" form, as a value (the web's `TaskModal.vue`).
 struct TaskDraft: Equatable {
     var title: String

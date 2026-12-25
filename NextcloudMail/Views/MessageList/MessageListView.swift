@@ -252,6 +252,8 @@ private struct MessageHoverActions: View {
     /// Nil until the mirror has answered, so the button never shows Reply for a message
     /// that turns out to want Reply all.
     @State private var replyMode: ReplyMode?
+    /// Read from the whole thread, which the row's own flags do not speak for.
+    @State private var toggles: TriageToggles?
     @Environment(\.ncTheme) private var theme
 
     var body: some View {
@@ -261,12 +263,10 @@ private struct MessageHoverActions: View {
                 replyButton(replyMode)
                 if replyMode == .all { replyButton(.sender, label: String(localized: "Reply to sender only")) }
             }
-            button(.star, label: row.isFlagged ? String(localized: "Unstar") : String(localized: "Star"))
-            button(
-                .unread,
-                label: row.isSeen ? String(localized: "Mark as unread") : String(localized: "Mark as read"))
-            button(.archive, label: TriageAction.archive.title)
-            button(.delete, label: TriageAction.delete.title)
+            button(.star)
+            button(.unread)
+            button(.archive)
+            button(.delete)
             Menu {
                 TriageContextMenu(context: triage, targetIds: [row.id])
                 Divider()
@@ -285,6 +285,7 @@ private struct MessageHoverActions: View {
         .padding(theme.metrics.spacing.tight)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: theme.metrics.radius.small))
         .task(id: row.id) { replyMode = await triage.primaryReplyMode(for: row.id) }
+        .task(id: row) { toggles = await triage.toggles(on: [row.id]) }
     }
 
     private func replyButton(_ mode: ReplyMode, label: String? = nil) -> some View {
@@ -305,9 +306,13 @@ private struct MessageHoverActions: View {
         .help(Text(verbatim: title))
     }
 
-    private func button(_ action: TriageAction, label: String) -> some View {
-        Button {
-            Task { await triage.perform(action, on: [row.id]) }
+    private func button(_ action: TriageAction) -> some View {
+        let label = (toggles ?? TriageToggles(rows: [row]))?.title(of: action) ?? action.title
+        return Button {
+            Task {
+                await triage.perform(action, on: [row.id])
+                toggles = await triage.toggles(on: [row.id])
+            }
         } label: {
             (action.symbol ?? .more).view(size: .small, label: .content(label))
         }
@@ -347,17 +352,18 @@ private struct BulkSelectionHeader: View {
     }
 
     private func action(_ action: TriageAction, triage: TriageContext) -> some View {
-        Button {
+        let title = triage.title(of: action)
+        return Button {
             Task { await triage.perform(action) }
         } label: {
             if let symbol = action.symbol ?? (action == .important ? .important : nil) {
-                symbol.view(size: .small, label: .text(action.label))
+                symbol.view(size: .small, label: .content(title))
             } else {
-                Text(action.label)
+                Text(verbatim: title)
             }
         }
         .disabled(!triage.isEnabled(action))
-        .help(Text(action.label))
+        .help(Text(verbatim: title))
     }
 }
 

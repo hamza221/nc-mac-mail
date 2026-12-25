@@ -35,6 +35,11 @@ struct OrgChartTests {
         #expect(layout(chart) == ["Ceo", "  Amy", "    Bob", "  Zed"])
         #expect(chart.chain(of: 4).map(\.name) == ["Amy", "Ceo"])
         #expect(chart.directReports(of: 1).map(\.name) == ["Amy", "Zed"])
+        #expect(
+            chart.rows.map { $0.spokenPlace(isCurrent: $0.person.id == 4) } == [
+                "Level 1", "Level 2, reports to Ceo", "Level 3, reports to Amy, current contact",
+                "Level 2, reports to Ceo",
+            ])
         // Someone with no manager and no reports is on no chart, as on the web.
         #expect(chart.people[5] != nil && !chart.rows.contains { $0.person.id == 5 })
     }

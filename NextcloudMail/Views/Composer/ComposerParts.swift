@@ -29,7 +29,8 @@ private struct ComposerHTMLPreview<Fallback: View>: View {
                     client: services.client,
                     server: services.server,
                     onLinkActivated: { _ in },
-                    onBlocked: { _ in }
+                    onBlocked: { _ in },
+                    zoom: nil
                 )
             } else {
                 fallback
@@ -168,11 +169,15 @@ struct AttachmentStrip: View {
             }
             if !collapsed {
                 FlowLayout(spacing: theme.metrics.spacing.tight) {
-                    ForEach(model.attachments) { item in
-                        NCChip(label(for: item), onRemove: { model.removeAttachment(item) }) {
+                    ForEach(Array(model.attachments.enumerated()), id: \.element.id) { index, item in
+                        let chip = DraftAttachmentChip(at: index, in: model.attachments)
+                        NCChip(chip.text, onRemove: { model.removeAttachment(item) }) {
                             symbol(for: item).view(size: .small, label: .decorative)
                         }
                         .help(item.fileName)
+                        .chipAccessibility(chip.spoken, removeLabel: chip.removeLabel) {
+                            model.removeAttachment(item)
+                        }
                     }
                 }
             }
@@ -188,11 +193,6 @@ struct AttachmentStrip: View {
         )
     }
 
-    private func label(for item: ComposerModel.AttachmentItem) -> String {
-        guard let size = item.size else { return item.fileName }
-        return "\(item.fileName) · \(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))"
-    }
-
     private func symbol(for item: ComposerModel.AttachmentItem) -> MailSymbol {
         if item.isCloud { return .cloudFile }
         if item.isMessage { return .forwardedMessage }
@@ -200,11 +200,53 @@ struct AttachmentStrip: View {
     }
 }
 
+/// How one attachment is drawn and spoken. The icon is the only thing on screen that tells a
+/// file in Files or a forwarded message from an upload, so the spoken form says which it is.
+struct DraftAttachmentChip: Equatable {
+    let text: String
+    let spoken: String
+    let removeLabel: String
+
+    init(at index: Int, in items: [ComposerModel.AttachmentItem]) {
+        let item = items[index]
+        let size = item.size.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }
+        text = [item.fileName, size].compactMap(\.self).joined(separator: " · ")
+
+        // The position only when nothing else tells two of them apart.
+        let hasTwin = items.contains {
+            $0.id != item.id && $0.fileName == item.fileName && $0.size == item.size
+                && Self.kindText($0) == Self.kindText(item)
+        }
+        let position = hasTwin ? String(localized: "\(index + 1) of \(items.count)") : nil
+        let spoken = [item.fileName, Self.kindText(item), size, position].compactMap(\.self).joined(separator: ", ")
+        self.spoken = spoken
+        removeLabel = String(localized: "Remove \(spoken)")
+    }
+
+    private static func kindText(_ item: ComposerModel.AttachmentItem) -> String {
+        if item.isCloud { return String(localized: "From Files") }
+        if item.isMessage { return String(localized: "Forwarded message") }
+        return String(localized: "Attachment")
+    }
+}
+
+extension View {
+    /// Replaces what `NCChip` says of itself. It speaks only its text and names its remove
+    /// action after it, with no way to pass either, so two chips that look alike sound alike
+    /// (library-feedback.md).
+    func chipAccessibility(_ label: String, removeLabel: String, onRemove: @escaping () -> Void) -> some View {
+        accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: label))
+            .accessibilityAddTraits(.isStaticText)
+            .accessibilityAction(named: Text(verbatim: removeLabel), onRemove)
+    }
+}
+
 // MARK: - Send later
 
 /// "Custom date": now + 1 h by default, five-minute steps, nothing before today (§6.8).
 struct CustomSendLaterSheet: View {
-    let model: ComposerModel
+    let onChoose: (Date) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.ncTheme) private var theme
@@ -222,7 +264,7 @@ struct CustomSendLaterSheet: View {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }
                 Button("Send later") {
-                    model.requestSend(at: roundedToFiveMinutes(date))
+                    onChoose(roundedToFiveMinutes(date))
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)

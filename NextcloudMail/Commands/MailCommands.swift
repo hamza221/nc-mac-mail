@@ -26,26 +26,8 @@ struct MailCommands: Commands {
         // `@Environment(\.undoManager)`, which a plain `WindowGroup` leaves nil, so the
         // system item would be permanently grey while `MessageActions` held a perfectly good
         // stack (ADR-0051).
-        //
-        // Never disabled: focus moving into a text field does not re-evaluate this body, and a
-        // greyed item would swallow ⌘Z there.
         CommandGroup(replacing: .undoRedo) {
-            Button(String(localized: "Undo")) {
-                if let typing = TypingUndo.manager(for: NSApp.keyWindow?.firstResponder) {
-                    if typing.canUndo { typing.undo() }
-                } else {
-                    context.actions.undo()
-                }
-            }
-            .keyboardShortcut("z")
-            Button(String(localized: "Redo")) {
-                if let typing = TypingUndo.manager(for: NSApp.keyWindow?.firstResponder) {
-                    if typing.canRedo { typing.redo() }
-                } else {
-                    context.actions.redo()
-                }
-            }
-            .keyboardShortcut("z", modifiers: [.command, .shift])
+            UndoMenuItems(history: context.editHistory)
         }
 
         // ⌘N replaces File ▸ New Window: a second main window is not something this app
@@ -72,6 +54,9 @@ struct MailCommands: Commands {
                 NSApp.sendAction(#selector(NSSplitViewController.toggleSidebar(_:)), to: nil, from: nil)
             }
             .commandShortcut(.toggleSidebar)
+            Divider()
+            ZoomMenuItems()
+            Divider()
         }
 
         CommandGroup(replacing: .help) {
@@ -119,7 +104,7 @@ private struct MessageMenuItems: View {
         Divider()
         Group {
             item(.archive)
-            item(.junk, title: context.junkTitle)
+            item(.junk)
             item(.delete)
             item(.move)
             Divider()
@@ -141,8 +126,8 @@ private struct MessageMenuItems: View {
         .disabled(isBlocked)
     }
 
-    private func item(_ action: TriageAction, title: String? = nil) -> some View {
-        MailMenuItem(context: context, action: action, title: title)
+    private func item(_ action: TriageAction) -> some View {
+        MailMenuItem(context: context, action: action)
     }
 }
 
@@ -150,24 +135,12 @@ private struct MessageMenuItems: View {
 private struct MailMenuItem: View {
     let context: TriageContext
     let action: TriageAction
-    var title: String?
 
     var body: some View {
-        Button(title ?? action.title) {
+        Button(context.title(of: action)) {
             Task { await context.perform(action) }
         }
         .commandShortcut(.triage(action))
         .disabled(!context.isEnabled(action))
-    }
-}
-
-/// Which undo stack `⌘Z` means while text is being edited.
-enum TypingUndo {
-    /// The focused editor's or field's own manager; nil when the focus is not in editable
-    /// text, which leaves `⌘Z` to the last mail action. Text with nothing left to undo still
-    /// answers, so that typing `⌘Z` in a message never brings back an archived one.
-    static func manager(for responder: NSResponder?) -> UndoManager? {
-        guard let text = responder as? NSTextView, text.isEditable else { return nil }
-        return text.undoManager
     }
 }

@@ -13,12 +13,8 @@ struct KeyboardShortcutRow: Identifiable, Equatable, Sendable {
     /// How the key is spoken, because `⌘⇧F` reads as approximately nothing.
     let spoken: String
 
-    init(id: String, keys: String, action: String, spoken: String? = nil) {
-        self.id = id
-        self.keys = keys
-        self.action = action
-        self.spoken = spoken ?? keys
-    }
+    /// The whole line as VoiceOver reads it, in one stop.
+    var accessibilityLabel: String { "\(action), \(spoken)" }
 
     /// Everything the window lists: every action this app binds, then the keys the platform
     /// binds for it.
@@ -27,7 +23,8 @@ struct KeyboardShortcutRow: Identifiable, Equatable, Sendable {
     /// [ux-spec.md](../../docs/product/ux-spec.md#keyboard)'s table and they work, but they
     /// are `List`'s and the WebView's rather than ours, so they have no menu item to be
     /// discovered from and this is the only place they are written down
-    /// ([ADR-0049](../../docs/decisions/0049-the-arrow-keys-stay-with-the-list.md)).
+    /// ([ADR-0049](../../docs/decisions/0049-the-arrow-keys-stay-with-the-list.md)). Undo, Redo
+    /// and Back to the List are ours, but their keys cannot be changed.
     static var all: [KeyboardShortcutRow] {
         ShortcutCommand.all.compactMap { command in
             ShortcutStore.shared.shortcut(for: command).map { shortcut in
@@ -35,7 +32,7 @@ struct KeyboardShortcutRow: Identifiable, Equatable, Sendable {
                     id: command.id,
                     keys: NCKeyboardShortcutGlyphs.string(for: shortcut),
                     action: command.title,
-                    spoken: NCKeyboardShortcutGlyphs.accessibilityDescription(for: shortcut)
+                    spoken: shortcut.spoken
                 )
             }
         } + platform
@@ -64,7 +61,19 @@ struct KeyboardShortcutRow: Identifiable, Equatable, Sendable {
             id: "undo",
             keys: "\u{2318}Z",
             action: String(localized: "Undo the last action"),
-            spoken: String(localized: "Command Z")
+            spoken: NCKeyboardShortcut("z").spoken
+        ),
+        KeyboardShortcutRow(
+            id: "redo",
+            keys: "\u{21E7}\u{2318}Z",
+            action: String(localized: "Redo the last undone action"),
+            spoken: NCKeyboardShortcut("z", modifiers: [.command, .shift]).spoken
+        ),
+        KeyboardShortcutRow(
+            id: "list.back",
+            keys: "\u{2318}[",
+            action: String(localized: "Back to the list (list layout only)"),
+            spoken: NCKeyboardShortcut("[").spoken
         ),
     ]
 }
@@ -96,10 +105,12 @@ struct KeyboardShortcutsView: View {
                     Text(row.keys)
                         .font(.body.monospaced())
                         .frame(width: Self.keyColumnWidth, alignment: .leading)
-                        .accessibilityLabel(Text(row.spoken))
                     Text(row.action)
                     Spacer(minLength: 0)
                 }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: row.accessibilityLabel))
+                .accessibilityAddTraits(.isStaticText)
             }
         }
         .padding(theme.metrics.spacing.comfortable)

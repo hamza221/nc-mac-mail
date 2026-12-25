@@ -40,7 +40,7 @@ struct TriageContextMenu: View {
             context.adopt(targetIds)
             Task { await context.perform(action) }
         } label: {
-            availability.reason.map { Text($0) } ?? Text(action == .junk ? context.junkTitle : action.title)
+            availability.reason.map { Text($0) } ?? Text(verbatim: context.title(of: action, on: targetIds))
         }
         .disabled(targetIds.isEmpty || !availability.isAvailable)
     }

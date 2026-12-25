@@ -47,9 +47,9 @@ enum TriageAction: String, CaseIterable, Identifiable, Sendable {
 
     var id: String { rawValue }
 
-    /// The menu item's title. A toggle names the state it is about rather than the state it
-    /// would produce, because the produced state depends on the selection and a title that
-    /// changes under the pointer is harder to hit than one that does not.
+    /// The action's name where there is no selection to speak of: the shortcut list and the
+    /// settings. A control that acts on messages shows ``TriageContext/title(of:on:)``, which
+    /// says which way a toggle is about to go.
     var label: LocalizedStringResource {
         switch self {
         case .archive: "Archive"
@@ -143,8 +143,10 @@ extension TriageAction {
     /// toolbar button never appears. That is why the reason is repeated as the title of the
     /// disabled context-menu item, which does render, and why this string is also fed to
     /// `accessibilityHint`.
-    func help(reason: String?) -> String {
-        let name = title
+    ///
+    /// - Parameter title: what a toggle does to the selection; nil is the action's own name.
+    func help(title: String? = nil, reason: String?) -> String {
+        let name = title ?? self.title
         let keyed = shortcut.map { "\(name) (\(NCKeyboardShortcutGlyphs.string(for: $0)))" } ?? name
         guard let reason else { return keyed }
         return "\(keyed) — \(reason)"

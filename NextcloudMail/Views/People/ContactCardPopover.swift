@@ -137,16 +137,27 @@ private struct ContactCardContent: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: theme.metrics.spacing.hairline) {
-                        ForEach(model.searchResults, id: \.contactId) { row in
+                        ForEach(model.searchResults) { result in
                             Button {
                                 Task {
-                                    await model.add(toContact: row)
+                                    await model.add(toContact: result.row)
                                     mode = .card
                                 }
                             } label: {
-                                NCUserBubble(displayName: RecipientRanking.contactName(row) ?? row.email ?? "")
+                                VStack(alignment: .leading, spacing: theme.metrics.spacing.hairline) {
+                                    NCUserBubble(displayName: result.label.name)
+                                    // Never cut short: its end may be what tells two namesakes apart.
+                                    if let detail = result.label.detail {
+                                        Text(verbatim: detail)
+                                            .font(.callout)
+                                            .foregroundStyle(.secondary)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                }
+                                .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel(Text(verbatim: result.label.text))
                         }
                     }
                 }
