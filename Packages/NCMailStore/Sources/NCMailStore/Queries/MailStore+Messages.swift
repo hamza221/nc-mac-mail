@@ -12,12 +12,18 @@ extension MailStore {
     /// One transaction is not tidiness. A crash between the envelope and its index row would
     /// leave a message that exists and cannot be found, and nothing would ever notice: the
     /// backfill would not revisit it, because as far as the cursor is concerned it is done.
+    ///
+    /// An envelope the mirror already holds, column for column and tag for tag, is left
+    /// alone. The server sends back every message a sync asks about whether it changed or
+    /// not, so this is the ordinary case, and a page of nothing new changes no row and wakes
+    /// no observation.
     /// - Returns: the local id of each envelope, in the order they were given.
     @discardableResult
     public func upsert(envelopes: [EnvelopeWrite]) async throws -> [Int64] {
         guard !envelopes.isEmpty else { return [] }
         return try await dbQueue.write { db in
             try envelopes.map { envelope in
+                if let unchanged = try Self.unchangedMessageId(envelope, in: db) { return unchanged }
                 try envelope.upsert(db)
                 // The write carries the server's id, not the mirror's, so the local id has
                 // to be read back before anything can point at the row. A cached statement
@@ -37,18 +43,7 @@ extension MailStore {
                     sql: "DELETE FROM messageAddress WHERE messageId = ?",
                     arguments: [messageId]
                 )
-                var nextPosition: [AddressKind: Int] = [:]
-                for address in envelope.addresses {
-                    let position = nextPosition[address.kind, default: 0]
-                    nextPosition[address.kind] = position + 1
-                    try MessageAddressRecord(
-                        messageId: messageId,
-                        kind: address.kind,
-                        position: position,
-                        email: address.email,
-                        label: address.label
-                    ).insert(db)
-                }
+                for address in Self.addressRecords(envelope, messageId: messageId) { try address.insert(db) }
 
                 try Self.replaceTags(envelope.tags, messageId: messageId, accountId: envelope.accountId, in: db)
 
@@ -61,6 +56,59 @@ extension MailStore {
                 )
                 return messageId
             }
+        }
+    }
+
+    /// The local id of the stored message `envelope` would rewrite with what it already holds.
+    ///
+    /// Every column is compared and not only `rawJSON`, because a local change moves a flag
+    /// and leaves `rawJSON` as the server last sent it: when the server turns that change
+    /// down, its envelope arrives with the same `rawJSON` and has to win. Tags change locally
+    /// too, so they are compared as rows, and so are the addresses. The search text follows
+    /// from those and is not.
+    private static func unchangedMessageId(_ envelope: EnvelopeWrite, in db: Database) throws -> Int64? {
+        let columns = try envelope.databaseDictionary
+        let same = try db.cachedStatement(sql: EnvelopeWrite.unchangedSQL)
+        same.arguments = StatementArguments(EnvelopeWrite.comparedColumns.map { columns[$0] ?? .null })
+        guard let messageId = try Int64.fetchOne(same) else { return nil }
+
+        let addresses = try db.cachedStatement(sql: "SELECT * FROM messageAddress WHERE messageId = ?")
+        addresses.arguments = [messageId]
+        guard
+            try Set(MessageAddressRecord.fetchAll(addresses))
+                == Set(addressRecords(envelope, messageId: messageId))
+        else { return nil }
+
+        let tags = try db.cachedStatement(
+            sql: """
+                SELECT tag.remoteId, tag.imapLabel, tag.displayName, tag.color
+                  FROM messageTag JOIN tag ON tag.id = messageTag.tagId
+                 WHERE messageTag.messageId = ?
+                """
+        )
+        tags.arguments = [messageId]
+        let stored = try Row.fetchAll(tags).map { row in
+            TagWrite(
+                remoteId: row["remoteId"], imapLabel: row["imapLabel"],
+                displayName: row["displayName"], color: row["color"]
+            )
+        }
+        return Set(stored) == Set(envelope.tags) ? messageId : nil
+    }
+
+    /// `position` counts within one header, in the order that header listed the addresses.
+    private static func addressRecords(_ envelope: EnvelopeWrite, messageId: Int64) -> [MessageAddressRecord] {
+        var nextPosition: [AddressKind: Int] = [:]
+        return envelope.addresses.map { address in
+            let position = nextPosition[address.kind, default: 0]
+            nextPosition[address.kind] = position + 1
+            return MessageAddressRecord(
+                messageId: messageId,
+                kind: address.kind,
+                position: position,
+                email: address.email,
+                label: address.label
+            )
         }
     }
 

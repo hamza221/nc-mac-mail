@@ -255,7 +255,7 @@ public actor SyncScheduler {
             metricsStorage.requestsInLastCycle = metricsStorage.requests - requestsBefore
             return
         }
-        await syncMailboxes(targets, intents: intents)
+        await syncMailboxes(targets, intents: intents, areNamed: mailboxIds != nil)
 
         // 4. The backfill, last, with whatever is left.
         //
@@ -338,19 +338,42 @@ public actor SyncScheduler {
 
     /// At most ``currentMailboxConcurrency`` at a time, one in as one comes out, so a slow
     /// folder holds one slot rather than the account.
-    private func syncMailboxes(_ mailboxes: [MailboxRecord], intents: [Int64: PendingIntent]) async {
+    ///
+    /// - Parameter areNamed: the caller asked for these mailboxes by id, which is somebody
+    ///   waiting for them, so each gets the full window whatever its role.
+    private func syncMailboxes(
+        _ mailboxes: [MailboxRecord],
+        intents: [Int64: PendingIntent],
+        areNamed: Bool
+    ) async {
         let limit = currentMailboxConcurrency
         await withTaskGroup(of: Void.self) { group in
             var remaining = mailboxes[...]
             for _ in 0..<max(1, limit) {
                 guard let next = remaining.popFirst() else { break }
-                group.addTask(priority: .utility) { await self.syncOneMailbox(next, intents: intents) }
+                let size = areNamed ? configuration.windowSize : windowSize(for: next)
+                group.addTask(priority: .utility) {
+                    await self.syncOneMailbox(next, windowSize: size, intents: intents)
+                }
             }
             while await group.next() != nil {
                 guard !Task.isCancelled, !isStopped, let next = remaining.popFirst() else { continue }
-                group.addTask(priority: .utility) { await self.syncOneMailbox(next, intents: intents) }
+                let size = areNamed ? configuration.windowSize : windowSize(for: next)
+                group.addTask(priority: .utility) {
+                    await self.syncOneMailbox(next, windowSize: size, intents: intents)
+                }
             }
         }
+    }
+
+    /// The full window where people look, a smaller one everywhere else.
+    private func windowSize(for mailbox: MailboxRecord) -> Int {
+        if mailbox.id == selectedMailboxId || mailbox.specialRole?.lowercased() == "inbox"
+            || metricsStorage.mailboxes[mailbox.id]?.countsDisagree == true
+        {
+            return configuration.windowSize
+        }
+        return configuration.backgroundWindowSize
     }
 
     /// Three by default, halved while a 429 or a 503 cooldown is in force.
@@ -461,12 +484,24 @@ public actor SyncScheduler {
     }
 
     func countTailScan(mailboxId: Int64, pages: Int) {
-        metricsStorage.mailboxes[mailboxId, default: MailboxSyncMetrics()].lastTailScanPages = pages
+        var entry = metricsStorage.mailboxes[mailboxId] ?? MailboxSyncMetrics()
+        entry.lastTailScanPages = pages
+        entry.lastTailScanAt = configuration.now()
+        metricsStorage.mailboxes[mailboxId] = entry
     }
 
-    /// A mailbox worked. Clears its failure count both in memory and in the row, and stamps
-    /// `lastSyncAt` so the cadence knows when it last ran.
-    func recordSuccess(_ mailbox: MailboxRecord) async {
+    func noteCounts(mailboxId: Int64, disagree: Bool) {
+        metricsStorage.mailboxes[mailboxId, default: MailboxSyncMetrics()].countsDisagree = disagree
+    }
+
+    func lastTailScan(mailboxId: Int64) -> Int64? {
+        metricsStorage.mailboxes[mailboxId]?.lastTailScanAt
+    }
+
+    /// A mailbox worked. Clears its failure count both in memory and in the row, stamps
+    /// `lastSyncAt` so the cadence knows when it last ran, and stores the server's counts if
+    /// it sent any.
+    func recordSuccess(_ mailbox: MailboxRecord, stats: MailboxStats? = nil) async {
         let now = configuration.now()
         var entry = metricsStorage.mailboxes[mailbox.id] ?? MailboxSyncMetrics()
         entry.lastSuccessAt = now
@@ -474,15 +509,11 @@ public actor SyncScheduler {
         entry.consecutiveFailures = 0
         entry.nextAttemptAt = nil
         metricsStorage.mailboxes[mailbox.id] = entry
-        // `setEnvelopeCursor` is the DAO that stamps `lastSyncAt` and clears
-        // `syncFailureCount` and `lastSyncError`, which is exactly what a successful sync
-        // means. Its cursor and completion arguments are passed back unchanged: stage 1 owns
-        // those (ADR-0030) and sync must not move them.
-        try? await store.setEnvelopeCursor(
-            mailbox.envelopeCursor,
-            complete: mailbox.envelopesComplete,
+        try? await store.recordSyncSuccess(
             mailboxId: mailbox.id,
-            lastSyncAt: now
+            lastSyncAt: now,
+            totalCount: stats?.total,
+            unreadCount: stats?.unread
         )
     }
 

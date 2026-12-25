@@ -140,13 +140,27 @@ public struct EnvelopeWrite: Encodable, PersistableRecord, Sendable {
     /// replacing this message's `messageTag` rows, in the envelope's transaction.
     public var tags: [TagWrite]
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case remoteId, mailboxId, accountId, uid, messageId, threadRootId, inReplyTo, referencesJSON
         case subject, previewText, summary, sentAt
         case isSeen, isFlagged, isAnswered, isDeleted, isDraft, isForwarded, isImportant
         case isJunk, isNotJunk, isMdnSent, hasAttachments, mentionsMe, isEncrypted, isImipMessage
         case fromEmail, fromLabel, syncedAt, rawJSON
     }
+
+    /// Every column an envelope writes except `syncedAt`, which says when the copy was taken
+    /// and not what is in it. Built from the coding keys, so a new column is compared too.
+    static let comparedColumns = CodingKeys.allCases.filter { $0 != .syncedAt }.map(\.rawValue)
+
+    /// Finds the message that already holds exactly these values. `IS` because two NULLs are
+    /// the same here, and `=` for the pair `idxMessageAccountRemote` is unique on, so the
+    /// plan is one seek.
+    static let unchangedSQL: String = {
+        let terms = CodingKeys.allCases.filter { $0 != .syncedAt }.map { key in
+            "\(key.rawValue) \(key == .accountId || key == .remoteId ? "=" : "IS") ?"
+        }
+        return "SELECT id FROM message WHERE \(terms.joined(separator: " AND "))"
+    }()
 
     public init(
         remoteId: Int64,
@@ -219,7 +233,7 @@ public struct EnvelopeWrite: Encodable, PersistableRecord, Sendable {
 }
 
 /// A row of `messageAddress`.
-public struct MessageAddressRecord: Codable, FetchableRecord, PersistableRecord, Sendable, Equatable {
+public struct MessageAddressRecord: Codable, FetchableRecord, PersistableRecord, Sendable, Hashable {
     public static let databaseTableName = "messageAddress"
 
     public var messageId: Int64

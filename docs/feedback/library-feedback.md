@@ -2115,3 +2115,6 @@ The resize handles are drawn by an `NSView`, so the representable resolves
 `theme.colors.primary` with `color(for:contrast:)` from the environment's scheme and contrast
 and hands over an `NSColor` for that one appearance. What would have helped: an `NSColor`
 from `NCDynamicColor` with a dynamic provider, which follows the view's own appearance.
+
+### Faster first sync and sync passes (issue #29): nothing new
+Database and network code only; no component was touched.

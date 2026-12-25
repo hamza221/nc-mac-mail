@@ -20,7 +20,8 @@ public struct SyncMetrics: Sendable, Equatable {
     /// Requests sent by the most recently finished pass. The steady-state number the brief
     /// asks to be constant per mailbox regardless of mirror size.
     public var requestsInLastCycle = 0
-    /// Envelopes handed to `MailStore.upsert(envelopes:)`, new and refreshed alike.
+    /// Envelopes handed to `MailStore.upsert(envelopes:)`, new and refreshed alike. The store
+    /// leaves the ones it already holds alone, so this counts what arrived, not row changes.
     public var envelopesWritten = 0
     /// Rows removed because the server no longer has them.
     public var messagesDeleted = 0
@@ -61,8 +62,14 @@ public struct MailboxSyncMetrics: Sendable, Equatable {
     public var requests = 0
     public var envelopesWritten = 0
     public var messagesDeleted = 0
-    /// Pages the last tail scan walked. One, in the steady state.
+    /// Pages the last tail scan walked. One, when it finds nothing.
     public var lastTailScanPages = 0
+    /// When the last tail scan ran to its end. Nil until the first one of this launch, so a
+    /// reply that arrived while the app was closed is looked for at once.
+    public var lastTailScanAt: Int64?
+    /// The full window was sent and the server's counts still differ from the mirror's, so a
+    /// background folder starts with the full window until they agree.
+    public var countsDisagree = false
 
     public init() {}
 }

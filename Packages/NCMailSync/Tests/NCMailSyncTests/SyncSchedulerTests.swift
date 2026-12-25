@@ -98,8 +98,8 @@ struct IncrementalSyncTests {
         )
     }
 
-    @Test("In the steady state the tail scan is one request that finds nothing")
-    func steadyStateIsOnePagePerMailbox() async throws {
+    @Test("In the steady state a mailbox costs one request, and the tail scan still runs every hour")
+    func steadyStateIsOneRequestPerMailbox() async throws {
         let rows = try Recorded.inbox()
         let seeded = try await SyncTest.seed(messages: rows)
         let transport = FakeTransport()
@@ -124,16 +124,130 @@ struct IncrementalSyncTests {
         await scheduler.pass(mailboxIds: nil, forced: false)
         let second = await scheduler.metrics.requestsInLastCycle
 
-        // Every mirrored, selectable mailbox. The inbox costs two — one sync, one tail
-        // page — and the others the fixture leaves empty cost one each: with no rows to
-        // claim there is no window worth sending, so those mailboxes are carried by the tail
-        // scan alone until they have something in them.
+        // Every mirrored, selectable mailbox costs one request: the sync alone where there is
+        // a window to send, and the tail scan alone where there is nothing to claim. The first
+        // cycle scans the inbox as well, because nobody has looked since the app was opened.
         let others = try MirrorTest.recordedMailboxes().others
-        #expect(second == 2 + others.count)
-        #expect(first == second + SyncTest.boilerplateRequests, "only the first cycle reads the folder list")
+        #expect(second == 1 + others.count)
+        #expect(first == second + 1 + SyncTest.boilerplateRequests, "only the first cycle reads the folder list")
+
+        clock.advance(by: 3_600)
+        await scheduler.pass(mailboxIds: nil, forced: false)
+        #expect(await scheduler.metrics.requestsInLastCycle == first - 1, "the sort order is read once")
         for entry in await scheduler.metrics.mailboxes.values {
             #expect(entry.lastTailScanPages == 1)
         }
+    }
+
+    /// Two passes over an inbox the server and the mirror agree on, then a third with
+    /// `response`. Answers whether the third ran the tail scan.
+    private func tailScanRuns(after response: StubResponse, seeded rows: [[String: Any]]) async throws -> Bool {
+        let seeded = try await SyncTest.seed(messages: rows)
+        let transport = FakeTransport()
+        let scheduler = try await SyncTest.scheduler(
+            seeded,
+            transport: transport,
+            configuration: SyncTest.configuration(clock: TestClock())
+        )
+        let quiet = try Recorded.syncResponse(changed: rows, total: rows.count, unread: 23)
+        await transport.stubSequence(MirrorTest.syncRoute(mailboxId: seeded.inboxRemoteId), [quiet, quiet, response])
+        await transport.stub(MirrorTest.messagesRoute(mailboxId: seeded.inboxRemoteId), with: try Recorded.page(rows))
+
+        await scheduler.syncNow(mailboxId: seeded.inboxId)
+        await scheduler.syncNow(mailboxId: seeded.inboxId)
+        let before = await transport.requestURLs.count { $0.contains("/messages?") }
+        #expect(before == 1, "the second pass had nothing to look for")
+        await scheduler.syncNow(mailboxId: seeded.inboxId)
+        return await transport.requestURLs.count { $0.contains("/messages?") } > before
+    }
+
+    @Test("The tail scan runs when the sync found something, or when the counts disagree")
+    func theTailScanRunsWhenSomethingMayBeHidden() async throws {
+        let rows = try Recorded.inbox()
+        let known = Array(rows.dropFirst())
+        let gone = Recorded.id(known[0])
+        #expect(
+            try await tailScanRuns(
+                after: try Recorded.syncResponse(new: [rows[0]], changed: known, total: rows.count, unread: 23),
+                seeded: known
+            ), "a new message may hide its siblings")
+        #expect(
+            try await tailScanRuns(
+                after: try Recorded.syncResponse(
+                    changed: Array(known.dropFirst()), vanished: [gone], total: known.count - 1, unread: 23),
+                seeded: known
+            ), "a deletion may hide an arrival")
+        #expect(
+            try await tailScanRuns(
+                after: try Recorded.syncResponse(changed: known, total: known.count + 1, unread: 23),
+                seeded: known
+            ), "the server has one more than it mentioned")
+        #expect(
+            try await tailScanRuns(
+                after: try Recorded.syncResponse(changed: known, total: known.count, unread: 23),
+                seeded: known
+            ) == false)
+    }
+
+    @Test("A background folder claims a small window, and the full one when its unread count drifted")
+    func aBackgroundFolderClaimsASmallWindow() async throws {
+        let rows = try Recorded.inbox()
+        let seeded = try await SyncTest.seed(messages: [])
+        let other = try #require(try MirrorTest.recordedMailboxes().others.first)
+        let folder = try #require(try await seeded.store.mailbox(remoteId: Int64(other), accountId: seeded.accountId))
+        let envelopes = try JSONDecoder().decode([RawBacked<Envelope>].self, from: try Recorded.data(rows))
+        try await seeded.store.upsert(
+            envelopes: try envelopes.map {
+                try MirrorMapping.envelopeWrite($0, accountId: seeded.accountId, mailboxId: folder.id, syncedAt: 1)
+            })
+        try await seeded.store.setEnvelopeCursor(1, complete: true, mailboxId: folder.id, lastSyncAt: 1)
+        let unread = try await seeded.store.storedCounts(mailboxId: folder.id).unread
+
+        let transport = FakeTransport()
+        let clock = TestClock()
+        let scheduler = try await SyncTest.scheduler(
+            seeded,
+            transport: transport,
+            configuration: SyncTest.configuration(clock: clock, windowSize: rows.count, backgroundWindowSize: 5)
+        )
+        await transport.stub(
+            MirrorTest.syncRoute(mailboxId: seeded.inboxRemoteId), with: try .fixture("sync-incremental.json"))
+        await transport.stub(MirrorTest.messagesRoute(mailboxId: seeded.inboxRemoteId), with: try Recorded.page([]))
+        await transport.stub(MirrorTest.messagesRoute(mailboxId: other), with: try Recorded.page(rows))
+        // The oldest message, far below a window of five, is read in the web client.
+        let oldest = try #require(rows.last { ($0["flags"] as? [String: Any])?["seen"] as? Bool == false })
+        let after = rows.map { row in
+            Recorded.id(row) == Recorded.id(oldest) ? Recorded.settingFlag("seen", to: true, on: [row])[0] : row
+        }
+        try #require(!after.prefix(5).contains { Recorded.id($0) == Recorded.id(oldest) })
+        await transport.stubSequence(
+            MirrorTest.syncRoute(mailboxId: other),
+            [
+                try Recorded.syncResponse(changed: Array(rows.prefix(5)), total: rows.count, unread: unread),
+                try Recorded.syncResponse(changed: Array(rows.prefix(5)), total: rows.count, unread: unread - 1),
+                try Recorded.syncResponse(changed: after, total: rows.count, unread: unread - 1),
+            ]
+        )
+        // Last, because the first matching stub answers.
+        try await SyncTest.stubQuietMailboxes(transport)
+
+        func claimed() async throws -> [Int] {
+            try await transport.requests
+                .filter { $0.url?.path.hasSuffix("/mailboxes/\(other)/sync") == true }
+                .map { request in
+                    let sent = try JSONSerialization.jsonObject(with: try #require(request.httpBody)) as? [String: Any]
+                    return (sent?["ids"] as? [Any])?.count ?? 0
+                }
+        }
+
+        await scheduler.pass(mailboxIds: nil, forced: false)
+        #expect(try await claimed() == [5])
+
+        clock.advance(by: 1_000)
+        await scheduler.pass(mailboxIds: nil, forced: false)
+        #expect(try await claimed() == [5, 5, rows.count])
+        #expect(
+            try await seeded.store.message(remoteId: Recorded.id(oldest), accountId: seeded.accountId)?.isSeen == true)
     }
 
     @Test("A 428 re-primes the mailbox and the sync succeeds without a user-visible failure")

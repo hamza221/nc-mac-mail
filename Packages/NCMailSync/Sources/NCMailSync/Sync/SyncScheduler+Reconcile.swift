@@ -103,8 +103,7 @@ extension SyncScheduler {
     ) async throws -> Enumeration {
         var result = Enumeration()
         var cursor: Int64?
-        var window = LocalWindow(store: store, mailboxId: mailbox.id)
-        try await window.ensure(depth: configuration.windowSize)
+        var window = LocalWindow(store: store, mailbox: mailbox)
 
         while true {
             try Task.checkCancellation()
@@ -121,7 +120,6 @@ extension SyncScheduler {
             result.remoteIds.formUnion(page.map { Int64($0.value.id) })
 
             if !page.isEmpty {
-                try await window.ensure(depth: result.remoteIds.count + configuration.pageSize)
                 try await write(page, mailbox: mailbox, window: &window, intents: intents)
             }
 
@@ -159,25 +157,12 @@ extension SyncScheduler {
     private func removeAndRetry(_ mailbox: MailboxRecord, serverIds: Set<Int64>) async throws {
         var stale: [Int64] = []
         var failedBodies: [Int64] = []
-        var offset = 0
-        let chunk = 1_000
-
-        while true {
-            try Task.checkCancellation()
-            let rows = try await store.messages(
-                mailboxId: mailbox.id,
-                view: .flat,
-                range: offset..<(offset + chunk)
-            )
-            for row in rows {
-                if serverIds.contains(row.remoteId) {
-                    if row.bodyState == .failed { failedBodies.append(row.id) }
-                } else {
-                    stale.append(row.id)
-                }
+        for message in try await store.mirroredMessages(mailboxId: mailbox.id) {
+            if !serverIds.contains(message.remoteId) {
+                stale.append(message.id)
+            } else if message.bodyState == .failed {
+                failedBodies.append(message.id)
             }
-            if rows.count < chunk { break }
-            offset += chunk
         }
 
         if !stale.isEmpty {

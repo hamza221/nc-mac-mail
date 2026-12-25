@@ -5,7 +5,7 @@ internal import Foundation
 internal import NCMailNet
 internal import NCMailStore
 
-/// Stage 2: one account-wide queue of bodies, newest first, at two requests at a time.
+/// Stage 2: one account-wide queue of bodies, newest first, a few requests at a time.
 ///
 /// This is the expensive stage and the only one the server really feels. `GET /body` opens
 /// an IMAP connection, fetches, parses and sanitises; it is not a database read. The four
@@ -13,19 +13,23 @@ internal import NCMailStore
 /// pressure, stop when the machine is not ours — are implemented here, and each one is a
 /// promise to somebody else's server.
 extension MirrorCoordinator {
+    /// One pass: every body missing from the database when the queue last looked.
     func runBodyStage() async throws {
         if let reason = bodyPauseReason {
             MirrorLog.mirror.info("stage 2 held: \(reason.rawValue, privacy: .public)")
             return
         }
-        await setBodyStageState()
-        resetBodyQueue()
+        pendingBodies.removeAll(keepingCapacity: true)
+        isBodyQueueExhausted = false
 
         await withTaskGroup(of: Void.self) { group in
-            for _ in 0..<max(1, configuration.bodyConcurrency) {
+            // One worker more than there are slots, so that while one of them is storing a
+            // batch every slot still has a request in it.
+            for _ in 0...max(1, configuration.bodyConcurrency) {
                 group.addTask(priority: .utility) { await self.bodyWorker() }
             }
         }
+        await storeFetchedBodies()
         // A 401 is the account's, not one message's: it ends the run the way a 401 in the
         // bootstrap does, so the account is marked failed rather than paused.
         if isBodyStageUnauthorized { throw MailError.unauthorized }
@@ -44,32 +48,48 @@ extension MirrorCoordinator {
 
     private func bodyWorker() async {
         while !Task.isCancelled {
-            if bodyPauseReason != nil || isBodyStageUnauthorized { return }
             await releaseThrottleIfExpired()
-            guard let item = await claimNextBody() else { return }
 
             // Account first, then the process-wide cap, in that order everywhere, so two
-            // workers cannot each hold half of what the other needs.
+            // workers cannot each hold half of what the other needs. And both before the
+            // claim: a message claimed by a worker that is still waiting for a slot could not
+            // be prioritised, because it would look as if it were already on its way.
             await accountBudget.acquire()
             await globalBudget.acquire()
-            await fetchAndStoreBody(item)
+            let item = canFetchBodies ? await claimNextBody() : nil
+            var result = BodyFetch.nothing
+            if let item {
+                result = await fetchBody(item)
+                // Before the slot is free: the next worker may be offered this one again, and
+                // must not take the queue for empty because it still looks claimed.
+                if case .body = result {} else { release(item.id) }
+            }
             await globalBudget.release()
+            // Waited out with the account's slot and without the shared one: this server's
+            // `Retry-After` is no reason to hold up an account on another.
+            if case .throttled(let wait) = result { try? await configuration.sleep(wait) }
             await accountBudget.release()
 
-            await finishBody(item.id)
+            guard let item else { return }
+            if case .body(let body) = result {
+                fetchedBodies.append((messageId: item.id, body: body))
+                if isBodyWriteDue { await storeFetchedBodies() }
+            }
             // Between items, so a burst of small bodies cannot starve the scroll view.
             await Task.yield()
         }
     }
 
-    // MARK: - The queue
-
-    private func resetBodyQueue() {
-        pendingBodies.removeAll(keepingCapacity: true)
-        isBodyQueueExhausted = false
-        bodyFailureCounts.removeAll(keepingCapacity: true)
-        isBodyStageUnauthorized = false
+    private func release(_ messageId: Int64) {
+        inFlightBodyIds.remove(messageId)
+        awaitedBodyIds.remove(messageId)
     }
+
+    private var canFetchBodies: Bool {
+        !Task.isCancelled && bodyPauseReason == nil && !isBodyStageUnauthorized
+    }
+
+    // MARK: - The queue
 
     /// The next message to fetch, refilling from the database when the in-memory slice runs
     /// out. Newest first across every mailbox of the account, because recency is what
@@ -93,36 +113,24 @@ extension MirrorCoordinator {
         return item
     }
 
-    private func finishBody(_ messageId: Int64) async {
-        inFlightBodyIds.remove(messageId)
-        bodiesSincePublish += 1
-        // Every tenth body rather than every body. The progress query is four `count(*)`s
-        // over `message`, measured at 0.83 ms median on a 50,000-row mirror — small, but
-        // spent on the one database queue the list's `ValueObservation`s also want, and the
-        // sidebar cannot read a count that changes ten times a second anyway.
-        if bodiesSincePublish >= 10 || pendingBodies.isEmpty {
-            bodiesSincePublish = 0
-            await publishProgress()
-        }
-    }
-
     // MARK: - One body
 
-    /// `GET /body`, then `GET /html?plain=true` when the message has an HTML part, then one
-    /// transaction for the body row, the attachments, the search index and `bodyState`.
-    func fetchAndStoreBody(_ item: BodyBackfillItem) async {
+    private enum BodyFetch {
+        case body(MessageBodyWrite)
+        /// Nothing to store, and the reason has been dealt with.
+        case nothing
+        /// The server asked for a pause before the next request.
+        case throttled(Duration)
+    }
+
+    /// `GET /body`, mapped and ready to store.
+    private func fetchBody(_ item: BodyBackfillItem) async -> BodyFetch {
         let messageId = item.id
         do {
             // The request takes the server's id; the write takes the mirror's. They are not
             // the same number once a second server is signed in (ADR-0033).
             let body = try await client.get(.messageBody(id: Int(item.remoteId)))
-            var html: String?
-            if body.value.hasHtmlBody {
-                html = try await fetchSanitisedHTML(item)
-            }
-            let write = try MirrorMapping.bodyWrite(body, html: html, fetchedAt: configuration.now())
-            try await store.upsert(body: write, for: messageId)
-            bodyFailureCounts[messageId] = nil
+            return .body(try MirrorMapping.bodyWrite(body, fetchedAt: configuration.now()))
         } catch is CancellationError {
             // The row stays `missing`; the next run picks it up.
         } catch MailError.unauthorized {
@@ -134,29 +142,62 @@ extension MirrorCoordinator {
             // means the message was deleted elsewhere. Not a lost session, not a sign-out.
             await abandonBody(messageId, why: "forbidden")
         } catch MailError.rateLimited(let retryAfter) {
-            await applyThrottle(retryAfter: retryAfter)
+            await applyThrottle()
+            return .throttled(retryAfter ?? .seconds(1))
+        } catch {
+            await countBodyFailure(messageId, error)
+        }
+        return .nothing
+    }
+
+    // MARK: - Storing
+
+    private var isBodyWriteDue: Bool {
+        fetchedBodies.count >= configuration.bodyWriteBatchSize
+            || configuration.now() - lastBodyWriteAt >= configuration.bodyWriteInterval
+            || fetchedBodies.contains { awaitedBodyIds.contains($0.messageId) }
+    }
+
+    /// Stores every downloaded body in one transaction.
+    ///
+    /// A transaction that touches `message` runs the app's live queries again, which costs
+    /// far more than the bodies in it, so the bodies of about a second share one.
+    ///
+    /// In a task of its own, because GRDB refuses to write from a cancelled one: pausing
+    /// must not throw away mail that has already been downloaded.
+    private func storeFetchedBodies() async {
+        guard !fetchedBodies.isEmpty else { return }
+        let batch = fetchedBodies
+        fetchedBodies.removeAll(keepingCapacity: true)
+        lastBodyWriteAt = configuration.now()
+        await Task { await self.store(batch) }.value
+        for entry in batch { release(entry.messageId) }
+        await publishProgress()
+    }
+
+    private func store(_ batch: [(messageId: Int64, body: MessageBodyWrite)]) async {
+        do {
+            try await store.upsert(bodies: batch)
+            for entry in batch { bodyFailureCounts[entry.messageId] = nil }
+        } catch {
+            // One of them cannot be stored, most likely because its message was deleted while
+            // it was on its way. The others are not to blame.
+            for entry in batch { await storeBody(entry.body, for: entry.messageId) }
+        }
+    }
+
+    private func storeBody(_ body: MessageBodyWrite, for messageId: Int64) async {
+        do {
+            try await store.upsert(body: body, for: messageId)
+            bodyFailureCounts[messageId] = nil
+        } catch is CancellationError {
+            // The row stays `missing`; the next run picks it up.
         } catch {
             await countBodyFailure(messageId, error)
         }
     }
 
-    /// The sanitised fragment, or nil when the server has the body but not the HTML.
-    ///
-    /// Measured against the live server: for one stale id, `/body` answers 403 and
-    /// `/html?plain=true` answers 404 with an HTML error fragment. So the two routes
-    /// disagree about the same message, and a 404 here after a successful `/body` is worth
-    /// keeping the body for rather than throwing the whole fetch away.
-    private func fetchSanitisedHTML(_ item: BodyBackfillItem) async throws -> String? {
-        do {
-            let (data, _) = try await client.bytes(.messageHTML(id: Int(item.remoteId)))
-            return String(decoding: data, as: UTF8.self)
-        } catch MailError.notFound {
-            MirrorLog.mirror.info(
-                "message \(item.id, privacy: .public) has a body but no html fragment; storing the body"
-            )
-            return nil
-        }
-    }
+    // MARK: - Failures
 
     private func abandonBody(_ messageId: Int64, why: String) async {
         MirrorLog.mirror.info(
@@ -203,16 +244,19 @@ extension MirrorCoordinator {
 
     // MARK: - Etiquette rule 3: back off on pressure
 
-    /// Halves body concurrency for ten minutes and waits out `Retry-After` once more.
+    /// Halves body concurrency for ten minutes. After
+    /// the ten minutes it returns to ``MirrorConfiguration/bodyConcurrencyAfterPressure`` and
+    /// not to the full number: that one is only for servers that have never complained.
     ///
     /// `MailClient` has already honoured the header up to three times by the time this
-    /// error escapes it, so the wait here is not the header's first hearing — it is what
-    /// stops the other worker walking straight into the same wall with the next message.
-    private func applyThrottle(retryAfter: Duration?) async {
+    /// error escapes it, so the wait the caller adds is not the header's first hearing — it is
+    /// what stops the other worker walking straight into the same wall with the next message.
+    private func applyThrottle() async {
         let now = configuration.now()
         let until = now + configuration.throttleCooldownSeconds
         if throttledUntil == nil {
-            await accountBudget.setLimit(max(1, configuration.bodyConcurrency / 2))
+            bodyConcurrencyCeiling = min(bodyConcurrencyCeiling, configuration.bodyConcurrencyAfterPressure)
+            await accountBudget.setLimit(max(1, bodyConcurrencyCeiling / 2))
             MirrorLog.mirror.error(
                 """
                 account \(self.accountId, privacy: .public) throttled by the server; \
@@ -221,18 +265,13 @@ extension MirrorCoordinator {
             )
         }
         throttledUntil = max(throttledUntil ?? until, until)
-        try? await configuration.sleep(retryAfter ?? .seconds(1))
     }
 
     func releaseThrottleIfExpired() async {
         guard let until = throttledUntil, configuration.now() >= until else { return }
         throttledUntil = nil
-        await accountBudget.setLimit(configuration.bodyConcurrency)
+        await accountBudget.setLimit(bodyConcurrencyCeiling)
         MirrorLog.mirror.info("account \(self.accountId, privacy: .public) throttle lifted")
-    }
-
-    private func setBodyStageState() async {
-        try? await store.setMirrorState(.bodies, accountId: accountId, lastSyncAt: configuration.now())
     }
 
     // MARK: - Etiquette rule 2: yield to the user
@@ -249,7 +288,11 @@ extension MirrorCoordinator {
     /// have it. The view itself reads the row through a `ValueObservation` and never this
     /// return value.
     public func prioritise(messageId: Int64) async {
-        guard !inFlightBodyIds.contains(messageId) else { return }
+        guard !inFlightBodyIds.contains(messageId) else {
+            awaitedBodyIds.insert(messageId)
+            if isBodyWriteDue { await storeFetchedBodies() }
+            return
+        }
         // The row also supplies the server id the request needs, which the view has no
         // business knowing (ADR-0033).
         guard let record = try? await store.message(id: messageId), record.bodyState != .present else {
@@ -260,10 +303,12 @@ extension MirrorCoordinator {
         inFlightBodyIds.insert(messageId)
 
         await accountBudget.preempt()
-        await fetchAndStoreBody(item)
+        let result = await fetchBody(item)
+        if case .throttled(let wait) = result { try? await configuration.sleep(wait) }
         await accountBudget.release()
+        if case .body(let body) = result { await storeBody(body, for: messageId) }
 
-        inFlightBodyIds.remove(messageId)
+        release(messageId)
         await publishProgress()
     }
 }

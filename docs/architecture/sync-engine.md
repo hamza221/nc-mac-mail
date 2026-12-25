@@ -55,12 +55,16 @@ is its consequences.
 
 Per mailbox, with `ids` = the **most recent 250 message ids** the mirror holds for it
 (`ORDER BY sentAt DESC LIMIT 250`; the constant is `SyncWindow.size`, tunable in one place).
+A folder that is neither an inbox, nor on screen, nor asked for by name claims 50
+(`SyncWindow.backgroundSize`). If the server's counts then disagree with the mirror's, the
+full window follows in the same pass.
 
 ```
 POST /api/mailboxes/{id}/sync  {ids: [...250 ids...], init: false, sortOrder: "newest"}
 
 newMessages      → upsert envelopes, enqueue bodies at the head of the backfill queue
 changedMessages  → upsert envelopes; flags, tags and preview text are the point
+                   (a message equal to the stored one, tags included, changes no row)
 vanishedMessages → delete locally (message, body, attachments, search rows)*
 stats            → mailbox.unreadCount, totalCount (the sidebar shows unreadCount only until
                    the mailbox's envelopes are complete; after that it counts the mirror, ADR-0060)
@@ -68,8 +72,12 @@ stats            → mailbox.unreadCount, totalCount (the sidebar shows unreadCo
 
 Then, because of trap 4, **the tail scan**: fetch page 1 of
 `GET /api/messages?mailboxId=&view=singleton&limit=100` and walk pages until an entire page
-is already known. Thread siblings that `newMessages` omitted appear here. In the steady
-state this is one request that finds nothing new. The stop condition is a whole page with
+is already known. Thread siblings that `newMessages` omitted appear here. It runs when there
+may be something to find: the sync reported new or vanished messages, or `stats.total`
+differs from the number of stored rows. A sibling that arrives together with a deletion below
+the window leaves the two equal, so every mailbox is scanned once an hour as well, and on the
+first pass after launch
+([ADR-0221](../decisions/0221-a-sync-pass-does-only-what-changed.md)). The stop condition is a whole page with
 nothing new in it, not the first id already known: the server orders by `sentAt` and one
 recognised message says nothing about the next.
 

@@ -27,12 +27,14 @@ enum SyncTest {
     static func configuration(
         clock: TestClock,
         windowSize: Int = SyncWindow.size,
+        backgroundWindowSize: Int = SyncWindow.backgroundSize,
         pageSize: Int = SyncWindow.pageSize,
         mailboxConcurrency: Int = 3,
         tailScanPageLimit: Int = 20
     ) -> SyncConfiguration {
         SyncConfiguration(
             windowSize: windowSize,
+            backgroundWindowSize: backgroundWindowSize,
             pageSize: pageSize,
             mailboxConcurrency: mailboxConcurrency,
             syncInProgressBackoff: [.zero],
