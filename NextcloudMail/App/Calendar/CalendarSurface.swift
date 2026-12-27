@@ -185,7 +185,12 @@ struct CalendarSurface: View {
     /// does not: a popover that takes the focus would end the walk at its first step.
     private func selectionChanged(_ new: CalendarGridSelection?) {
         guard case .item(let id) = new else {
-            opened = nil
+            if let opened, session?.model.isNew == false, shell.eventEditor?.requestClose() == false {
+                // It asks about unsaved changes, and points at its event while it does.
+                selection = .item(opened.id)
+            } else {
+                opened = nil
+            }
             return
         }
         if NSApp.currentEvent?.type != .keyDown { open(id, byClick: true) } else if opened?.id != id { opened = nil }

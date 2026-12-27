@@ -308,7 +308,7 @@ final class EventEditorModel: Identifiable {
         let index = draft.reminders.firstIndex(where: \.isDefault)
         if let seconds {
             guard index != nil || isNew else { return }
-            let new = EventReminder(id: newReminderId(), seconds: seconds, isDefault: true)
+            let new = EventAlarm(id: newReminderId(), seconds: seconds, isDefault: true)
             guard index.map({ draft.reminders[$0].secondsFromStart != seconds }) ?? true else { return }
             if let index { draft.reminders[index] = new } else { draft.reminders.append(new) }
         } else if isNew, let index {
@@ -324,14 +324,14 @@ final class EventEditorModel: Identifiable {
     /// The suggestions that are not among the reminders already.
     var reminderSuggestions: [Int] {
         let present = Set(draft.reminders.compactMap(\.secondsFromStart))
-        return EventReminder.suggestions(isAllDay: draft.times.isAllDay).filter { !present.contains($0) }
+        return EventAlarm.suggestions(isAllDay: draft.times.isAllDay).filter { !present.contains($0) }
     }
 
     func addReminder(seconds: Int) {
-        draft.reminders.append(EventReminder(id: newReminderId(), seconds: seconds))
+        draft.reminders.append(EventAlarm(id: newReminderId(), seconds: seconds))
     }
 
-    func suggestion(_ seconds: Int) -> EventReminder { EventReminder(id: 0, seconds: seconds) }
+    func suggestion(_ seconds: Int) -> EventAlarm { EventAlarm(id: 0, seconds: seconds) }
 
     /// A title and a description from elsewhere, where the user has not written their own.
     func suggest(title: String?, notes: String?) {
@@ -767,7 +767,10 @@ final class EventEditorModel: Identifiable {
     }
 
     /// The message the event was made from.
-    var messageLink: SystemLink? { component?.text("URL").flatMap(EventMessageLink.link(from:)) }
+    var messageLink: SystemLink? {
+        let hosts = Set(groups.compactMap { $0.server?.host(percentEncoded: false)?.lowercased() })
+        return component.flatMap { EventMessageLink.messageId(in: $0, ownHosts: hosts) }.map { .openMessageId($0) }
+    }
 
     /// A new event like this one, in the same calendar or the first that can be written.
     func duplicate() -> EventEditorModel? {

@@ -76,27 +76,3 @@ nonisolated struct EventConflict: Equatable, Sendable {
         }
     }
 }
-
-/// The link from an event to the message it was made from.
-nonisolated enum EventMessageLink {
-    /// `ncmail://open/…` as the web Mail app's page for the same message.
-    static func web(for link: String, server: URL) -> URL? {
-        guard case .openMessageId(let header)? = URL(string: link).flatMap(SystemLink.init(url:)) else { return nil }
-        // The same spelling as in `ncmail:`, so that a slash in the id stays in it.
-        let id = SystemLink.openMessageId(header).url?.path(percentEncoded: true) ?? ""
-        return URL(string: server.appending(path: "index.php/apps/mail/open").absoluteString + id)
-    }
-
-    /// Either spelling, as a link this app opens.
-    static func link(from text: String) -> SystemLink? {
-        guard let url = URL(string: text) else { return nil }
-        if let link = SystemLink(url: url) {
-            if case .openMessageId = link { return link }
-            return nil
-        }
-        let marker = "/apps/mail/open/"
-        guard let range = url.path(percentEncoded: true).range(of: marker) else { return nil }
-        let id = url.path(percentEncoded: true)[range.upperBound...]
-        return id.removingPercentEncoding.flatMap { $0.isEmpty ? nil : .openMessageId($0) }
-    }
-}

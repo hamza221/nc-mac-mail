@@ -34,7 +34,7 @@ extension EventEditorModel {
         draft.status = "CONFIRMED"
         draft.transparency = calendar?.isTransparent == true ? "TRANSPARENT" : "OPAQUE"
         if let seconds = draft.times.isAllDay ? calendar?.allDayReminder : calendar?.reminder {
-            draft.reminders = [EventReminder(id: 0, seconds: seconds, isDefault: true)]
+            draft.reminders = [EventAlarm(id: 0, seconds: seconds, isDefault: true)]
         }
         let own = groups.first { group in group.calendars.contains { $0.id == calendar?.id } }?.addresses ?? []
         var seen = own

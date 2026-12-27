@@ -10,7 +10,7 @@ struct EventReminderFields: View {
     let model: EventEditorModel
     let text: EventEditorText
 
-    @State private var edited: EventReminder.ID?
+    @State private var edited: EventAlarm.ID?
     @Environment(\.ncTheme) private var theme
 
     var body: some View {
@@ -41,11 +41,11 @@ struct EventReminderFields: View {
         model.draft.times.interval(in: model.zones, displayZone: text.calendar.timeZone).start
     }
 
-    private func isEdited(_ id: EventReminder.ID) -> Binding<Bool> {
+    private func isEdited(_ id: EventAlarm.ID) -> Binding<Bool> {
         Binding(get: { edited == id }, set: { edited = $0 ? id : nil })
     }
 
-    private func binding(_ reminder: EventReminder) -> Binding<EventReminder> {
+    private func binding(_ reminder: EventAlarm) -> Binding<EventAlarm> {
         Binding {
             model.draft.reminders.first { $0.id == reminder.id } ?? reminder
         } set: { new in
@@ -57,7 +57,7 @@ struct EventReminderFields: View {
 }
 
 private struct EventReminderRow: View {
-    @Binding var reminder: EventReminder
+    @Binding var reminder: EventAlarm
     let isAllDay: Bool
     let canEdit: Bool
     /// A date is the same one for every occurrence, so a series has no use for it.
@@ -170,7 +170,7 @@ private struct EventReminderRow: View {
             let distance = reminder.distance
             HStack {
                 amount(distance.amount, { reminder.distance.amount = $0 })
-                unit(distance.unit, EventReminder.Unit.allCases) { reminder.distance.unit = $0 }
+                unit(distance.unit, EventAlarm.Unit.allCases) { reminder.distance.unit = $0 }
                 Text("before")
             }
         }
@@ -181,7 +181,7 @@ private struct EventReminderRow: View {
             "Amount",
             value: Binding(
                 get: { value },
-                set: { set(min(max($0, EventReminder.amounts.lowerBound), EventReminder.amounts.upperBound)) }),
+                set: { set(min(max($0, EventAlarm.amounts.lowerBound), EventAlarm.amounts.upperBound)) }),
             format: .number.grouping(.never)
         )
         .labelsHidden()
@@ -190,7 +190,7 @@ private struct EventReminderRow: View {
     }
 
     private func unit(
-        _ value: EventReminder.Unit, _ units: [EventReminder.Unit], _ set: @escaping (EventReminder.Unit) -> Void
+        _ value: EventAlarm.Unit, _ units: [EventAlarm.Unit], _ set: @escaping (EventAlarm.Unit) -> Void
     ) -> some View {
         Picker("Unit", selection: Binding(get: { value }, set: { set($0) })) {
             ForEach(units, id: \.self) { Text(verbatim: text.unit($0)).tag($0) }

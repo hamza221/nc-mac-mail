@@ -222,8 +222,8 @@ struct EventReminderTests {
     @Test func theSuggestionsInWords() {
         let text = text()
         func words(_ isAllDay: Bool) -> [String] {
-            EventReminder.suggestions(isAllDay: isAllDay).map {
-                plain(text.when(EventReminder(id: 0, seconds: $0), isAllDay: isAllDay))
+            EventAlarm.suggestions(isAllDay: isAllDay).map {
+                plain(text.when(EventAlarm(id: 0, seconds: $0), isAllDay: isAllDay))
             }
         }
         #expect(
@@ -241,7 +241,7 @@ struct EventReminderTests {
 
     @Test func triggersAreTheWebClients() {
         func trigger(_ seconds: Int) -> String? {
-            EventReminder(id: 0, seconds: seconds).alarm.component.property("TRIGGER")?.serializedLine
+            EventAlarm(id: 0, seconds: seconds).alarm.component.property("TRIGGER")?.serializedLine
         }
         #expect(trigger(-900) == "TRIGGER:-PT15M")
         #expect(trigger(-86_400) == "TRIGGER:-P1D")
@@ -251,7 +251,7 @@ struct EventReminderTests {
     }
 
     @Test func aDayDistanceIsWhatWasTyped() {
-        var reminder = EventReminder(id: 0, seconds: -15 * 3_600, isDefault: true)
+        var reminder = EventAlarm(id: 0, seconds: -15 * 3_600, isDefault: true)
         #expect(reminder.dayDistance == .init(amount: 1, unit: .days, minutes: 540))
         reminder.dayDistance.minutes = 8 * 60 + 30
         #expect(reminder.secondsFromStart == -(15 * 3_600 + 1_800))
@@ -265,10 +265,10 @@ struct EventReminderTests {
     }
 
     @Test func otherClientsRemindersAreRead() throws {
-        func read(_ lines: String...) throws -> EventReminder {
+        func read(_ lines: String...) throws -> EventAlarm {
             let component = try EventDraftTests.component(
                 ["UID:a", "DTSTART:20270114T090000Z"], alarm: ["BEGIN:VALARM"] + lines + ["END:VALARM"])
-            return EventReminder(id: 0, alarm: try #require(component.alarms.first))
+            return EventAlarm(id: 0, alarm: try #require(component.alarms.first))
         }
         let text = text()
         let end = try read("ACTION:PROCEDURE", "TRIGGER;RELATED=END:-PT10M", "ATTACH:x")

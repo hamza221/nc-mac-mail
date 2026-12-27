@@ -96,7 +96,7 @@ struct EventDraftTests {
         let before = try Self.component()
         let original = try #require(EventDraft(before, displayZone: berlin))
         var draft = original
-        draft.reminders.append(EventReminder(id: 99, seconds: -300))
+        draft.reminders.append(EventAlarm(id: 99, seconds: -300))
         var after = before
         draft.write(to: &after, replacing: original, displayZone: berlin)
         #expect(after.lineTexts == before.lineTexts)

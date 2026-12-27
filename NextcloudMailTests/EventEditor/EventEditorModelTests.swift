@@ -112,11 +112,15 @@ struct EventEditorModelTests {
             EventMessageLink.web(
                 for: "ncmail://open/%3Ca%2Fb%40x%3E", server: try #require(URL(string: "https://cloud.example.com")))?
                 .absoluteString == "https://cloud.example.com/index.php/apps/mail/open/%3Ca%2Fb%40x%3E")
-        for link in ["ncmail://open/%3Ca%2Fb%40x%3E", "https://x.invalid/index.php/apps/mail/open/%3Ca%2Fb%40x%3E"] {
-            #expect(EventMessageLink.link(from: link) == .openMessageId("<a/b@x>"))
+        // Read back in either spelling, and from the user's own server only.
+        func header(_ link: String) -> String? {
+            var event = ICalComponent(name: "VEVENT")
+            event.addProperty(DirectoryProperty(name: "URL", value: link))
+            return EventMessageLink.messageId(in: event, ownHosts: ["x.invalid"])
         }
-        #expect(EventMessageLink.link(from: "https://example.com/") == nil)
-        #expect(EventMessageLink.link(from: "mailto:a@b.c") == nil)
+        #expect(header("ncmail://open/%3Ca%2Fb%40x%3E") == "<a/b@x>")
+        #expect(header("https://x.invalid/index.php/apps/mail/open/%3Ca%2Fb%40x%3E") == "<a/b@x>")
+        #expect(header("https://other.invalid/index.php/apps/mail/open/%3Ca%2Fb%40x%3E") == nil)
     }
 
     @Test func aCalendarsReminderGoesAlong() async throws {

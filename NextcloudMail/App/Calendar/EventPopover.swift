@@ -81,8 +81,9 @@ struct EventPopover<Content: View>: NSViewRepresentable {
 
         func popoverShouldClose(_ popover: NSPopover) -> Bool { mayClose() }
 
-        /// The user clicked elsewhere or pressed Escape.
-        func popoverDidClose(_ notification: Notification) {
+        /// The user clicked elsewhere or pressed Escape. Not when it is gone: it fades first, and the
+        /// same click may have opened another event by then.
+        func popoverWillClose(_ notification: Notification) {
             popover = nil
             dismissed()
         }

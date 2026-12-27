@@ -6,7 +6,7 @@ import NCMailCore
 
 /// One reminder of an event. It keeps the alarm it was read from, with whatever another client put
 /// there, until the user changes it.
-nonisolated struct EventReminder: Identifiable, Equatable, Sendable {
+nonisolated struct EventAlarm: Identifiable, Equatable, Sendable {
     /// The web client marks a reminder that came from the calendar's setting with this.
     static let defaultMark = "X-NC-DEFAULT-ALARM"
 
@@ -153,7 +153,7 @@ nonisolated struct EventReminderText: Sendable {
     let calendar: Calendar
     let locale: Locale
 
-    func when(_ reminder: EventReminder, isAllDay: Bool) -> String {
+    func when(_ reminder: EventAlarm, isAllDay: Bool) -> String {
         switch reminder.alarm.trigger {
         case nil: return String(localized: "At a time that cannot be read")
         case .at:
@@ -181,7 +181,7 @@ nonisolated struct EventReminderText: Sendable {
         }
     }
 
-    func unit(_ unit: EventReminder.Unit) -> String {
+    func unit(_ unit: EventAlarm.Unit) -> String {
         switch unit {
         case .minutes: String(localized: "minutes")
         case .hours: String(localized: "hours")
@@ -196,7 +196,7 @@ nonisolated struct EventReminderText: Sendable {
             ? String(localized: "\(length(-seconds)) before") : String(localized: "\(length(seconds)) after the start")
     }
 
-    private func onDay(_ distance: EventReminder.DayDistance) -> String {
+    private func onDay(_ distance: EventAlarm.DayDistance) -> String {
         let time = Date(timeIntervalSince1970: TimeInterval(distance.minutes * 60)).formatted(
             Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, timeZone: .gmt))
         if distance.amount == 0 { return String(localized: "On the day at \(time)") }
@@ -211,7 +211,7 @@ nonisolated struct EventReminderText: Sendable {
         formatter.calendar = calendar
         formatter.unitsStyle = .full
         var parts = DateComponents()
-        switch EventReminder.Unit.allCases.last(where: { seconds % $0.rawValue == 0 }) {
+        switch EventAlarm.Unit.allCases.last(where: { seconds % $0.rawValue == 0 }) {
         case .weeks:
             formatter.allowedUnits = .weekOfMonth
             parts.weekOfMonth = seconds / 604_800

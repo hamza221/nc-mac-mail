@@ -24,7 +24,7 @@ nonisolated struct EventDraft: Equatable, Sendable {
     var categories: [String] = []
     /// A CSS name (RFC 7986 §5.9); nil is the calendar's colour.
     var color: String?
-    var reminders: [EventReminder] = []
+    var reminders: [EventAlarm] = []
     var attachments: [ICalAttachment] = []
     /// `ORGANIZER` and `ATTENDEE` as lines. This editor shows them; WS-54 edits them here.
     var organizer: DirectoryProperty?
@@ -47,7 +47,7 @@ nonisolated struct EventDraft: Equatable, Sendable {
         transparency = component.keyword("TRANSP")
         categories = component.categories
         color = component.text("COLOR")?.lowercased()
-        reminders = component.alarms.enumerated().map { EventReminder(id: $0.offset, alarm: $0.element) }
+        reminders = component.alarms.enumerated().map { EventAlarm(id: $0.offset, alarm: $0.element) }
         attachments = component.attachments
         organizer = component.property("ORGANIZER")
         attendees = component.properties("ATTENDEE")
