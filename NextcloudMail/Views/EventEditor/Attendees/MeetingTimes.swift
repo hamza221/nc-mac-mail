@@ -62,7 +62,8 @@ nonisolated struct MeetingTimes: Hashable, Sendable {
 
     /// Times like `time` when everybody who is known is free, earliest first.
     ///
-    /// Tried are the event's own time, the same time on the next days, and whenever somebody becomes free.
+    /// Tried are the event's own time, the same time on the next days, and whenever somebody becomes free
+    /// after it.
     /// A weekend is suggested only to an event that is on one.
     ///
     /// - Parameter interval: what was asked about. Nothing is known after it.
@@ -95,19 +96,22 @@ nonisolated struct MeetingTimes: Hashable, Sendable {
         let usual = Self.minutes(of: time, calendar)
         let allowed =
             min(Self.hours.lowerBound * 60, usual.lowerBound)...max(Self.hours.upperBound * 60, usual.upperBound)
-        var seen: Set<Date> = []
-        return Array(
-            candidates.sorted { $0.start < $1.start }.lazy.filter { candidate in
-                guard candidate.start >= max(now, first), candidate.start < last, candidate.end <= interval.end,
-                    candidate.start >= interval.start, isOnWeekend || !calendar.isDateInWeekend(candidate.start)
-                else { return false }
-                if !isAllDay {
-                    let minutes = Self.minutes(of: candidate, calendar)
-                    guard allowed.contains(minutes.lowerBound), allowed.contains(minutes.upperBound) else { return false }
-                }
-                return !blocks.contains { $0.start < candidate.end && $0.end > candidate.start }
-                    && seen.insert(candidate.start).inserted
-            }.prefix(limit))
+        func suits(_ candidate: DateInterval) -> Bool {
+            guard candidate.start >= max(now, time.start), candidate.start < last, candidate.end <= interval.end,
+                candidate.start >= interval.start, isOnWeekend || !calendar.isDateInWeekend(candidate.start)
+            else { return false }
+            if !isAllDay {
+                let minutes = Self.minutes(of: candidate, calendar)
+                guard allowed.contains(minutes.lowerBound), allowed.contains(minutes.upperBound) else { return false }
+            }
+            return !blocks.contains { $0.start < candidate.end && $0.end > candidate.start }
+        }
+        var found: [DateInterval] = []
+        for candidate in candidates.sorted(by: { $0.start < $1.start })
+        where found.count < limit && candidate.start != found.last?.start && suits(candidate) {
+            found.append(candidate)
+        }
+        return found
     }
 
     /// From midnight of the first day, so that a meeting over midnight ends after 24:00.
