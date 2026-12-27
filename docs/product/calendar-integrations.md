@@ -17,13 +17,13 @@ with evidence, as in the parity matrix.
 
 | # | Integration | What the user gets | Hook | Workstream | Milestone | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| I1 | Agenda panel follows the message | Opening an invitation, or a message that names a date, moves the panel to that day | `RootSplitView`, `MessageView` | WS-51, WS-56 | M18 | Panel and `AgendaFocus` done; what the message is about planned |
-| I2 | Date chip under the header | "Thu 14 Jan, 10:00 · you are free". Click for that day; creating the event from it follows in M19. The message body is never altered | `MessageBanners`; `NSDataDetector` on the mirrored text | WS-56 | M18 | Planned |
+| I1 | Agenda panel follows the message | Opening an invitation, or a message that names a date, moves the panel to that day | `RootSplitView`, `MessageView` | WS-51, WS-56 | M18 | Done: `AgendaFocusTests`, `MessageCalendarModelTests.invitationMovesThePanel`, `textMovesThePanel` |
+| I2 | Date chip under the header | "Thu 14 Jan at 10:00 · You are free", with Create event beside it. Click for that day. The message body is never altered | `MessageBanners`; `NSDataDetector` on the mirrored text | WS-56 | M18 | Done: `MessageDateFinderTests`, `CalendarBusyTests`; pictures by `CalendarInMailRenderingTests` ([ADR-0217](../decisions/0217-a-date-is-shown-only-when-there-is-one.md)) |
 | I3 | Invitation state in the message list | A chip with the time and Needs answer, Accepted or Overlaps; answer from the hover menu | `MessageListRow`; `schedulingJSON` joined to `calendarObject` by UID | WS-61 | M19 | Planned |
-| I4 | Waiting for your answer | All open invitations of every account at the top of the agenda panel, including those that never arrived by mail | `calendarObject` where your answer is NEEDS-ACTION | WS-56 | M18 | Planned |
-| I5 | Thread and event know each other | The thread header shows "Menu tasting, tomorrow 10:00"; the event lists its mail thread | Same UID join; needs an indexed UID column filled from `schedulingJSON` | WS-47, WS-56 | M18 | Planned |
-| I6 | What changed | A rescheduled meeting shows the old time struck through beside the new one | The earlier message with the same UID and a lower `SEQUENCE` | WS-56 | M19 | Planned |
-| I7 | Who has answered | REPLY messages are summed up on the event: "4 accepted, 1 declined" | `calendarAttendee` | WS-56 | M19 | Planned |
+| I4 | Waiting for your answer | All open invitations of every account at the top of the agenda panel, including those that never arrived by mail | `calendarObject` where your answer is NEEDS-ACTION | WS-56 | M18 | Done: `WaitingInvitationTests`, `CalendarStoreTests`; live by `InvitationLiveTests` |
+| I5 | Thread and event know each other | The thread header shows "Menu tasting, tomorrow at 10:00"; the event lists its mail thread | Same UID join, over `message.invitationUID` | WS-47, WS-56 | M18 | Done: `MessageCalendarModelTests.thread`. The event lists its messages in the editor's reading view and in its summary |
+| I6 | What changed | A rescheduled meeting shows the old time struck through beside the new one | The earlier message with the same UID and a lower `SEQUENCE` | WS-56 | M19 | Done: `InvitationReadingTests` ([ADR-0215](../decisions/0215-the-card-shows-the-event-the-calendar-has.md)) |
+| I7 | Who has answered | REPLY messages are summed up on the event: "4 accepted, 1 declined" | `InvitationReading.guests` | WS-56 | M19 | Done: `InvitationReadingTests`. On the card, and on the event when an answer only came by mail |
 
 ## Handling mail
 
@@ -31,7 +31,7 @@ with evidence, as in the parity matrix.
 | --- | --- | --- | --- | --- | --- | --- |
 | I8 | Snooze until an event | "After Board meeting, 15:00", and for an invitation "The morning of the event" | `SnoozePresets`, which already takes its clock and calendar as input | WS-61 | M19 | Planned |
 | I9 | Plan time for this message | Puts a block with a link to the message in your next free gap; the same as dropping the message on the agenda | `TriageContextMenu`, `MessageDragPayload` | WS-61 | M19 | Planned |
-| I10 | Reply with meeting, with real free times | The existing action, starting from times that suit everyone the server can check | WS-34's meeting sheet, replaced by the editor | WS-54, WS-56 | M20 | Planned |
+| I10 | Reply with meeting, with real free times | The existing action, starting from times that suit everyone the server can check | WS-34's meeting sheet, replaced by the editor | WS-54, WS-56 | M20 | Entry done: opens the editor with people, date and the thread's title and description, `EventFromMessageTests` ([ADR-0218](../decisions/0218-an-event-from-a-message-starts-in-the-editor.md)). Free times planned (WS-54) |
 | I11 | Keep files with the meeting | Attach a message's files to the event it is about | `MessageAttachmentsView`, WS-33's Files actions | WS-61 | M20 | Planned |
 
 ## Writing mail
@@ -49,7 +49,7 @@ with evidence, as in the parity matrix.
 
 | # | Integration | What the user gets | Hook | Workstream | Milestone | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| I18 | Next and last meeting on the contact card | With "Schedule meeting" beside Reply | `ContactCardPopover`, `ContactDetailView`; `calendarAttendee` | WS-56 | M19 | Planned |
+| I18 | Next and last meeting on the contact card | With "Schedule meeting" under them | `ContactCardPopover`, `ContactDetailView`; `calendarAttendee` | WS-56 | M19 | Done: `EventFromMessageTests.contactMeetings` |
 | I19 | Meet with a team | New event with every member invited | `TeamDetailView` | WS-61 | M20 | Planned |
 | I20 | Birthdays | A birthday in the agenda opens the contact, with "Write" | Birthday calendar joined to `contact` | WS-61 | M20 | Planned |
 

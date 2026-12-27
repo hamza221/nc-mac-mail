@@ -2026,3 +2026,22 @@ extension links no package, so it cannot use `NextcloudUI`'s tokens.
 sheet for that reason. What would have helped: an `NCQuestionSheet(title:lines:choices:)`. From the library,
 `NCNoteCard` was right for the note about a conflict; a card with a border for the list of conflicts had to be
 drawn, because there is no token or container for a plain bordered group.
+
+### `NCNoteCard`: secondary text on it is too faint to read
+**Workstream:** WS-56 · **Component:** `NCNoteCard` · **Severity:** bug
+**Where:** NextcloudMail/Views/Calendar/CalendarCards.swift (`InvitationSummary`)
+The card sets its text colour with `foregroundStyle`, so `.secondary` inside it is that colour at half
+strength on a tinted surface: pale blue on pale blue, worse in dark mode. The invitation card had half its
+lines like that since WS-34 and nobody saw it until there was a picture of every state. All of it is in the
+card's own colour now, which costs the difference between title and detail. What would have helped: a
+second text colour per role in `NCStatusColors` that meets the contrast, and the card setting it as the
+second level of the hierarchy. The card also still combines its children for accessibility, so the seven
+buttons that belong to it stand under it (see the entry of WS-09).
+
+### SwiftUI, not the library: a `Divider` in an overlay is horizontal
+**Workstream:** WS-56 · **Component:** SwiftUI · **Severity:** worth knowing
+**Where:** NextcloudMail/Views/Agenda/AgendaPanel.swift (`AgendaColumn`)
+`.overlay(alignment: .leading) { Divider() }` was meant as a line down the edge of the agenda panel. A
+divider takes its direction from the stack around it, and an overlay is none, so it lay across the middle
+of the panel. It needs an `HStack` around it. `NSDataDetector` had a surprise as well: it reads "until 14
+January" as a stretch that begins now (ADR-0217).

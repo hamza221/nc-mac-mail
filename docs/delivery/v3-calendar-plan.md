@@ -108,7 +108,7 @@ This is the product; parity is what stands behind it
 - **The Calendar button opens the full view** in the same window, on the day the panel shows.
   The same button goes back to the same message at the same scroll position.
 - **Invitations know the calendar.** The card shows an answer given on any device, and what it
-  collides with. This closes the gap ADR-0101 recorded.
+  collides with. This closes the gap ADR-0101 recorded (ADR-0215).
 - **Mail becomes events.** "Create event from message", or dropping a message on the panel or
   the grid, prefills title, attendees, a date found in the text, and a link to the message.
 - **Events become mail.** "Email attendees" opens our composer; an attendee is a WS-26 bubble
