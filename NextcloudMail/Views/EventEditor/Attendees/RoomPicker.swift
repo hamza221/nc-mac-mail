@@ -51,7 +51,11 @@ struct RoomPicker: View {
             } else {
                 List {
                     ForEach(groups) { group in
-                        Section { ForEach(group.rooms) { row($0) } } header: { header(group) }
+                        Section {
+                            ForEach(group.rooms) { row($0) }
+                        } header: {
+                            header(group)
+                        }
                     }
                 }
                 .listStyle(.inset)
@@ -97,7 +101,8 @@ struct RoomPicker: View {
     }
 
     private var seats: String {
-        filter.seats == 0 ? String(localized: "Any number of seats") : String(localized: "\(filter.seats) seats or more")
+        filter.seats == 0
+            ? String(localized: "Any number of seats") : String(localized: "\(filter.seats) seats or more")
     }
 
     @ViewBuilder

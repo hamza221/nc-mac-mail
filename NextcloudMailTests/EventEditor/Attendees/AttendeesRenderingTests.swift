@@ -31,7 +31,8 @@ struct AttendeesRenderingTests {
     private static let talk = #"{"spreed":{"config":{"conversations":{"can-create":true}}},"circles":{}}"#
     private static let rooms = [
         BookableRoom(
-            name: "Library", email: "library@example.invalid", type: "meeting-room", seats: 8, building: "Dragonfly Inn",
+            name: "Library", email: "library@example.invalid", type: "meeting-room", seats: 8,
+            building: "Dragonfly Inn",
             address: "Library, Dragonfly Inn", floor: "1", number: "1.2", features: ["PROJECTOR", "WHITEBOARD"]),
         BookableRoom(name: "Attic", email: "attic@example.invalid", seats: 3, building: "Dragonfly Inn", floor: "3"),
         BookableRoom(
@@ -61,7 +62,8 @@ struct AttendeesRenderingTests {
                     $0.isEditable && $0.placeholderString?.hasPrefix("Add a person") == true
                 })
             #expect(host.window.makeFirstResponder(field))
-            (field.currentEditor() as? NSTextView)?.insertText(typing, replacementRange: NSRange(location: 0, length: 0))
+            (field.currentEditor() as? NSTextView)?.insertText(
+                typing, replacementRange: NSRange(location: 0, length: 0))
             try await host.settle(.seconds(1))
         }
         try #require(try host.image().representation(using: .png, properties: [:]))
@@ -93,7 +95,8 @@ struct AttendeesRenderingTests {
         try await fixture.server("34.0.0", capabilities: Self.talk)
         try await fixture.contact("Sookie St. James", [AttendeeFixture.sookie, "sookie@home.invalid"])
         try await fixture.contact("Sonia Alvarez", ["sonia@example.invalid"])
-        try await fixture.contact("Social committee", [], members: ["Sookie St. James", "Sonia Alvarez"], isGroup: true)
+        try await fixture.contact(
+            "Social committee", [], members: ["Sookie St. James", "Sonia Alvarez"], isGroup: true)
         try await fixture.answer(
             .principalSearch, "so",
             [

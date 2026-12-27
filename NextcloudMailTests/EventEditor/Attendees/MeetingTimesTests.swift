@@ -77,7 +77,8 @@ struct MeetingTimesTests {
         let all = try times([
             "a@x.invalid": [("2027-01-14 09:30", "2027-01-14 11:10", .busy)],
             "b@x.invalid": [
-                ("2027-01-14 11:30", "2027-01-14 12:00", .tentative), ("2027-01-15 00:00", "2027-01-16 00:00", .unavailable),
+                ("2027-01-14 11:30", "2027-01-14 12:00", .tentative),
+                ("2027-01-15 00:00", "2027-01-16 00:00", .unavailable),
             ],
         ])
         // Thursday: 11:15 is too short before 11:30. Friday b is away, and nobody meets on the weekend.
@@ -104,7 +105,9 @@ struct MeetingTimesTests {
         ])
         // 19:30 would end at 20:30, and 5:00 is no time to begin.
         #expect(
-            try suggest(all, try time("2027-01-14 18:30", "2027-01-14 19:30"), limit: 2) == ["01-15 18:30", "01-18 18:30"])
+            try suggest(all, try time("2027-01-14 18:30", "2027-01-14 19:30"), limit: 2) == [
+                "01-15 18:30", "01-18 18:30",
+            ])
         // Unless the event is one at night.
         #expect(
             try suggest(all, try time("2027-01-14 18:30", "2027-01-14 21:30"), limit: 1) == ["01-15 18:30"])
@@ -113,7 +116,9 @@ struct MeetingTimesTests {
     @Test func aWeekendForWhatIsOnAWeekend() throws {
         let all = try times(["a@x.invalid": [("2027-01-16 10:00", "2027-01-16 11:00", .busy)]])
         #expect(
-            try suggest(all, try time("2027-01-16 10:00", "2027-01-16 11:00"), limit: 2) == ["01-16 11:00", "01-17 10:00"])
+            try suggest(all, try time("2027-01-16 10:00", "2027-01-16 11:00"), limit: 2) == [
+                "01-16 11:00", "01-17 10:00",
+            ])
     }
 
     @Test func daysForAnEventOfDays() throws {
@@ -145,7 +150,9 @@ struct MeetingTimesTests {
         #expect(away.covers(try time("2027-01-14 23:00", "2027-01-15 01:00"), calendar: grid.calendar))
         #expect(!away.covers(try time("2027-01-15 00:00", "2027-01-15 01:00"), calendar: grid.calendar))
         #expect(!away.covers(try time("2027-01-09 10:00", "2027-01-10 00:00"), calendar: grid.calendar))
-        #expect(!PersonAbsence(firstDay: "", lastDay: "?").covers(try time("2027-01-14 1:00", "2027-01-14 2:00"), calendar: grid.calendar))
+        #expect(
+            !PersonAbsence(firstDay: "", lastDay: "?").covers(
+                try time("2027-01-14 1:00", "2027-01-14 2:00"), calendar: grid.calendar))
     }
 }
 
@@ -156,7 +163,8 @@ struct RoomFilterTests {
             name: "Library", email: "library@x.invalid", type: "meeting-room", seats: 8, building: "Inn",
             address: "1 Main St", floor: "1", number: "1.2", features: ["PROJECTOR", "WHITEBOARD"]),
         BookableRoom(name: "Attic", email: "attic@x.invalid", seats: 2, building: "Inn", floor: "10"),
-        BookableRoom(name: "Hall", email: "hall@x.invalid", type: "lecture-hall", seats: 80, building: "Annex", floor: "2"),
+        BookableRoom(
+            name: "Hall", email: "hall@x.invalid", type: "lecture-hall", seats: 80, building: "Annex", floor: "2"),
         BookableRoom(name: "Van", email: "van@x.invalid", isRoom: false),
     ]
 
@@ -191,7 +199,8 @@ struct RoomFilterTests {
 
     @Test func theSmallestFreeRoomThatFits() {
         #expect(RoomFilter.suggestions(rooms, people: 3) { _ in .free }.map(\.name) == ["Library", "Hall"])
-        #expect(RoomFilter.suggestions(rooms, people: 1) { $0.name == "Attic" ? .busy : .free }.first?.name == "Library")
+        #expect(
+            RoomFilter.suggestions(rooms, people: 1) { $0.name == "Attic" ? .busy : .free }.first?.name == "Library")
         #expect(RoomFilter.suggestions(rooms, people: 1) { _ in .unknown }.isEmpty)
     }
 

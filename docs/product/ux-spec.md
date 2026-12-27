@@ -2504,15 +2504,19 @@ details.
 ```
  People                                              ⋯
  [ Add a person, team or address                      ]
-   Lorelai Gilmore                          Organizer
-   Sookie St. James          ✓ Accepted             ⋯
+   ✕ Luke Danes is busy at this time.
+   ? Times not known: Taylor
+   Suggested  [ Thu 14 Jan, 14:00 – 15:00 ]
+              [ Fri 15 Jan, 9:00 – 10:00 ]
+   [ Find a Time… ]
+   Lorelai Gilmore
+   Organizer   ✓ Free
+   Sookie St. James                                 ⋯
    sookie@example.com
-   Luke Danes                – Will be invited      ⋯
-   ▸ Kitchen (4 members)                            ⋯
- ─────────────────────────────────────────────────────
- ✓ Sookie is free   ✕ Luke is busy   ? Taylor: not known
- Suggested:  Thu 14 Jan, 14:00   Fri 15 Jan, 9:00
- [ Find a Time… ]
+   ✓ Accepted   ✓ Free
+   Luke Danes                                       ⋯
+   – Will be invited   ✕ Busy
+   ▸ Kitchen (4 members)                            ✕
 ```
 
 - **Finding people.** Contacts, contact groups and addresses from mail come from this Mac while typing;
@@ -2536,7 +2540,8 @@ details.
 
 ### Whether the time suits them
 
-Under the people, for the time in the editor. Three states, each with its own sign and words, never by
+Between the field and the people, who may be more than there is room for. For the time in the editor. Three
+states, each with its own sign and words, never by
 colour alone: **free**, **busy**, and **not known**. Not known is everybody outside this server, and
 everybody while offline. An answer from before is shown until a new one comes. Somebody who told the
 server they are away has a line: "Sookie is away, 10 to 17 January", and their replacement.

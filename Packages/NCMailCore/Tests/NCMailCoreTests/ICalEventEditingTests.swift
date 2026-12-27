@@ -245,7 +245,10 @@ struct ICalEventTimesMoveTests {
     }
 
     @Test(arguments: [
-        (["DTSTART;TZID=Asia/Tokyo:20270114T100000", "DTEND;TZID=Asia/Tokyo:20270114T110000"], ["20270115T220000", "20270115T233000"]),
+        (
+            ["DTSTART;TZID=Asia/Tokyo:20270114T100000", "DTEND;TZID=Asia/Tokyo:20270114T110000"],
+            ["20270115T220000", "20270115T233000"]
+        ),
         (["DTSTART:20270114T100000Z", "DTEND:20270114T110000Z"], ["20270115T130000Z", "20270115T143000Z"]),
         // Floating is the user's own clock, in Berlin.
         (["DTSTART:20270114T100000", "DTEND:20270114T110000"], ["20270115T140000", "20270115T153000"]),

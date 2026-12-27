@@ -293,7 +293,8 @@ enum MailSymbol: CaseIterable {
         case .answerNo: NCSymbol(asset: "close-circle-outline", systemFallback: "xmark.circle.fill")
         case .answerMaybe: NCSymbol(asset: "help-circle-outline", systemFallback: "circle.lefthalf.filled")
         case .answerNone: NCSymbol(asset: "minus-circle-outline", systemFallback: "minus.circle")
-        case .answerDelegated: NCSymbol(asset: "arrow-right-drop-circle-outline", systemFallback: "arrow.forward.circle")
+        case .answerDelegated:
+            NCSymbol(asset: "arrow-right-drop-circle-outline", systemFallback: "arrow.forward.circle")
         case .unknownTime: NCSymbol(asset: "help-rhombus-outline", systemFallback: "questionmark.circle.dashed")
         case .absent: NCSymbol(asset: "account-clock-outline", systemFallback: "moon.zzz")
         // MDI `door-open`, `cube-outline` and `video-outline` — not in the catalogue.

@@ -38,7 +38,8 @@ private struct SchedulingHarness {
         await transport.stub(
             .propfind && .path("/remote.php/dav"), with: try .fixture("dav-current-user-principal.xml", status: 207))
         await transport.stub(
-            .propfind && .pathSuffix("/principals/users/user"), with: try .fixture("dav-principal-ws46.xml", status: 207))
+            .propfind && .pathSuffix("/principals/users/user"),
+            with: try .fixture("dav-principal-ws46.xml", status: 207))
     }
 
     func advance(_ seconds: Int64) { time.value.withLock { $0 += seconds } }

@@ -13,7 +13,8 @@ struct AttendeeField: View {
 
     @State private var finder: AttendeeFinder
     @State private var text = ""
-    @State private var highlighted: AttendeeSuggestion.ID?
+    /// Chosen with the arrow keys. It may be gone from the list since.
+    @State private var chosen: AttendeeSuggestion.ID?
     @State private var isAddingTeam = false
     @State private var problem: String?
     @FocusState private var isFocused: Bool
@@ -31,6 +32,12 @@ struct AttendeeField: View {
     }
 
     private var choices: [AttendeeSuggestion] { text.isEmpty ? [] : finder.suggestions }
+
+    /// What Return adds.
+    private var highlighted: AttendeeSuggestion.ID? {
+        let possible = choices.filter(\.canBeChosen)
+        return (possible.first { $0.id == chosen } ?? possible.first)?.id
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: theme.metrics.spacing.hairline) {
@@ -61,7 +68,6 @@ struct AttendeeField: View {
             await finder.find(text, in: group, invited: model.invited)
         }
         .onChange(of: choices.map(\.id)) { _, ids in
-            if highlighted.map({ !ids.contains($0) }) ?? true { highlighted = choices.first(where: \.canBeChosen)?.id }
             if !ids.isEmpty {
                 let count = choices.count { $0.canBeChosen }
                 AccessibilityNotification.Announcement(
@@ -72,7 +78,8 @@ struct AttendeeField: View {
     }
 
     private var list: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let highlighted = highlighted
+        return VStack(alignment: .leading, spacing: 0) {
             ForEach(choices) { choice in
                 Button {
                     choose(choice)
@@ -102,14 +109,13 @@ struct AttendeeField: View {
 
     private func move(_ step: Int) -> KeyPress.Result {
         let ids = choices.filter(\.canBeChosen).map(\.id)
-        guard !ids.isEmpty else { return .ignored }
-        let index = highlighted.flatMap(ids.firstIndex) ?? (step > 0 ? -1 : 0)
-        highlighted = ids[(index + step + ids.count) % ids.count]
+        guard let index = highlighted.flatMap(ids.firstIndex) else { return .ignored }
+        chosen = ids[(index + step + ids.count) % ids.count]
         return .handled
     }
 
     private func accept() {
-        if let choice = choices.first(where: { $0.id == highlighted && $0.canBeChosen }) {
+        if let choice = choices.first(where: { $0.id == highlighted }) {
             choose(choice)
         } else {
             // Typed or pasted, and entered before anything was found.

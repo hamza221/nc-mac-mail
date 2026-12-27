@@ -20,7 +20,10 @@ struct EventGuestTests {
     ]
 
     private func component(_ lines: [String] = theirs) throws -> ICalComponent {
-        let text = (["BEGIN:VCALENDAR", "BEGIN:VEVENT", "DTSTART:20270114T090000Z"] + lines + ["END:VEVENT", "END:VCALENDAR", ""])
+        let text =
+            (["BEGIN:VCALENDAR", "BEGIN:VEVENT", "DTSTART:20270114T090000Z"] + lines + [
+                "END:VEVENT", "END:VCALENDAR", "",
+            ])
             .joined(separator: "\r\n")
         return try #require(try ICalendar.parse(text).events.first).component
     }
@@ -71,7 +74,9 @@ struct EventGuestTests {
                 Self.theirs[3],
             ])
         // Choosing what it says already writes nothing.
-        #expect(try edited { $0.setRole(.required, of: try guest($0, "luke@example.invalid")) } == Array(Self.theirs.dropFirst()))
+        #expect(
+            try edited { $0.setRole(.required, of: try guest($0, "luke@example.invalid")) }
+                == Array(Self.theirs.dropFirst()))
     }
 
     @Test func removingLeavesTheOthers() throws {

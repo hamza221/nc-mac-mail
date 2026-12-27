@@ -2053,3 +2053,12 @@ A narrow form wants its label above the field; `Form` puts it beside, so the row
 with a chosen one is ours too. What would have helped: `NCField(title:)` and an `NCColorPicker` over a list of
 named colours. In AppKit, `popoverDidClose` comes after the fade: the click that closed one event may have opened the
 next by then, so the popover reports in `popoverWillClose`.
+
+### The people of an event: a status is a sign and a word, and lists scroll late
+**Workstream:** WS-54 · **Component:** none (`SignedWord`, `ScrollIntoView`) · **Severity:** missing
+**Where:** NextcloudMail/Views/EventEditor/Attendees/GuestRow.swift, ScrollIntoView.swift
+"Accepted", "Busy" and "Times not known" are a coloured symbol with a grey word, five times on one screen. What
+would have helped: an `NCStatusLabel(symbol, text, role)`. The avatar colours are too few for a calendar with a
+colour for each person: two of seven guests shared one, which is why every stretch has a name on it. From
+SwiftUI: a lazy `filter` with a side effect runs twice, once to count, and crashed the suggestions; and a
+popover that sizes itself to its content has nothing to scroll until some layouts later.

@@ -180,7 +180,9 @@ public actor SchedulingSync {
     public func askGuests(ofTeam teamId: String) async {
         request(.teamGuests, teamId) { [self] in
             let members = try await client.get(.teamAttendees(teamId: teamId)).compactMap { member in
-                member.email.flatMap { $0.isEmpty ? nil : TeamGuest(name: member.commonName, email: $0, team: member.member) }
+                member.email.flatMap {
+                    $0.isEmpty ? nil : TeamGuest(name: member.commonName, email: $0, team: member.member)
+                }
             }
             return members.isEmpty ? .empty : Self.ready(members)
         }

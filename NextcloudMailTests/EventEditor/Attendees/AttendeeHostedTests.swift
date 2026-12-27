@@ -36,11 +36,23 @@ struct AttendeeHostedTests {
         return host
     }
 
-    private func type(_ text: String, in host: ShellHost) throws {
+    /// The field, being typed in.
+    ///
+    /// The quick editor puts the focus on its title when it appears, on a busy machine after the first
+    /// letters here.
+    @discardableResult
+    private func field(in host: ShellHost) throws -> NSTextField {
         let field = try #require(
-            host.views(NSTextField.self).first { $0.isEditable && $0.placeholderString?.hasPrefix("Add a person") == true })
+            host.views(NSTextField.self).first {
+                $0.isEditable && $0.placeholderString?.hasPrefix("Add a person") == true
+            })
         // Asking for what it has already would end the editing first, and SwiftUI believes that.
         if field.currentEditor() == nil { #expect(host.window.makeFirstResponder(field)) }
+        return field
+    }
+
+    private func type(_ text: String, in host: ShellHost) throws {
+        let field = try field(in: host)
         let editor = try #require(field.currentEditor() as? NSTextView)
         editor.selectAll(nil)
         editor.insertText(text, replacementRange: editor.selectedRange())
@@ -66,7 +78,8 @@ struct AttendeeHostedTests {
             let words = [#selector(NSView.accessibilityLabel), #selector(NSView.accessibilityValue)].compactMap {
                 element.responds(to: $0) ? element.perform($0)?.takeUnretainedValue() as? String : nil
             }
-            let children = element.perform(#selector(NSView.accessibilityChildren))?.takeUnretainedValue() as? [AnyObject]
+            let children =
+                element.perform(#selector(NSView.accessibilityChildren))?.takeUnretainedValue() as? [AnyObject]
             return [(element, words.joined(separator: ", "))] + (children ?? []).flatMap(collect)
         }
         return host.window.contentView.map(collect) ?? []
@@ -94,6 +107,8 @@ struct AttendeeHostedTests {
         defer { host.close() }
         try type("so", in: host)
         #expect(await waitUntil { isShown("Sookie St. James", in: host) && isShown("Sol", in: host) })
+        try await host.settle()
+        try field(in: host)
         try press(36, "\r", in: host)
         #expect(await waitUntil { model.draft.allGuests.map(\.email) == [AttendeeFixture.sookie] })
         #expect(await waitUntil { !isShown("People found", in: host) })
@@ -107,8 +122,10 @@ struct AttendeeHostedTests {
         try press(125, "\u{F701}", in: host)
         // Two keys in one turn of the run loop are more than SwiftUI or a finger does.
         try await host.settle()
+        try field(in: host)
         try press(36, "\r", in: host)
-        #expect(await waitUntil { model.draft.allGuests.map(\.email) == [AttendeeFixture.sookie, "sol@example.invalid"] })
+        #expect(
+            await waitUntil { model.draft.allGuests.map(\.email) == [AttendeeFixture.sookie, "sol@example.invalid"] })
 
         await model.save(.occurrence)
         let event = try await fixture.editor.event(in: fixture.inn)

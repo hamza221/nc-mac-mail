@@ -30,7 +30,7 @@ actually delivers.
 | Store | `calendar` rows: name, colour, components, writability, default | Calendar objects, attendees, event search, the other calendar properties |
 | Sync | Since WS-49: calendars, delegated homes and every object, by token or ETag; the server check | — |
 | Queue | Since WS-50: create, update, delete, move, "this and future", answer, and calendars themselves, sent by a drainer per login, with 412 merge and optimistic rows | — |
-| UI | iMIP, meeting, task and itinerary cards in the message view; since WS-51 and WS-52 the agenda panel and every calendar view, with drag, tasks, search and conflicts; since WS-53 the event editor | Attendees, calendar management |
+| UI | iMIP, meeting, task and itinerary cards in the message view; since WS-51 and WS-52 the agenda panel and every calendar view, with drag, tasks, search and conflicts; since WS-53 the event editor, since WS-54 with people, free times, rooms and Talk | Calendar management |
 
 ## Measured on the dev server, 2026-12-24
 

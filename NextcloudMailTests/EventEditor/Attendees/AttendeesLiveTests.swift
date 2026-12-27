@@ -61,7 +61,8 @@ struct AttendeesLiveTests {
                 try await store.calendarObjects(overlapping: 0..<4_000_000_000)
                     .first { $0.calendarId == personal && $0.summary == title })
             let model = try #require(
-                try await EventEditorModel.existing(objectId: object.id, recurrenceID: ICalRecurrenceID(rawValue: slot), services: services))
+                try await EventEditorModel.existing(
+                    objectId: object.id, recurrenceID: ICalRecurrenceID(rawValue: slot), services: services))
             model.isEditing = true
             return model
         }
@@ -119,7 +120,7 @@ struct AttendeesLiveTests {
     /// Everything of this run in every calendar and the inbox of one user, and then in their trash bin.
     private func cleanUp(_ dav: DAVClient, _ home: URL, _ title: String) async throws {
         let calendars = try await dav.calendarHome(home)
-        for folder in calendars.calendars.map(\.url) + [home.appending(path: "inbox", directoryHint: .isDirectory)] {
+        for folder in calendars.calendars.map(\.url) {
             guard let hrefs = try? await dav.syncCollection(folder, token: nil).changed.map(\.href), !hrefs.isEmpty
             else { continue }
             for object in try await dav.calendarMultiget(folder, hrefs: hrefs)
@@ -127,6 +128,14 @@ struct AttendeesLiveTests {
                 try? await dav.delete(dav.resolve(href: object.href))
             }
         }
+        // The inbox keeps every invitation, and does not say what is new in it.
+        let inbox = home.appending(path: "inbox", directoryHint: .isDirectory)
+        func messages() async throws -> [DAVResource] {
+            try await dav.propfind(inbox, depth: .one, properties: [.calendarData])
+                .filter { $0.calendarData?.contains(title) == true }
+        }
+        for message in try await messages() { try await dav.delete(dav.resolve(href: message.href)) }
+        #expect(try await messages().isEmpty)
         guard let bin = calendars.trashBin else { return }
         for object in try await dav.trashedObjects(in: bin) where object.calendarData.contains(title) {
             try await dav.delete(object.url)
@@ -187,7 +196,9 @@ struct AttendeesLiveTests {
         var sent = try await live.onServer(title)
         let line = try #require(sent.events.first?.attendee(matching: them))
         #expect(line.partstat == .needsAction)
-        #expect(sent.events.first?.component.property("ATTENDEE")?.parameterValues("SCHEDULE-STATUS").first?.hasPrefix("1.") == true)
+        #expect(
+            sent.events.first?.component.property("ATTENDEE")?.parameterValues("SCHEDULE-STATUS").first?.hasPrefix("1.")
+                == true)
         #expect(sent.events.first?.organizer?.email?.lowercased() == me)
         #expect(try await copies(live, title).count == 1)
 

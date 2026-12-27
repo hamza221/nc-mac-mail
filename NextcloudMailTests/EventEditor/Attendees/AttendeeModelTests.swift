@@ -163,7 +163,9 @@ struct AttendeeModelTests {
         await model.save(.occurrence)
         #expect(model.failure == nil)
         #expect(
-            try await lines(fixture, in: desk, "ORGANIZER") == ["ORGANIZER;CN=Michel Gerard:mailto:michel@example.invalid"])
+            try await lines(fixture, in: desk, "ORGANIZER") == [
+                "ORGANIZER;CN=Michel Gerard:mailto:michel@example.invalid"
+            ])
 
         // And the event is the user's to change afterwards.
         let id = try #require(try await fixture.editor.objects(in: desk).first).id
@@ -301,7 +303,8 @@ struct AttendeeModelTests {
         let fixture = try await Fixture()
         let grid = try GridFixture()
         let model = try await fixture.new()
-        model.move(to: DateInterval(start: try grid.date("2027-01-18"), end: try grid.date("2027-01-20")), isAllDay: true)
+        model.move(
+            to: DateInterval(start: try grid.date("2027-01-18"), end: try grid.date("2027-01-20")), isAllDay: true)
         await model.save(.occurrence)
         let event = try await fixture.editor.event(in: fixture.inn)
         #expect(event.component.property("DTSTART")?.serializedLine == "DTSTART;VALUE=DATE:20270118")
@@ -309,7 +312,8 @@ struct AttendeeModelTests {
 
         let id = try await fixture.editor.mirror.add("w", EventEditorModelTests.weekly, to: fixture.editor.home)
         let series = try await fixture.editor.open(id, at: EventEditorModelTests.third)
-        series.move(to: DateInterval(start: try grid.date("2027-01-28"), end: try grid.date("2027-01-29")), isAllDay: true)
+        series.move(
+            to: DateInterval(start: try grid.date("2027-01-28"), end: try grid.date("2027-01-29")), isAllDay: true)
         #expect(!series.hasChanges)
     }
 

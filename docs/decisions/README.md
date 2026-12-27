@@ -177,6 +177,10 @@ old one stays.*
 | [0222](0222-calendar-files-and-links-are-reviewed-first.md) | Calendar files and `webcal:` links are reviewed in a window; a known UID starts unselected; the app is never made the default | Accepted |
 | [0223](0223-a-share-extension-of-its-own-for-events.md) | "Nextcloud Event" is a Share extension of its own, from the same code | Accepted — extends 0100 |
 | [0224](0224-the-widget-snapshot-carries-two-weeks-of-events.md) | The widget snapshot has 20 events and the widget drops what is over; Spotlight has one item per event | Accepted — extends 0071, 0099 |
+| [0225](0225-in-a-delegated-calendar-the-user-is-its-owner.md) | In a delegated calendar the user acts as its owner | Accepted |
+| [0226](0226-the-events-own-time-is-not-busy.md) | The event's own time is not busy, and unknown is not free | Accepted |
+| [0227](0227-suggested-times-stay-in-the-day.md) | Suggested times stay in the day, and nothing moves by itself | Accepted |
+| [0228](0228-talk-participants-wait-in-a-row.md) | Whoever is to join a Talk conversation waits in a row | Accepted |
 
 ## Which ones matter most
 
