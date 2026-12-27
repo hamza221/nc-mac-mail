@@ -45,11 +45,9 @@ private struct EventForwardingField: View {
     ]
 
     var body: some View {
-        EventFieldRow(title: String(localized: "Allow forwarding")) {
-            EventKeywordField(
-                title: String(localized: "Allow forwarding"), choices: Self.choices, value: $model.draft.forwarding
-            )
-            .help("Choose “Invited people” to keep attendees from forwarding the invitation to others.")
-        }
+        EventKeywordField(
+            title: String(localized: "Allow forwarding"), choices: Self.choices, value: $model.draft.forwarding
+        )
+        .help("Choose “Invited people” to keep attendees from forwarding the invitation to others.")
     }
 }

@@ -209,6 +209,7 @@ struct GuestGroupRow<Member: View>: View {
                 } label: {
                     HStack(spacing: theme.metrics.spacing.standard) {
                         MailSymbol.group.view(size: .medium, label: .decorative)
+                            .frame(width: theme.metrics.avatar.small)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(verbatim: group.displayName).lineLimit(1).truncationMode(.middle)
                             HStack(spacing: 3) {

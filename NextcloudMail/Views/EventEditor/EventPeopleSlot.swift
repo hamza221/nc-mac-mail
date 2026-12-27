@@ -33,13 +33,14 @@ struct EventPeopleSlot: View {
             VStack(alignment: .leading, spacing: theme.metrics.spacing.standard) {
                 if model.canInvite { AttendeeField(model: model) } else { noAddress }
                 if !guests.isEmpty {
-                    list
+                    // Before the people, who may be more than there is room for.
                     if model.canInvite {
                         AttendeeTimesSummary(model: model, times: times, text: text)
                         if isDetailed {
                             Button("Find a Time…") { isFindingTime = true }
                         }
                     }
+                    list
                 }
             }
             .task(id: query) {

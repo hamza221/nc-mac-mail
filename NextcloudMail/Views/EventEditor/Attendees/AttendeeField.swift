@@ -16,6 +16,7 @@ struct AttendeeField: View {
     @State private var highlighted: AttendeeSuggestion.ID?
     @State private var isAddingTeam = false
     @State private var problem: String?
+    @FocusState private var isFocused: Bool
     @Environment(\.ncTheme) private var theme
 
     init(model: EventEditorModel) {
@@ -35,6 +36,8 @@ struct AttendeeField: View {
         VStack(alignment: .leading, spacing: theme.metrics.spacing.hairline) {
             HStack(spacing: theme.metrics.spacing.tight) {
                 TextField("Add people", text: $text, prompt: Text("Add a person, team or address"))
+                    .labelsHidden()
+                    .focused($isFocused)
                     .onSubmit(accept)
                     .onKeyPress(.downArrow) { move(1) }
                     .onKeyPress(.upArrow) { move(-1) }
@@ -82,6 +85,7 @@ struct AttendeeField: View {
                                 ? AnyShapeStyle(theme.colors.primarySurface) : AnyShapeStyle(.clear),
                             in: .rect(cornerRadius: theme.metrics.radius.small)
                         )
+                        .background { if choice.id == highlighted { ScrollIntoView() } }
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -91,6 +95,7 @@ struct AttendeeField: View {
         }
         .padding(theme.metrics.spacing.hairline)
         .background(.quinary, in: .rect(cornerRadius: theme.metrics.radius.small))
+        .background(ScrollIntoView())
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("People found"))
     }
@@ -127,6 +132,8 @@ struct AttendeeField: View {
     private func add(_ people: [EventInvitee]) {
         model.invite(people)
         text = ""
+        // For the next one, after a click in the list too.
+        isFocused = true
         if let first = people.first {
             AccessibilityNotification.Announcement(String(localized: "\(first.name ?? first.email) added")).post()
         }
