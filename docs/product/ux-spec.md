@@ -1889,7 +1889,8 @@ Mail**.
 
 Under the mini month, grouped **My calendars**, **Shared with me**, **Delegated by {name}** and
 **Subscriptions**, in the server's order. With more than one login each heading names its login.
-Empty groups are not shown.
+Empty groups are not shown, except **My calendars**, whose heading has the button for a new one. What
+one does with a calendar is in [Managing calendars](#managing-calendars-ws-55).
 
 A row is a checkbox in the calendar's colour and its name. Clearing it hides the calendar here and
 on the web (`oc:calendar-enabled`). The tooltip and VoiceOver add who owns a shared calendar. Where
@@ -2493,3 +2494,139 @@ Opening the agenda panel leaves the keyboard in the message list.
 ### What the styles mean
 
 A button in the toolbar shows the legend of the event styles.
+
+## Managing calendars (WS-55)
+
+Everything here starts in the calendar list, and is in the menu bar as well.
+
+### Where to find it
+
+```
+┌ My calendars                [+] ┐      ┌ + ───────────────────────────┐
+│ ☑ Personal               ♪  … │      │ New Calendar…                │
+│ ☑ Dragonfly Inn          ⚭  … │      │ New Subscription…            │
+│ Shared with me                  │      │ Public Holidays…             │
+│ ☑ Kitchen                   … │      ├──────────────────────────────┤
+│ Subscriptions                   │      │ Import Events…               │
+│ ☑ School holidays           … │      └──────────────────────────────┘
+│                                 │
+│ 🗑 Trash Bin                    │
+│ ⚇ Delegates                     │
+└─────────────────────────────────┘
+```
+
+- Every calendar has a `…` button, and the same menu on a right click: **Edit…**, **Share…**, **Copy
+  Public Link**, **Copy Internal Link**, **Export…**, **Import Events…**, **Move Up**, **Move Down**, and
+  **Delete…**, **Unsubscribe…** or **Leave…**. What does not apply is not there.
+- A small sign before the button: a crossed bell for muted reminders, else a share sign when it is
+  shared or published. Both are in the tooltip and in what VoiceOver says.
+- Dragging a calendar changes its place within its group. Every device follows. Delegated calendars
+  cannot be moved: their order is the delegator's ([ADR-0230](../decisions/0230-the-order-of-delegated-calendars-is-not-ours.md)).
+- **Trash Bin** is missing where the server has it switched off, **Delegates** where the server has no
+  delegation.
+- **File ▸** New Calendar…, New Calendar Subscription…, Import Events…, Export Calendar ▸. **Calendar ▸**
+  Trash Bin…, Delegates…. They are for the calendar window in front.
+
+### New calendar
+
+Name, colour, "Also holds tasks", and the account when there are several. Whether it holds tasks cannot
+be changed later, and the sheet says so. The colour follows the name, as on the web, until one is
+picked. Works offline.
+
+### New subscription
+
+An address, `http:`, `https:`, `webcal:` or `webcals:`. **Continue** opens the same review as
+[clicking such a link](#subscribing-from-a-link). Anything else says what an address looks like.
+
+**Public holidays** is the web app's list, with a filter field. Each has **Subscribe**, or says that it
+is there already. Under the list: who provides it, and that the server gets it from thunderbird.net.
+
+### Editing
+
+```
+┌ Edit “Dragonfly Inn” ────────────────────────────────┐
+│ Name    [Dragonfly Inn                             ] │
+│ Colour  ● ● ● ● ● ● ● ●   Other colour [▢]           │
+│ [ ] Never show me as busy                            │
+│ [ ] Mute reminders                                   │
+│ Default reminder   [15 minutes before             ▾] │
+│ For all-day events [1 day before at 09:00         ▾] │
+│ New events in this calendar get these reminders.     │
+│                                 [Cancel]   [Save]    │
+└──────────────────────────────────────────────────────┘
+```
+
+Only what was changed is written, and it works offline. "Never show me as busy" is only for the user's own
+calendars, "Mute reminders" and the default reminders only where the server has them. A calendar that
+somebody shared is renamed and recoloured for the user alone; one that somebody delegated is changed for
+the delegator too, and the sheet says so.
+
+### Sharing
+
+```
+┌ Share “Dragonfly Inn” ───────────────────────────────┐
+│ [Search for people, groups or teams                ] │
+│   Sookie St. James  sookie@example.com      [Share]  │
+│ ──────────────────────────────────────────────────── │
+│ Michel Gerard              [Can view ▾]  [Remove]    │
+│ Front desk (group)         [Can edit ▾]  [Remove]    │
+│ Who can edit also sees confidential events.          │
+│ ──────────────────────────────────────────────────── │
+│ Public link                                          │
+│ Anyone with the link can see this calendar.          │
+│ [Copy Link] [Copy Subscription Link] [Copy Embed Code]│
+│ [Email Link…]                  [Delete Public Link…] │
+│ ──────────────────────────────────────────────────── │
+│ Internal link, for other calendar apps  [Copy]       │
+│                                             [Done]   │
+└──────────────────────────────────────────────────────┘
+```
+
+- Each change goes to the server at once. While one is on its way its row waits; when it fails the
+  sheet says so and shows what the server has. Offline the sheet says that sharing needs a connection,
+  and its controls are off.
+- A new share can view. Read-only calendars can only be shared for viewing.
+- People on other servers are found by their whole address. Teams and other servers are only offered
+  where the server has them.
+- **Email Link…** has the server send it where the Calendar app is there. Without it, and without its
+  public page, a new message with the subscription link opens.
+- Deleting the public link asks first: it stops working for everybody who has it, and a new one will be a
+  different one.
+
+### Deleting, unsubscribing, leaving
+
+Always asks, and says what is lost and for whom:
+
+| Calendar | What it says |
+| --- | --- |
+| Own | How many events go, on every device; who else loses it; that the public link stops; how long it can be restored, or that it cannot |
+| Subscription | Its events go from here. The original calendar does not change |
+| Birthdays | The contacts stay |
+| Shared by somebody | Nothing changes for the owner and the others. Only the owner can share it again |
+
+After the answer it is gone from the list, and a line at the bottom of the list has **Undo** for ten seconds.
+Until then nothing was sent, also when the app quits in between
+([ADR-0231](../decisions/0231-a-deleted-calendar-waits-ten-seconds.md)). A delegated calendar cannot be
+deleted here: it is somebody else's.
+
+### Trash bin
+
+Deleted calendars and events, the last deleted first: name, calendar, date, when it was deleted.
+**Restore** and **Delete…** on each, **Empty Trash Bin…** for all. Both kinds of deletion ask. It says after
+how many days the server deletes what is in it. What came from a calendar the user may only read has no
+buttons, and a line says why. The list is the last one the server gave; offline it can be read and not
+changed.
+
+### Delegates
+
+Who may act for the user: name, address, **Viewer** or **Editor**, **Revoke…**. A search field adds
+somebody as a viewer or an editor. It says what a delegate can do: see every calendar of the user, and
+as an editor also change events and answer invitations in their name.
+
+### Import and export
+
+**Import Events…** asks for one or more `.ics` files and opens
+[the import window](#opening-a-calendar-file) for each, so every file has its own target. From a calendar's menu that calendar is chosen already.
+
+**Export…** writes the calendar as it is on this Mac, so it works offline and holds changes that have not been
+sent ([ADR-0232](../decisions/0232-a-calendar-is-exported-from-the-mirror.md)). A calendar that was not read yet says so.
