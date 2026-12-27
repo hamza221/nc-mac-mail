@@ -51,7 +51,14 @@ struct CalendarBrowserRenderingTests {
             view.selection = .item(id)
             try await host.settle(.milliseconds(800))
         }
-        try await save(host, name, window: try #require(host.window.childWindows?.first))
+        try await host.settle(.seconds(1))
+        let popover = try #require(host.window.childWindows?.first)
+        // Drawn by its views: the window server gives nothing for a popover that is on no display.
+        let content = try #require(popover.contentView)
+        let image = try #require(content.bitmapImageRepForCachingDisplay(in: content.bounds))
+        content.cacheDisplay(in: content.bounds, to: image)
+        try #require(image.representation(using: .png, properties: [:]))
+            .write(to: folder.appending(path: "\(name).png"))
     }
 
     private static func day(_ offset: Int) -> String {
