@@ -27,8 +27,8 @@ client saves when one clicks beside the popover.
 - Questions are part of the editor, above its buttons. There are no dialogs: a popover that puts up a
   dialog loses its place, and in the panel a dialog would block mail.
 - An existing event opens for reading. A new one is open for typing.
-- "Always Open All Details" is kept on this Mac, in `meta`. WS-59 puts it into Settings and sends it to
-  the server (ADR-0146).
+- "Always Open All Details" is kept on this Mac, in `meta`. Settings has it as
+  "Simple event editor", and it is sent to the server (ADR-0146).
 
 ## Consequences
 

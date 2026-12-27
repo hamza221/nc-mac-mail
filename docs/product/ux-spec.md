@@ -1910,7 +1910,8 @@ The styles are the [grid's](#calendar-grid-ws-48). What decides them, as on the 
 | Task | Its box, and "(40%)" after the title. With a due time only, half an hour long |
 | Colour | The event's own `COLOR`, else the calendar's, else one made from its name |
 
-Declined events and completed tasks are shown, which is the web's default; WS-59 adds the settings.
+Declined events and completed tasks are shown, which is the web's default, until
+[Settings](#calendar-settings-ws-59) says otherwise.
 All-day and floating times follow the clock of this Mac.
 
 **A series that is not complete** says so: "Stand-up repeats in a way this app cannot show. Only its
@@ -2500,6 +2501,7 @@ A **Calendar** tab in the Settings window, after Messages, in the look of the ot
 there at once, in every window. Closing the window saves nothing, because everything is saved already.
 
 ```
+  GENERAL
   Time zone            [ Automatic (Europe/Berlin)          ⌄ ]
   Show the calendar beside mail                          (●)
 
@@ -2530,14 +2532,14 @@ there at once, in every window. Closing the window saves nothing, because everyt
   LORELAI ON CLOUD.EXAMPLE.COM
   Default calendar for invitations           [ ● Personal  ⌄ ]
   Birthday calendar                                      (●)
-  Availability                                      [ Open… ]
+  Availability                           [ Open in Browser… ]
   CalDAV address                                     [ Copy ]
   Server address for iOS and macOS                   [ Copy ]
   Nextcloud 36.0.0, checked 3 minutes ago
                                     [ Check Server Features ]
 
   WHAT THE STYLES MEAN
-  (the legend)                       [ Keyboard Shortcuts… ]
+  (the legend)                       [ Keyboard shortcuts: Show… ]
 ```
 
 **Time zone.** Automatic is the Mac's, and follows it. A fixed one applies to everything that belongs to
@@ -2558,7 +2560,7 @@ calendar: switching it off deletes the calendar, as on the web, and switching it
 write it again from the contacts. Both work offline and are sent later. Copy says "Copied" for a moment.
 
 **Check Server Features** asks the server again what it can do. It turns while it asks, and is off while
-offline. When there is no answer the line under it says so and nothing changes.
+offline. When there is no answer the line beside it says so and nothing changes.
 
 **What is missing.** A login without a calendar app, or whose server was not checked yet, is not told
 about the web's options. When no login has the app, the note says "Kept on this Mac." Without any

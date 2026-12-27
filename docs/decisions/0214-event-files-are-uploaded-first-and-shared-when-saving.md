@@ -20,7 +20,7 @@ the server now, so they cannot wait in the queue.
 - `FilesListingSync.upload(_:toFolder:)` is an online command of ADR-0068's shape: the result is a
   `serverResult` row, and the view never sees a request.
 - It goes to `/Calendar`, the web client's default, or to the folder in `meta` under
-  `calendar.attachmentsFolder`, which WS-59 will let the user choose. The folder is made when missing.
+  `calendar.attachmentsFolder`, which Settings lets the user choose (WS-59). The folder is made when missing.
   A folder somebody else shared is not used.
 - It never replaces a file. A taken name gets a number. The web client overwrites.
 - Saving an event with other people and new files asks once whether to share them. Yes makes a public

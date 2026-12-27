@@ -65,14 +65,13 @@ struct CalendarSettingsLiveTests {
             var request = URLRequest(url: server.appending(path: "index.php/apps/calendar/"))
             let token = Data("\(name):\(password)".utf8).base64EncodedString()
             request.setValue("Basic \(token)", forHTTPHeaderField: "Authorization")
-            let session = URLSession(configuration: .ephemeral)
-            defer { session.finishTasksAndInvalidate() }
-            let page = String(decoding: try await session.data(for: request).0, as: UTF8.self)
-            let start = try #require(page.range(of: "id=\"initial-state-calendar-\(key)\" value=\""))
-            let value = page[start.upperBound...].prefix { $0 != "\"" }
-            let data = try #require(Data(base64Encoded: String(value)))
-            let answer = try JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed) as? NSNumber
-            return try #require(answer).boolValue
+            let page = String(decoding: try await URLSessionTransport().send(request).0, as: UTF8.self)
+            let start = try #require(page.range(of: "id=\"initial-state\">"))
+            let state = page[start.upperBound...]
+            let end = try #require(state.range(of: "</script>"))
+            let json = try JSONSerialization.jsonObject(with: Data(state[..<end.lowerBound].utf8)) as? [String: Any]
+            let calendar = try #require(json?["calendar"] as? [String: Any])
+            return try #require(calendar[key] as? NSNumber).boolValue
         }
     }
 
@@ -180,8 +179,10 @@ struct CalendarSettingsLiveTests {
     @Test("the server is asked again, and its addresses answer")
     func server() async throws {
         let live = try await live()
-        let login = try #require(live.model.logins.first)
-        await live.model.check(login)
+        let model = live.model
+        #expect(await waitUntil { model.logins.first?.snapshot != nil })
+        let login = try #require(model.logins.first)
+        await model.check(login)
         #expect(live.model.checks.isEmpty)
         #expect(login.snapshot?.version.description.isEmpty == false)
         let principal = try #require(login.principalAddress)

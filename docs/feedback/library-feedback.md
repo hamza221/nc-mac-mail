@@ -2053,3 +2053,12 @@ A narrow form wants its label above the field; `Form` puts it beside, so the row
 with a chosen one is ours too. What would have helped: `NCField(title:)` and an `NCColorPicker` over a list of
 named colours. In AppKit, `popoverDidClose` comes after the fade: the click that closed one event may have opened the
 next by then, so the popover reports in `popoverWillClose`.
+
+### SwiftUI, not the library: a `Picker` has no items until its menu opens
+**Workstream:** WS-59 · **Component:** none (`Picker`, `LabeledContent`) · **Severity:** worth knowing
+**Where:** NextcloudMailTests/Settings/Calendar/CalendarSettingsHostedTests.swift
+A test that looks for a choice in a `Picker` finds an `NSPopUpButton` with a title and no items. Its
+coordinator fills the menu when the cell tells it `popUpButtonCell:willShowMenu:`, so the test sends that.
+A SwiftUI `Button` is no `NSButton` either and has to be clicked by place, while a `Toggle` is an `NSSwitch`
+that takes `performClick`. From the library, the page needed only `NCNoteCard`. What would have helped: a row
+that shows a value and copies it, as the web has in `NcFormBoxCopyButton`; ours is `CopyableAddress`.
