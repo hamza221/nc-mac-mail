@@ -4,7 +4,7 @@
 import NextcloudUI
 import SwiftUI
 
-/// The message pane's toolbar: Archive, Delete, Junk, Move ▾, Star, Mark unread, Refresh
+/// The message pane's toolbar: Reply, Reply all, Forward, then Archive, Delete, Junk, Move ▾, Star, Mark unread, Refresh
 /// ([ux-spec.md](../../docs/product/ux-spec.md#message-view)).
 ///
 /// No button here binds a key. Every shortcut is registered once, in `MailCommands`, so that
@@ -15,6 +15,11 @@ struct TriageToolbar: ToolbarContent {
     let context: TriageContext
 
     var body: some ToolbarContent {
+        // First, so a narrow window moves the other actions into the overflow menu before these.
+        ToolbarItemGroup {
+            ReplyButtons(context: context)
+        }
+        ToolbarSpacer(.fixed)
         ToolbarItemGroup {
             button(.archive)
             button(.delete)
@@ -29,6 +34,43 @@ struct TriageToolbar: ToolbarContent {
 
     private func button(_ action: TriageAction) -> some View {
         TriageButton(context: context, action: action)
+    }
+}
+
+/// Reply, Reply all and Forward for the open message, always in the same place: the ones in the
+/// message's header move with the summary and the conversation above it (ADR-0163).
+private struct ReplyButtons: View {
+    let context: TriageContext
+
+    var body: some View {
+        let message = context.openMessage
+        // Reply on a message the user sent would go back to the user; Follow up is the web's answer.
+        let isFollowUp = message?.isFollowUp == true
+        button(isFollowUp ? "Follow up" : "Reply", symbol: .answered, isEnabled: message != nil) {
+            .reply(messageId: $0, mode: isFollowUp ? .followUp : .sender)
+        }
+        button("Reply all", symbol: .replyAll, isEnabled: message?.hasSeveralRecipients == true) {
+            .reply(messageId: $0, mode: .all)
+        }
+        button("Forward", symbol: .forward, isEnabled: message != nil) {
+            .forward(messageIds: [$0], asAttachment: false)
+        }
+    }
+
+    private func button(
+        _ label: LocalizedStringResource, symbol: MailSymbol, isEnabled: Bool,
+        request: @escaping (Int64) -> ComposeRequest
+    ) -> some View {
+        Button {
+            guard let id = context.openMessage?.messageId else { return }
+            context.openComposer?(request(id))
+        } label: {
+            symbol.view(label: .text(label))
+        }
+        .buttonStyle(.icon)
+        .help(Text(label))
+        .accessibilityLabel(Text(label))
+        .disabled(!isEnabled || context.openComposer == nil)
     }
 }
 
