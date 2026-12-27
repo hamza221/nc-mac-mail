@@ -195,6 +195,8 @@ struct EventZoneMenu: View {
     let title: String
     let zone: ICalEventTimes.Zone
     let text: EventEditorText
+    /// Off where something has to happen in one zone.
+    var offersFloating = true
     let set: (ICalEventTimes.Zone) -> Void
 
     private static let regions: [(name: String, zones: [String])] = {
@@ -208,7 +210,7 @@ struct EventZoneMenu: View {
             let here = ICalEventTimes.Zone(text.calendar.timeZone)
             choice(here)
             if here != .utc { choice(.utc) }
-            choice(.floating)
+            if offersFloating { choice(.floating) }
             if zone != here, case .named = zone { choice(zone) }
             Divider()
             ForEach(Self.regions, id: \.name) { region in

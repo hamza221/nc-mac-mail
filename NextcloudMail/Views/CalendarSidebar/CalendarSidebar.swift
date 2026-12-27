@@ -28,8 +28,10 @@ struct CalendarSidebar: View {
                     NCNavigationCaption(title(section))
                 }
             }
+            if let booking = shell.booking { BookingSidebarSections(center: booking, view: view) }
         }
         .listStyle(.sidebar)
+        .modifier(BookingSidebarWork(center: shell.booking))
         .safeAreaInset(edge: .top, spacing: 0) {
             MiniMonth(selected: shell.clock.day(of: view.anchor), clock: shell.clock) { view.show($0) }
                 .padding(.horizontal, theme.metrics.spacing.standard)

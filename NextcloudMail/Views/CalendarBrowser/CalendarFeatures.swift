@@ -62,6 +62,13 @@ nonisolated enum CalendarWebLinks {
         return page("deck/board/\(match.1)", on: server)
     }
 
+    /// The page where others book an appointment.
+    static func appointment(_ token: String, on server: URL) -> URL? {
+        token.addingPercentEncoding(withAllowedCharacters: .unreserved).flatMap {
+            page("calendar/appointment/\($0)", on: server)
+        }
+    }
+
     /// With `index.php`, which works on every server; the pretty addresses need a rewrite rule.
     private static func page(_ path: String, on server: URL) -> URL? {
         let base = server.absoluteString

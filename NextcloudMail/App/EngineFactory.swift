@@ -74,6 +74,14 @@ extension CalendarSync: EnginePart {
     nonisolated func engineWake() async { await wake() }
 }
 
+/// On demand only: a list is read when something that shows it opens.
+extension BookingSync: EnginePart {
+    nonisolated func engineStart() async {}
+    nonisolated func engineStop() async { await stop() }
+    nonisolated func engineApply(_ conditions: MirrorConditions) async { await apply(conditions: conditions) }
+    nonisolated func engineWake() async {}
+}
+
 /// A login's drainer, which runs by itself.
 extension OperationDrainer: EnginePart {
     nonisolated func engineStart() async { await start() }
@@ -130,6 +138,7 @@ nonisolated struct LoginEngines: Sendable {
     var files: FilesListingSync?
     var calendars: CalendarSync?
     var features: ServerFeatureCheck?
+    var booking: BookingSync?
 }
 
 /// Everything running for one mail account row.
@@ -219,16 +228,22 @@ struct EngineFactory {
                 identity: session.identity,
                 onFollowedUp: hooks.followedUp
             )
+            let booking = BookingSync(
+                store: store, client: session.client, server: session.server, loginId: loginId,
+                snapshot: { await features.snapshot() },
+                refused: { _ = try? await features.note($0, from: $1) },
+                calendarsChanged: { await calendars.wake() })
             let notices = ServerNotificationPoller(store: store, client: session.client, identity: session.identity)
             return LoginEngines(
-                parts: [drainer, features, calendars, contacts, results, files, serverState, notices],
+                parts: [drainer, features, calendars, contacts, results, files, serverState, notices, booking],
                 queueConfiguration: configuration,
                 drainer: drainer,
                 serverState: serverState,
                 results: results,
                 files: files,
                 calendars: calendars,
-                features: features
+                features: features,
+                booking: booking
             )
         },
         account: { store, row, session, login in

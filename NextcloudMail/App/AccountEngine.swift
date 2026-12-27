@@ -83,6 +83,9 @@ final class AccountEngine {
     /// one modal the app has. Called once per login until it signs in again, whether the 401
     /// came from discovery or from a sync later in the session (``SessionExpiryTrigger``).
     var sessionExpired: (@MainActor (AccountSession) -> Void)?
+    /// A login's engines are there, by ``AccountSession/id``: what was asked of them before can be
+    /// asked again.
+    var loginStarted: (@MainActor (_ sessionId: String) -> Void)?
 
     private let store: MailStore
     private let status: AppStatus
@@ -300,6 +303,11 @@ final class AccountEngine {
         logins[sessionId]?.engines.features
     }
 
+    /// The login's appointments and meeting proposals.
+    func booking(sessionId: String) -> BookingSync? {
+        logins[sessionId]?.engines.booking
+    }
+
     /// The login's server-state mirror, for Priority inbox's follow-up check.
     func serverState(sessionId: String) -> ServerStateMirror? {
         logins[sessionId]?.engines.serverState
@@ -433,6 +441,7 @@ final class AccountEngine {
         let engines = factory.login(store, session, loginId, hooks)
         let entry = RunningLogin(session: session, loginId: loginId, engines: engines)
         logins[session.id] = entry
+        loginStarted?(session.id)
         entry.starts = start(engines.parts)
         if let stream = engines.drainer?.pendingCount {
             entry.tasks.append(

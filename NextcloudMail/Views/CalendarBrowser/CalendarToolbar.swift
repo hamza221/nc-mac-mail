@@ -26,6 +26,9 @@ struct CalendarToolbar: ToolbarContent {
                 .help(help(.today))
         }
         ToolbarItem(id: "calendar.next") { button(.nextPage, .next) }
+        if let booking = shell.booking, booking.offersAnything {
+            ToolbarItem(id: "calendar.new") { BookingNewMenu(center: booking, view: view) }
+        }
         if !shell.tasks.tasks.isEmpty {
             ToolbarItem(id: "calendar.tasks") { tasksButton }
         }

@@ -162,10 +162,10 @@ extension Endpoint where Response == EmptyResponse {
 
 /// The body of ``Endpoint/createProposal`` and ``Endpoint/modifyProposal``.
 public struct ProposalRequest: Encodable, Sendable {
-    public var proposal: MeetingProposal
+    public let proposal: MeetingProposal
 
     public init(_ proposal: MeetingProposal) {
-        self.proposal = proposal
+        self.proposal = proposal.withoutVotes
     }
 }
 

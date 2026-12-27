@@ -444,6 +444,15 @@ raised the peak memory of the test process from 27 to 32 MB. The pass after it t
 it the server's. Comparing the 1,000 by ETag took **2.6 s**
 (`CalendarMirrorLiveTests.theFirstSyncOfAThousandObjects`).
 
+### On opening: appointments and meeting proposals — `BookingSync` (ADR-0235)
+
+One actor per login over two `serverResult` rows, `appointmentConfigs` and `meetingProposals`. A list is
+read when the full calendar or a proposal opens, never on a timer, not twice in ten seconds, and after a
+429 not before its window is over. Changes are commands (ADR-0068): the server's answer goes into the
+row, and the list is read again only when there was no row or the answer was 404. After a change to a
+proposal `CalendarSync` is woken, because the server keeps the proposed times, and then the meeting, as
+events.
+
 ### At launch and on request: what the server can do — `ServerFeatureCheck` (ADR-0151)
 
 One actor per login that keeps the `serverSnapshot` row: version, apps and capabilities, from two

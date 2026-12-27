@@ -132,6 +132,11 @@ enum MailSymbol: CaseIterable {
     // WS-53 event editor
     case collapse
     case reminder
+    // Appointments and proposals (WS-57)
+    case appointment
+    case proposal
+    case proposalAnswered
+    case noAnswer
     // Settings tabs
     case settingsGeneral
     case settingsAccounts
@@ -277,6 +282,10 @@ enum MailSymbol: CaseIterable {
         // MDI `chevron-up` and `bell-outline` — not in the catalogue.
         case .collapse: NCSymbol(asset: "chevron-up", systemFallback: "chevron.up")
         case .reminder: NCSymbol(asset: "bell-outline", systemFallback: "bell")
+        case .appointment: NCSymbol(asset: "calendar-check", systemFallback: "calendar.badge.checkmark")
+        case .proposal: NCSymbol(asset: "progress-clock", systemFallback: "calendar.badge.clock")
+        case .proposalAnswered: NCSymbol(asset: "check-circle-outline", systemFallback: "checkmark.circle")
+        case .noAnswer: NCSymbol(asset: "minus", systemFallback: "minus")
         // Settings tabs — macOS Settings-window glyphs; no MDI asset, so the fallback renders.
         case .settingsGeneral: NCSymbol(asset: "settings-general", systemFallback: "gearshape")
         case .settingsAccounts: NCSymbol(asset: "settings-accounts", systemFallback: "at")
@@ -402,6 +411,10 @@ enum MailSymbol: CaseIterable {
         case .checkmark: .text("Selected")
         case .collapse: .text("Collapse")
         case .reminder: .text("Reminder")
+        case .appointment: .text("Appointment schedule")
+        case .proposal: .text("Meeting proposal")
+        case .proposalAnswered: .text("Everybody answered")
+        case .noAnswer: .text("No answer")
         case .settingsGeneral: .text("General")
         case .settingsAccounts: .text("Accounts")
         case .settingsAppearance: .text("Appearance")
