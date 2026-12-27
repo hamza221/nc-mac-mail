@@ -2045,3 +2045,11 @@ buttons that belong to it stand under it (see the entry of WS-09).
 divider takes its direction from the stack around it, and an overlay is none, so it lay across the middle
 of the panel. It needs an `HStack` around it. `NSDataDetector` had a surprise as well: it reads "until 14
 January" as a stretch that begins now (ADR-0217).
+
+### The event editor: a caption over a control, and a popover that outlives its click
+**Workstream:** WS-53 · **Component:** none (`EventFieldRow`, `EventPopover`) · **Severity:** worth knowing
+**Where:** NextcloudMail/Views/EventEditor/EventFields.swift, NextcloudMail/App/Calendar/EventPopover.swift
+A narrow form wants its label above the field; `Form` puts it beside, so the row is ours. A row of colour swatches
+with a chosen one is ours too. What would have helped: `NCField(title:)` and an `NCColorPicker` over a list of
+named colours. In AppKit, `popoverDidClose` comes after the fade: the click that closed one event may have opened the
+next by then, so the popover reports in `popoverWillClose`.

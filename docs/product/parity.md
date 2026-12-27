@@ -108,16 +108,16 @@ Source: `nextcloud/calendar` main at `49f09b9` (2026-12-22, 6.8.0-dev.1), read i
 | K7 | Tasks in the calendar, completed tasks, unscheduled-tasks panel, drag a task onto the grid | WS-52 | A click opens the Tasks app in the browser, as on the web. `CalendarTasksTests`, `CalendarBrowserHostedTests` | Done |
 | K8 | Deck calendars and card popover | WS-52 | Popover from the mirrored task, with its labels; "Open in Deck" and "Show Board" where the server has Deck. `CalendarTasksTests`. The web's assignees need the reference API, a `serverResult` row. Deck is not installed on the dev server | Done, without assignees |
 | K9 | Display time zone, automatic or fixed | WS-45, WS-59 | Includes custom `VTIMEZONE`s: `ICalRecurrenceTests` | Engine done, UI planned |
-| K10 | Quick editor with "More details"; full editor; setting to skip the quick one | WS-53 | Popover or agenda panel; sheet for the full editor | Planned |
-| K11 | Title, calendar picker, start, end, time zones per end, all-day | WS-53 | Changing calendar is a `MOVE` (ADR-0144) | Planned |
-| K12 | Location and description with links; location suggestions | WS-53 | Suggestions from contact addresses in the mirror | Planned |
-| K13 | Status, When shared (visibility), Show as free or busy, categories, custom colour | WS-53 | Default categories as on the web, plus new ones | Planned |
-| K14 | Repeat: daily to yearly, interval, weekdays, by date or "on the first Monday", months, end by date or count; summary; unsupported-rule notice | WS-45, WS-53 | ADR-0143. Rules read, written and expanded: `ICalOracleTests`, `ICalRecurrenceTests` | Engine done, UI planned |
-| K15 | Scopes: this occurrence, this and future, entire series, for update and delete | WS-45, WS-50, WS-53 | Same permissions table as `EditorMixin.canUpdate` and `canDelete`. Engine: `ICalScopedEditTests`, ADR-0171, ADR-0172 | Engine done, UI planned |
-| K16 | Reminders: relative, all-day at a time, on a date; notification, email, audio; several per event | WS-53 | Other clients' alarm types kept | Planned |
-| K17 | Attachments from Files or this Mac, with the shared-access prompt | WS-53 | WS-33's picker; attachments folder setting | Planned |
-| K18 | Duplicate, export event, copy link, delete | WS-53 | The copied link is the web's, so it works for anyone | Planned |
-| K19 | Read-only, attendee and cancelled event states | WS-53 | "Changes are not sent to the organiser" notice | Planned |
+| K10 | Quick editor with "More details"; full editor; setting to skip the quick one | WS-53 | Popover or agenda panel; sheet for the full editor. `EventEditorModelTests` (places, the option), `EventEditorHostedTests` types into it; pictures by `EventEditorRenderingTests` | Done |
+| K11 | Title, calendar picker, start, end, time zones per end, all-day | WS-53 | Changing calendar is a `MOVE` (ADR-0144). A missing `VTIMEZONE` is written (ADR-0211): `ICalTimeZoneWritingTests`. `EventEditorModelTests`, live 2026-12-27 (`EventEditorLiveTests`) | Done |
+| K12 | Location and description with links; location suggestions | WS-53 | Suggestions from contact addresses in the mirror. `EventDraftTests`, `EventEditorModelTests` | Done |
+| K13 | Status, When shared (visibility), Show as free or busy, categories, custom colour | WS-53 | Default categories as on the web, plus new ones. `EventDraftTests` | Done |
+| K14 | Repeat: daily to yearly, interval, weekdays, by date or "on the first Monday", months, end by date or count; summary; unsupported-rule notice | WS-45, WS-53 | ADR-0143, ADR-0212. Rules read, written and expanded: `ICalOracleTests`, `ICalRecurrenceTests`; the options and their text are the web's: `EventRepeatTests` | Done |
+| K15 | Scopes: this occurrence, this and future, entire series, for update and delete | WS-45, WS-50, WS-53 | Same permissions table as `EditorMixin.canUpdate` and `canDelete`. `ICalScopedEditTests`, ADR-0171, ADR-0172, `EventEditorModelTests`; each scope live 2026-12-27 (`EventEditorLiveTests`) | Done |
+| K16 | Reminders: relative, all-day at a time, on a date; notification, email, audio; several per event | WS-53 | Other clients' alarm types kept. `EventDraftTests`, `EventRepeatTests` | Done |
+| K17 | Attachments from Files or this Mac, with the shared-access prompt | WS-53 | WS-33's picker (ADR-0214). `EventEditorModelTests`; an upload live (`EventEditorLiveTests`). The setting of the folder is WS-59's | Done, setting planned |
+| K18 | Duplicate, export event, copy link, delete | WS-53 | The copied link is the web's, so it works for anyone. `EventEditorModelTests` | Done |
+| K19 | Read-only, attendee and cancelled event states | WS-53 | "Changes are not sent to the organiser" notice. `EventEditorModelTests` | Done |
 | K20 | Attendees: users, contacts, groups, teams, any address; roles; request reply; statuses | WS-54 | Local contacts first (ADR-0072), then the server | Planned |
 | K21 | Accept, decline, tentative in the event | WS-54 | Same write as the mail card | Planned |
 | K22 | Free/busy view and time suggestions | WS-54 | `serverResult` rows; unknown is shown as unknown | Planned |
@@ -137,7 +137,7 @@ Source: `nextcloud/calendar` main at `49f09b9` (2026-12-22, 6.8.0-dev.1), read i
 | K36 | Appointments: create, edit, delete, preview, copy link; every option of the form | WS-57 | The booking page itself opens in the browser | Planned |
 | K37 | Meeting proposals: create, edit, delete, response matrix, pick a date | WS-57 | Rate limit 10 a minute, so refresh on open only | Planned |
 | K38 | Settings: default calendar, availability link, CalDAV URLs, reminders, attachments folder, all of the above | WS-59 | ADR-0146 | Planned |
-| K39 | Shortcuts: views, previous, next, today, new, save, delete, duplicate | WS-51, WS-53 | Web letters where they do not clash; every one a menu item | Views, previous, next and today done, in the menu (`MenuRouterTests`, ADR-0202); new, save, delete and duplicate planned |
+| K39 | Shortcuts: views, previous, next, today, new, save, delete, duplicate | WS-51, WS-53 | Web letters where they do not clash; every one a menu item | Done, in the menu: `MenuRouterTests`, `EventEditorModelTests`, ADR-0202 |
 | K40 | Reminders as notifications, with Join and Snooze | WS-58 | ADR-0147, ADR-0220. `ReminderPlannerTests`, `CalendarRemindersTests`; live against the dev server (`ReminderLiveTests`). Not seen on screen: a test never posts one | Done |
 | K41 | Upcoming events widget | WS-58 | The web's dashboard widget, through the snapshot file (ADR-0071, ADR-0224). `EventFeedTests`, `CalendarWidgetContentTests` | Done |
 | K42 | Open `.ics` files, `webcal:` links and calendar event links | WS-58 | The web's link previews are for Text and Talk; here a link in a message opens the event (ADR-0222). `CalendarImportTests`, `EventLinkParsingTests`, `EventRoutingTests` | Done |
