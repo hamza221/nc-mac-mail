@@ -660,6 +660,34 @@ if [ "${NCMAIL_FIXTURES_ONLY:-}" = calendar-mirror ]; then
     exit 0
 fi
 
+# --- Attendees (WS-54) -------------------------------------------------------
+# Who somebody is, and the members of a team. Read-only.
+#
+#   NCMAIL_FIXTURES_ONLY=attendees NCMAIL_FIXTURE_PERSON=<a user with an email address> \
+#     Scripts/record-fixtures.sh http://… user password
+
+record_attendees() {
+    local dav="$SERVER/remote.php/dav" xml='application/xml; charset=utf-8' ics='text/calendar; charset=utf-8'
+    local ns='xmlns:d="DAV:" xmlns:s="http://sabredav.org/ns" xmlns:cal="urn:ietf:params:xml:ns:caldav"'
+    local json=('OCS-APIRequest: true' 'Accept: application/json') person="${NCMAIL_FIXTURE_PERSON:?}" email self team
+    echo "-- Attendees"
+    email="$(rawdav PROPFIND "$dav/principals/users/$person/" 0 "<d:propfind $ns><d:prop><s:email-address/></d:prop></d:propfind>" | sed -n 's#.*<s:email-address>\([^<]*\)<.*#\1#p')"
+    self="$(rawdav PROPFIND "$dav/principals/users/$LOGIN/" 0 "<d:propfind $ns><d:prop><s:email-address/></d:prop></d:propfind>" | sed -n 's#.*<s:email-address>\([^<]*\)<.*#\1#p')"
+    cal_dav body dav-principal-by-email-ws54.xml REPORT "$dav/" "<d:principal-property-search $ns test=\"anyof\"><d:property-search><d:prop><d:displayname/><s:email-address/></d:prop><d:match>$email</d:match></d:property-search><d:prop><d:displayname/><cal:calendar-user-type/><cal:calendar-user-address-set/><s:email-address/></d:prop><d:apply-to-principal-collection-set/></d:principal-property-search>" "$xml" 'Depth: 0'
+    cal_dav body dav-freebusy-person-ws54.xml POST "$dav/calendars/$LOGIN/outbox/" "$(printf 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//WS54//EN\r\nMETHOD:REQUEST\r\nBEGIN:VFREEBUSY\r\nUID:ws54-freebusy\r\nDTSTAMP:20261224T100000Z\r\nDTSTART:20270114T000000Z\r\nDTEND:20270115T000000Z\r\nORGANIZER:mailto:%s\r\nATTENDEE:mailto:%s\r\nATTENDEE:mailto:nobody@unknown.example\r\nEND:VFREEBUSY\r\nEND:VCALENDAR\r\n' "$self" "$email")" "$ics"
+    cal_dav body server-user-ws54.json GET "$SERVER/ocs/v2.php/cloud/users/$person" '' '' "${json[@]}"
+    # Nobody away is the usual answer. An absence is not made up here: it would change a profile.
+    cal_dav headers absence-none-ws54.txt GET "$SERVER/ocs/v2.php/apps/dav/api/v1/outOfOffice/$person" '' '' "${json[@]}"
+    team="$(rawget "$SERVER/ocs/v2.php/apps/circles/circles" | jq -r '.ocs.data[0].id // empty')"
+    [ -z "$team" ] || cal_dav body team-attendees-ws54.json GET "$SERVER/index.php/apps/calendar/v1/circles/getmembers?circleId=$team" '' '' "${json[@]}"
+}
+
+if [ "${NCMAIL_FIXTURES_ONLY:-}" = attendees ]; then
+    record_attendees
+    echo "done"
+    exit 0
+fi
+
 if [ "${NCMAIL_FIXTURES_ONLY:-}" = calendar ]; then
     record_calendar
     exit 0

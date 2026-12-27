@@ -234,3 +234,32 @@ struct ICalEventEditingTests {
         }
     }
 }
+
+/// Moving an event to a stretch of time, as Find a Time does.
+@Suite("Event times: moved to a stretch")
+struct ICalEventTimesMoveTests {
+    private func component(_ lines: [String]) throws -> ICalComponent {
+        let text = (["BEGIN:VCALENDAR", "BEGIN:VEVENT"] + lines + ["END:VEVENT", "END:VCALENDAR", ""])
+            .joined(separator: "\r\n")
+        return try #require(try ICalendar.parse(text).events.first).component
+    }
+
+    @Test(arguments: [
+        (["DTSTART;TZID=Asia/Tokyo:20270114T100000", "DTEND;TZID=Asia/Tokyo:20270114T110000"], ["20270115T220000", "20270115T233000"]),
+        (["DTSTART:20270114T100000Z", "DTEND:20270114T110000Z"], ["20270115T130000Z", "20270115T143000Z"]),
+        // Floating is the user's own clock, in Berlin.
+        (["DTSTART:20270114T100000", "DTEND:20270114T110000"], ["20270115T140000", "20270115T153000"]),
+        (["DTSTART;VALUE=DATE:20270114", "DTEND;VALUE=DATE:20270115"], ["20270115", "20270116"]),
+    ])
+    func everyClock(_ lines: [String], _ expected: [String]) throws {
+        var event = try component(lines)
+        let original = try #require(ICalEventTimes(event))
+        var times = original
+        let berlin = try #require(TimeZone(identifier: "Europe/Berlin"))
+        // Friday 15 January, 14:00 to 15:30 in Berlin.
+        let start = Date(timeIntervalSince1970: 1_800_018_000)
+        times.move(to: DateInterval(start: start, duration: 5_400), displayZone: berlin)
+        times.write(to: &event, replacing: original)
+        #expect(["DTSTART", "DTEND"].map { event.property($0)?.rawValue } == expected)
+    }
+}

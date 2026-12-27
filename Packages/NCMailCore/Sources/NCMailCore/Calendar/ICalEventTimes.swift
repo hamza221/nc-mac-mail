@@ -97,6 +97,26 @@ public struct ICalEventTimes: Sendable, Hashable {
         }
     }
 
+    /// Moves the event to a stretch of time. Each end stays on the clock it was typed on, and an all-day
+    /// event covers the days of `displayZone` that the stretch touches.
+    public mutating func move(to interval: DateInterval, in calendar: ICalendar = ICalendar(), displayZone: TimeZone) {
+        let display = ICalZone.system(displayZone)
+        if isAllDay {
+            let last = max(interval.start, interval.end.addingTimeInterval(-1))
+            start = Self.reading(display.wall(at: CivilTime.seconds(interval.start)))
+            end = Self.reading(display.wall(at: CivilTime.seconds(last)))
+            return
+        }
+        let zones = ICalZones(calendar)
+        func reading(_ date: Date, _ zone: Zone) -> Date {
+            let form = form(zone, zones)
+            let seconds = CivilTime.seconds(date)
+            return Self.reading(form.isInstant ? form.wall(seconds) : display.wall(at: seconds))
+        }
+        start = reading(interval.start, startZone)
+        end = reading(interval.end, endZone)
+    }
+
     /// Either both ends hang in a zone or neither does (RFC 5545 §3.8.2.2).
     public mutating func setStartZone(_ zone: Zone, in calendar: ICalendar = ICalendar()) {
         startZone = zone
