@@ -2493,3 +2493,69 @@ Opening the agenda panel leaves the keyboard in the message list.
 ### What the styles mean
 
 A button in the toolbar shows the legend of the event styles.
+
+## Appointments and meeting proposals (WS-57)
+
+Two ways to let others pick the time. Both belong to a Nextcloud login, are kept by the server and are
+shown only where its Calendar app has them.
+
+### In the calendar's sidebar
+
+Under the calendars, for each login:
+
+- **Appointment schedules**, by name. A click opens the form. The menu of a row (right click, or the
+  button that appears with the pointer) has Preview, Copy Link, Duplicate, Edit… and Delete….
+- **Meeting proposals**, with how many of the people answered ("2/5"), and a tick once all did. A click
+  shows the answers. The menu has Show Answers, Edit… and Delete….
+
+The heading of each has a **+**. With nothing in it, the section says so in one line. The toolbar has a
+**New** button with New Event, New Appointment Schedule… and New Meeting Proposal…, by account where
+there are several.
+
+The server uses the login's email address to invite. Without one the section has one line that opens the
+personal settings in the browser.
+
+### Appointment schedule
+
+A sheet with one column of fields, in the web's order.
+
+| Field | Notes |
+| --- | --- |
+| Name | Needed |
+| Location | Disabled while a Talk conversation is made for each booking |
+| Create a Talk conversation | Only with Talk |
+| Description | |
+| Duration, and a start every | Minutes, at least 1; 5 minutes to an hour |
+| Booking calendar | Writable ones for events. If the chosen one is gone, the first one |
+| Also busy when | Other calendars whose events block a time. The booking calendar always does |
+| Who can find it | "Private – only with the link", or "Public – on your profile page" |
+| Weekly hours | Any number of stretches a day, in the time zone shown under them |
+| Time before and after | Off, or 5 minutes to an hour |
+| Shortest notice | None to a week |
+| Most bookings per day | Empty is no limit |
+| How far ahead | Off, or a week to a year |
+| First and last day | Off, or a date. The server knows them, the web's form does not show them |
+
+**Save** creates it, **Update** changes it. Afterwards the sheet says so and offers **Preview** and
+**Copy Link**. Deleting asks first, because the link stops working at once.
+
+### Meeting proposal
+
+**The answers.** Title, description, place, length, "2 of 5 people answered", and a table: the times in
+rows, by day, the people in columns, and in each cell Yes, Maybe, No or nothing yet, as a symbol with a
+name for VoiceOver. At the end of each row **Create Meeting…** asks once more and then makes the event in
+the default calendar, invites everybody and ends the proposal.
+
+**The form.** Leading: title, description, place or a Talk conversation, length, "Notify me when people
+answer", people with required or optional, the times. Trailing: a week or a day of the user's calendar.
+A drag or a double click adds a time of the chosen length, a time can be dragged elsewhere. A date field
+does the same for the keyboard. Times in the past are refused.
+
+It needs a title, a length, one person and one time. The line above the buttons says who gets an email.
+The server refuses HTML in the texts, so the form does too.
+
+### No connection, and too many requests
+
+Lists and answers stay readable. The forms are disabled and say "You are offline"; what was typed stays.
+Where the server's limit is reached (ten changes a minute, ten new schedules in twenty minutes), the form
+stays open and says until when.
