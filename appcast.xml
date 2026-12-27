@@ -14,6 +14,44 @@ each one carries the EdDSA signature of the exact DMG it points at.
     <language>en</language>
     <!-- items: newest first -->
     <item>
+      <title>1.1.0-beta</title>
+      <pubDate>Sun, 27 Dec 2026 15:45:14 +0000</pubDate>
+      <sparkle:version>5</sparkle:version>
+      <sparkle:shortVersionString>1.1.0-beta</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <sparkle:channel>beta</sparkle:channel>
+      <description sparkle:format="markdown"><![CDATA[## What's new
+
+- **Configurable shortcuts.** Settings ▸ Shortcuts changes, removes or restores the key of every command. View ▸ Toggle Sidebar is new, `⌃⌘S` by default.
+- **JMAP and single sign-on accounts.** Add JMAP accounts, and accounts that sign in through a provider your administrator configured (OIDC/XOAUTH2).
+- **Sidebar.** Fold an account to one line; its Inbox unread count stays visible.
+- **Threads.** Choose whether the oldest or newest message comes first in Settings ▸ Appearance. Each message shows the icon of its mailbox.
+- **Message list.** Reply from the hover actions, and date groups that follow calendar weeks.
+- **Composer.** Align images left, center or right.
+- **Signatures.** The signature editor now matches the web client's.
+- **Invitations.** Answer an invitation even if you are not on its guest list.
+- **Filters and quick actions.** A filter can apply to all incoming messages, and a quick action can remove tags.
+- **External images.** Settings ▸ Privacy can always show them, without asking.
+- **Sent copies.** Turn off saving a copy of sent messages, per account.
+- **Printing** lists the names of the attachments.
+- Deleting an S/MIME certificate or a text block asks first.
+
+Some of these need a recent version of Mail on the server.
+
+## Fixes
+
+- Signature editor: signatures load and save, long ones scroll, and pasted text keeps its formatting (#34, #35, #37).
+- The left and right arrow keys work in text fields (#36).
+- Long messages scroll in the composer.
+- Send, Send Now and Save Draft appear in the File menu, so their shortcuts work.
+- Account rows no longer show through Add mail account in Settings (#48), nor mailbox rows through the sync progress (#49).
+- A sync that just finished says "just now" (#50).
+
+**Full Changelog**: https://github.com/hamza221/nc-mac-mail/compare/v1.0.0...v1.1.0-beta]]></description>
+      <sparkle:fullReleaseNotesLink>https://github.com/hamza221/nc-mac-mail/releases/tag/v1.1.0-beta</sparkle:fullReleaseNotesLink>
+      <enclosure url="https://github.com/hamza221/nc-mac-mail/releases/download/v1.1.0-beta/NextcloudMail-1.1.0-beta.dmg" type="application/octet-stream" sparkle:edSignature="m5hZ5pIUzaIHEDsZAH42dScIz1tzrJ1jO3wkIKlSQh8TNeArXU2hdAQN3vsJB1tfWq68DvMUfC2/c+2jlTyNCg==" length="22387571"/>
+    </item>
+    <item>
       <title>1.0.0</title>
       <pubDate>Wed, 02 Dec 2026 16:32:27 +0000</pubDate>
       <sparkle:version>4</sparkle:version>
