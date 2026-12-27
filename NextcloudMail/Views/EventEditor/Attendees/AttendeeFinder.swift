@@ -13,35 +13,35 @@ import Observation
 final class AttendeeFinder {
     private(set) var suggestions: [AttendeeSuggestion] = []
 
-    @ObservationIgnored private let services: EventEditorServices
+    @ObservationIgnored private let services: any PeopleServices
     /// Knows the login's contacts and mail. Made again when the event goes to another login.
     @ObservationIgnored private var local: (loginId: Int64, provider: RecipientSuggestionProvider)?
 
     /// One letter is most of a large server.
     static let minimumServerTerm = 2
 
-    init(services: EventEditorServices) { self.services = services }
+    init(services: any PeopleServices) { self.services = services }
 
     func clear() { suggestions = [] }
 
     /// Suggests until the task is cancelled.
     ///
     /// - Parameters:
-    ///   - invited: who is on the event already, lowercased.
+    ///   - invited: who is invited already, lowercased.
     ///   - pause: how long somebody has to stop typing first.
     func find(
-        _ term: String, in group: EventCalendarGroup, invited: Set<String>, pause: Duration = .milliseconds(150)
+        _ term: String, in login: PeopleSource, invited: Set<String>, pause: Duration = .milliseconds(150)
     ) async {
         let term = term.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !term.isEmpty else { return clear() }
         do { try await Task.sleep(for: pause) } catch { return }
         let store = services.store
-        let found = await provider(group.loginId).localSuggestions(matching: term)
+        let found = await provider(login.loginId).localSuggestions(matching: term)
         // Teams are mirrored for the contacts. Asking keeps them from being a day old.
         var teams: [TeamRecord] = []
-        if group.features.contains(.teams) {
-            await services.results(group.sessionId)?.request(kind: .teams, key: ServerResultKind.teamsKey)
-            teams = (try? await store.teams(loginId: group.loginId)) ?? []
+        if login.hasTeams {
+            await services.results(login.sessionId)?.request(kind: .teams, key: ServerResultKind.teamsKey)
+            teams = (try? await store.teams(loginId: login.loginId)) ?? []
         }
         guard !Task.isCancelled else { return }
         func show(_ users: [FoundPrincipal]) {
@@ -52,14 +52,14 @@ final class AttendeeFinder {
         show([])
         let key = SchedulingKey.search(term)
         guard key.count >= Self.minimumServerTerm else { return }
-        await services.scheduling(group.sessionId)?.requestPrincipals(matching: key)
+        await services.scheduling(login.sessionId)?.requestPrincipals(matching: key)
         do {
             for try await row in store.observeServerResult(
-                kind: SchedulingKind.principalSearch.rawValue, key: key, loginId: group.loginId)
+                kind: SchedulingKind.principalSearch.rawValue, key: key, loginId: login.loginId)
             {
                 guard let row else { continue }
-                if group.features.contains(.teams) {
-                    teams = (try? await store.teams(loginId: group.loginId)) ?? teams
+                if login.hasTeams {
+                    teams = (try? await store.teams(loginId: login.loginId)) ?? teams
                 }
                 guard !Task.isCancelled else { return }
                 show(SchedulingAnswer<[FoundPrincipal]>(row).value ?? [])
@@ -80,13 +80,13 @@ final class AttendeeFinder {
 
     /// The members of a team, once the server has answered. Nil: it could not be asked, or has nobody to
     /// invite.
-    func members(ofTeam teamId: String, in group: EventCalendarGroup) async -> [TeamGuest]? {
+    func members(ofTeam teamId: String, in login: PeopleSource) async -> [TeamGuest]? {
         let kind = SchedulingKind.teamGuests.rawValue
-        if let scheduling = services.scheduling(group.sessionId), !services.isOffline() {
+        if let scheduling = services.scheduling(login.sessionId), !services.isOffline() {
             await scheduling.askGuests(ofTeam: teamId)
         }
         // Offline an answer from before will do.
-        let row = try? await services.store.serverResult(kind: kind, key: teamId, loginId: group.loginId)
+        let row = try? await services.store.serverResult(kind: kind, key: teamId, loginId: login.loginId)
         return row.flatMap { SchedulingAnswer<[TeamGuest]>($0).value }
     }
 }

@@ -171,7 +171,7 @@ struct AttendeesLiveTests {
     private func find(_ term: String, _ model: EventEditorModel) async throws -> [AttendeeSuggestion] {
         let finder = AttendeeFinder(services: model.services)
         let group = try #require(model.group)
-        let task = Task { await finder.find(term, in: group, invited: model.invited) }
+        let task = Task { await finder.find(term, in: group.people, invited: model.invited) }
         defer { task.cancel() }
         #expect(await waitUntil { !finder.suggestions.isEmpty })
         return finder.suggestions
@@ -208,7 +208,7 @@ struct AttendeesLiveTests {
         second.invite([guest, EventInvitee(email: stranger)])
         let times = AttendeeTimes(services: live.services)
         let query = try #require(second.timesQuery(for: second.peopleToAsk, around: second.time))
-        let following = Task { await times.follow(query, ownTime: second.savedTime, wantsDetails: true) }
+        let following = Task { await times.follow(query, ownTimes: second.savedTimes, wantsDetails: true) }
         defer { following.cancel() }
         #expect(await waitUntil { times.answered.count == 3 })
         #expect(times.attendance(of: me, at: second.time) == .busy)
@@ -228,7 +228,7 @@ struct AttendeesLiveTests {
         let again = try await live.open(title, "20270309T090000Z")
         let own = AttendeeTimes(services: live.services)
         let ownQuery = try #require(again.timesQuery(for: again.peopleToAsk, around: again.time))
-        let watching = Task { await own.follow(ownQuery, ownTime: again.savedTime, wantsDetails: false) }
+        let watching = Task { await own.follow(ownQuery, ownTimes: again.savedTimes, wantsDetails: false) }
         defer { watching.cancel() }
         #expect(await waitUntil { own.answered.count == 2 })
         #expect(own.attendance(of: them, at: again.time) == .free)

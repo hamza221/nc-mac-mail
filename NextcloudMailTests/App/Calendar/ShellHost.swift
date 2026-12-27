@@ -120,18 +120,40 @@ final class ShellHost {
         }
     }
 
+    /// Every element in the window with what it says, asked the way VoiceOver does.
+    ///
+    /// SwiftUI's elements answer the messages without adopting `NSAccessibilityProtocol`, and SwiftUI builds
+    /// them only once something announces itself as an assistive technology would.
+    func elements() -> [(element: AnyObject, words: String)] {
+        NSApp.perform(
+            NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+        func collect(_ element: AnyObject) -> [(AnyObject, String)] {
+            let words = [#selector(NSView.accessibilityLabel), #selector(NSView.accessibilityValue)].compactMap {
+                element.responds(to: $0) ? element.perform($0)?.takeUnretainedValue() as? String : nil
+            }
+            let children =
+                element.perform(#selector(NSView.accessibilityChildren))?.takeUnretainedValue() as? [AnyObject]
+            return [(element, words.joined(separator: ", "))] + (children ?? []).flatMap(collect)
+        }
+        return window.contentView.map(collect) ?? []
+    }
+
+    func says(_ words: String) -> Bool { elements().contains { $0.words.contains(words) } }
+
     var visibleToolbarItems: [String] {
         (window.toolbar?.items ?? []).filter { !$0.isHidden }.map(\.itemIdentifier.rawValue)
     }
 
     /// The window as the window server has it, glass and toolbar included, which drawing the views
     /// again does not give. A process may always read its own windows.
-    func image(of window: NSWindow? = nil) throws -> NSBitmapImageRep {
+    func image(of window: NSWindow? = nil) throws -> NSBitmapImageRep { try Self.image(of: window ?? self.window) }
+
+    static func image(of window: NSWindow) throws -> NSBitmapImageRep {
         typealias Create = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
         let symbol = try #require(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"))
         let create = unsafeBitCast(symbol, to: Create.self)
         // This window only, without its shadow.
-        let number = UInt32((window ?? self.window).windowNumber)
+        let number = UInt32(window.windowNumber)
         return NSBitmapImageRep(cgImage: try #require(create(.null, 1 << 3, number, 1)).takeRetainedValue())
     }
 }

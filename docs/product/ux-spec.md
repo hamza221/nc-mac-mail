@@ -2553,6 +2553,22 @@ answer", people with required or optional (until it is sent: the server keeps th
 A drag or a double click adds a time of the chosen length, a time can be dragged elsewhere. A date field
 does the same for the keyboard. Times in the past are refused.
 
+**People** are found as [in an event](#who-is-invited): contacts, users, teams, contact groups, any
+address. A group or team is added as its members. Whoever has no email address cannot be chosen.
+
+**When they are busy** stands in the calendar beside the user's own events, and in words in the form:
+
+| | In the calendar | Under the person | Under each time |
+| --- | --- | --- | --- |
+| Busy, maybe, away | The stretch, with the name and the word | "Busy at times" | "Sookie is busy at this time." |
+| Free | Nothing | "Free on the days shown" | "Everyone is free at this time." |
+| Asking | A bar over the days shown, "Rory: Asking…" | "Asking…" | "Asking when everybody is free…" |
+| Not known | A bar over the days shown, "Luke: Times not known" | "Times not known" | "Times not known: Luke" |
+
+Not known is never shown as free. Only the week in the calendar and the one after it are asked about; a
+time on another day says "Show it in the calendar to see who is free." The times the server holds for the
+proposal itself do not count ([ADR-0238](../decisions/0238-a-proposals-own-times-are-not-busy.md)).
+
 It needs a title, a length, one person and one time. The line above the buttons says who gets an email.
 The server refuses HTML in the texts, so the form does too.
 
@@ -2843,7 +2859,7 @@ A sheet with the calendar's grid, day or week.
  Thursday 14 January, 10:00 to 11:00              [ Cancel ] [ Use This Time ]
 ```
 
-- Every busy stretch has the person's name. A maybe has a question mark, an absence says "away".
+- Every busy stretch has the person's name and says "busy", "maybe" or "away".
 - The event is the dashed block. It is dragged and resized like any other, or dragged out anew.
 - Whoever is not known is a bar over all the days that are shown, not an empty column.
 - People can be added here too.

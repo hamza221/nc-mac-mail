@@ -205,12 +205,7 @@ final class AppSession {
 
     /// The calendar's hooks into the engines and into mail.
     private func connectCalendar() {
-        calendar.visibility = CalendarVisibilityQueue(engine: engine)
-        calendar.writer = { [engine] in engine.loginQueue(sessionId: $0)?.calendar }
-        calendar.management.manager = { [engine] in engine.calendarManager(sessionId: $0) }
-        calendar.management.isOffline = { [status] in status.isOffline }
-        connectEventEditor()
-        calendar.history.mailUndoManager = triage.actions.undoManager
+        connectCalendarToEngines()
 
         reminders.start()
         let quiet = MeetingQuiet(
@@ -223,6 +218,16 @@ final class AppSession {
         notifier.isMainWindowKey = { [weak navigation] in
             navigation?.isShowingCalendar != true && isMainWindowKey()
         }
+    }
+
+    /// The part without reminders and banners, which a live test must not put on somebody's Mac.
+    func connectCalendarToEngines() {
+        calendar.visibility = CalendarVisibilityQueue(engine: engine)
+        calendar.writer = { [engine] in engine.loginQueue(sessionId: $0)?.calendar }
+        calendar.management.manager = { [engine] in engine.calendarManager(sessionId: $0) }
+        calendar.management.isOffline = { [status] in status.isOffline }
+        connectEventEditor()
+        calendar.history.mailUndoManager = triage.actions.undoManager
     }
 
     /// The one event editor, and everything that waits for there to be one (WS-53).
@@ -260,6 +265,7 @@ final class AppSession {
             await engine.booking(sessionId: sessionId)?.run(command) ?? .failure(.notFound)
         }
         services.results = { [engine] in engine.serverResults(sessionId: $0) }
+        services.scheduling = { [engine] in engine.scheduling(sessionId: $0) }
         services.isOffline = { [status] in status.isOffline }
         let center = BookingCenter(services: services) { [calendar] in $0 === calendar.view }
         center.meetingMade = { [calendar] in calendar.view.show(calendar.clock.day(of: $0)) }

@@ -66,7 +66,7 @@ struct FindTimeSheet: View {
         }
         .frame(width: Self.size.width, height: Self.size.height)
         .task(id: query) {
-            if let query { await times.follow(query, ownTime: model.savedTime, wantsDetails: true) }
+            if let query { await times.follow(query, ownTimes: model.savedTimes, wantsDetails: true) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Find a Time"))
@@ -202,26 +202,8 @@ struct FindTimeSheet: View {
     /// Everybody's busy stretches, a bar for each person nobody knows about, and the event.
     private var items: [CalendarGridItem] {
         let interval = CalendarGridDates(configuration).interval(for: mode, containing: date)
-        var items: [CalendarGridItem] = []
-        for (order, address) in model.peopleToAsk.enumerated() {
-            let name = model.name(of: address)
-            let color = NCUsernameColor.rgb(for: address)
-            if let periods = times.times.periods(of: address) {
-                items += periods.enumerated().map { index, period in
-                    CalendarGridItem(
-                        id: "\(order)/\(index)", title: title(name, period.kind), start: period.start, end: period.end,
-                        color: color, isTentative: period.kind == .tentative, isFree: period.kind == .unavailable,
-                        calendarOrder: order, canMove: false, canChangeAllDay: false)
-                }
-            } else {
-                let words = text.attendance(times.attendance(of: address, at: interval))
-                items.append(
-                    CalendarGridItem(
-                        id: "\(order)/all", title: "\(name): \(words)", start: interval.start, end: interval.end,
-                        isAllDay: true, color: color, answer: .proposed, calendarOrder: order, canMove: false,
-                        canChangeAllDay: false))
-            }
-        }
+        var items = times.items(
+            of: model.peopleToAsk.map { ($0, model.name(of: $0)) }, in: interval, text: text)
         items.append(
             CalendarGridItem(
                 id: Self.slotId, title: model.draft.title.isEmpty ? String(localized: "This event") : model.draft.title,
@@ -229,14 +211,6 @@ struct FindTimeSheet: View {
                 color: model.calendar?.info.color ?? NCRGB(red: 0.5, green: 0.5, blue: 0.5), answer: .proposed,
                 calendarOrder: -1, canMove: true, canChangeAllDay: model.canChangeAllDay))
         return items
-    }
-
-    private func title(_ name: String, _ kind: BusyTimes.Kind) -> String {
-        switch kind {
-        case .busy: name
-        case .tentative: String(localized: "\(name), maybe")
-        case .unavailable: String(localized: "\(name), away")
-        }
     }
 
     private func handle(_ intent: CalendarGridIntent) {

@@ -20,8 +20,10 @@ final class ProposalFormModel: BookingForm {
     let account: BookingAccount
     let services: BookingServices
     let hasConversations: Bool
-    /// The composer's address search, in the login's contacts first.
-    let suggestions: RecipientSuggestionProvider
+    /// Where people are looked for.
+    let login: PeopleSource
+    /// When the people are busy, around the day of ``grid``.
+    let times: AttendeeTimes
     /// The day and the length of the calendar beside the form.
     let grid: CalendarViewState
 
@@ -51,10 +53,10 @@ final class ProposalFormModel: BookingForm {
         self.account = account
         self.services = services
         hasConversations = services.features.has(.talk, loginId: account.loginId)
-        let results = services.results
-        suggestions = RecipientSuggestionProvider(store: services.store, loginId: account.loginId) {
-            results(account.sessionId)
-        }
+        login = PeopleSource(
+            loginId: account.loginId, sessionId: account.sessionId, server: account.server,
+            hasTeams: services.features.has(.teams, loginId: account.loginId))
+        times = AttendeeTimes(services: services)
         // The web client's defaults, which differ from the server's in the notification.
         let draft =
             proposal ?? MeetingProposal(title: "", duration: 30, responseNotify: false, participants: [], dates: [])
@@ -98,6 +100,21 @@ final class ProposalFormModel: BookingForm {
         set { draft.location = newValue ? MeetingProposal.talkLocation : "" }
     }
 
+    /// Everybody in it, lowercased.
+    var invited: Set<String> { Set(draft.participants.map { $0.address.lowercased() }) }
+
+    /// Adds whoever was found. A group or team is its members: the server writes to every participant, and
+    /// no mail reaches the group's own address.
+    ///
+    /// - Returns: false when none of them has an address.
+    func invite(_ people: [EventInvitee]) -> Bool {
+        let people = people.filter { $0.kind != .group && ComposerAddress(email: $0.email).isValid }
+            .map { EventSeed.Person(email: $0.email, name: $0.name) }
+        guard !people.isEmpty else { return false }
+        Task { await add(people) }
+        return true
+    }
+
     func add(_ people: [EventSeed.Person]) async {
         for person in people {
             let address = person.email.trimmingCharacters(in: .whitespaces)
@@ -139,6 +156,52 @@ final class ProposalFormModel: BookingForm {
             let index = draft.participants.firstIndex(where: { $0.address == participant.address })
         else { return }
         draft.participants[index].attendance = attendance
+    }
+
+    // MARK: - When people are busy
+
+    /// Whom to ask about and which days: the week of the day that is shown and the one after it. Nil while
+    /// there is nobody in it.
+    var timesQuery: AttendeeTimesQuery? {
+        guard page == .form, !draft.participants.isEmpty else { return nil }
+        return AttendeeTimesQuery(
+            addresses: draft.participants.map { $0.address.lowercased() },
+            interval: AttendeeTimesQuery.interval(
+                around: DateInterval(start: grid.date, duration: 0), calendar: services.clock.calendar),
+            loginId: account.loginId, sessionId: account.sessionId, isOffline: isOffline)
+    }
+
+    /// Keeps ``times`` up to date until the task is cancelled.
+    func follow(_ query: AttendeeTimesQuery) async {
+        await times.follow(query, ownTimes: heldTimes, wantsDetails: false)
+    }
+
+    /// The server holds every time of a sent proposal in the calendars of its users, which makes them busy
+    /// then ([ADR-0238](../../../docs/decisions/0238-a-proposals-own-times-are-not-busy.md)).
+    private var heldTimes: [DateInterval] {
+        guard let proposal, proposal.duration > 0 else { return [] }
+        return proposal.dates.map(\.date).sorted()
+            .map { DateInterval(start: $0, duration: TimeInterval(proposal.duration * 60)) }
+    }
+
+    var gridConfiguration: CalendarGridConfiguration { services.display().configuration(services.clock.calendar) }
+
+    /// The days in the calendar.
+    var shownInterval: DateInterval {
+        CalendarGridDates(gridConfiguration).interval(for: grid.mode, containing: grid.date)
+    }
+
+    func interval(of date: Date) -> DateInterval {
+        DateInterval(start: date, duration: TimeInterval(max(draft.duration, 1) * 60))
+    }
+
+    /// Who can come at one of the times. Nil: it is not among the days that were asked about.
+    func attendance(at date: Date) -> [(name: String, attendance: Attendance)]? {
+        let time = interval(of: date)
+        guard let asked = timesQuery?.interval, asked.start <= time.start, asked.end >= time.end else { return nil }
+        return draft.participants.map {
+            (ProposalAnswersTable.name($0), times.attendance(of: $0.address, at: time))
+        }
     }
 
     // MARK: - Times

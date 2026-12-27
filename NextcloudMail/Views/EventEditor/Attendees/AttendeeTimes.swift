@@ -24,7 +24,7 @@ nonisolated struct AttendeeTimesQuery: Hashable, Sendable {
     }
 }
 
-/// The free and busy times of an event's people, read from the rows ``SchedulingSync`` writes.
+/// The free and busy times of the people of an event or a proposal, read from the rows ``SchedulingSync`` writes.
 @MainActor
 @Observable
 final class AttendeeTimes {
@@ -34,9 +34,9 @@ final class AttendeeTimes {
     private(set) var answered: Set<String> = []
     private(set) var query: AttendeeTimesQuery?
 
-    @ObservationIgnored private let services: EventEditorServices
+    @ObservationIgnored private let services: any PeopleServices
 
-    init(services: EventEditorServices) { self.services = services }
+    init(services: any PeopleServices) { self.services = services }
 
     func attendance(of address: String, at time: DateInterval) -> Attendance {
         let address = address.lowercased()
@@ -53,10 +53,10 @@ final class AttendeeTimes {
     }
 
     /// Asks and follows the answers until the task is cancelled.
-    func follow(_ query: AttendeeTimesQuery, ownTime: DateInterval?, wantsDetails: Bool) async {
+    func follow(_ query: AttendeeTimesQuery, ownTimes: [DateInterval], wantsDetails: Bool) async {
         let isSameRange = self.query.map { $0.interval == query.interval && $0.loginId == query.loginId } ?? false
         self.query = query
-        times.ownTime = ownTime
+        times.ownTimes = ownTimes
         if !isSameRange { (times.busy, answered) = ([:], []) }
         guard !query.addresses.isEmpty else { return }
         if let scheduling = services.scheduling(query.sessionId) {

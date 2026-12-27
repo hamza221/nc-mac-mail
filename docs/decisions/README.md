@@ -189,6 +189,7 @@ old one stays.*
 | [0235](0235-booking-lists-are-read-when-the-calendar-opens.md) | Appointments and proposals are rows read when the calendar opens; a change is written from the server's answer | Accepted — extends 0067, 0068, 0175 |
 | [0236](0236-the-appointment-form-says-what-the-server-does.md) | The appointment form shows hours in their own time zone, and the first and last day the web leaves out | Accepted |
 | [0237](0237-the-server-makes-the-meeting-of-a-proposal.md) | The server makes the meeting of a proposal in one step, not our calendar queue | Accepted |
+| [0238](0238-a-proposals-own-times-are-not-busy.md) | The times a proposal holds do not make its people busy | Accepted, extends 0226 |
 | [0240](0240-calendar-choices-wait-in-the-logins-queue.md) | A Calendar app setting, the default calendar and the birthday calendar are rows of the login's queue | Accepted |
 | [0241](0241-the-chosen-time-zone-is-the-whole-calendars.md) | A chosen time zone applies to everything of the calendar, reminders and widgets included, and has its own midnight | Accepted, extends 0204 |
 

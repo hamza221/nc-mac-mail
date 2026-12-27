@@ -8,12 +8,14 @@ import SwiftUI
 /// Who is asked, and whether they have to be there.
 struct ProposalPeople: View {
     let model: ProposalFormModel
+    let text: EventEditorText
 
     @Environment(\.ncTheme) private var theme
 
     var body: some View {
         VStack(alignment: .leading, spacing: theme.metrics.spacing.standard) {
-            ProposalPeopleField(model: model)
+            AttendeeField(
+                services: model.services, login: model.login, invited: model.invited, onAdd: model.invite)
             ForEach(model.draft.participants, id: \.address) { row($0) }
         }
     }
@@ -29,6 +31,7 @@ struct ProposalPeople: View {
                     Text(verbatim: person.address).font(.caption).foregroundStyle(.secondary)
                         .lineLimit(1).truncationMode(.middle)
                 }
+                state(of: person)
             }
             Spacer(minLength: 0)
             Picker(
@@ -52,24 +55,22 @@ struct ProposalPeople: View {
             .help("Remove from the proposal")
         }
     }
-}
 
-/// **WS-54's place.** Finds people. This is the composer's field, without its chips: who was added is
-/// listed under it. Whatever takes its place calls ``ProposalFormModel/add(_:)-(\[EventSeed.Person\])``.
-struct ProposalPeopleField: View {
-    let model: ProposalFormModel
+    /// For all the days in the calendar beside it, where somebody who is free has nothing to see.
+    private func state(of person: MeetingProposal.Participant) -> some View {
+        let attendance = model.times.attendance(of: person.address, at: model.shownInterval)
+        return SignedWord(symbol: attendance.symbol, words: words(attendance), color: attendance.color(theme))
+    }
 
-    @Environment(\.ncTheme) private var theme
-
-    var body: some View {
-        RecipientField(
-            label: String(localized: "Invite"), addresses: [], provider: model.suggestions, isInternal: nil,
-            onAdd: { addresses in
-                let people = addresses.filter(\.isValid).map { EventSeed.Person(email: $0.email, name: $0.label) }
-                Task { await model.add(people) }
-            }, onRemove: { _ in }
-        )
-        .padding(theme.metrics.spacing.tight)
-        .background(.quinary, in: .rect(cornerRadius: theme.metrics.radius.small))
+    private func words(_ attendance: Attendance) -> String {
+        switch attendance {
+        case .free:
+            model.grid.mode == .day
+                ? String(localized: "Free on the day shown") : String(localized: "Free on the days shown")
+        case .busy: String(localized: "Busy at times")
+        case .tentative: String(localized: "Maybe busy at times")
+        case .away: String(localized: "Away at times")
+        case .unknown, .asking: text.attendance(attendance)
+        }
     }
 }

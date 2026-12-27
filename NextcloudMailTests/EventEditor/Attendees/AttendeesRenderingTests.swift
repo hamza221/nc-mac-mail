@@ -159,7 +159,7 @@ struct AttendeesRenderingTests {
             let times = AttendeeTimes(services: model.services)
             let query = try #require(
                 model.timesQuery(for: Self.rooms.map(\.email), around: model.time))
-            let task = Task { await times.follow(query, ownTime: nil, wantsDetails: false) }
+            let task = Task { await times.follow(query, ownTimes: [], wantsDetails: false) }
             defer { task.cancel() }
             #expect(await waitUntil { times.answered.count >= 3 })
             try await save("rooms\(suffix)", look, size: RoomPicker.size) {

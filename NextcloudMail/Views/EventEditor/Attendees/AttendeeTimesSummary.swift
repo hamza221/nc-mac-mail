@@ -16,28 +16,12 @@ struct AttendeeTimesSummary: View {
 
     var body: some View {
         let time = model.time
-        let people = model.peopleToAsk.map { ($0, times.attendance(of: $0, at: time)) }
-        let blocked = people.filter { $0.1.isInTheWay }
-        let unknown = people.filter { $0.1 == .unknown }
-        let isAsking = people.contains { $0.1 == .asking }
+        let people = model.peopleToAsk.map {
+            (name: model.name(of: $0), attendance: times.attendance(of: $0, at: time))
+        }
         VStack(alignment: .leading, spacing: theme.metrics.spacing.tight) {
-            if isAsking {
-                line(.unknownTime, String(localized: "Asking when everybody is free…"), .secondary)
-            } else {
-                if !blocked.isEmpty {
-                    line(.answerNo, busy(blocked.map(\.0)), theme.colors.error.element)
-                } else if unknown.count < people.count {
-                    line(
-                        .answerYes,
-                        unknown.isEmpty
-                            ? String(localized: "Everyone is free at this time.")
-                            : String(localized: "Everyone else is free at this time."), theme.colors.success.element)
-                }
-                if !unknown.isEmpty {
-                    line(.unknownTime, notKnown(unknown.map(\.0)), .secondary)
-                }
-            }
-            if !blocked.isEmpty { suggestions }
+            AttendanceLines(people: people, isOffline: model.services.isOffline(), text: text).font(.callout)
+            if people.contains(where: \.attendance.isInTheWay) { suggestions }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Free times"))
@@ -59,27 +43,55 @@ struct AttendeeTimesSummary: View {
             }
         }
     }
+}
+
+/// Whether a time suits everybody, in one or two lines: who is busy, and whose times are not known.
+struct AttendanceLines: View {
+    let people: [(name: String, attendance: Attendance)]
+    let isOffline: Bool
+    let text: EventEditorText
+
+    @Environment(\.ncTheme) private var theme
+
+    var body: some View {
+        let blocked = people.filter(\.attendance.isInTheWay)
+        let unknown = people.filter { $0.attendance == .unknown }
+        if people.contains(where: { $0.attendance == .asking }) {
+            line(.unknownTime, String(localized: "Asking when everybody is free…"), .secondary)
+        } else {
+            if !blocked.isEmpty {
+                line(.answerNo, busy(blocked.map(\.name)), theme.colors.error.element)
+            } else if unknown.count < people.count {
+                line(
+                    .answerYes,
+                    unknown.isEmpty
+                        ? String(localized: "Everyone is free at this time.")
+                        : String(localized: "Everyone else is free at this time."), theme.colors.success.element)
+            }
+            if !unknown.isEmpty { line(.unknownTime, notKnown(unknown.map(\.name)), .secondary) }
+        }
+    }
 
     private func line(_ symbol: MailSymbol, _ words: String, _ color: some ShapeStyle) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: theme.metrics.spacing.tight) {
             symbol.view(size: .small, label: .decorative).foregroundStyle(color)
-            Text(verbatim: words).font(.callout).fixedSize(horizontal: false, vertical: true)
+                // A symbol has no baseline and would stand on the text's.
+                .alignmentGuide(.firstTextBaseline) { $0.height * 0.8 }
+            Text(verbatim: words).fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
     }
 
-    private func busy(_ addresses: [String]) -> String {
-        let names = text.names(addresses.map(name))
-        return addresses.count == 1
+    private func busy(_ people: [String]) -> String {
+        let names = text.names(people)
+        return people.count == 1
             ? String(localized: "\(names) is busy at this time.") : String(localized: "\(names) are busy at this time.")
     }
 
-    private func notKnown(_ addresses: [String]) -> String {
-        if model.services.isOffline() { return String(localized: "Free times need a connection.") }
-        return String(localized: "Times not known: \(text.names(addresses.map(name)))")
+    private func notKnown(_ people: [String]) -> String {
+        if isOffline { return String(localized: "Free times need a connection.") }
+        return String(localized: "Times not known: \(text.names(people))")
     }
-
-    private func name(_ address: String) -> String { model.name(of: address) }
 }
 
 extension EventEditorModel {

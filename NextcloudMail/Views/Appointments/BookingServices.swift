@@ -21,6 +21,8 @@ struct BookingServices {
     var refresh: (_ sessionId: String, BookingList) async -> Bool = { _, _ in true }
     var run: (_ sessionId: String, BookingCommand) async -> CommandOutcome = { _, _ in .failure(.notFound) }
     var results: (_ sessionId: String) -> ServerResultFetcher? = { _ in nil }
+    /// A login's questions about people and when they are busy.
+    var scheduling: (_ sessionId: String) -> SchedulingSync? = { _ in nil }
     var isOffline: () -> Bool = { false }
     var open: (URL) -> Void = { NSWorkspace.shared.open($0) }
     var copy: (URL) -> Void = {

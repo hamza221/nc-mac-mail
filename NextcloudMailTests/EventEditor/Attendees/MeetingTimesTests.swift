@@ -66,10 +66,19 @@ struct MeetingTimesTests {
         var all = try times(["a@x.invalid": [("2027-01-14 10:00", "2027-01-14 11:00", .busy)]])
         let now = try time("2027-01-14 10:00", "2027-01-14 11:00")
         #expect(all.attendance(of: "a@x.invalid", at: now) == .busy)
-        all.ownTime = now
+        all.ownTimes = [now]
         #expect(all.attendance(of: "a@x.invalid", at: now) == .free)
         // Something longer is another event as well.
-        all.ownTime = try time("2027-01-14 10:00", "2027-01-14 10:30")
+        all.ownTimes = [try time("2027-01-14 10:00", "2027-01-14 10:30")]
+        #expect(all.attendance(of: "a@x.invalid", at: now) == .busy)
+        // The server makes one stretch of times that touch or overlap.
+        all.ownTimes = [
+            try time("2027-01-14 10:00", "2027-01-14 10:30"), try time("2027-01-14 10:15", "2027-01-14 10:45"),
+            try time("2027-01-14 10:45", "2027-01-14 11:00"),
+        ]
+        #expect(all.attendance(of: "a@x.invalid", at: now) == .free)
+        // With a gap between them it cannot be only those.
+        all.ownTimes.remove(at: 1)
         #expect(all.attendance(of: "a@x.invalid", at: now) == .busy)
     }
 
