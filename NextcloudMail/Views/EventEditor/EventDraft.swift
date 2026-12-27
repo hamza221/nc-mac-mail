@@ -26,9 +26,13 @@ nonisolated struct EventDraft: Equatable, Sendable {
     var color: String?
     var reminders: [EventAlarm] = []
     var attachments: [ICalAttachment] = []
-    /// `ORGANIZER` and `ATTENDEE` as lines. This editor shows them; WS-54 edits them here.
+    /// `ORGANIZER` and `ATTENDEE` as lines. `EventGuest` reads and changes them.
     var organizer: DirectoryProperty?
     var attendees: [DirectoryProperty] = []
+    /// `X-NC-INVITATION-FORWARDING`; nil means that attendees may.
+    var forwarding: String?
+    /// `CONFERENCE` lines: the calls of the event.
+    var conferences: [DirectoryProperty] = []
 
     init(times: ICalEventTimes) {
         self.times = times
@@ -51,6 +55,8 @@ nonisolated struct EventDraft: Equatable, Sendable {
         attachments = component.attachments
         organizer = component.property("ORGANIZER")
         attendees = component.properties("ATTENDEE")
+        forwarding = component.keyword("X-NC-INVITATION-FORWARDING")
+        conferences = component.properties("CONFERENCE")
     }
 
     /// Whether an edit made a difference. The hour behind an all-day event is none.
@@ -82,6 +88,8 @@ nonisolated struct EventDraft: Equatable, Sendable {
         component.attachments = attachments
         if organizer != before.organizer { component.setLines("ORGANIZER", to: organizer.map { [$0] } ?? []) }
         component.setLines("ATTENDEE", to: attendees)
+        component.setKeyword("X-NC-INVITATION-FORWARDING", to: forwarding)
+        component.setLines("CONFERENCE", to: conferences)
         if reminders != before.reminders {
             let kept = Set(before.reminders.map(\.id))
             component.alarms = reminders.map { reminder in
@@ -112,6 +120,8 @@ nonisolated struct EventDraft: Equatable, Sendable {
         take(\.attachments)
         take(\.organizer)
         take(\.attendees)
+        take(\.forwarding)
+        take(\.conferences)
         return result
     }
 

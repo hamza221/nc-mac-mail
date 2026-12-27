@@ -193,7 +193,20 @@ final class EventEditorModel: Identifiable {
     }
 
     /// The addresses that are "me" in the event's own calendar.
-    private var ownAddresses: Set<String> { group(of: originalCalendarId)?.addresses ?? [] }
+    private var ownAddresses: Set<String> { addresses(in: originalCalendarId) }
+
+    /// Who the user is in a calendar: themselves, or whoever delegated it to them
+    /// ([ADR-0225](../../../docs/decisions/0225-in-a-delegated-calendar-the-user-is-its-owner.md)).
+    private func addresses(in calendarId: Int64?) -> Set<String> {
+        choice(calendarId)?.delegatorAddresses ?? group(of: calendarId)?.addresses ?? []
+    }
+
+    /// Whoever invites when nobody does yet. Nil: they have no address, so nobody can be invited.
+    var defaultOrganizer: EventOrganizer? {
+        guard let group, let calendar else { return nil }
+        if calendar.isDelegated { return calendar.delegator }
+        return group.ownEmail.map { EventOrganizer(email: $0, name: group.ownName) }
+    }
 
     var isRecurring: Bool {
         guard let opened else { return draft.repetition.isRepeating }
@@ -228,9 +241,15 @@ final class EventEditorModel: Identifiable {
     var isSomebodyElses: Bool {
         guard !isNew, !original.attendees.isEmpty, let organizer = original.organizerPerson?.email else { return false }
         if ownAddresses.contains(organizer) { return false }
-        // In a delegated calendar the user acts for its owner, whose address the mirror does not have.
+        guard let calendar = choice(originalCalendarId), calendar.isDelegated else { return true }
         let isInvited = original.people.contains { $0.email.map(ownAddresses.contains) ?? false }
-        return isInvited || choice(originalCalendarId)?.isDelegated != true
+        // While the mirror does not know the delegator's address, only an invitation of the user's own is
+        // surely somebody else's.
+        guard calendar.delegatorAddresses != nil else { return isInvited }
+        // The user can have put a meeting of their own there. Where the delegator is a guest of it, it is
+        // the delegator's copy.
+        let isTheUsers = group(of: originalCalendarId)?.addresses.contains(organizer) == true
+        return isInvited || !isTheUsers
     }
 
     /// Title, time, repeat, place, visibility.
@@ -296,6 +315,8 @@ final class EventEditorModel: Identifiable {
     func setCalendar(_ id: Int64) {
         guard id != calendarId, let new = choice(id), canChangeCalendar, canMove(to: new) else { return }
         calendarId = id
+        // An organiser chosen for one calendar may not invite from another.
+        if original.organizer == nil { draft.organizer = nil }
         updateDefaultReminder()
     }
 
@@ -351,7 +372,7 @@ final class EventEditorModel: Identifiable {
     /// Everybody who gets an email when this is saved, and whether they have to answer again.
     var audience: (people: [CalendarEvent.Person], isAskedAgain: Bool)? {
         guard !isSomebodyElses else { return nil }
-        let others = draft.others(than: ownAddresses.union(group?.addresses ?? []))
+        let others = draft.others(than: ownAddresses.union(addresses(in: calendarId)))
         guard !others.isEmpty else { return nil }
         if isNew { return (others, false) }
         let isMoved =
@@ -450,7 +471,7 @@ final class EventEditorModel: Identifiable {
         let unshared = draft.attachments.filter { file in
             file.fileId != nil && !file.isShared && !original.attachments.contains(file)
         }
-        let others = draft.others(than: ownAddresses.union(group?.addresses ?? []))
+        let others = draft.others(than: ownAddresses.union(addresses(in: calendarId)))
         if !unshared.isEmpty, !others.isEmpty, consent.sharing == nil {
             question = .access(files: unshared.compactMap(\.name), people: others.map(\.displayName))
             return
@@ -460,6 +481,7 @@ final class EventEditorModel: Identifiable {
         do {
             if consent.sharing == true, !others.isEmpty { try await share(unshared) }
             if let opened { try await update(opened, scope: scope) } else { try await create() }
+            bringPeopleIntoConversation()
             finished()
         } catch CalendarWriteError.changedSinceOpened {
             await showNewerVersion()
@@ -520,18 +542,23 @@ final class EventEditorModel: Identifiable {
     }
 
     /// An event with attendees needs somebody who invites them, and the server only sends for the
-    /// owner of the calendar.
+    /// owner of the calendar, and for somebody it is shared with.
     private func inviteFromOwnAddress(_ draft: inout EventDraft) {
         guard !isSomebodyElses else { return }
         if draft.attendees.isEmpty {
             draft.organizer = nil
-        } else if draft.organizer == nil, let group, let email = group.ownEmail {
-            var parameters: [DirectoryParameter] = []
-            if let name = group.ownName, !name.isEmpty {
-                parameters.append(DirectoryParameter(name: "CN", values: [name]))
-            }
-            draft.organizer = DirectoryProperty(name: "ORGANIZER", parameters: parameters, value: "mailto:" + email)
+        } else if draft.organizer == nil {
+            draft.organizer = defaultOrganizer?.line
         }
+    }
+
+    /// The attendees of an event with a Talk conversation join it when the event is saved, as on the web.
+    private func bringPeopleIntoConversation() {
+        guard !isSomebodyElses, let group, group.features.contains(.talk), let server = group.server,
+            let token = EventConversation.token(of: draft, on: server), let calls = services.scheduling(group.sessionId)
+        else { return }
+        let addresses = draft.guestAddresses
+        Task { await calls.addParticipants(addresses, to: token) }
     }
 
     /// `ncmail:` opens the message in this app. Others get the web's link (ADR-0148).

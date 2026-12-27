@@ -101,6 +101,13 @@ extension ServerResultFetcher: EnginePart {
     nonisolated func engineWake() async {}
 }
 
+extension SchedulingSync: EnginePart {
+    nonisolated func engineStart() async { await start() }
+    nonisolated func engineStop() async { await stop() }
+    nonisolated func engineApply(_ conditions: MirrorConditions) async { await apply(conditions: conditions) }
+    nonisolated func engineWake() async {}
+}
+
 /// Starting it is the `.launch` refresh, on its own task so a stop is not held up behind a
 /// pass of 25 requests; the deep-reconcile trigger is `SyncScheduler`'s. Offline cancels the
 /// outbox poll and turns every later trigger into a no-op, which is the only stop it has.
@@ -130,6 +137,7 @@ nonisolated struct LoginEngines: Sendable {
     var files: FilesListingSync?
     var calendars: CalendarSync?
     var features: ServerFeatureCheck?
+    var scheduling: SchedulingSync?
 }
 
 /// Everything running for one mail account row.
@@ -213,6 +221,9 @@ struct EngineFactory {
             let drainer = OperationDrainer(store: store, loginId: loginId, configuration: configuration)
             let results = ServerResultFetcher(store: store, client: session.client, identity: session.identity)
             let files = FilesListingSync(store: store, dav: session.dav, client: session.client, loginId: loginId)
+            let scheduling = SchedulingSync(
+                store: store, dav: session.dav, client: session.client, loginId: loginId,
+                snapshot: { await features.snapshot() })
             let serverState = ServerStateMirror(
                 store: store,
                 client: session.client,
@@ -221,14 +232,15 @@ struct EngineFactory {
             )
             let notices = ServerNotificationPoller(store: store, client: session.client, identity: session.identity)
             return LoginEngines(
-                parts: [drainer, features, calendars, contacts, results, files, serverState, notices],
+                parts: [drainer, features, calendars, contacts, results, files, scheduling, serverState, notices],
                 queueConfiguration: configuration,
                 drainer: drainer,
                 serverState: serverState,
                 results: results,
                 files: files,
                 calendars: calendars,
-                features: features
+                features: features,
+                scheduling: scheduling
             )
         },
         account: { store, row, session, login in

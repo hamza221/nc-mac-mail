@@ -226,6 +226,7 @@ final class AppSession {
             writer: calendar.writer)
         services.files = { [engine] in engine.files(sessionId: $0) }
         services.results = { [engine] in engine.serverResults(sessionId: $0) }
+        services.scheduling = { [engine] in engine.scheduling(sessionId: $0) }
         services.isOffline = { [status] in status.isOffline }
         let editor = EventEditorCenter(
             shell: calendar, services: services,

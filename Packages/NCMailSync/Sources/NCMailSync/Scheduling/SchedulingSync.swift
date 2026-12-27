@@ -175,14 +175,16 @@ public actor SchedulingSync {
         }
     }
 
-    /// The members of a team, with their addresses. The mirror's teams do not have those.
-    public func requestGuests(ofTeam teamId: String) {
+    /// The members of a team, with their addresses, which the mirror's teams do not have. Returns when the
+    /// row is there: somebody chose the team and waits to see who is on it.
+    public func askGuests(ofTeam teamId: String) async {
         request(.teamGuests, teamId) { [self] in
             let members = try await client.get(.teamAttendees(teamId: teamId)).compactMap { member in
                 member.email.flatMap { $0.isEmpty ? nil : TeamGuest(name: member.commonName, email: $0, team: member.member) }
             }
             return members.isEmpty ? .empty : Self.ready(members)
         }
+        await inFlight["\(SchedulingKind.teamGuests.rawValue)|\(teamId)"]?.value
     }
 
     /// The conversations an event can be linked to, the latest first.

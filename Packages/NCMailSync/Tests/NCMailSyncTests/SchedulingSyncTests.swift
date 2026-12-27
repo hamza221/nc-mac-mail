@@ -225,8 +225,7 @@ struct SchedulingSyncTests {
         let harness = try await SchedulingHarness()
         await harness.transport.stub(
             .pathContains("/circles/getmembers"), with: try .fixture("team-attendees-ws54.json"))
-        await harness.sync.requestGuests(ofTeam: "team/1")
-        await harness.sync.settle()
+        await harness.sync.askGuests(ofTeam: "team/1")
         let guests = try #require(try await harness.answer(.teamGuests, "team/1", as: [TeamGuest].self)?.value)
         #expect(guests.map(\.email) == ["admin@example.net"])
         #expect(guests.first?.team?.hasPrefix("mailto:circle+") == true)
