@@ -239,6 +239,21 @@ extension MutationQueue {
         await wake(logins: [loginId])
     }
 
+    func undoDeletion(ofCalendar calendarId: Int64) async throws {
+        guard let loginId = try await store.calendar(id: calendarId)?.loginId else {
+            throw CalendarWriteError.noSuchCalendar
+        }
+        let work = OperationCollapse.collapse(try await store.pendingOperations(loginId: loginId))
+        guard
+            let item = work.first(where: {
+                $0.kind == .calendarCollectionDelete && $0.payload.dav?.calendarId == calendarId
+            }), !item.isInFlight
+        else { throw CalendarWriteError.noSuchCalendar }
+        try await discardCalendar(item, among: work)
+        await refreshCalendars(of: [item])
+        await wake(logins: [loginId])
+    }
+
     func refreshCalendars(of items: [CollapsedOperation]) async {
         let ids = items.compactMap(\.payload.dav).flatMap { [$0.calendarId, $0.destinationCalendarId] }
         await configuration.refreshCalendars?(Set(ids.compactMap(\.self)))

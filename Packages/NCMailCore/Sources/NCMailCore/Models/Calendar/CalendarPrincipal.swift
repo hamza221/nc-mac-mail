@@ -85,7 +85,7 @@ public enum CalendarPrincipalCollection: String, Sendable {
     case resources = "calendar-resources"
 }
 
-public enum DelegateAccess: String, Sendable, Hashable {
+public enum DelegateAccess: String, Codable, Sendable, Hashable {
     case read, write
 }
 

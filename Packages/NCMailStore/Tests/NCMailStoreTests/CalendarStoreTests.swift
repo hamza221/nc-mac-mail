@@ -53,6 +53,34 @@ struct CalendarStoreTests {
             firstStart: start, lastEnd: end, location: location, description: description, attendees: attendees)
     }
 
+    // MARK: Management
+
+    @Test func sharingIsWrittenWithoutTheRestOfTheRow() async throws {
+        let f = try await fixture()
+        var edited = try #require(try await f.store.calendar(id: f.personalId))
+        edited.displayName = "Renamed here"
+        try await f.store.upsert(calendar: edited)
+        try await f.store.setCalendarSharing(sharesJSON: "[1]", publishURL: "https://x/p", calendarId: f.personalId)
+        let row = try #require(try await f.store.calendar(id: f.personalId))
+        #expect(row.sharesJSON == "[1]" && row.publishURL == "https://x/p" && row.displayName == "Renamed here")
+        try await f.store.setCalendarSharing(sharesJSON: "[]", publishURL: nil, calendarId: f.personalId)
+        #expect(try await f.store.calendar(id: f.personalId)?.publishURL == nil)
+        #expect(try await f.store.calendar(id: f.workId)?.sharesJSON == "[]")
+    }
+
+    @Test func anExportReadsAHiddenCalendarToo() async throws {
+        let f = try await fixture()
+        try await f.store.upsert(
+            calendarObjects: [Self.object("late", start: 9), Self.object("early"), Self.object("undated", start: nil, end: nil)],
+            calendarId: f.workId)
+        var hidden = try #require(try await f.store.calendar(id: f.workId))
+        hidden.isEnabled = false
+        try await f.store.upsert(calendar: hidden)
+        #expect(try await f.store.calendarObjects(calendarId: f.workId).map(\.summary) == ["undated", "early", "late"])
+        #expect(try await f.store.calendarObjectCount(calendarId: f.workId) == 3)
+        #expect(try await f.store.calendarObjects(calendarId: f.personalId).isEmpty)
+    }
+
     // MARK: The list
 
     /// The regression this workstream exists to prevent: a list pass used to delete and

@@ -150,7 +150,7 @@ struct CalendarListSync: Sendable {
     }
 
     /// The same shares always make the same text, or every pass would write the row.
-    private static func json(_ shares: [CalendarShare]) -> String {
+    static func json(_ shares: [CalendarShare]) -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         // Strings and a Bool: there is nothing in a share that can fail to encode.

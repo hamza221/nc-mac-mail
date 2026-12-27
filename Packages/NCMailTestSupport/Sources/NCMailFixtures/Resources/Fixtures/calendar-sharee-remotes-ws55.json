@@ -1,0 +1,50 @@
+{
+  "ocs": {
+    "meta": {
+      "status": "ok",
+      "statuscode": 200,
+      "message": "OK"
+    },
+    "data": {
+      "exact": {
+        "users": [],
+        "groups": [],
+        "remotes": [
+          {
+            "label": "sookie (dragonfly.example.org)",
+            "uuid": "sookie",
+            "name": "sookie",
+            "value": {
+              "shareType": 6,
+              "shareWith": "user@example.com",
+              "server": "dragonfly.example.org",
+              "isTrustedServer": false
+            }
+          }
+        ],
+        "remote_groups": [],
+        "emails": [
+          {
+            "label": "user@example.com",
+            "uuid": "user@example.com",
+            "value": {
+              "shareType": 4,
+              "shareWith": "user@example.com"
+            }
+          }
+        ],
+        "circles": [],
+        "rooms": []
+      },
+      "users": [],
+      "groups": [],
+      "remotes": [],
+      "remote_groups": [],
+      "emails": [],
+      "lookup": [],
+      "circles": [],
+      "rooms": [],
+      "lookupEnabled": false
+    }
+  }
+}

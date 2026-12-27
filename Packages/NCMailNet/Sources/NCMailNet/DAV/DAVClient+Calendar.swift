@@ -42,6 +42,22 @@ extension DAVClient {
         return result
     }
 
+    /// One calendar as the server has it now. What a share or a publication left behind, because
+    /// the server skips a share it does not allow and still answers 200 (measured).
+    ///
+    /// Never tells a subscription apart: that takes the two listings of ``calendarHome(_:)``.
+    public func calendar(at url: URL) async throws -> RemoteCalendar {
+        let resources = try await propfind(url, depth: .zero, properties: Self.calendarProperties)
+        guard let resource = resources.first else { throw DAVError.invalidResponse("no calendar in the answer") }
+        var calendar = calendar(resource, at: resolve(href: resource.href), subscription: nil)
+        // Asked for by itself a calendar does not say whose it is (measured), and once published it lists
+        // its owner among the shares. The home it is in is theirs.
+        if calendar.ownerPrincipal == nil, let user = url.pathComponents.dropLast().last {
+            calendar.shares?.removeAll { $0.principal == "principal:principals/users/" + user }
+        }
+        return calendar
+    }
+
     private func homeListing(
         _ home: URL,
         webcalCaching: String,

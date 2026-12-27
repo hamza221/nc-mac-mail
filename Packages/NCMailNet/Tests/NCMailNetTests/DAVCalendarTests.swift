@@ -213,6 +213,25 @@ struct DAVCalendarTests {
     }
 
     /// The POST answers 202 and nothing else, so the address takes a second request.
+    @Test func oneCalendarSaysWhoItIsSharedWith() async throws {
+        await transport.stubSequence(
+            .propfind && .depth("0"),
+            [
+                try .fixture("dav-calendar-state-private-ws55.xml", status: 207),
+                try .fixture("dav-calendar-state-read-ws55.xml", status: 207),
+                try .fixture("dav-calendar-state-edit-ws55.xml", status: 207),
+                try .fixture("dav-calendar-state-published-ws55.xml", status: 207),
+            ])
+        let alone = try await client.calendar(at: calendar)
+        #expect(alone.shares == [] && alone.publishURL == nil && alone.canBeShared == true)
+        #expect(try await client.calendar(at: calendar).shares?.map(\.canWrite) == [false])
+        #expect(try await client.calendar(at: calendar).shares?.map(\.canWrite) == [true])
+        // The owner is in the server's list once it is published, and never in ours.
+        let published = try await client.calendar(at: calendar)
+        #expect(published.shares?.map(\.principal) == ["principal:principals/users/alice"])
+        #expect(published.publishURL?.path().contains("/public-calendars/") == true)
+    }
+
     @Test func publishReturnsThePublicAddress() async throws {
         await transport.stubSequence(
             .method("POST"),
