@@ -394,6 +394,35 @@ struct CalendarWriteTests {
         #expect(try await h.rows().isEmpty)
     }
 
+    /// Ten seconds in which the server has not heard of it, also across a relaunch: the time is in the row.
+    @Test func aDeletionWaitsAndCanBeTakenBack() async throws {
+        let h = try await Harness()
+        try await h.seed()
+        let before = try await h.snapshot()
+        try await h.writer.deleteCalendar(h.personal, undoFor: 10)
+        #expect(try await !h.store.calendars(loginId: h.loginId).contains { $0.id == h.personal })
+        await h.drainer.drain()
+        h.clock.advance(by: 9)
+        await h.drainer.drain()
+        #expect(await h.server.log.isEmpty)
+
+        try await h.writer.undoDeletion(ofCalendar: h.personal)
+        #expect(try await h.snapshot() == before)
+        #expect(try await h.rows().isEmpty)
+        #expect(h.refreshed.all == [h.personal])
+        h.clock.advance(by: 60)
+        await h.drainer.drain()
+        #expect(await h.server.log.isEmpty)
+
+        try await h.writer.leaveCalendar(h.personal, undoFor: 10)
+        h.clock.advance(by: 10)
+        await h.drainer.drain()
+        #expect(await h.server.log == ["DELETE \(Harness.personalPath)"])
+        await #expect(throws: CalendarWriteError.noSuchCalendar) {
+            try await h.writer.undoDeletion(ofCalendar: h.personal)
+        }
+    }
+
     @Test func leavingAReadOnlyShareNeedsNoRights() async throws {
         let h = try await Harness()
         let shared = try #require(try await h.store.calendars(loginId: h.loginId).last?.id)

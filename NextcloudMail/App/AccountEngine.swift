@@ -297,6 +297,11 @@ final class AccountEngine {
         logins[sessionId]?.engines.calendars
     }
 
+    /// What needs the server's answer at once: sharing, publishing, the trash bin, delegates.
+    func calendarManager(sessionId: String) -> CalendarManager? {
+        logins[sessionId]?.engines.management
+    }
+
     /// The login's server check, for **Check server features** in Settings and for whoever finds
     /// out that a route is missing (ADR-0151).
     func serverFeatures(sessionId: String) -> ServerFeatureCheck? {

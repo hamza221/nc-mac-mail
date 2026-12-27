@@ -11,6 +11,8 @@ nonisolated enum CalendarIntake: Hashable, Codable, Sendable {
         var url: URL
         /// A copy the Share extension left, deleted once it was read.
         var isTemporary: Bool
+        /// Whose menu it was chosen from.
+        var calendarId: Int64?
     }
 
     case file(File)

@@ -74,7 +74,7 @@ final class CalendarCatalog {
                         delegators.cancel()
                     }
                     for try await records in store.observeCalendars(loginId: loginId) {
-                        calendarsChanged(records.compactMap(CalendarInfo.init), id: id)
+                        calendarsChanged(records.compactMap(CalendarInfo.init), id: id, row: loginId)
                     }
                 }
             } catch {
@@ -83,8 +83,9 @@ final class CalendarCatalog {
         }
     }
 
-    private func calendarsChanged(_ calendars: [CalendarInfo], id: String) {
+    private func calendarsChanged(_ calendars: [CalendarInfo], id: String, row: Int64) {
         guard let index = logins.firstIndex(where: { $0.id == id }) else { return }
+        if logins[index].rowId != row { logins[index].rowId = row }
         if logins[index].calendars != calendars { logins[index].calendars = calendars }
         watches[id]?.isLoaded = true
         updateLoaded()

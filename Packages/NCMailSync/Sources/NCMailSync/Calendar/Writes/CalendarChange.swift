@@ -9,7 +9,7 @@ public import NCMailStore
 /// What to change on a calendar. Nil leaves a field alone.
 public struct CalendarChange: Codable, Sendable, Equatable {
     /// A default reminder, or none. Its own type because nil already means "leave it".
-    public enum Reminder: Codable, Sendable, Equatable {
+    public enum Reminder: Codable, Sendable, Hashable {
         case none
         /// Seconds from the start, negative for before.
         case seconds(Int)

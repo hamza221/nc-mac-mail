@@ -2064,3 +2064,12 @@ at the very edge of a sidebar, further out than the menus of the rows under it, 
 From the library, `NCAvatar` and `NCNavigationCaption` were right. The question at the foot of a sheet now
 exists twice in this app (`EventQuestionBar`, `BookingQuestionBar`), which is a case for an
 `NCQuestionBar(title:details:choices:)`.
+
+### Calendar management: a colour field, and an alert that forgets what it asked
+**Workstream:** WS-55 · **Component:** none (`CalendarColorField`), `NCNavigationItem` · **Severity:** worth knowing
+**Where:** NextcloudMail/Views/CalendarManagement/, NextcloudMail/Views/CalendarSidebar/CalendarSidebar.swift
+A second form with a row of colour swatches, now with a free colour beside it: the `NCColorPicker` wished for above
+would serve both. `NCFlowLayout` is internal, so an app writes its own to wrap buttons. `NCNavigationItem` sets no text
+style, and in the sidebar of a window that is not in front the system greys it beside rows that do. SwiftUI, not the
+library: an alert sets its binding to false before the task of its button runs, so an action that reads the bound state
+finds nothing. Give the action the presented value. The unit tests were green, only the hosted click found it.

@@ -47,6 +47,8 @@ struct MailCommands: Commands {
         CommandGroup(replacing: .newItem) {
             NewMessageMenuItem(context: context)
             NewCalendarWindowMenuItem(shell: shell)
+            Divider()
+            CalendarFileMenuItems(shell: shell)
         }
 
         // ⌘S is Save Draft rather than the document Save the template offers; Send sits
@@ -74,6 +76,7 @@ struct MailCommands: Commands {
         CommandMenu(router.calendar == nil ? Text("Message") : Text("Calendar")) {
             ContextMenuItems(router: router)
             Divider()
+            CalendarMenuManagementItems(shell: shell)
             EventMenuItems(shell: shell)
         }
 

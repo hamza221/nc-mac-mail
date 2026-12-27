@@ -654,6 +654,72 @@ record_calendar_mirror() {
     trap - EXIT
 }
 
+# --- Calendar management (WS-55) -------------------------------------------
+# One scratch calendar as the owner reads it back while it is shared and published, and whom one
+# can share with: a scratch team, and somebody on another server. Spends one of the ten calendar
+# creations an hour. Needs a second user.
+#
+#   NCMAIL_FIXTURES_ONLY=calendar-management Scripts/record-fixtures.sh http://… user password
+
+record_calendar_management() {
+    local dav="$SERVER/remote.php/dav" xml='application/xml; charset=utf-8' second=alice
+    local a="$dav/calendars/$LOGIN/ncmail-ws55-a"
+    local webcal='X-NC-CalDAV-Webcal-Caching: On' gone='X-NC-CalDAV-No-Trashbin: 1'
+    local ns='xmlns:d="DAV:" xmlns:cal="urn:ietf:params:xml:ns:caldav" xmlns:cs="http://calendarserver.org/ns/" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.com/ns" xmlns:ic="http://apple.com/ns/ical/"'
+    local props='<d:resourcetype/><d:displayname/><d:sync-token/><d:current-user-privilege-set/><cal:supported-calendar-component-set/><cal:schedule-calendar-transp/><ic:calendar-color/><ic:calendar-order/><oc:calendar-enabled/><oc:read-only/><oc:owner-principal/><nc:owner-displayname/><oc:invite/><cs:allowed-sharing-modes/><cs:publish-url/>'
+    management_cleanup() {
+        # Twice: the first puts it into the trash bin whatever the header says.
+        curl -sS -o /dev/null -X DELETE -u "$LOGIN:$PASSWORD" -H "$gone" "$a/" || true
+        curl -sS -o /dev/null -X DELETE -u "$LOGIN:$PASSWORD" -H "$gone" "$a/" || true
+    }
+    trap management_cleanup EXIT
+    # $1 fixture
+    management_state() {
+        cal_dav body "$1" PROPFIND "$a/" "<d:propfind $ns><d:prop>$props</d:prop></d:propfind>" "$xml" 'Depth: 0' "$webcal"
+    }
+    # $1 sharee, $2 access element
+    management_share() {
+        rawdav POST "$a/" '' "<oc:share $ns><oc:set><d:href>$1</d:href>$2</oc:set></oc:share>" >/dev/null
+    }
+
+    echo "-- Calendar management: sharing and publishing one calendar"
+    rawdav MKCOL "$a/" '' "<d:mkcol $ns><d:set><d:prop><d:resourcetype><d:collection/><cal:calendar/></d:resourcetype><d:displayname>WS55 A</d:displayname><ic:calendar-color>#0082c9</ic:calendar-color></d:prop></d:set></d:mkcol>" >/dev/null
+    management_state dav-calendar-state-private-ws55.xml
+    management_share "principal:principals/users/$second" '<oc:read/>'
+    management_state dav-calendar-state-read-ws55.xml
+    management_share "principal:principals/users/$second" '<oc:read-write/>'
+    management_state dav-calendar-state-edit-ws55.xml
+    # Nobody of that name: the server says 200 and shares nothing.
+    cal_dav headers dav-calendar-share-ignored-ws55.txt POST "$a/" "<oc:share $ns><oc:set><d:href>principal:principals/users/nobody-ws55</d:href></oc:set></oc:share>" "$xml"
+    rawdav POST "$a/" '' "<cs:publish-calendar $ns/>" >/dev/null
+    management_state dav-calendar-state-published-ws55.xml
+
+    management_cleanup
+    trap - EXIT
+}
+
+# Creates no calendar, so it can be run alone: NCMAIL_FIXTURES_ONLY=calendar-sharees.
+record_calendar_sharees() {
+    local sharees="$SERVER/ocs/v2.php/apps/files_sharing/api/v1/sharees?format=json&perPage=200" team
+    echo "-- Calendar management: teams and other servers"
+    team="$(curl -s -u "$LOGIN:$PASSWORD" -H 'OCS-APIRequest: true' -H 'Accept: application/json' -H 'Content-Type: application/json' \
+        -X POST "$SERVER/ocs/v2.php/apps/circles/circles" -d '{"name":"ncmail-ws55 desk","personal":false,"local":false}' | jq -r '.ocs.data.id // empty')"
+    fetch calendar-sharee-teams-ws55.json "$sharees&itemType=principals&search=ncmail-ws55"
+    fetch calendar-sharee-remotes-ws55.json "$sharees&itemType=calendar&shareType%5B%5D=4&shareType%5B%5D=6&shareType%5B%5D=9&lookup=false&search=sookie%40dragonfly.example.org"
+    [ -z "$team" ] || quiet DELETE "$SERVER/ocs/v2.php/apps/circles/circles/$team"
+}
+
+if [ "${NCMAIL_FIXTURES_ONLY:-}" = calendar-management ]; then
+    record_calendar_management
+    record_calendar_sharees
+    exit 0
+fi
+
+if [ "${NCMAIL_FIXTURES_ONLY:-}" = calendar-sharees ]; then
+    record_calendar_sharees
+    exit 0
+fi
+
 if [ "${NCMAIL_FIXTURES_ONLY:-}" = calendar-mirror ]; then
     record_calendar_mirror
     echo "done"
@@ -1531,6 +1597,8 @@ fetch shares-with-me-ws37.json "$OCSAPI/apps/files_sharing/api/v1/shares?shared_
 
 record_calendar
 record_calendar_mirror
+record_calendar_management
+record_calendar_sharees
 
 echo
 echo "Done. Before committing:"

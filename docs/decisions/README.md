@@ -177,6 +177,11 @@ old one stays.*
 | [0222](0222-calendar-files-and-links-are-reviewed-first.md) | Calendar files and `webcal:` links are reviewed in a window; a known UID starts unselected; the app is never made the default | Accepted |
 | [0223](0223-a-share-extension-of-its-own-for-events.md) | "Nextcloud Event" is a Share extension of its own, from the same code | Accepted — extends 0100 |
 | [0224](0224-the-widget-snapshot-carries-two-weeks-of-events.md) | The widget snapshot has 20 events and the widget drops what is over; Spotlight has one item per event | Accepted — extends 0071, 0099 |
+| [0230](0230-the-order-of-delegated-calendars-is-not-ours.md) | The order of delegated calendars is not ours to change | Accepted |
+| [0231](0231-a-deleted-calendar-waits-ten-seconds.md) | A deleted calendar waits ten seconds in the queue | Accepted |
+| [0232](0232-a-calendar-is-exported-from-the-mirror.md) | A calendar is exported from the mirror | Accepted |
+| [0233](0233-holiday-calendars-are-the-web-apps-list.md) | The holiday calendars are the web app's list, and the administrator's own list is left out | Accepted |
+| [0234](0234-a-share-counts-when-the-server-lists-it.md) | A share counts when the server lists it | Accepted |
 | [0235](0235-booking-lists-are-read-when-the-calendar-opens.md) | Appointments and proposals are rows read when the calendar opens; a change is written from the server's answer | Accepted — extends 0067, 0068, 0175 |
 | [0236](0236-the-appointment-form-says-what-the-server-does.md) | The appointment form shows hours in their own time zone, and the first and last day the web leaves out | Accepted |
 | [0237](0237-the-server-makes-the-meeting-of-a-proposal.md) | The server makes the meeting of a proposal in one step, not our calendar queue | Accepted |

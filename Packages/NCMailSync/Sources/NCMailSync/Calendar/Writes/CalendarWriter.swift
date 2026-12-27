@@ -267,17 +267,30 @@ public struct CalendarWriter: Sendable {
     }
 
     /// Deletes one of the login's own calendars, for everybody it is shared with.
-    public func deleteCalendar(_ calendarId: Int64) async throws {
+    ///
+    /// - Parameter undoFor: how long the request waits in the queue. The calendar is out of sight at
+    ///   once, and ``undoDeletion(ofCalendar:)`` brings it back without the server having heard of it.
+    public func deleteCalendar(_ calendarId: Int64, undoFor seconds: Int64 = 0) async throws {
         let calendar = try await calendar(calendarId)
-        try await enqueue(
-            .calendarCollectionDelete, try payload(for: calendar),
-            [.setCalendarRemoved(calendarId: calendarId, true)])
+        try await queue.enqueueCalendar(
+            [
+                (
+                    .calendarCollectionDelete, try payload(for: calendar),
+                    [.setCalendarRemoved(calendarId: calendarId, true)]
+                )
+            ], notBefore: seconds > 0 ? queue.configuration.now() + seconds : nil)
     }
 
     /// Leaves a calendar somebody shared. For them nothing changes.
-    public func leaveCalendar(_ calendarId: Int64) async throws {
+    public func leaveCalendar(_ calendarId: Int64, undoFor seconds: Int64 = 0) async throws {
         // The same request as deleting one's own: a share is an entry in the login's own home.
-        try await deleteCalendar(calendarId)
+        try await deleteCalendar(calendarId, undoFor: seconds)
+    }
+
+    /// Brings back a calendar whose deletion was not sent yet, with everything in it. Throws
+    /// ``CalendarWriteError/noSuchCalendar`` when it is too late.
+    public func undoDeletion(ofCalendar calendarId: Int64) async throws {
+        try await queue.undoDeletion(ofCalendar: calendarId)
     }
 
     // MARK: - Conflicts
@@ -479,12 +492,20 @@ extension MutationQueue {
     public nonisolated var calendar: CalendarWriter { CalendarWriter(queue: self) }
 
     /// The rows and what they change in the mirror, in one transaction.
+    ///
+    /// - Parameter notBefore: unix seconds. The rows wait until then as they would for a backoff, so
+    ///   they are sent also when the app was quit in between.
     func enqueueCalendar(
-        _ writes: [(kind: OperationKind, payload: DAVWritePayload, effects: [CalendarEffect])]
+        _ writes: [(kind: OperationKind, payload: DAVWritePayload, effects: [CalendarEffect])],
+        notBefore: Int64? = nil
     ) async throws {
         let now = configuration.now()
         try await store.enqueue(
-            try writes.map { try .calendar($0.kind, $0.payload, now: now) },
+            try writes.map {
+                var row = try PendingOperationRecord.calendar($0.kind, $0.payload, now: now)
+                row.nextAttemptAt = notBefore
+                return row
+            },
             applying: writes.map { LocalEffect(messageIds: [], rows: $0.effects.map(RowEffect.calendar)) })
         CalendarWriteLog.writes.info(
             "queued \(writes.count, privacy: .public) \(writes.first?.kind.rawValue ?? "?", privacy: .public)")

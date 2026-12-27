@@ -205,6 +205,8 @@ final class AppSession {
     private func connectCalendar() {
         calendar.visibility = CalendarVisibilityQueue(engine: engine)
         calendar.writer = { [engine] in engine.loginQueue(sessionId: $0)?.calendar }
+        calendar.management.manager = { [engine] in engine.calendarManager(sessionId: $0) }
+        calendar.management.isOffline = { [status] in status.isOffline }
         connectEventEditor()
         calendar.history.mailUndoManager = triage.actions.undoManager
 
