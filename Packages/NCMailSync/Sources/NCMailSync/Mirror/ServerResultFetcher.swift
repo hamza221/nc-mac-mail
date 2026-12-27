@@ -180,6 +180,13 @@ public actor ServerResultFetcher {
 
         case .sharedItems:
             return try await sharedItems(with: key)
+
+        case .absence:
+            do {
+                return try readyOrEmpty(try await client.get(.currentAbsence(userId: key)).data)
+            } catch MailError.notFound {
+                return .empty
+            }
         }
     }
 

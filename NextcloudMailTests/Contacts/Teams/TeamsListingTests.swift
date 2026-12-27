@@ -36,7 +36,12 @@ struct TeamsListingTests {
 
     /// The recorded team and members, with the singleIds and the login's level set apart —
     /// the recorder scrubs every id to the same token, which would make everyone "me".
-    private static func team(myLevel: Int, config: Int = 0) throws -> TeamSummary {
+    static func team(myLevel: Int, config: Int = 0) throws -> TeamSummary {
+        let (record, members) = try rows(myLevel: myLevel, config: config)
+        return TeamSummary(record: record, members: members)
+    }
+
+    static func rows(myLevel: Int, config: Int = 0) throws -> (TeamRecord, [TeamMemberRecord]) {
         var circle = try #require(try recorded("circles.json").first)
         var initiator = try #require(circle["initiator"] as? [String: Any])
         initiator["level"] = myLevel
@@ -56,7 +61,7 @@ struct TeamsListingTests {
             id: 1, loginId: 1, remoteId: "t1", displayName: circle["displayName"] as? String ?? "",
             rawJSON: try text(circle),
             fetchedAt: 1)
-        return TeamSummary(record: record, members: members)
+        return (record, members)
     }
 
     // MARK: The gate

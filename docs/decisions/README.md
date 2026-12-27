@@ -192,6 +192,11 @@ old one stays.*
 | [0238](0238-a-proposals-own-times-are-not-busy.md) | The times a proposal holds do not make its people busy | Accepted, extends 0226 |
 | [0240](0240-calendar-choices-wait-in-the-logins-queue.md) | A Calendar app setting, the default calendar and the birthday calendar are rows of the login's queue | Accepted |
 | [0241](0241-the-chosen-time-zone-is-the-whole-calendars.md) | A chosen time zone applies to everything of the calendar, reminders and widgets included, and has its own midnight | Accepted, extends 0204 |
+| [0245](0245-the-list-reads-its-invitations-at-once.md) | The message list reads its invitations at once, by the card's rules | Accepted — extends 0215 |
+| [0246](0246-free-time-is-a-working-day-without-events.md) | Free time is a working day without events, and is for oneself | Accepted — extends 0216 |
+| [0247](0247-a-recipients-absence-is-asked-by-their-account.md) | A recipient's absence is asked by their account on the server | Accepted — extends 0067 |
+| [0248](0248-the-composer-has-a-day-of-its-own.md) | The composer has a day of its own, and its hints cannot stop a message | Accepted — extends 0148, 0217 |
+| [0249](0249-away-is-offered-both-ways-and-never-set.md) | An absence is offered both ways and never set | Accepted — extends 0148 |
 
 ## Which ones matter most
 

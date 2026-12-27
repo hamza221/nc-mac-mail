@@ -15,6 +15,11 @@ struct AutoresponderSection: View {
 
     @State private var draft = OutOfOfficeDraft(firstDay: Date())
     @State private var status: SettingsStatus?
+    /// The days of an event the form was opened for. They outlive a refresh of the account.
+    @State private var requested: AwayDays?
+    /// The days that were just saved, while the calendar does not have them.
+    @State private var missing: AwayDays?
+    @Environment(AppSession.self) private var session: AppSession?
     @Environment(\.openURL) private var openURL
 
     /// The login's `enable-system-out-of-office`; nil is "not discovered yet", which the
@@ -42,6 +47,9 @@ struct AutoresponderSection: View {
                         await save()
                     }
                     SettingsStatusLine(status: status)
+                    if let missing, let shell = session?.calendar, shell.isInMail {
+                        AwayEventOffer(days: missing, loginId: model.login?.id, shell: shell) { self.missing = nil }
+                    }
                 } header: {
                     Text("Autoresponder")
                 }
@@ -52,6 +60,12 @@ struct AutoresponderSection: View {
         .formStyle(.grouped)
         .onAppear(perform: load)
         .onChange(of: model.sieve?.outOfOfficeJSON) { _, _ in load() }
+        .onChange(of: session?.calendar.autoresponder, initial: true) { _, request in
+            guard let request, request.accountId == account.id else { return }
+            requested = request.days
+            session?.calendar.autoresponder = nil
+            load()
+        }
     }
 
     private var modes: [OutOfOfficeDraft.Mode] {
@@ -94,16 +108,21 @@ struct AutoresponderSection: View {
 
     private func load() {
         draft = OutOfOfficeDraft(account: account, sieve: model.sieve, now: Date())
+        requested?.fill(&draft, in: .current)
     }
 
     private func save() async {
         status = nil
+        missing = nil
+        let days = AwayDays(draft, in: .current)
         let outcome = await model.run(draft.command(accountId: account.id))
         if let message = CommandMessage.failure(outcome) {
             status = .failure(message)
         } else {
             status = .success(String(localized: "Autoresponder saved"))
+            requested = nil
             load()
+            if let days, await session?.calendar.missesAwayEvent(on: days) == true { missing = days }
         }
     }
 

@@ -241,6 +241,12 @@ extension MessageViewModel {
     /// Quick Look, for any type it can show: the mirror's bytes when it has them, otherwise
     /// the exporter writes the attachment to a temporary file first.
     func preview(_ attachment: AttachmentRecord) async {
+        if let url = await localCopy(of: attachment) { previewURL = url }
+    }
+
+    /// The attachment's bytes in a file of its own. Nil, with the reason under the message, when they
+    /// could not be had.
+    func localCopy(of attachment: AttachmentRecord) async -> URL? {
         do {
             let url = try Self.previewLocation(for: attachment)
             if let data = attachment.data, !data.isEmpty {
@@ -252,10 +258,11 @@ extension MessageViewModel {
                 try await exporter.export(.attachment(id: attachment.attachmentId), messageId: id, to: url)
             }
             actionError = nil
-            previewURL = url
+            return url
         } catch {
             actionError = String(localized: "That attachment could not be opened.")
             renderLog.error("attachment preview failed: \(RenderFailure.label(error), privacy: .public)")
+            return nil
         }
     }
 

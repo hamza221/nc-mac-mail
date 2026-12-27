@@ -22,6 +22,8 @@ struct ComposerView: View {
     @State private var showsFileImporter = false
     @State private var showsDiscardConfirmation = false
     @State private var filesError: String?
+    @State private var hints = ComposerHints()
+    @SceneStorage("composer.showsAgenda") private var showsAgenda = false
     @FocusState private var focus: Field?
 
     private enum Field: Hashable { case to, subject }
@@ -46,7 +48,8 @@ struct ComposerView: View {
                     providers: EditorProviders(
                         mentions: model.suggestions, textBlocks: model.textBlocks, smartPicker: model.smartPicker),
                     onFileDrop: { model.attach($0) },
-                    onMention: { model.mentioned($0) }
+                    onMention: { model.mentioned($0) },
+                    scrollsToolbar: hints.isDayOpen
                 )
                 .frame(minHeight: 200)
                 trailingBlocks
@@ -57,6 +60,14 @@ struct ComposerView: View {
                 Divider()
                 statusBar
             }
+        }
+        .modifier(ComposerHintsFollower(hints: hints, model: model))
+        // Hidden while mail says nothing about the calendar, and back with it.
+        .onChange(of: hints.shell == nil, initial: true) { _, isGone in
+            if !isGone { hints.isDayOpen = showsAgenda }
+        }
+        .onChange(of: hints.isDayOpen) { _, isOpen in
+            if hints.shell != nil { showsAgenda = isOpen }
         }
         .toolbar { toolbar }
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
@@ -137,6 +148,7 @@ struct ComposerView: View {
                     .textFieldStyle(.plain)
                     .focused($focus, equals: .subject)
             }
+            ComposerHintLines(hints: hints)
         }
         .padding(theme.metrics.spacing.standard)
     }
@@ -240,6 +252,9 @@ struct ComposerView: View {
             }
             .help("Add attachment")
         }
+        if hints.shell != nil {
+            ToolbarItem(placement: .primaryAction) { ComposerDayButton(hints: hints) }
+        }
         ToolbarItem(placement: .primaryAction) { moreMenu }
         ToolbarItem(placement: .primaryAction) { sendButton }
     }
@@ -256,6 +271,7 @@ struct ComposerView: View {
                     model.requestSend(at: date)
                 }
             }
+            SendAroundMeetingItems(hints: hints, model: model)
             Button("Custom date and time …") { showsCustomSendLater = true }
         } label: {
             Text(sendTitle)
@@ -274,6 +290,7 @@ struct ComposerView: View {
     private var moreMenu: some View {
         Menu {
             ComposerMeetingButton(model: model)
+            ComposerBookingItems(hints: hints, model: model)
             Button("Smart picker") { showsSmartPicker = true }
             Button("Text blocks") { showsTextBlocks = true }
             if model.document.mode == .rich {

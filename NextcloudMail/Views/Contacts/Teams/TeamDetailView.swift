@@ -112,37 +112,40 @@ struct TeamDetailView: View {
                 Text(verbatim: team.description).textSelection(.enabled)
             }
             Text(summaryLine(team)).font(.callout).foregroundStyle(.secondary)
-            HStack(spacing: theme.metrics.spacing.tight) {
-                if team.canManageMembers {
-                    Button("Add members") { isAdding = true }.buttonStyle(.primary)
-                }
-                if team.canEditSettings {
-                    Button("Team settings") { isEditing = true }.buttonStyle(.secondary)
-                }
-                Menu {
-                    if let url = team.url {
-                        Button("Open in browser") { openURL(url) }
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: theme.metrics.spacing.tight) {
+                    if team.canManageMembers {
+                        Button("Add members") { isAdding = true }.buttonStyle(.primary)
                     }
-                    if team.canLeave {
-                        Button {
-                            confirmLeave = true
-                        } label: {
-                            Label {
-                                Text("Leave team")
-                            } icon: {
-                                MailSymbol.leaveTeam.view(size: .small, label: .decorative)
+                    if team.canEditSettings {
+                        Button("Team settings") { isEditing = true }.buttonStyle(.secondary)
+                    }
+                    Menu {
+                        if let url = team.url {
+                            Button("Open in browser") { openURL(url) }
+                        }
+                        if team.canLeave {
+                            Button {
+                                confirmLeave = true
+                            } label: {
+                                Label {
+                                    Text("Leave team")
+                                } icon: {
+                                    MailSymbol.leaveTeam.view(size: .small, label: .decorative)
+                                }
                             }
                         }
+                        if team.canDelete {
+                            Divider()
+                            Button("Delete team", role: .destructive) { confirmDelete = true }
+                        }
+                    } label: {
+                        MailSymbol.more.view(size: .small, label: .text("More actions"))
                     }
-                    if team.canDelete {
-                        Divider()
-                        Button("Delete team", role: .destructive) { confirmDelete = true }
-                    }
-                } label: {
-                    MailSymbol.more.view(size: .small, label: .text("More actions"))
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
                 }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
+                TeamMeetingButton(team: team, loginId: teams.loginId)
             }
         }
         .padding(.vertical, theme.metrics.spacing.tight)

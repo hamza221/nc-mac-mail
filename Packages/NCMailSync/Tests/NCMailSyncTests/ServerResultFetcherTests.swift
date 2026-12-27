@@ -115,6 +115,33 @@ struct ServerResultFetcherTests {
         #expect(try await f.payload(.itinerary, f.messageKey) == .empty)
     }
 
+    @Test("absence: somebody who is away is a ready row, the 404 of everybody else an empty one, a refusal neither")
+    func absence() async throws {
+        let f = try await Self.fixture()
+        await f.transport.stub(
+            .pathSuffix("/apps/dav/api/v1/outOfOffice/fixture-away/now"), with: try .fixture("absence-now-ws61.json"))
+        await f.transport.stub(
+            .pathSuffix("/outOfOffice/sookie/now"), with: try .fixture("absence-now-none-ws61.json", status: 404))
+        await f.transport.stub(.pathSuffix("/outOfOffice/kirk/now"), with: .status(403))
+        for user in ["fixture-away", "sookie", "kirk"] { await f.fetcher.request(kind: .absence, key: user) }
+        await f.fetcher.settle()
+        guard case .ready(let data)? = try await f.payload(.absence, "fixture-away") else {
+            Issue.record("no answer")
+            return
+        }
+        let absence = try JSONDecoder().decode(CurrentAbsence.self, from: JSONEncoder().encode(data))
+        #expect(absence.userId == "fixture-away" && absence.replacementUserDisplayName == "alice")
+        #expect(absence.startDate == 1_798_329_600 && absence.endDate == 1_798_934_340)
+        #expect(try await f.payload(.absence, "sookie") == .empty)
+        #expect(try await f.payload(.absence, "kirk")?.isReady == false)
+
+        // Within the hour nobody is asked again.
+        let asked = await f.transport.sendCount
+        await f.fetcher.request(kind: .absence, key: "fixture-away")
+        await f.fetcher.settle()
+        #expect(await f.transport.sendCount == asked)
+    }
+
     @Test("event data: {\"data\": null} is an empty row")
     func eventData() async throws {
         let f = try await Self.fixture()

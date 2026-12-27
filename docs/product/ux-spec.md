@@ -2177,6 +2177,112 @@ On the popover and in the contact's details: "Next meeting" and "Last meeting" w
 with title and when, a year either way. Clicking one opens the panel on that day. **Schedule meeting**
 opens the editor with the person invited. The lines are not there when there is no such meeting.
 
+## Calendar-aware mail (WS-61)
+
+What mail says and offers because it knows the calendar. Everything is read from the mirror; the one
+thing that needs the server, a recipient's absence, is a row like any other. Nothing is created, sent or
+changed without a click, and what is not known is not said
+([ADR-0148](../decisions/0148-calendar-integrations-suggest-and-never-act.md)).
+
+**When none of it shows.** All of this section goes with **Show the calendar in mail**
+([ADR-0219](../decisions/0219-one-switch-hides-the-calendar-in-mail.md)), and without a calendar in any
+login. What opens the editor is not there without one.
+
+### Invitations in the message list
+
+A message that carries an invitation has a chip on a line of its own, above its tags:
+
+```
+ (S) Sookie St. James                 09:12
+     Menu tasting
+     Shall we try the new menu?
+     [▦ Thu 14 Jan, 10:00 · Needs answer]
+```
+
+| Chip ends in | When |
+| --- | --- |
+| Needs answer | The user is invited, has not answered, and it is ahead |
+| Overlaps | The same, and something is in the way ([ADR-0216](../decisions/0216-busy-is-what-the-server-calls-busy.md)). In the warning colour. The tooltip and VoiceOver say what it is |
+| Accepted, Maybe, Declined | The answer on the event, wherever it was given |
+| Cancelled | By this message or a later one |
+
+It follows the rules of the [invitation card](#invitation-card), so the two never disagree. No chip when
+it is over, for answers and other people's events, and in compact mode, which has no line for it. In
+threads it is about the message the row shows. Beyond a year ahead only the answer is said, not what it overlaps with.
+
+**Accept**, **Maybe** and **Decline** are on top of the row's ⋯ menu and its context menu while the event
+is ahead. The answer goes onto every date of a series; single dates are answered on the card.
+
+### Snooze and plan
+
+- *Snooze ▸* has, under its presets, "After “Board meeting” – 15:00" for the next two events of today
+  that make the user busy and have a time, and for one invitation "The morning of the event – Thu 08:00".
+- *Plan Time for This Message* opens the editor at the next free half hour on a working day between
+  9:00 and 17:00, on the quarter hour, within two weeks. Title and link are the message's, as when it is
+  dropped on the agenda. Nobody is invited: it is time for oneself. Only for one message.
+
+### Files of a message and its event
+
+Under the attachments: **Attach to “Menu tasting”**, when the conversation's invitation is in a calendar
+that can be written, or an event was made from this message. It opens the event in the editor and uploads
+the files; saving asks as always who may open them. A file's own menu has **Attach to Event** for that file alone. It needs
+a connection.
+
+### The day beside the composer
+
+The Agenda button in the composer's toolbar opens the day beside the text: the mini month, the day and the
+user's events. The day is the composer's own and does not move the main window's.
+
+- Dragging over empty time, or the key for a new range, picks a time. It is drawn dashed and can be dragged.
+  The picked times are listed under the day, each with a button that takes it away.
+- **Insert 2 Times** writes the picked times at the caret, **Insert Free Times** without any picked writes
+  the free times of the day between 9:00 and 17:00 that are half an hour or longer:
+
+  > I am free at these times (Berlin, GMT+1):
+  > - Thu, 14 Jan 2027, 10:00 – 11:00
+
+  The zone is always there. When the clocks change between two of them, each has its own.
+- Clicking an event shows what it is.
+
+### While writing
+
+One line each under the subject. None of them stops a message from being sent.
+
+- **A clash.** When the text names one time and something is there: "⚠ Thu 14 Jan, 10:00: you have
+  “Supplier meeting” then". Clicking it opens the day. The rules for the date are
+  [those of the chip](#date-chip), counted from now. Nothing is said when the user is free.
+- **Somebody is away.** "Sookie is away until 12 January. Luke takes over." for each recipient with an account on the same
+  server who has set an absence that is on now. Three are named, the others counted. The server is asked at
+  most once an hour about somebody who is away, and every quarter of an hour about somebody who is not
+  ([ADR-0247](../decisions/0247-a-recipients-absence-is-asked-by-their-account.md)).
+
+In the composer's … menu:
+
+- **Insert Booking Link ▸** the login's appointment schedules by name, with their length. The link goes in at the caret.
+- **Propose Meeting Times…** starts a proposal with To and Cc in the main window.
+
+Both are only there where the server has them and there is something to insert.
+
+**Send later** has "Before your meeting with Sookie – Thu 09:00", an hour before it starts, and "After …"
+when it ends, for the next meeting within two weeks that a recipient is in.
+
+### People
+
+- A team has **Schedule Meeting**: the editor with every member whose address is known. Under it, how many
+  are left out because it is not. The user, and people who have not joined yet, are not counted.
+- A birthday opened in the agenda or the calendar has **Show Contact** and **Write**. Only when the contact
+  is on this Mac, and Write only when it has an address.
+
+### Away
+
+- An all-day event of the user's own whose title says that they are away ("Vacation", "Out of office",
+  "Urlaub", "Congés", …) has **Set Autoresponder…** when opened: the autoresponder's settings for the same days, switched on. The
+  words are the user's to write, and nothing is saved before **Save autoresponder**. Not offered for an account
+  without an autoresponder, one that follows the system's absence, one already set for these days, and when
+  the event is over.
+- After saving an autoresponder with a last day: **Add to Calendar…**, the editor with an all-day event of the
+  same days. Not offered when the calendar has such an event.
+
 ## Notifications and the Dock badge (WS-41)
 
 Notification Center banners for new mail and for the Mail app's Nextcloud notifications, and

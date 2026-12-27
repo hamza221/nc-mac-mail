@@ -15,7 +15,6 @@ struct AgendaPanel<Invitations: View>: View {
 
     @State private var source: CalendarEventsSource
     @State private var selection: CalendarGridSelection?
-    @Environment(\.locale) private var locale
     @Environment(\.ncTheme) private var theme
 
     init(shell: CalendarShell, now: Date? = nil, @ViewBuilder invitations: @escaping () -> Invitations) {
@@ -34,7 +33,7 @@ struct AgendaPanel<Invitations: View>: View {
                 if editing == nil {
                     invitations()
                     MiniMonth(selected: focus.day, clock: shell.clock) { focus.pick($0) }
-                    dayNavigation
+                    AgendaDayNavigation(focus: focus, clock: shell.clock)
                 }
             }
             .padding(theme.metrics.spacing.standard)
@@ -91,7 +90,24 @@ struct AgendaPanel<Invitations: View>: View {
         editing == nil ? String(localized: "Close agenda") : String(localized: "Close event")
     }
 
-    private var dayNavigation: some View {
+    private func handle(_ intent: CalendarGridIntent) {
+        switch intent {
+        case .reveal(let date), .showDay(let date): focus.pick(shell.clock.day(of: date))
+        // The surface does the rest itself, and a compact day has no weeks to show.
+        case .open, .create, .move, .resize, .drop, .showWeek: break
+        }
+    }
+}
+
+/// The day a panel shows, with the buttons for the ones beside it.
+struct AgendaDayNavigation: View {
+    let focus: AgendaFocus
+    let clock: CalendarClock
+
+    @Environment(\.locale) private var locale
+    @Environment(\.ncTheme) private var theme
+
+    var body: some View {
         HStack(spacing: theme.metrics.spacing.tight) {
             button(.previousPage, String(localized: "Previous day")) { focus.step(by: -1) }
             Text(dayTitle)
@@ -101,13 +117,13 @@ struct AgendaPanel<Invitations: View>: View {
                 .frame(maxWidth: .infinity)
             Button("Today") { focus.pickToday() }
                 .controlSize(.small)
-                .disabled(focus.day == shell.clock.today)
+                .disabled(focus.day == clock.today)
             button(.nextPage, String(localized: "Next day")) { focus.step(by: 1) }
         }
     }
 
     private var dayTitle: String {
-        let calendar = shell.clock.calendar
+        let calendar = clock.calendar
         let style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
         return focus.date.formatted(style.weekday(.abbreviated).day().month(.wide))
     }
@@ -116,14 +132,6 @@ struct AgendaPanel<Invitations: View>: View {
         Button(action: action) { symbol.view(size: .small, label: .content(label)) }
             .buttonStyle(.borderless)
             .help(Text(verbatim: label))
-    }
-
-    private func handle(_ intent: CalendarGridIntent) {
-        switch intent {
-        case .reveal(let date), .showDay(let date): focus.pick(shell.clock.day(of: date))
-        // The surface does the rest itself, and a compact day has no weeks to show.
-        case .open, .create, .move, .resize, .drop, .showWeek: break
-        }
     }
 }
 

@@ -134,6 +134,7 @@ struct ComposerMeetingButton: View {
     let model: ComposerModel
 
     @Environment(AppSession.self) private var session
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         if session.calendar.canCreateEvents {
@@ -143,6 +144,8 @@ struct ComposerMeetingButton: View {
                 }
                 session.calendar.scheduleMeeting(
                     with: people, title: MessageEventSeed.title(model.subject), accountId: model.accountId)
+                // The editor is there, and the composer in front of it.
+                MainWindow.bringForward(openWindow)
             }
             Divider()
         }

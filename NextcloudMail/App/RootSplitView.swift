@@ -133,6 +133,7 @@ struct RootSplitView: View {
             .modifier(
                 CalendarOverMail(shell: session.calendar, navigation: session.navigation, columns: columns)
             )
+            .modifier(AutoresponderRouting(shell: session.calendar))
             .environment(listPreferences)
             .environment(contacts)
             // The panel's day follows the message; its calendar cards then say which day that is.

@@ -15,6 +15,7 @@ struct MessageRowAdornments: Equatable {
     /// The AI summary when there is one, else the preview text.
     var preview: String?
     var previewIsSummary = false
+    var invitation: InvitationChip?
 }
 
 /// One row of the message list.
@@ -38,6 +39,8 @@ struct MessageListRow: View {
     var isCompact = false
 
     @Environment(\.ncTheme) private var theme
+    @Environment(\.calendar) private var calendar
+    @Environment(\.locale) private var locale
 
     /// The web shows three attachment chips and then "+N".
     static let attachmentChipLimit = 3
@@ -99,7 +102,7 @@ struct MessageListRow: View {
     private var adornmentLines: some View {
         let chips = adornments.attachments.prefix(Self.attachmentChipLimit)
         let remaining = adornments.attachments.count - chips.count
-        if adornments.preview != nil || !adornments.tags.isEmpty || !chips.isEmpty {
+        if adornments.preview != nil || !adornments.tags.isEmpty || !chips.isEmpty || adornments.invitation != nil {
             VStack(alignment: .leading, spacing: theme.metrics.spacing.tight) {
                 if let preview = adornments.preview {
                     HStack(alignment: .firstTextBaseline, spacing: theme.metrics.spacing.tight) {
@@ -114,6 +117,11 @@ struct MessageListRow: View {
                             .lineLimit(2)
                     }
                     .fontWeight(nil)
+                }
+                // A line of its own: beside tags there is no room for a time and a title.
+                if let invitation = adornments.invitation {
+                    InvitationChipView(text: invitation.shortText(when), isClash: invitation.isClash)
+                        .help(Text(verbatim: invitation.text(when)))
                 }
                 if !adornments.tags.isEmpty || !chips.isEmpty {
                     // Chips scroll off the trailing edge rather than wrap: a row's height is
@@ -139,6 +147,8 @@ struct MessageListRow: View {
             .padding(.leading, avatarDiameter + theme.metrics.spacing.standard)
         }
     }
+
+    private var when: EventWhen { EventWhen(calendar: calendar, locale: locale) }
 
     private var avatarDiameter: CGFloat {
         isCompact ? theme.metrics.avatar.small : theme.metrics.avatar.medium
@@ -181,6 +191,9 @@ struct MessageListRow: View {
         if row.isAnswered { parts.append(String(localized: "replied to")) }
         if !adornments.tags.isEmpty {
             parts.append(String(localized: "tagged \(adornments.tags.map(\.displayName).joined(separator: ", "))"))
+        }
+        if !isCompact, let invitation = adornments.invitation {
+            parts.append(String(localized: "invitation, \(invitation.text(when))"))
         }
         if !isCompact, let preview = adornments.preview {
             parts.append(adornments.previewIsSummary ? String(localized: "AI summary: \(preview)") : preview)
