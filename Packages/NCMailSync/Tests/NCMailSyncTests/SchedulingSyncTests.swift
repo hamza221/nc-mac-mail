@@ -342,6 +342,35 @@ struct SchedulingSyncTests {
         #expect(await harness.bodies("POST", "/moderators") == [#"{"attendeeId":7}"#])
     }
 
+    @Test(
+        "signing out ends the making of a conversation", .timeLimit(.minutes(1)),
+        arguments: ["POST /room", "POST /participants", "GET /participants"])
+    func newConversationAndSignOut(stage: String) async throws {
+        let harness = try await SchedulingHarness()
+        await harness.transport.stub(.pathSuffix("/api/v4/room"), with: Self.ocs(Self.room("abc")))
+        await harness.transport.stub(.method("POST") && .pathSuffix("/abc/participants"), with: Self.ocs("{}"))
+        await harness.transport.stub(
+            .method("GET") && .pathSuffix("/abc/participants"),
+            with: Self.ocs(#"[{"attendeeId":7,"actorId":"michel","actorType":"users"}]"#))
+        await harness.transport.stub(.pathSuffix("/abc/moderators"), with: Self.ocs("{}"))
+        let parts = stage.split(separator: " ").map(String.init)
+        async let stalled = harness.transport.stall(.method(parts[0]) && .pathSuffix(parts[1]))
+        let sync = harness.sync
+        let ended = Recorder()
+        let command = Task {
+            let outcome = await sync.createConversation(
+                named: "Tasting", isPublic: true, about: "", delegator: "michel", key: "k")
+            ended.record(outcome.isSuccess ? 1 : 0)
+        }
+        _ = await stalled
+        let sent = await harness.transport.sendCount
+        await sync.stop()
+        await command.value
+        #expect(ended.all == [0])
+        #expect(await harness.transport.sendCount == sent)
+        #expect(try await harness.row(.talkCreated, "k") == nil)
+    }
+
     @Test("attendees are added as users or by address, the user is not, and offline they wait")
     func participants() async throws {
         let harness = try await SchedulingHarness()

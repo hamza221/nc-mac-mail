@@ -461,6 +461,42 @@ struct CalendarManagerTests {
         #expect(listed.map(\.url) == [users[2]] && listed.map(\.access) == [.read])
     }
 
+    // MARK: - Signing out
+
+    /// One request of each command that has several, and one more command that waits for its turn.
+    @Test(.timeLimit(.minutes(1)), arguments: ["PROPPATCH", "/calendar-proxy-write", "POST", "home", "/sharees"])
+    func aCommandEndsWithTheSignOut(stage: String) async throws {
+        try await allow(36)
+        try await stubPeople()
+        try await stubGroups()
+        try await stubTrash()
+        await transport.stub(.method("POST"), with: .status(200))
+        let user = try #require(user)
+        let (command, request): (CalendarManagementCommand, RequestMatcher) =
+            switch stage {
+            case "PROPPATCH": (.delegate(to: user, .read), .proppatch)
+            case "POST": (.share(calendarId: calendar, with: Self.alice, canWrite: true), .method("POST"))
+            case "home": (.readTrash, .propfind && .pathSuffix("/calendars/user"))
+            case "/sharees": (.findSharees("desk"), .report)
+            default: (.revokeDelegate(user), .propfind && Self.write)
+            }
+        async let stalled = transport.stall(request)
+        async let outcome = manager.run(command)
+        _ = await stalled
+        async let waiting = manager.run(command)
+        // Teams and people elsewhere are asked for beside the search.
+        if stage == "/sharees" { while await bodies(.pathSuffix("/sharees")).count < 2 { await Task.yield() } }
+        let sent = await transport.sendCount
+        await manager.stop()
+        // Only a request that was cancelled ever comes back.
+        #expect(await !outcome.isSuccess)
+        #expect(await !waiting.isSuccess)
+        #expect(await !manager.run(.readDelegates).isSuccess)
+        #expect(await transport.sendCount == sent)
+        #expect(refreshes.all.isEmpty)
+        #expect(try await answer([CalendarDelegate].self, CalendarManagementRow.delegates) == nil)
+    }
+
     @Test func aRefusedDelegateIsNotListed() async throws {
         await transport.stub(.proppatch, with: .status(403))
         try await stubGroups()

@@ -459,7 +459,8 @@ sends nothing after the request that was out.
 One actor per login. Its commands read something, change it and read it back into the mirror. Those about
 the login's delegates go one after the other from the first request to the last, because the server only
 replaces a whole group, and one that started from an older list would give back access that was just taken
-away. So do those about one calendar's sharing, and those about the trash bin.
+away. So do those about one calendar's sharing, and those about the trash bin. `stop()` ends what is running
+and what waits for its turn, and nothing is sent after it. What the server had done by then stays done.
 
 ### At launch and on request: what the server can do — `ServerFeatureCheck` (ADR-0151)
 

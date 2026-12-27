@@ -82,6 +82,14 @@ extension BookingSync: EnginePart {
     nonisolated func engineWake() async {}
 }
 
+/// On demand only. A command offline fails by itself, and says so.
+extension CalendarManager: EnginePart {
+    nonisolated func engineStart() async {}
+    nonisolated func engineStop() async { await stop() }
+    nonisolated func engineApply(_ conditions: MirrorConditions) async {}
+    nonisolated func engineWake() async {}
+}
+
 /// A login's drainer, which runs by itself.
 extension OperationDrainer: EnginePart {
     nonisolated func engineStart() async { await start() }
@@ -254,6 +262,7 @@ struct EngineFactory {
             return LoginEngines(
                 parts: [
                     drainer, features, calendars, contacts, results, files, scheduling, serverState, notices, booking,
+                    management,
                 ],
                 queueConfiguration: configuration,
                 drainer: drainer,

@@ -28,6 +28,7 @@ public actor SchedulingSync {
     private var conditions = MirrorConditions()
     private var own: CalendarPrincipal?
     private var inFlight: [String: Task<Void, Never>] = [:]
+    private let commands = RunningCommands()
     /// The next try for people who could not be added to a conversation, and how many failed in a row.
     private var retry: Task<Void, Never>?
     private var failedDeliveries = 0
@@ -73,6 +74,7 @@ public actor SchedulingSync {
         retry?.cancel()
         let tasks = Array(inFlight.values)
         for task in tasks { task.cancel() }
+        await commands.stop()
         for task in tasks { await task.value }
     }
 
@@ -219,11 +221,22 @@ public actor SchedulingSync {
         named name: String, isPublic: Bool, about description: String, delegator: String? = nil, key: String
     ) async -> CommandOutcome {
         guard !conditions.isOffline else { return .failure(.transport(URLError(.notConnectedToInternet))) }
+        return await commands.run { [self] in
+            await makeConversation(
+                named: name, isPublic: isPublic, about: description, delegator: delegator, key: key)
+        }
+    }
+
+    private func makeConversation(
+        named name: String, isPublic: Bool, about description: String, delegator: String?, key: String
+    ) async -> CommandOutcome {
         do {
             let request = CreateTalkRoomRequest(
                 roomName: name, isPublic: isPublic, description: description, objectId: UUID().uuidString.lowercased())
             let room = try await client.post(.createTalkRoom, body: request).data
+            try Task.checkCancellation()
             if let delegator { await promote(delegator, in: room.token) }
+            try Task.checkCancellation()
             await write(Self.ready(TalkConversation(room)), .talkCreated, key)
             return .success
         } catch {
@@ -238,9 +251,11 @@ public actor SchedulingSync {
         do {
             _ = try await client.post(
                 .addTalkParticipant(token: token), body: AddTalkParticipantRequest(userId, source: .users))
+            try Task.checkCancellation()
             let participants = try await client.get(.talkParticipants(token: token)).data
             guard let id = participants.first(where: { $0.actorType == "users" && $0.actorId == userId })?.attendeeId
             else { return }
+            try Task.checkCancellation()
             _ = try await client.post(
                 .promoteTalkParticipant(token: token), body: PromoteTalkParticipantRequest(attendeeId: id))
         } catch {
