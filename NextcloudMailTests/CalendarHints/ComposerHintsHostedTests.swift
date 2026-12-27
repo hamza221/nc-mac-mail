@@ -125,6 +125,53 @@ struct ComposerHintsHostedTests {
         #expect(await waitUntil { !Spoken.has("Show Agenda", in: host.window) })
     }
 
+    @Test("a drag in the day picks a time, dragging that moves it, and inserting it takes it away")
+    func picking() async throws {
+        let f = try await MailCalendarFixture(now: "2027-01-14 08:10")
+        let ics = MailCalendarFixture.ics(method: nil, uid: "a", answer: "ACCEPTED", title: "Supplier meeting")
+        try await f.hold(ics)
+        let shell = try await f.shell()
+        let now = try f.date("2027-01-14 08:10")
+        let hints = ComposerHints()
+        hints.connect(shell)
+        let focus = try #require(hints.focus)
+        focus.pick(shell.clock.today, time: DateInterval(start: try f.date("2027-01-14 10:00"), duration: 3_600))
+        let mirror = try await ShellMirror.seed(calendars: false, messages: 1)
+        let host = try ShellHost(mirror, size: CGSize(width: 280, height: 1_000), takesClicks: true) { session in
+            let model = ComposerModel(
+                request: .new(accountId: nil, mailto: nil), session: ComposerServices(session: session))
+            return AnyView(ComposerDay(shell: shell, focus: focus, hints: hints, model: model, now: now))
+        }
+        defer { host.close() }
+        try await host.settle(.seconds(1))
+        func mouse(_ type: NSEvent.EventType, _ y: CGFloat) async throws {
+            host.window.sendEvent(
+                try #require(
+                    NSEvent.mouseEvent(
+                        with: type, location: NSPoint(x: 160, y: y), modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: host.window.windowNumber,
+                        context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)))
+            try await host.settle(.milliseconds(20))
+        }
+        func drag(_ from: CGFloat, _ to: CGFloat) async throws {
+            try await mouse(.leftMouseDown, from)
+            for step in 1...4 { try await mouse(.leftMouseDragged, from + (to - from) * CGFloat(step) / 4) }
+            try await mouse(.leftMouseUp, to)
+        }
+        try await drag(300, 180)
+        #expect(await waitUntil { hints.picks.count == 1 })
+        let first = try #require(hints.picks.first)
+        #expect(first.duration >= 3_600 && first.duration.truncatingRemainder(dividingBy: 900) == 0)
+        try await host.settle()
+        try await drag(240, 300)
+        #expect(await waitUntil { hints.picks.first.map { $0.start < first.start } == true })
+        #expect(hints.picks.count == 1 && hints.picks.first?.duration == first.duration)
+        #expect(try await f.store.pendingOperations(loginId: f.loginId).isEmpty, "nothing in the calendar moved")
+
+        try Spoken.press("Insert 1 Time", in: host.window)
+        #expect(await waitUntil { hints.picks.isEmpty })
+    }
+
     @Test("in plain text the times keep their lines")
     func plainText() async throws {
         let mail = try await HintMirror()
