@@ -30,6 +30,7 @@ public actor BookingSync {
     private var conditions = MirrorConditions()
     private var isStopped = false
     private var reading: [BookingList: Task<Bool, Never>] = [:]
+    private var commands: [UUID: Task<CommandOutcome, Never>] = [:]
     /// When a list may be read again: after the last answer, or after the server's limit.
     private var notBefore: [BookingList: Date] = [:]
     /// Asked for while offline.
@@ -72,12 +73,14 @@ public actor BookingSync {
         due = []
     }
 
-    /// Waits for the request in flight, so that nothing is written after a sign-out deleted the rows.
+    /// Ends the reads and the commands under way and waits for them, so that nothing is sent or written
+    /// after a sign-out deleted the rows.
     public func stop() async {
         isStopped = true
-        let tasks = Array(reading.values)
-        for task in tasks { task.cancel() }
-        for task in tasks { _ = await task.value }
+        for task in reading.values { task.cancel() }
+        for task in commands.values { task.cancel() }
+        for task in reading.values { _ = await task.value }
+        for task in commands.values { _ = await task.value }
     }
 
     // MARK: - Reading
@@ -101,6 +104,7 @@ public actor BookingSync {
     private func read(_ list: BookingList) async -> Bool {
         // One that is under way may have been answered before what this is about.
         if let earlier = reading[list] { _ = await earlier.value }
+        guard !isStopped else { return false }
         let task = Task { await self.fetch(list) }
         reading[list] = task
         let succeeded = await task.value
@@ -151,10 +155,23 @@ public actor BookingSync {
         guard !isStopped, !conditions.isOffline else {
             return .failure(.transport(URLError(.notConnectedToInternet)))
         }
+        let id = UUID()
+        // A task of its own, for `stop()` to end.
+        let task = Task { await outcome(of: command) }
+        commands[id] = task
+        defer { commands[id] = nil }
+        return await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+    }
+
+    private func outcome(of command: BookingCommand) async -> CommandOutcome {
         do {
             try await perform(command)
             BookingLog.booking.info("\(command.name, privacy: .public) succeeded")
-            if command.list == .proposals { await calendarsChanged() }
+            if command.list == .proposals, !isStopped { await calendarsChanged() }
             return .success
         } catch {
             BookingLog.booking.error(
@@ -188,6 +205,7 @@ public actor BookingSync {
             await forget(proposal: id)
         case .convertProposal(let id, let date, let timezone):
             let room = try await room(for: id)
+            try Task.checkCancellation()
             _ = try await client.post(
                 .convertProposal,
                 body: ConvertProposalRequest(
@@ -221,7 +239,10 @@ public actor BookingSync {
         ).data
         let address = server.appending(path: "index.php/call/\(room.token)").absoluteString
         rooms[id] = address
-        for participant in proposal.participants { await add(participant, to: room.token) }
+        for participant in proposal.participants {
+            try Task.checkCancellation()
+            await add(participant, to: room.token)
+        }
         return address
     }
 
@@ -232,6 +253,7 @@ public actor BookingSync {
             if participant.realm == .internal, let user = try await user(participant.address) {
                 request = AddTalkParticipantRequest(user, source: .users)
             }
+            try Task.checkCancellation()
             _ = try await client.post(.addTalkParticipant(token: token), body: request)
         } catch {
             BookingLog.booking.error("participant not added: \(describeSync(error), privacy: .public)")
@@ -251,17 +273,22 @@ public actor BookingSync {
 
     /// Changes the row as the server's answer says. Without a list to change, the list is read.
     private func change<Item: Codable & Sendable>(
-        _ type: Item.Type, _ list: BookingList, _ edit: (inout [Item]) -> Void
+        _ type: Item.Type, _ list: BookingList, _ edit: @escaping @Sendable (inout [Item]) -> Void
     ) async {
         changes[list, default: 0] += 1
         do {
-            let row = try await store.serverResult(kind: list.kind, key: BookingList.key, loginId: loginId)
-            if let row, case .ready(let data) = try ServerResultPayload(payloadJSON: row.payloadJSON) {
+            // In one transaction: another command may be changing the same list.
+            let isChanged = try await store.updateServerResult(
+                kind: list.kind, key: BookingList.key, loginId: loginId, fetchedAt: seconds
+            ) { payload in
+                guard let payload, case .ready(let data) = try ServerResultPayload(payloadJSON: payload) else {
+                    return nil
+                }
                 var items = try data.decode([Item].self)
                 edit(&items)
-                try await write(.ready(try Self.json(items)), list)
-                return
+                return try ServerResultPayload.ready(try Self.json(items)).jsonText()
             }
+            if isChanged { return }
         } catch {
             // The server has the change. Only the copy here is behind, and the list mends that.
             BookingLog.booking.error(
@@ -274,8 +301,10 @@ public actor BookingSync {
         try await store.upsert(
             serverResult: ServerResultRecord(
                 loginId: loginId, kind: list.kind, key: BookingList.key, payloadJSON: try payload.jsonText(),
-                fetchedAt: Int64(now().timeIntervalSince1970)))
+                fetchedAt: seconds))
     }
+
+    private var seconds: Int64 { Int64(now().timeIntervalSince1970) }
 
     /// A list that is there beats an error (ADR-0067).
     private func writeFailure(_ list: BookingList, _ error: any Error) async {

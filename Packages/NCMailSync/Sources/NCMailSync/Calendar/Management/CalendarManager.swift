@@ -48,6 +48,18 @@ public actor CalendarManager {
     private let now: @Sendable () -> Date
     /// The login's own, which does not change while it is signed in.
     private var principal: CalendarPrincipal?
+    /// The last command in each line.
+    private var lines: [Line: Task<Void, Never>] = [:]
+
+    /// Commands that go one after the other. Each reads something, changes it and reads it back, and the
+    /// actor lets another in at every request: the second would write what it read before the first.
+    private enum Line: Hashable {
+        /// The server only replaces a whole group of delegates.
+        case delegates
+        /// A link is made only where there is none, and what was read last has to be written last.
+        case sharing(Int64)
+        case trash
+    }
 
     /// How long the answers to a search are kept: they are other people's names and addresses.
     private static let searchLife: Int64 = 3_600
@@ -67,7 +79,33 @@ public actor CalendarManager {
     }
 
     public func run(_ command: CalendarManagementCommand) async -> CommandOutcome {
+        guard let line = Self.line(of: command) else { return await outcome(of: command) }
+        let earlier = lines[line]
+        let task = Task {
+            await earlier?.value
+            return await outcome(of: command)
+        }
+        lines[line] = Task { _ = await task.value }
+        return await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+    }
+
+    private static func line(of command: CalendarManagementCommand) -> Line? {
+        switch command {
+        case .share(let id, _, _), .unshare(let id, _), .publish(let id), .unpublish(let id): .sharing(id)
+        case .readTrash, .restore, .deleteForever: .trash
+        case .readDelegates, .delegate, .revokeDelegate: .delegates
+        case .findSharees, .emailPublicLink: nil
+        }
+    }
+
+    private func outcome(of command: CalendarManagementCommand) async -> CommandOutcome {
         do {
+            // It may have been called off while it waited for its turn.
+            try Task.checkCancellation()
             try await perform(command)
             return .success
         } catch {

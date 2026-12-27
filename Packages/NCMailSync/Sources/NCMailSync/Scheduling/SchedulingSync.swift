@@ -23,16 +23,24 @@ public actor SchedulingSync {
     let loginId: Int64
     private let snapshot: @Sendable () async -> ServerSnapshot?
     private let now: @Sendable () -> Int64
+    private let sleep: @Sendable (Duration) async throws -> Void
 
     private var conditions = MirrorConditions()
     private var own: CalendarPrincipal?
     private var inFlight: [String: Task<Void, Never>] = [:]
+    /// The next try for people who could not be added to a conversation, and how many failed in a row.
+    private var retry: Task<Void, Never>?
+    private var failedDeliveries = 0
 
-    /// - Parameter snapshot: what the server can do, ``ServerFeatureCheck/snapshot()`` in the app.
+    /// - Parameters:
+    ///   - snapshot: what the server can do, ``ServerFeatureCheck/snapshot()`` in the app.
+    ///   - sleep: how it waits before it tries again. Nil: `Task.sleep`, for the reason in
+    ///     ``MutationQueueConfiguration``.
     public init(
         store: MailStore, dav: DAVClient, client: MailClient, loginId: Int64,
         snapshot: @escaping @Sendable () async -> ServerSnapshot?,
-        now: @escaping @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970) }
+        now: @escaping @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970) },
+        sleep: (@Sendable (Duration) async throws -> Void)? = nil
     ) {
         self.store = store
         self.dav = dav
@@ -40,10 +48,12 @@ public actor SchedulingSync {
         self.loginId = loginId
         self.snapshot = snapshot
         self.now = now
+        self.sleep = sleep ?? { try await Task.sleep(for: $0) }
     }
 
     deinit {
         for task in inFlight.values { task.cancel() }
+        retry?.cancel()
     }
 
     // MARK: - Lifecycle
@@ -60,6 +70,7 @@ public actor SchedulingSync {
     /// Ends what is running and waits for it, so that nothing is written after a sign-out.
     public func stop() async {
         conditions = MirrorConditions(isOffline: true)
+        retry?.cancel()
         let tasks = Array(inFlight.values)
         for task in tasks { task.cancel() }
         for task in tasks { await task.value }
@@ -242,12 +253,9 @@ public actor SchedulingSync {
     /// is a connection, also after the app was quit: the event is queued then as well.
     public func addParticipants(_ addresses: [String], to token: String) async {
         guard !addresses.isEmpty else { return }
-        var waiting = await waitingParticipants()
-        waiting[token] = Array(Set(waiting[token] ?? []).union(addresses.map { $0.lowercased() })).sorted()
-        await write(Self.ready(waiting), .talkWaiting, SchedulingKey.all)
-        // One that is running may have looked for the last time already.
-        await inFlight[SchedulingKind.talkWaiting.rawValue]?.value
-        sendWaitingParticipants()
+        let new = Set(addresses.map { $0.lowercased() })
+        await changeWaiting { $0[token] = new.union($0[token] ?? []).sorted() }
+        await sendAfterRunning()
     }
 
     private func waitingParticipants() async -> [String: [String]] {
@@ -256,56 +264,146 @@ public actor SchedulingSync {
         return row.flatMap { SchedulingAnswer<[String: [String]]>($0).value } ?? [:]
     }
 
-    private func sendWaitingParticipants() {
-        start(SchedulingKind.talkWaiting.rawValue) { [self] in
-            // Read again after each one: more can have come in meanwhile.
-            while let (token, addresses) = await waitingParticipants().min(by: { $0.key < $1.key }) {
-                do {
-                    try await add(addresses, to: token)
-                } catch {
-                    let name = FilesListingSync.describe(error)
-                    SchedulingLog.scheduling.info("participants wait: \(name, privacy: .public)")
-                    return
+    /// Reads and writes the row in one transaction. Two events can be saved at the same time, and one while
+    /// the people of another are being added.
+    private func changeWaiting(_ change: @escaping @Sendable (inout [String: [String]]) -> Void) async {
+        do {
+            try await store.updateServerResult(
+                kind: SchedulingKind.talkWaiting.rawValue, key: SchedulingKey.all, loginId: loginId, fetchedAt: now()
+            ) { payload in
+                var waiting: [String: [String]] = [:]
+                if let payload, case .ready(let data) = try ServerResultPayload(payloadJSON: payload) {
+                    waiting = try data.decode([String: [String]].self)
                 }
-                var left = await waitingParticipants()
-                left[token] = left[token].flatMap { now in
-                    let rest = now.filter { !addresses.contains($0) }
-                    return rest.isEmpty ? nil : rest
-                }
-                await write(left.isEmpty ? .empty : Self.ready(left), .talkWaiting, SchedulingKey.all)
+                change(&waiting)
+                return try (waiting.isEmpty ? .empty : Self.ready(waiting)).jsonText()
             }
+        } catch {
+            SchedulingLog.scheduling.error("waiting people not written: \(describeSync(error), privacy: .public)")
+        }
+    }
+
+    private func noLongerWaiting(_ addresses: [String], for token: String) async {
+        await changeWaiting { waiting in
+            let rest = (waiting[token] ?? []).filter { !addresses.contains($0) }
+            waiting[token] = rest.isEmpty ? nil : rest
+        }
+    }
+
+    /// One that is running may have looked at the row for the last time already.
+    private func sendAfterRunning() async {
+        await inFlight[SchedulingKind.talkWaiting.rawValue]?.value
+        sendWaitingParticipants()
+    }
+
+    private func sendWaitingParticipants() {
+        retry?.cancel()
+        start(SchedulingKind.talkWaiting.rawValue) { [self] in await tryAgain(after: await deliverWaiting()) }
+    }
+
+    /// Everybody once. Whoever was added, or refused for good, is out of the row at once, so that no try
+    /// repeats what an earlier one did.
+    ///
+    /// - Returns: why somebody still waits. Nil when nobody does.
+    private func deliverWaiting() async -> MailError? {
+        var failure: MailError?
+        do {
+            for (token, addresses) in await waitingParticipants().sorted(by: { $0.key < $1.key }) {
+                let me = try await ownPrincipal().url.lastPathComponent
+                do {
+                    guard let room = try await room(token) else {
+                        await noLongerWaiting(addresses, for: token)
+                        continue
+                    }
+                    for address in addresses {
+                        try Task.checkCancellation()
+                        do {
+                            try await add(address, to: room, me: me)
+                            await noLongerWaiting([address], for: token)
+                        } catch MailError.server(let status, let message) {
+                            // About this one, perhaps. The others need not wait for it.
+                            failure = .server(status: status, message: message)
+                        }
+                    }
+                } catch MailError.server(let status, let message) {
+                    failure = .server(status: status, message: message)
+                }
+            }
+        } catch {
+            failure = Self.mailError(error)
+        }
+        return failure
+    }
+
+    /// Nil for one that is gone, or that the user may not add anybody to.
+    private func room(_ token: String) async throws -> TalkRoom? {
+        do {
+            let room = try await client.get(.talkRoom(token: token)).data
+            return room.canAddParticipants ? room : nil
+        } catch {
+            try Self.rethrowTemporary(error)
+            return nil
         }
     }
 
     /// The web client's `updateRoomParticipantsFromEvent`. Throws only for what is worth another try.
-    private func add(_ addresses: [String], to token: String) async throws {
-        let room: TalkRoom
+    private func add(_ address: String, to room: TalkRoom, me: String) async throws {
         do {
-            room = try await client.get(.talkRoom(token: token)).data
-        } catch let error as MailError {
-            if case .transport = error { throw error }
-            // Not the user's conversation, or gone.
-            return
-        }
-        guard room.canAddParticipants else { return }
-        let me = try await ownPrincipal().url.lastPathComponent
-        for address in addresses {
             let request: AddTalkParticipantRequest
             if let user = try await user(with: address) {
-                guard user.userId != me else { continue }
+                guard user.userId != me else { return }
                 request = AddTalkParticipantRequest(user.userId, source: .users)
             } else if room.type == TalkConversation.publicType {
                 request = AddTalkParticipantRequest(address, source: .emails)
             } else {
                 // A private conversation is for people with an account.
-                continue
+                return
             }
-            do {
-                _ = try await client.post(.addTalkParticipant(token: token), body: request)
-            } catch let error as MailError {
-                if case .transport = error { throw error }
-                SchedulingLog.scheduling.info("a participant was refused: \(error.description, privacy: .public)")
-            }
+            _ = try await client.post(.addTalkParticipant(token: room.token), body: request)
+        } catch {
+            try Self.rethrowTemporary(error)
+            SchedulingLog.scheduling.info(
+                "a participant was refused: \(FilesListingSync.describe(error), privacy: .public)")
+        }
+    }
+
+    /// Waits as the queue does, or as long as the server says.
+    private func tryAgain(after failure: MailError?) {
+        guard let failure, !Task.isCancelled, !conditions.isOffline else {
+            failedDeliveries = 0
+            return
+        }
+        let delay: Duration
+        if case .rateLimited(let wait?) = failure {
+            delay = wait
+        } else {
+            failedDeliveries += 1
+            delay = .seconds(MutationQueueConfiguration().backoff(after: failedDeliveries))
+        }
+        SchedulingLog.scheduling.info("participants wait: \(failure.description, privacy: .public)")
+        retry = Task { [weak self, sleep] in
+            guard (try? await sleep(delay)) != nil else { return }
+            await self?.sendAfterRunning()
+        }
+    }
+
+    /// 401 is an expired session: whoever signs in again still wants these people in there.
+    private static func rethrowTemporary(_ error: any Error) throws {
+        let error = mailError(error)
+        switch error {
+        case .transport, .rateLimited, .unauthorized: throw error
+        case .server(let status, _) where status >= 500: throw error
+        default: break
+        }
+    }
+
+    private static func mailError(_ error: any Error) -> MailError {
+        switch error {
+        case let error as MailError: error
+        case DAVError.server(429, _, _): .rateLimited(retryAfter: nil)
+        case let error as DAVError:
+            OperationDrainer.mailError(for: error) as? MailError ?? .server(status: 412, message: nil)
+        default: .transport(error)
         }
     }
 

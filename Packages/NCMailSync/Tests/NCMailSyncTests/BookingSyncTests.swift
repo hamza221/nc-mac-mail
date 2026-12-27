@@ -345,19 +345,7 @@ struct BookingSyncTests {
 
     /// The dev server has no Talk, so the answer about the room is this test's own.
     @Test func aConversationIsMadeOnceAndIsTheMeetingsPlace() async throws {
-        var proposal = try recorded(MeetingProposal.self, "proposal-created-ws46.json")
-        proposal.location = MeetingProposal.talkLocation
-        try await base.store.upsert(
-            serverResult: ServerResultRecord(
-                loginId: base.loginId, kind: BookingList.proposals.kind, key: BookingList.key,
-                payloadJSON:
-                    #"{"status":"ready","data":\#(String(decoding: try JSONEncoder().encode([proposal]), as: UTF8.self))}"#,
-                fetchedAt: 0))
-        await base.transport.stub(
-            .pathSuffix("/room"),
-            with: .json(
-                #"{"ocs":{"meta":{"status":"ok","statuscode":200,"message":"OK"},"data":{"token":"abc","displayName":"T","type":3,"participantType":1,"objectType":"event"}}}"#
-            ))
+        try await prepareConversation()
         await base.transport.stub(
             .pathSuffix("/sharees"),
             with: .json(
@@ -366,14 +354,13 @@ struct BookingSyncTests {
         await base.transport.stubSequence(
             .pathSuffix("/convert"),
             [.status(500), .status(500), try .fixture("proposal-converted-ws46.json")])
-        let command = BookingCommand.convertProposal(id: 3, date: 5, timezone: "Europe/Berlin")
+        let command = Self.convert
 
         // Without Talk the marker stays what it says.
         #expect(await !sync.run(command).isSuccess)
         #expect(await base.transport.sendCount == 1)
 
-        await around.set(
-            try Self.snapshot(capabilities: #"{"spreed":{"config":{"conversations":{"can-create":true}}}}"#))
+        try await allowTalk()
         #expect(await !sync.run(command).isSuccess)
         #expect(await sync.run(command).isSuccess)
         #expect(
@@ -381,6 +368,73 @@ struct BookingSyncTests {
                 == .string("https://cloud.example.com/index.php/call/abc"))
         let rooms = await base.transport.requests.count { $0.url?.path().hasSuffix("/room") == true }
         #expect(rooms == 1)
+    }
+
+    /// Whichever request the sign-out falls into, the ones after it are not sent.
+    @Test(.timeLimit(.minutes(1)), arguments: ["/room", "/sharees", "/participants"])
+    func aCommandEndsWithTheSignOut(stage: String) async throws {
+        try await prepareConversation()
+        try await allowTalk()
+        await base.transport.stub(
+            .pathSuffix("/sharees"),
+            with: .json(
+                #"{"ocs":{"meta":{"status":"ok","statuscode":200,"message":"OK"},"data":{"exact":{"users":[]}}}}"#))
+        await base.transport.stub(.pathSuffix("/participants"), with: .status(403))
+        await base.transport.stub(.pathSuffix("/convert"), with: try .fixture("proposal-converted-ws46.json"))
+        async let stalled = base.transport.stall(.pathSuffix(stage))
+        async let outcome = sync.run(Self.convert)
+        _ = await stalled
+        let sent = await base.transport.sendCount
+        await sync.stop()
+        // Only a request that was cancelled ever comes back.
+        #expect(await !outcome.isSuccess)
+        #expect(await base.transport.sendCount == sent)
+        #expect(await around.calendarWakes == 0)
+        #expect(try await stored().items?.count == 1)
+    }
+
+    /// Two answers that arrive together: each takes its own line out of the list the other left.
+    @Test func commandsAtTheSameTimeKeepEachOthersChanges() async throws {
+        let proposal = try recorded(MeetingProposal.self, "proposal-created-ws46.json")
+        let all = (1...12).map { id in
+            var copy = proposal
+            copy.id = id
+            return copy
+        }
+        try await keep(all)
+        await base.transport.stub(.pathSuffix("/destroy"), with: try .fixture("proposal-deleted-ws46.json"))
+        await withTaskGroup { group in
+            for id in 1...12 { group.addTask { [sync] in _ = await sync.run(.deleteProposal(id: id)) } }
+        }
+        #expect(try await stored() == .items([]))
+    }
+
+    private static let convert = BookingCommand.convertProposal(id: 3, date: 5, timezone: "Europe/Berlin")
+
+    private func keep(_ proposals: [MeetingProposal]) async throws {
+        try await base.store.upsert(
+            serverResult: ServerResultRecord(
+                loginId: base.loginId, kind: BookingList.proposals.kind, key: BookingList.key,
+                payloadJSON:
+                    #"{"status":"ready","data":\#(String(decoding: try JSONEncoder().encode(proposals), as: UTF8.self))}"#,
+                fetchedAt: 0))
+    }
+
+    /// A proposal whose meeting is to have a conversation, and the server's answer to making it.
+    private func prepareConversation() async throws {
+        var proposal = try recorded(MeetingProposal.self, "proposal-created-ws46.json")
+        proposal.location = MeetingProposal.talkLocation
+        try await keep([proposal])
+        await base.transport.stub(
+            .pathSuffix("/room"),
+            with: .json(
+                #"{"ocs":{"meta":{"status":"ok","statuscode":200,"message":"OK"},"data":{"token":"abc","displayName":"T","type":3,"participantType":1,"objectType":"event"}}}"#
+            ))
+    }
+
+    private func allowTalk() async throws {
+        await around.set(
+            try Self.snapshot(capabilities: #"{"spreed":{"config":{"conversations":{"can-create":true}}}}"#))
     }
 }
 

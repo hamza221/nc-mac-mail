@@ -23,7 +23,11 @@ private struct SchedulingHarness {
 
     var transport: FakeTransport { base.transport }
 
-    init(version: String = "36.0.0", capabilities: String = #"{"dav":{"absence-supported":true}}"#) async throws {
+    /// - Parameter sleep: how it waits before another try. By default until the test is over.
+    init(
+        version: String = "36.0.0", capabilities: String = #"{"dav":{"absence-supported":true}}"#,
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { _ in try await Task.sleep(for: .seconds(600)) }
+    ) async throws {
         base = try await ContactsHarness()
         let mail = MailClient(
             server: try #require(URL(string: "https://cloud.example.com")),
@@ -34,7 +38,7 @@ private struct SchedulingHarness {
         let time = time
         sync = SchedulingSync(
             store: base.store, dav: base.client, client: mail, loginId: base.loginId, snapshot: { snapshot },
-            now: { time.value.withLock { $0 } })
+            now: { time.value.withLock { $0 } }, sleep: sleep)
         await transport.stub(
             .propfind && .path("/remote.php/dav"), with: try .fixture("dav-current-user-principal.xml", status: 207))
         await transport.stub(
@@ -50,6 +54,10 @@ private struct SchedulingHarness {
 
     func answer<Value>(_ kind: SchedulingKind, _ key: String, as: Value.Type) async throws -> SchedulingAnswer<Value>? {
         try await row(kind, key).map(SchedulingAnswer<Value>.init)
+    }
+
+    func waiting() async throws -> [String: [String]] {
+        try await answer(.talkWaiting, SchedulingKey.all, as: [String: [String]].self)?.value ?? [:]
     }
 
     func bodies(_ method: String, _ path: String) async -> [String] {
@@ -370,5 +378,70 @@ struct SchedulingSyncTests {
         await harness.sync.addParticipants(["luke@elsewhere.example"], to: "abc")
         await harness.sync.settle()
         #expect(await harness.bodies("POST", "/participants").count == 2)
+    }
+
+    @Test("events saved at the same time all keep their people")
+    func savedTogether() async throws {
+        let harness = try await SchedulingHarness()
+        await harness.sync.apply(conditions: MirrorConditions(isOffline: true))
+        await withTaskGroup { group in
+            for index in 0..<20 {
+                group.addTask {
+                    await harness.sync.addParticipants(["p\(index)@example.com"], to: "room\(index % 4)")
+                }
+            }
+        }
+        let waiting = try await harness.waiting()
+        #expect(waiting.count == 4)
+        #expect(waiting.values.flatMap(\.self).count == 20)
+    }
+
+    @Test(
+        "whoever could not be added for now waits, and is the only one to be tried again",
+        arguments: [StubResponse.status(429), .status(503), .status(500), .status(401)])
+    func temporaryFailure(answer: StubResponse) async throws {
+        let harness = try await SchedulingHarness()
+        await harness.transport.stub(.report, with: try .fixture("dav-room-search-ws46.xml", status: 207))
+        await harness.transport.stub(.pathSuffix("/room/abc"), with: Self.ocs(Self.room("abc")))
+        await harness.transport.stubSequence(
+            .pathSuffix("/abc/participants"), [Self.ocs("{}"), answer, Self.ocs("{}")])
+        await harness.sync.addParticipants(["a@example.com", "b@example.com"], to: "abc")
+        await harness.sync.settle()
+        #expect(try await harness.waiting() == ["abc": ["b@example.com"]])
+
+        await harness.sync.apply(conditions: MirrorConditions(isOffline: true))
+        await harness.sync.apply(conditions: MirrorConditions())
+        await harness.sync.settle()
+        #expect(try await harness.waiting().isEmpty)
+        let sent = await harness.bodies("POST", "/participants")
+        #expect(sent.map { $0.contains("a@example.com") } == [true, false, false])
+    }
+
+    @Test("it tries again by itself, later each time, or when the server says", .timeLimit(.minutes(1)))
+    func backoff() async throws {
+        let waits = Recorder()
+        let harness = try await SchedulingHarness(sleep: { waits.record($0.components.seconds) })
+        await harness.transport.stub(.report, with: try .fixture("dav-room-search-ws46.xml", status: 207))
+        await harness.transport.stub(.pathSuffix("/room/abc"), with: Self.ocs(Self.room("abc")))
+        await harness.transport.stubSequence(
+            .pathSuffix("/abc/participants"),
+            [.status(500), .status(500), StubResponse(status: 429, headers: ["Retry-After": "40"]), Self.ocs("{}")])
+        await harness.sync.addParticipants(["a@example.com"], to: "abc")
+        while try await !harness.waiting().isEmpty { await Task.yield() }
+        await harness.sync.settle()
+        #expect(waits.all == [2, 8, 40])
+        #expect(await harness.bodies("POST", "/participants").count == 4)
+    }
+
+    @Test("a conversation that cannot be read for now keeps its people, and one that is gone does not")
+    func temporaryRoomFailure() async throws {
+        let harness = try await SchedulingHarness()
+        await harness.transport.stub(.pathSuffix("/room/busy"), with: .status(500))
+        await harness.transport.stub(.pathSuffix("/room/gone"), with: .status(404))
+        await harness.sync.apply(conditions: MirrorConditions(isOffline: true))
+        for token in ["busy", "gone"] { await harness.sync.addParticipants(["a@example.com"], to: token) }
+        await harness.sync.apply(conditions: MirrorConditions())
+        await harness.sync.settle()
+        #expect(try await harness.waiting() == ["busy": ["a@example.com"]])
     }
 }
