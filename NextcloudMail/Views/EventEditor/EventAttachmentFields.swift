@@ -64,7 +64,8 @@ struct EventAttachmentFields: View {
             (file.type?.hasPrefix("image/") == true ? MailSymbol.imageFile : .file).view(
                 size: .small, label: .decorative)
             if let url = url(of: file) {
-                Button(name) { open(url) }.buttonStyle(.link).lineLimit(1).truncationMode(.middle).help(url.absoluteString)
+                Button(name) { open(url) }.buttonStyle(.link).lineLimit(1).truncationMode(.middle).help(
+                    url.absoluteString)
             } else {
                 Text(verbatim: name).lineLimit(1).truncationMode(.middle)
             }

@@ -57,14 +57,53 @@ enum CalendarAnswer {
         return result
     }
 
-    /// The answer `answered` holds, onto another copy of the event.
+    /// Sets the answer on one date of the series and leaves the series' own answer as it is. Nil when
+    /// the series has no such date.
+    static func answer(
+        _ calendar: ICalendar, _ partstat: ICalPartstat, comment: String?, for address: String,
+        on date: ICalRecurrenceID
+    ) -> ICalendar? {
+        guard let dated = calendar.detaching(date) else { return nil }
+        let key = dated.root.components.lazy
+            .filter { $0.isCalendarEntry && $0.property("RECURRENCE-ID") != nil }
+            .map { CalendarParts.key(of: $0, in: dated) }
+            .first { $0.slot == slot(of: date, in: dated) }
+        return key.map { answer(dated, partstat, comment: comment, for: address, keys: [$0]) }
+    }
+
+    /// The date as a part's key spells it. A date without a zone is in the series' own form already.
+    private static func slot(of date: ICalRecurrenceID, in calendar: ICalendar) -> String {
+        CalendarParts.slot(of: DirectoryProperty(name: "RECURRENCE-ID", value: date.rawValue), in: calendar)
+    }
+
+    /// `merged` with the user's earlier answers on every part that still happens when it did: a
+    /// newer text does not take an answer back (ADR-0172).
+    static func keepingAnswers(of address: String, from held: ICalendar, in merged: ICalendar) -> ICalendar {
+        var result = merged
+        let before = CalendarParts(held)
+        for index in result.root.components.indices where result.root.components[index].isCalendarEntry {
+            var event = ICalEvent(component: result.root.components[index])
+            guard let old = before[CalendarParts.key(of: event.component, in: merged)],
+                old.schedule == event.component.schedule,
+                let mine = ICalEvent(component: old).attendee(matching: address), let partstat = mine.partstat,
+                partstat != event.attendee(matching: address)?.partstat
+            else { continue }
+            event.setParticipation(of: address, to: partstat, comment: mine.responseComment)
+            result.root.components[index] = event.component
+        }
+        return result
+    }
+
+    /// The answer `answered` holds, onto another copy of the event. A part it does not answer keeps
+    /// what the other copy says.
     static func carry(from answered: ICalendar, to current: ICalendar, for address: String) -> ICalendar {
         var (result, _) = merge(answered, into: current)
         let parts = CalendarParts(answered)
         for index in result.root.components.indices where result.root.components[index].isCalendarEntry {
             var event = ICalEvent(component: result.root.components[index])
             guard let part = parts[CalendarParts.key(of: event.component, in: result)],
-                let mine = ICalEvent(component: part).attendee(matching: address), let partstat = mine.partstat
+                let mine = ICalEvent(component: part).attendee(matching: address), let partstat = mine.partstat,
+                partstat != .needsAction
             else { continue }
             event.setParticipation(of: address, to: partstat, comment: mine.responseComment)
             result.root.components[index] = event.component

@@ -84,6 +84,17 @@ extension ICalendar {
         return result
     }
 
+    /// The date a component of this object stands for, in the spelling occurrences are named by. Nil
+    /// for the series itself and for an event that does not repeat.
+    public func recurrenceID(of component: ICalComponent) -> ICalRecurrenceID? {
+        for series in ICalSeries.all(in: self) {
+            if let date = series.overrides.first(where: { $0.component == component }) {
+                return ICalRecurrenceID(stamp: date.slot, form: series.form)
+            }
+        }
+        return nil
+    }
+
     /// Nil when nothing in the object ever happens: a task without dates, or a series whose
     /// every occurrence was deleted.
     public func bounds() -> ICalBounds? {

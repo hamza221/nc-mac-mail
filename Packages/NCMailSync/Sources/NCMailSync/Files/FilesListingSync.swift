@@ -217,7 +217,8 @@ public actor FilesListingSync {
             }
             let encoded = try JSONDecoder().decode(AnyJSON.self, from: JSONEncoder().encode(entry))
             try await writeResult(
-                kind: Self.uploadKind, key: Self.uploadKey(of: file, toFolder: folder), data: encoded.objectValue ?? [:])
+                kind: Self.uploadKind, key: Self.uploadKey(of: file, toFolder: folder), data: encoded.objectValue ?? [:]
+            )
             FilesLog.files.info("file uploaded")
             return .success
         } catch {

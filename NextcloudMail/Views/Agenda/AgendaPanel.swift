@@ -7,7 +7,7 @@ import SwiftUI
 /// The day beside the message: mini month, day navigation, and the day itself
 /// ([ux-spec.md](../../../docs/product/ux-spec.md#agenda-panel)).
 ///
-/// `invitations` is the place on top for the invitations waiting for an answer (WS-56).
+/// `invitations` is the place on top for the invitations waiting for an answer.
 struct AgendaPanel<Invitations: View>: View {
     let shell: CalendarShell
     var now: Date?
@@ -46,7 +46,7 @@ struct AgendaPanel<Invitations: View>: View {
             Divider()
             CalendarSurface(
                 shell: shell, source: source, mode: .compactDay, date: date, proposal: focus.proposal, now: now,
-                selection: $selection, onIntent: handle)
+                reveal: reveal, selection: $selection, onIntent: handle)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Agenda"))
@@ -54,10 +54,18 @@ struct AgendaPanel<Invitations: View>: View {
 
     private var editing: EventEditorModel? { shell.eventEditor?.quickSession(at: .panel)?.model }
 
+    private var editedTime: DateInterval? {
+        editing.map { $0.draft.times.interval(in: $0.zones, displayZone: shell.clock.timeZone) }
+    }
+
     private var date: Date {
-        guard let editing else { return focus.date }
-        let start = editing.draft.times.interval(in: editing.zones, displayZone: shell.clock.timeZone).start
-        return shell.clock.day(of: start).start(in: shell.clock.timeZone)
+        guard let editedTime else { return focus.date }
+        return shell.clock.day(of: editedTime.start).start(in: shell.clock.timeZone)
+    }
+
+    private var reveal: DateInterval? {
+        guard let editing else { return focus.time }
+        return editing.draft.times.isAllDay ? nil : editedTime
     }
 
     private var header: some View {
@@ -140,8 +148,7 @@ struct AgendaColumn: View {
     private static let shadowRadius: CGFloat = 12
 
     var body: some View {
-        // WS-56 puts the waiting invitations in the slot: `AgendaPanel(shell:) { … }`.
-        AgendaPanel(shell: shell, now: now)
+        AgendaPanel(shell: shell, now: now) { WaitingInvitations(shell: shell, now: now) }
             .frame(width: shell.agendaWidth)
             // The shadow is the background's: on the panel itself every line of text would have
             // one too. A shape stays below the toolbar, where a background style would not.
@@ -150,7 +157,8 @@ struct AgendaColumn: View {
                     .fill(.background)
                     .shadow(color: .black.opacity(placement == .over ? 0.25 : 0), radius: Self.shadowRadius)
             }
-            .overlay(alignment: .leading) { Divider() }
+            // In a row, or the divider lies across the middle of the panel.
+            .overlay(alignment: .leading) { HStack(spacing: 0) { Divider() } }
             .overlay(alignment: .leading) { handle }
     }
 

@@ -143,8 +143,8 @@ struct UnscheduledTaskRow: View {
         .modifier(DragsTask(task: task))
         .popover(isPresented: $isOpen) {
             CalendarEventSummary(
-                item: item, entry: task.entry, calendar: shell.clock.calendar, login: nil, isDated: false,
-                links: shell.links(for: task.entry) { openURL($0) })
+                item: item, entry: task.entry, calendar: shell.clock.calendar, login: nil, shell: shell,
+                isDated: false, links: shell.links(for: task.entry) { openURL($0) })
         }
         .accessibilityLabel(Text("\(labels.title(item)), \(task.calendar.name)"))
         .accessibilityAddTraits(.isButton)

@@ -46,6 +46,12 @@ final class CalendarShell {
     private(set) var isAgendaOpen = false
     private(set) var agendaWidth = AgendaPlacement.defaultWidth
 
+    /// The one switch for the calendar in mail (ADR-0219). Settings has it; the full view does not
+    /// depend on it.
+    private(set) var showsCalendarInMail = true
+    /// Whether mail says anything about the calendar: the panel, the chip, overlaps, meetings.
+    var isInMail: Bool { showsCalendarInMail && catalog.hasCalendars }
+
     /// Nil until something can write it, and then the calendar list has no checkboxes. Set in
     /// `AppSession.connectCalendar()`.
     var visibility: (any CalendarVisibilityWriting)?
@@ -64,6 +70,7 @@ final class CalendarShell {
     private enum MetaKey {
         static let agendaOpen = "agenda.isOpen"
         static let agendaWidth = "agenda.width"
+        static let inMail = "calendar.inMail"
         static let view = "calendar.view"
     }
 
@@ -82,6 +89,7 @@ final class CalendarShell {
     /// is wrong more often than right.
     func load() async {
         isAgendaOpen = await value(MetaKey.agendaOpen) == "1"
+        showsCalendarInMail = await value(MetaKey.inMail) != "0"
         if let width = await value(MetaKey.agendaWidth).flatMap(Double.init) {
             agendaWidth = AgendaPlacement.width(width)
         }
@@ -126,6 +134,18 @@ final class CalendarShell {
         guard isOpen != isAgendaOpen else { return }
         isAgendaOpen = isOpen
         persist(isOpen ? "1" : "0", MetaKey.agendaOpen)
+    }
+
+    func setShowsCalendarInMail(_ shows: Bool) {
+        guard shows != showsCalendarInMail else { return }
+        showsCalendarInMail = shows
+        persist(shows ? "1" : "0", MetaKey.inMail)
+    }
+
+    /// Opens the panel on something the user clicked in mail.
+    func showInAgenda(_ time: DateInterval, isAllDay: Bool) {
+        focus.pick(clock.day(of: time.start), time: isAllDay ? nil : time)
+        setAgendaOpen(true)
     }
 
     /// While its edge is dragged. ``saveAgendaWidth()`` ends the drag.

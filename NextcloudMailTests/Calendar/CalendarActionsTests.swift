@@ -10,7 +10,7 @@ import Testing
 
 @testable import NextcloudMail
 
-/// The calendar writes with no drainer — offline: each one waits in the queue as one row, and the cards read their own answer back from it.
+/// The calendar writes with no drainer — offline: each one waits in the queue as one row.
 @Suite("Calendar writes, offline")
 @MainActor
 struct CalendarActionsTests {
@@ -94,12 +94,6 @@ struct CalendarActionsTests {
         #expect(event.comment == "See you there")
         #expect(event.attendee(matching: "alice@example.net")?.role == "CHAIR")
         #expect(try await f.store.calendarObjects(uid: try #require(event.uid), loginId: f.loginId).count == 1)
-
-        // A reopened card reads the waiting answer back from the queue.
-        let pending = await f.actions.pendingAnswer(
-            uid: try #require(invitation.uid), addresses: CalendarInvitationTests.me)
-        #expect(pending == .accepted)
-        #expect(await f.actions.pendingAnswer(uid: "other", addresses: CalendarInvitationTests.me) == nil)
     }
 
     @Test func importSplitsTheFileByUIDWithItsTimezones() async throws {
@@ -149,42 +143,5 @@ struct CalendarActionsTests {
         #expect(write.payload.collectionHref == "/remote.php/dav/calendars/me/tasks/")
         let body = try #require(write.payload.body)
         #expect(try ICalendar.parse(body).todos.first?.uid == "t-9")
-    }
-
-    /// The cards' model over a mirrored body: the invitation appears, the `.ics` attachment
-    /// is not offered beside it, and an answer flips the card to "answered".
-    @Test func modelShowsTheInvitationAndRecordsTheAnswer() async throws {
-        let f = try await fixture()
-        let model = MessageCalendarModel(
-            services: MessageViewServices(
-                store: f.store,
-                client: MailClient(
-                    server: try #require(URL(string: "https://cal.example.invalid/")),
-                    credentials: BasicCredentials(loginName: "me", appPassword: "x"), clientVersion: "test"),
-                server: try #require(URL(string: "https://cal.example.invalid/")),
-                queue: f.queue))
-        let mailboxes = try await f.store.upsert(
-            mailboxes: [MailboxWrite(accountId: f.accountId, remoteId: 1, name: "INBOX", displayName: "Inbox")],
-            accountId: f.accountId)
-        let mailboxId = try #require(mailboxes.first).id
-        let messageId = try await CalendarTestSupport.seedImipMessage(
-            store: f.store, accountId: f.accountId, mailboxId: mailboxId)
-
-        let task = Task {
-            await model.run(
-                .init(messageId: messageId, remoteId: 263, accountId: f.accountId, loginId: f.loginId))
-        }
-        defer { task.cancel() }
-        try await CalendarTestSupport.until { !model.invitations.isEmpty && !model.calendars.isEmpty }
-
-        let invitation = try #require(model.invitations.first)
-        #expect(model.calendarAttachments.isEmpty)
-        #expect(model.addresses.contains("user@example.com"))
-        #expect(model.state(of: invitation, now: CalendarInvitationTests.before) == .invited)
-
-        await model.answer(invitation, .tentative, comment: nil, in: model.eventCalendars.first)
-        #expect(model.failure == nil)
-        #expect(model.state(of: invitation, now: CalendarInvitationTests.before) == .answered(.tentative))
-        #expect(try await f.queue.pendingDAVWrites(loginId: f.loginId).count == 1)
     }
 }

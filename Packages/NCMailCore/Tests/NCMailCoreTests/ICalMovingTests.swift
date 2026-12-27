@@ -172,7 +172,7 @@ struct ICalMovingTests {
         #expect(
             Self.lines(moved, "DTSTART", "DTEND", "RRULE", "EXDATE", "ATTENDEE", "SEQUENCE") == [
                 "DTSTART;TZID=Europe/Berlin:20270105T110000", "DTEND;TZID=Europe/Berlin:20270105T120000",
-                "RRULE:FREQ=WEEKLY;UNTIL=20270202T100000Z;BYDAY=TU", "EXDATE;TZID=Europe/Berlin:20270119T110000",
+                "RRULE:FREQ=WEEKLY;BYDAY=TU;UNTIL=20270202T100000Z", "EXDATE;TZID=Europe/Berlin:20270119T110000",
                 "ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:b@example.invalid", "SEQUENCE:4",
             ])
         // What was changed on its own keeps its time and goes on standing for its date.

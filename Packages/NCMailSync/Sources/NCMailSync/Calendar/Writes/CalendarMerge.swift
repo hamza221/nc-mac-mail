@@ -297,7 +297,7 @@ struct CalendarParts {
             slot: component.property("RECURRENCE-ID").map { slot(of: $0, in: calendar) })
     }
 
-    private static func slot(of property: DirectoryProperty, in calendar: ICalendar) -> String {
+    static func slot(of property: DirectoryProperty, in calendar: ICalendar) -> String {
         // Read as a start, which is the one time the format reader takes from outside.
         let start = DirectoryProperty(name: "DTSTART", parameters: property.parameters, value: property.rawValue)
         let time = ICalEvent(component: ICalComponent(name: "VEVENT", properties: [start])).start
@@ -321,7 +321,7 @@ extension ICalComponent {
 
     fileprivate func lines(_ name: String) -> [String] { properties(name).map(\.comparableLine) }
 
-    fileprivate var schedule: [String: [String]] {
+    var schedule: [String: [String]] {
         Self.scheduleNames.reduce(into: [:]) { result, name in
             let lines = lines(name)
             if !lines.isEmpty { result[name] = lines }

@@ -233,6 +233,21 @@ public struct CalendarAttendeeRecord: Codable, FetchableRecord, Sendable, Equata
     public var isOrganizer: Bool
 }
 
+/// One mirrored message about an event, with the iMIP objects it carries.
+public struct InvitationMessageRecord: Decodable, FetchableRecord, Sendable, Equatable, Identifiable {
+    /// Local `message.id`.
+    public var id: Int64
+    /// The `Message-ID` header: two copies of one message share it.
+    public var messageId: String?
+    public var mailboxId: Int64
+    public var subject: String?
+    public var fromEmail: String?
+    public var fromLabel: String?
+    public var sentAt: Int64
+    /// The server's `scheduling` array. Nil once the local copy of the body was removed.
+    public var schedulingJSON: String?
+}
+
 /// A row of `serverSnapshot`: what one login's server was, and had, when it was last asked
 /// (ADR-0151).
 ///

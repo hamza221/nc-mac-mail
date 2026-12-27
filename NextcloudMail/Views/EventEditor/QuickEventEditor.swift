@@ -48,6 +48,11 @@ struct QuickEventEditor: View {
             VStack(alignment: .leading, spacing: theme.metrics.spacing.standard) {
                 EventNotices(model: model)
                 EventViewer(facts: EventFacts(model, text: text), text: text)
+                if let shell = center.shell, shell.isInMail, let loginId = model.group?.loginId,
+                    let objectId = model.opened?.record.id
+                {
+                    EventMailSection(objectId: objectId, loginId: loginId, shell: shell)
+                }
                 EventAnswerButtons(model: model)
             }
         }

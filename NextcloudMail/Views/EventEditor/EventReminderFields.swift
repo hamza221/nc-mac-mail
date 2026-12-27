@@ -124,7 +124,8 @@ private struct EventReminderRow: View {
 
     private func kind(_ action: ICalAlarm.Action) -> some View {
         Toggle(
-            text.kind(action), isOn: Binding(get: { reminder.action == action }, set: { _ in reminder.action = action }))
+            text.kind(action), isOn: Binding(get: { reminder.action == action }, set: { _ in reminder.action = action })
+        )
     }
 
     private func isAbsolute(_ isAbsolute: Bool) -> Binding<Bool> {

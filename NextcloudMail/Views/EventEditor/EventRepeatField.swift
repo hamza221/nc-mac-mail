@@ -105,7 +105,8 @@ private struct EventRepeatOptions: View {
 
     private func option<Value>(_ path: WritableKeyPath<EventRepeat.Options, Value>) -> Binding<Value> {
         Binding(
-            get: { options[keyPath: path] }, set: { value in model.draft.repetition.change { $0[keyPath: path] = value } })
+            get: { options[keyPath: path] },
+            set: { value in model.draft.repetition.change { $0[keyPath: path] = value } })
     }
 
     private var every: String {
@@ -151,7 +152,9 @@ private struct EventRepeatOptions: View {
             }
         } else {
             EventToggleGrid(
-                choices: (1...31).map { ($0, $0.formatted(.number.locale(text.locale)), String(localized: "Day \($0)")) },
+                choices: (1...31).map {
+                    ($0, $0.formatted(.number.locale(text.locale)), String(localized: "Day \($0)"))
+                },
                 width: 28, chosen: option(\.monthDays))
         }
     }
@@ -261,7 +264,9 @@ struct EventToggleGrid<Value: Hashable>: View {
             ForEach(choices, id: \.value) { choice in
                 let isOn = chosen.contains(choice.value)
                 Button {
-                    if !isOn { chosen.append(choice.value) } else if chosen.count > 1 {
+                    if !isOn {
+                        chosen.append(choice.value)
+                    } else if chosen.count > 1 {
                         chosen.removeAll { $0 == choice.value }
                     }
                 } label: {

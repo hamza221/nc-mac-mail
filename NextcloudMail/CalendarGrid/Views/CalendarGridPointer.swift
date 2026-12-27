@@ -13,6 +13,8 @@ struct CalendarGridContext {
     let editor: CalendarGridEditor
     let now: Date
     let selection: CalendarGridSelection?
+    /// What the caller wants on screen, whenever it changes.
+    let reveal: DateInterval?
     let dropTypes: [UTType]
     let interaction: CalendarGridInteraction
 

@@ -271,6 +271,9 @@ private struct ContactCardView: View {
                 }
                 ContactOtherPropertiesView(properties: ContactDraft(card: card).otherProperties)
                 if let email {
+                    ContactMeetings(
+                        addresses: [email] + card.emails.map(\.value).filter { $0 != email }, name: displayName,
+                        accountId: login.accountIds.first)
                     section(String(localized: "Recent mail")) {
                         RecentMailList(email: email, sessionId: login.sessionId, limit: 10)
                     }

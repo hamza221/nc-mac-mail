@@ -17,6 +17,9 @@ struct CalendarTasksTests {
     final class RecordingEditor: EventEditing {
         private(set) var requests: [EventEditorRequest] = []
         func open(_ request: EventEditorRequest, at place: EventEditorPlace?) { requests.append(request) }
+
+        /// The new event it was asked for last.
+        var seed: EventSeed? { if case .new(let seed) = requests.last { seed } else { nil } }
     }
 
     private func task(_ fixture: CalendarEditingFixture, _ name: String) async throws -> UnscheduledTask {
@@ -185,8 +188,8 @@ struct CalendarTasksTests {
         }
         #expect(about.title == "Menu tasting" && about.messageId == message && about.start == range.start)
         #expect(about.loginId == fixture.login)
-        // Not the user, under any of their addresses.
-        #expect(about.attendees.map(\.email) == ["sookie@example.invalid", "luke@example.invalid"])
+        // Not the user, under any of their addresses, and nobody who only got a copy.
+        #expect(about.attendees.map(\.email) == ["sookie@example.invalid"])
 
         try await fixture.mirror.add("a", ["SUMMARY:Wine"], to: fixture.calendar, component: "VTODO")
         let wine = try await task(fixture, "Wine")

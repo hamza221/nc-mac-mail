@@ -285,7 +285,10 @@ nonisolated struct EventRepeatText: Sendable {
             case .other: [String(localized: "Repeats in another way")]
             case .daily: [every(options), end(options.end)]
             case .weekly:
-                [every(options), String(localized: "on \(list(options.weekdays.sorted(by: isEarlier)))"), end(options.end)]
+                [
+                    every(options), String(localized: "on \(list(options.weekdays.sorted(by: isEarlier)))"),
+                    end(options.end),
+                ]
             case .monthly: [every(options), day(options), end(options.end)]
             case .yearly:
                 [

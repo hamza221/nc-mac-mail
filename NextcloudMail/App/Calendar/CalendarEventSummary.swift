@@ -4,7 +4,8 @@
 import NextcloudUI
 import SwiftUI
 
-/// An event in short, to read: what a click on it opens until WS-53 puts the editor there.
+/// Something on the calendar in short, to read. For what the editor does not open: a task, a card, the
+/// open message's invitation, and an event whose change waits for a decision.
 struct CalendarEventSummary: View {
     let item: CalendarGridItem
     /// Nil for the open message's invitation, which is in no calendar.
@@ -12,6 +13,8 @@ struct CalendarEventSummary: View {
     let calendar: Calendar
     /// The login the calendar belongs to, when there are several.
     let login: String?
+    /// Whose mail to look through for messages about it.
+    let shell: CalendarShell
     /// False for a task without a date.
     var isDated = true
     var links: [Link] = []
@@ -64,7 +67,12 @@ struct CalendarEventSummary: View {
             if let labels = entry?.event.details.categories, !labels.isEmpty {
                 row(String(localized: "Labels"), labels.formatted(.list(type: .and).locale(locale)))
             }
-            if let entry { people(entry.event.details) }
+            if let entry {
+                people(entry.event.details)
+                if shell.isInMail, !entry.isTask {
+                    EventMailSection(objectId: entry.event.objectId, loginId: entry.calendar.loginId, shell: shell)
+                }
+            }
             if let text = entry?.event.details.description {
                 Text(text)
                     .lineLimit(Self.descriptionLines)

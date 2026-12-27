@@ -62,6 +62,20 @@ extension ICalendar {
         return series.contains(slot: slot) ? series.fork(at: slot) : nil
     }
 
+    /// The object with a component of its own for one date of the series, which says what the series
+    /// says there: what an attendee answers when they answer for that date only. The same object
+    /// when the date has one already, and nil when there is no such date.
+    public func detaching(_ id: ICalRecurrenceID) -> ICalendar? {
+        guard let series = ICalSeries.all(in: self).first, let slot = id.stamp else { return nil }
+        if series.override(at: slot) != nil { return self }
+        guard series.isRecurring, var component = component(at: id) else { return nil }
+        for name in ["RRULE", "RDATE", "EXDATE"] { component.removeProperties(name) }
+        component.insert(series.form.property("RECURRENCE-ID", slot), after: ["UID"])
+        var result = self
+        result.root.components.append(component)
+        return result
+    }
+
     /// Applies `edited`, a changed copy of `component(at: id)`.
     ///
     /// A series edit made from a later occurrence keeps the series' times and rule, as the web

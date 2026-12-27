@@ -97,7 +97,9 @@ struct ICalEventEditingTests {
                 "DTSTART;TZID=Europe/Berlin:20270113T100000", "DTEND;TZID=Europe/London:20270113T110000",
             ])
         #expect(
-            try Self.edited(zoned) { $0.setStartZone(.floating) } == ["DTSTART:20270113T100000", "DTEND:20270113T110000"])
+            try Self.edited(zoned) { $0.setStartZone(.floating) } == [
+                "DTSTART:20270113T100000", "DTEND:20270113T110000",
+            ])
         #expect(
             try Self.edited(zoned) {
                 $0.setStartZone(.utc)
@@ -141,7 +143,8 @@ struct ICalEventEditingTests {
 
     @Test func textDropsTheCopiesOfTheOldOne() throws {
         var component = try Self.component(
-            "SUMMARY;LANGUAGE=de:Alt\\, neu", "DESCRIPTION;ALTREP=\"cid:1\":Old", "X-ALT-DESC;FMTTYPE=text/html:<p>Old</p>",
+            "SUMMARY;LANGUAGE=de:Alt\\, neu", "DESCRIPTION;ALTREP=\"cid:1\":Old",
+            "X-ALT-DESC;FMTTYPE=text/html:<p>Old</p>",
             "LOCATION:Library", "X-APPLE-STRUCTURED-LOCATION;VALUE=URI:geo:1,2")
         let before = Self.lines(component)
         component.setText("SUMMARY", to: "Alt, neu")
@@ -173,7 +176,8 @@ struct ICalEventEditingTests {
         #expect(component.attachments.map(\.name) == ["a.pdf", "b.txt"])
         #expect(component.attachments.map(\.link) == ["/index.php/f/7", nil])
         let kept = component.properties[2]
-        var new = ICalAttachment(path: "/Q3, plan.odt", link: "https://x.invalid/f/9", type: nil, fileId: 9, hasPreview: false)
+        var new = ICalAttachment(
+            path: "/Q3, plan.odt", link: "https://x.invalid/f/9", type: nil, fileId: 9, hasPreview: false)
         #expect(!new.isShared)
         new.share(link: "https://x.invalid/s/abc")
         #expect(new.isShared)

@@ -255,7 +255,8 @@ struct EventQuestionBar: View {
                     "A new time for the entire series can only be set on its first date. Your other changes are saved for all dates."
             )
         case .access(_, let people):
-            return String(localized: "\(text.names(people)). Sharing makes a link that opens the file for anybody who has it.")
+            return String(
+                localized: "\(text.names(people)). Sharing makes a link that opens the file for anybody who has it.")
         case .delete:
             let people = model.deletionAudience
             guard !people.isEmpty else { return nil }

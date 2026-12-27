@@ -13,21 +13,15 @@ import Testing
 /// WS-34's live acceptance, through `MessageCalendarModel` and the queue — the objects the
 /// message pane uses — with the drainer standing in for reconnecting.
 ///
-/// The mail is seeded beforehand, because a test host cannot reach the server's container:
-/// a same-server organiser (`alice`) creates an event inviting the login's principal address,
-/// which Nextcloud's scheduling delivers into the attendee's default calendar; the iMIP mail
-/// that would carry it is APPENDed to the inbox through the server's own IMAP client (outgoing
-/// SMTP is refusing with 452 on the dev server, and the principal address is not the mail
-/// account's address anyway), with an alias for the principal address so the card recognises
-/// the attendee; a flight confirmation with schema.org JSON-LD is APPENDed the same way for
-/// the itinerary extractor. ADR-0093's Context spells the seeding out; the APPEND is the one
-/// in `Scripts/record-fixtures.sh`'s WS-34 section.
+/// The mail is seeded beforehand, because a test host cannot reach the server's container: an
+/// invitation and a flight confirmation with schema.org JSON-LD are APPENDed to the inbox through
+/// the server's own IMAP client. ADR-0093's Context spells the seeding out; the APPEND is the one
+/// in `Scripts/record-fixtures.sh`'s WS-34 section. Answering an invitation is
+/// `InvitationLiveTests`, which needs no mail.
 ///
 /// ```
 /// TEST_RUNNER_NCMAIL_LIVE_CALENDAR=http://localhost TEST_RUNNER_NCMAIL_LIVE_USER=admin \
 ///   TEST_RUNNER_NCMAIL_LIVE_PASSWORD=admin TEST_RUNNER_NCMAIL_LIVE_WS34_TOKEN=<token> \
-///   TEST_RUNNER_NCMAIL_LIVE_WS34_UID=<event uid> TEST_RUNNER_NCMAIL_LIVE_WS34_ORGANIZER=alice \
-///   TEST_RUNNER_NCMAIL_LIVE_WS34_ORGANIZER_PASSWORD=alice \
 ///   xcodebuild test -project NextcloudMail.xcodeproj -scheme NextcloudMail -destination 'platform=macOS' \
 ///   -only-testing:NextcloudMailTests/CalendarLiveTests
 /// ```
@@ -143,74 +137,6 @@ struct CalendarLiveTests {
     }
 
     // MARK: - Acceptance
-
-    /// Accept a same-server invitation from the card: the queued answer reaches the
-    /// attendee's copy (the server's `sabredav-….ics`, via the 409 re-target), and the
-    /// server's scheduling flips the organiser's copy and drops a REPLY in their inbox.
-    @Test(.enabled(if: hasLiveServer), .timeLimit(.minutes(3)))
-    func acceptingAnInvitationRepliesToTheOrganiser() async throws {
-        let live = try await Self.live()
-        let uid = try #require(Self.environment["NCMAIL_LIVE_WS34_UID"])
-        let organizerName = try #require(Self.environment["NCMAIL_LIVE_WS34_ORGANIZER"])
-        let organizerPassword = try #require(Self.environment["NCMAIL_LIVE_WS34_ORGANIZER_PASSWORD"])
-        let message = try await Self.mirror(live, suffix: "invitation")
-        let task = Self.run(live, message: message)
-        defer { task.cancel() }
-        try await CalendarTestSupport.until { !live.model.invitations.isEmpty && !live.model.calendars.isEmpty }
-
-        let invitation = try #require(live.model.invitations.first { $0.uid == uid })
-        #expect(live.model.state(of: invitation) == .invited)
-        let target = try #require(CalendarObjects.preferred(live.model.eventCalendars))
-        let targetURL = try #require(URL(string: target.url))
-        let before = try await Self.objects(live.dav, in: targetURL, uid: uid)
-        #expect(before.count == 1, "scheduling delivered the attendee's copy")
-
-        await live.model.answer(invitation, .accepted, comment: "WS-34 live: see you there", in: target)
-        #expect(live.model.failure == nil)
-        #expect(live.model.state(of: invitation) == .answered(.accepted))
-        #expect(try await live.queue.pendingDAVWrites(loginId: live.loginId).count == 1)
-
-        let started = ContinuousClock.now
-        await live.drainer.drain()
-        let drained = ContinuousClock.now - started
-        #expect(try await live.queue.pendingDAVWrites(loginId: live.loginId).isEmpty)
-
-        // The attendee still has one copy, now accepted.
-        let after = try await Self.objects(live.dav, in: targetURL, uid: uid)
-        #expect(after.count == 1)
-        #expect(after.first?.href == before.first?.href)
-        let mine = try ICalendar.parse(try #require(after.first?.calendarData))
-        let me = try #require(invitation.me(in: live.model.addresses)?.email)
-        let myLine = mine.events.first?.attendee(matching: me)
-        #expect(myLine?.partstat == .accepted)
-        #expect(myLine?.responseComment == "WS-34 live: see you there")
-
-        // The organiser's side, read as the organiser.
-        let base = try #require(URL(string: live.identity.serverURL))
-        let organizer = DAVClient(
-            server: base, credentials: BasicCredentials(loginName: organizerName, appPassword: organizerPassword))
-        let personal = organizer.resolve(href: "/remote.php/dav/calendars/\(organizerName)/personal/")
-        let theirs = try await Self.objects(organizer, in: personal, uid: uid)
-        let theirData = try #require(theirs.first?.calendarData)
-        let theirEvent = try #require(try ICalendar.parse(theirData).events.first)
-        let answered = try #require(theirEvent.attendee(matching: me))
-        #expect(answered.partstat == .accepted)
-        // Measured: Sabre's REPLY carries PARTSTAT and CN only, so the comment stays on the
-        // attendee's copy — the web client's answer reaches the organiser the same way.
-
-        let inboxURL = organizer.resolve(href: "/remote.php/dav/calendars/\(organizerName)/inbox/")
-        let listed = try await organizer.propfind(inboxURL, depth: .one, properties: [.getetag])
-            .map(\.href).filter { $0.hasSuffix(".ics") }
-        let replies = try await organizer.calendarMultiget(inboxURL, hrefs: listed)
-            .compactMap(\.calendarData)
-            .filter { $0.contains("METHOD:REPLY") && $0.contains(uid) && $0.contains("PARTSTAT=ACCEPTED") }
-        // Measured: one REPLY for the refused PUT (Sabre schedules before the UID check) and
-        // one for the re-PUT — both ACCEPTED (ADR-0093).
-        #expect(!replies.isEmpty)
-        Self.report(
-            "answer queued offline, drained in \(drained); attendee copy \(after.first?.href ?? "-"); organiser copy ACCEPTED; \(replies.count) REPLY in the organiser's inbox"
-        )
-    }
 
     /// Create task: a VTODO in a task list, where web Tasks/Calendar read it.
     @Test(.enabled(if: hasLiveServer), .timeLimit(.minutes(2)))

@@ -28,6 +28,8 @@ struct CalendarGridView: View {
     let fixedNow: Date?
     /// Every new value gives the grid the keyboard. Nil, as beside mail: it waits for a click.
     let focusRequest: Int?
+    /// A time to scroll to when it changes, in the views that have hours. The user can scroll away.
+    let reveal: DateInterval?
     @Binding var selection: CalendarGridSelection?
     let onIntent: (CalendarGridIntent) -> Void
 
@@ -45,6 +47,7 @@ struct CalendarGridView: View {
         dropTypes: [UTType] = [],
         now: Date? = nil,
         focusRequest: Int? = nil,
+        reveal: DateInterval? = nil,
         selection: Binding<CalendarGridSelection?>,
         onIntent: @escaping (CalendarGridIntent) -> Void
     ) {
@@ -55,6 +58,7 @@ struct CalendarGridView: View {
         self.dropTypes = dropTypes
         fixedNow = now
         self.focusRequest = focusRequest
+        self.reveal = reveal
         _selection = selection
         self.onIntent = onIntent
     }
@@ -102,7 +106,8 @@ struct CalendarGridView: View {
         let context = CalendarGridContext(
             configuration: configuration, dates: dates,
             labels: CalendarGridLabels(calendar: configuration.calendar, locale: locale),
-            editor: editor, now: now, selection: selection, dropTypes: dropTypes, interaction: interaction)
+            editor: editor, now: now, selection: selection, reveal: reveal, dropTypes: dropTypes,
+            interaction: interaction)
         return Group {
             switch mode {
             case .day, .week, .compactDay:

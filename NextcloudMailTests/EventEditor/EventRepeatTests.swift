@@ -61,7 +61,8 @@ struct EventRepeatTests {
             } == "FREQ=WEEKLY;INTERVAL=2;BYDAY=WE;UNTIL=20270630T215959Z")
         #expect(try rule(.monthly) == "FREQ=MONTHLY;BYMONTHDAY=13")
         #expect(
-            try rule(.monthly) { edit, _ in edit.change { $0.monthDays.append(28) } } == "FREQ=MONTHLY;BYMONTHDAY=13,28")
+            try rule(.monthly) { edit, _ in edit.change { $0.monthDays.append(28) } } == "FREQ=MONTHLY;BYMONTHDAY=13,28"
+        )
         #expect(
             try rule(.monthly) { $0.setUsesPosition(true, times: $1) } == "FREQ=MONTHLY;BYDAY=WE;BYSETPOS=2")
         #expect(

@@ -21,6 +21,8 @@ struct CalendarSurface: View {
     var proposal: CalendarGridItem?
     /// A fixed "now" for pictures and tests.
     var now: Date?
+    /// A time to scroll to when it changes.
+    var reveal: DateInterval?
     @Binding var selection: CalendarGridSelection?
     /// The full view this is in: its search, and the keyboard. Nil beside mail.
     var full: CalendarViewState?
@@ -42,7 +44,8 @@ struct CalendarSurface: View {
 
     init(
         shell: CalendarShell, source: CalendarEventsSource, mode: CalendarGridMode, date: Date,
-        proposal: CalendarGridItem? = nil, now: Date? = nil, selection: Binding<CalendarGridSelection?>,
+        proposal: CalendarGridItem? = nil, now: Date? = nil, reveal: DateInterval? = nil,
+        selection: Binding<CalendarGridSelection?>,
         full: CalendarViewState? = nil, onIntent: @escaping (CalendarGridIntent) -> Void
     ) {
         self.shell = shell
@@ -51,6 +54,7 @@ struct CalendarSurface: View {
         self.date = date
         self.proposal = proposal
         self.now = now
+        self.reveal = reveal
         _selection = selection
         self.full = full
         self.onIntent = onIntent
@@ -94,8 +98,8 @@ struct CalendarSurface: View {
         VStack(spacing: 0) {
             CalendarGridView(
                 mode: mode, date: date, items: items, configuration: configuration,
-                dropTypes: CalendarChanges.dropTypes(hasEditor: shell.editor != nil), now: now,
-                focusRequest: full?.gridFocusRequests, selection: $selection, onIntent: handle
+                dropTypes: CalendarChanges.dropTypes(hasEditor: shell.canCreateEvents), now: now,
+                focusRequest: full?.gridFocusRequests, reveal: reveal, selection: $selection, onIntent: handle
             )
             .overlayPreferenceValue(CalendarGridSelectionAnchor.self) { anchor in
                 GeometryReader { proxy in popover(at: anchor.map { proxy[$0] }, in: proxy.size) }
@@ -220,7 +224,7 @@ struct CalendarSurface: View {
                 let entry = source.snapshot.entries[item.id]
                 CalendarEventSummary(
                     item: item, entry: entry, calendar: shell.clock.calendar, login: login(of: item),
-                    links: entry.map { shell.links(for: $0) { openURL($0) } } ?? [],
+                    shell: shell, links: entry.map { shell.links(for: $0) { openURL($0) } } ?? [],
                     conflict: conflict(of: entry))
             }
         }

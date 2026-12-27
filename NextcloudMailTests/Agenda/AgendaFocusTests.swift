@@ -76,6 +76,21 @@ struct AgendaFocusTests {
         #expect(focus.proposal == nil)
     }
 
+    @Test("the time a day is shown for goes with that day")
+    func time() throws {
+        let focus = try focus()
+        let time = DateInterval(start: meeting.start(in: .gmt), duration: 3_600)
+        focus.messageOpened(1)
+        focus.suggest(day: meeting, time: time, for: 1)
+        #expect(focus.time == time)
+        focus.step(by: 1)
+        #expect(focus.time == nil)
+        focus.pick(picked, time: time)
+        #expect(focus.time == time)
+        focus.messageOpened(2)
+        #expect(focus.time == nil)
+    }
+
     @Test("stepping starts from the day on screen, and Today goes back")
     func steps() throws {
         let focus = try focus()

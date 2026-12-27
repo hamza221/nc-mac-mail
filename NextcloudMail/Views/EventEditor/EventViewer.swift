@@ -35,7 +35,8 @@ struct EventFacts {
         when = text.whenHere(draft.times, zones: model.zones)
         there = text.whenThere(draft.times)
         if model.isRecurring {
-            repetition = model.isOverride
+            repetition =
+                model.isOverride
                 ? String(localized: "One changed date of a series") : text.repetition.summary(draft.repetition)
         }
         states = Self.states(item, labels)
@@ -76,7 +77,8 @@ extension EventEditorModel {
             id: Self.gridPrefix + id.uuidString,
             title: isNew && title.isEmpty ? String(localized: "New event") : title,
             start: interval.start, end: interval.end, isAllDay: draft.times.isAllDay,
-            color: draft.color.flatMap(CSSColorNames.color) ?? calendar?.info.color ?? NCRGB(red: 0.5, green: 0.5, blue: 0.5),
+            color: draft.color.flatMap(CSSColorNames.color) ?? calendar?.info.color
+                ?? NCRGB(red: 0.5, green: 0.5, blue: 0.5),
             answer: isNew ? .proposed : own == .needsAction ? .needsAction : own == .declined ? .declined : .settled,
             isTentative: draft.status == "TENTATIVE" || own == .tentative, isFree: draft.transparency == "TRANSPARENT",
             isCancelled: isCancelled, hasAttendees: !draft.attendees.isEmpty,

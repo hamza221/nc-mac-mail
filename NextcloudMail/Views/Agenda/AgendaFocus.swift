@@ -22,7 +22,9 @@ final class AgendaFocus {
     private(set) var proposal: CalendarGridItem?
 
     private var picked: DayAnchor?
+    private var pickedTime: DateInterval?
     private var suggested: CivilDay?
+    private var suggestedTime: DateInterval?
     private var messageId: Int64?
     private let clock: CalendarClock
 
@@ -34,6 +36,8 @@ final class AgendaFocus {
     var anchor: DayAnchor { picked ?? suggested.map(DayAnchor.day) ?? .today }
     var day: CivilDay { clock.day(of: anchor) }
     var date: Date { clock.date(of: anchor) }
+    /// What the day is shown for, to be scrolled to. Nil for a day somebody only turned to.
+    var time: DateInterval? { picked == nil ? suggestedTime : pickedTime }
 
     /// Another message is open, or none. Without one the day the user picked stays: closing a
     /// message is not opening the next.
@@ -42,14 +46,16 @@ final class AgendaFocus {
         messageId = id
         proposal = nil
         suggested = nil
-        if id != nil { picked = nil }
+        suggestedTime = nil
+        if id != nil { setPicked(nil) }
     }
 
     /// The day the message is about: its invitation's, or a date found in its text. Nil when it
     /// has none.
-    func suggest(day: CivilDay?, for message: Int64) {
+    func suggest(day: CivilDay?, time: DateInterval? = nil, for message: Int64) {
         guard message == messageId else { return }
         suggested = day
+        suggestedTime = time
     }
 
     /// The message's unanswered invitation, or nil once it is in a calendar.
@@ -64,14 +70,19 @@ final class AgendaFocus {
     }
 
     /// The user chose a day.
-    func pick(_ day: CivilDay) { picked = .day(day) }
+    func pick(_ day: CivilDay, time: DateInterval? = nil) { setPicked(.day(day), time: time) }
 
     /// The user asked for today, which goes on being today after midnight.
-    func pickToday() { picked = .today }
+    func pickToday() { setPicked(.today) }
 
     func step(by days: Int) {
         let calendar = clock.calendar
         guard let new = calendar.date(byAdding: .day, value: days, to: date) else { return }
         pick(clock.day(of: new))
+    }
+
+    private func setPicked(_ anchor: DayAnchor?, time: DateInterval? = nil) {
+        picked = anchor
+        pickedTime = time
     }
 }

@@ -66,7 +66,8 @@ private struct ContactCardContent: View {
                 if mode == .card { actions }
             }
             switch mode {
-            case .card: EmptyView()
+            case .card:
+                ContactMeetings(addresses: [model.email], name: model.displayName, accountId: model.accountId)
             case .add: addToContact
             case .create: newContact
             }

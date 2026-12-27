@@ -3,8 +3,6 @@
 
 import CoreTransferable
 import Foundation
-import NCMailCore
-import NCMailStore
 import UniformTypeIdentifiers
 
 /// What can be dropped on a calendar from outside, and what it becomes.
@@ -21,8 +19,8 @@ extension CalendarChanges {
             await schedule(task, at: range)
         } else if let payload = await Self.load(MessageDragPayload.self, .ncMailMessageDrag, from: provider) {
             // An event is about one message.
-            guard let id = payload.messageIds.first, let seed = await shell.seed(message: id, at: range) else { return }
-            shell.editor?.edit(.new(seed))
+            guard let id = payload.messageIds.first else { return }
+            await shell.openEditor(from: id, at: range)
         } else if let url = await Self.load(URL.self, .url, from: provider) {
             shell.editor?.edit(.new(EventSeed(text: url.absoluteString, at: range)))
         } else if let text = await Self.load(String.self, .utf8PlainText, from: provider) {
@@ -52,27 +50,5 @@ extension EventSeed {
             .split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
         title = lines.first.map(String.init) ?? ""
         notes = lines.count > 1 ? lines[1].trimmingCharacters(in: .whitespacesAndNewlines) : ""
-    }
-}
-
-extension CalendarShell {
-    /// A new event about a message: its subject, everybody on it but the user, and the message.
-    func seed(message id: Int64, at range: CalendarGridRange) async -> EventSeed? {
-        guard let message = try? await store.message(id: id),
-            let account = try? await store.account(id: message.accountId)
-        else { return nil }
-        var seed = EventSeed(at: range)
-        seed.title = message.subject ?? ""
-        seed.messageId = id
-        let identity = ServerIdentity(serverURL: account.serverURL, loginName: account.loginName)
-        let session = AccountSession.identifier(server: identity.serverURL, loginName: identity.loginName)
-        seed.loginId = (try? await store.login(for: identity))?.id
-        var known = catalog.logins.first { $0.id == session }?.addresses ?? []
-        known.insert(account.emailAddress.lowercased())
-        for person in (try? await store.addresses(messageId: id)) ?? [] where person.kind != .replyTo {
-            guard known.insert(person.email.lowercased()).inserted else { continue }
-            seed.attendees.append(.init(email: person.email, name: person.label))
-        }
-        return seed
     }
 }

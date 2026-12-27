@@ -46,7 +46,7 @@ final class EventEditorCenter: EventEditing {
     var isMissing = false
 
     let services: EventEditorServices
-    @ObservationIgnored private weak var shell: CalendarShell?
+    @ObservationIgnored private(set) weak var shell: CalendarShell?
     /// Whether the main window shows the full calendar.
     @ObservationIgnored private let isShowingCalendar: () -> Bool
     /// What waits for the answer about unsaved changes.

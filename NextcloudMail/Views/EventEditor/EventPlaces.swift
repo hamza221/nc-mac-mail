@@ -65,7 +65,9 @@ final class EventPlaces {
         guard !words.isEmpty else { return [] }
         let found = all.lazy.filter { place in
             place.address != text
-                && words.allSatisfy { place.id.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+                && words.allSatisfy {
+                    place.id.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+                }
         }
         return Array(found.prefix(Self.shown))
     }

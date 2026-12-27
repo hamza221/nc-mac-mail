@@ -114,7 +114,8 @@ public struct ICalEventTimes: Sendable, Hashable {
     public mutating func setAllDay(_ isOn: Bool, zone: Zone) {
         guard isOn != isAllDay else { return }
         isAllDay = isOn
-        let midnight = { (reading: Date) in CivilTime.floorMod(CivilTime.seconds(reading), CivilTime.secondsPerDay) == 0 }
+        let midnight = { (reading: Date) in CivilTime.floorMod(CivilTime.seconds(reading), CivilTime.secondsPerDay) == 0
+        }
         if isOn {
             // 22:00 to midnight is one day, not two.
             if end > start, midnight(end) { end = end.addingTimeInterval(-1) }

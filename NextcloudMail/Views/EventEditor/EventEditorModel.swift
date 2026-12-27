@@ -79,8 +79,6 @@ final class EventEditorModel: Identifiable {
     private(set) var notice: String?
     /// The server is thinking about a title.
     private(set) var isWaitingForSummary = false
-    /// The other places a title and a description can come from do not overwrite the user.
-    @ObservationIgnored private var suggested = (title: "", notes: "")
 
     @ObservationIgnored private var consent = Consent()
     @ObservationIgnored private var pendingScope = ICalScope.occurrence
@@ -333,15 +331,16 @@ final class EventEditorModel: Identifiable {
 
     func suggestion(_ seconds: Int) -> EventAlarm { EventAlarm(id: 0, seconds: seconds) }
 
-    /// A title and a description from elsewhere, where the user has not written their own.
+    /// A title and a description from elsewhere, where the user has not written their own. They are no
+    /// change of the user's: closing does not ask about them.
     func suggest(title: String?, notes: String?) {
-        if let title, draft.title == suggested.title || draft.title == original.title, !title.isEmpty {
+        if let title, !title.isEmpty, draft.title == original.title {
             draft.title = title
-            suggested.title = title
+            original.title = title
         }
-        if let notes, draft.notes == suggested.notes || draft.notes == original.notes, !notes.isEmpty {
+        if let notes, !notes.isEmpty, draft.notes == original.notes {
             draft.notes = notes
-            suggested.notes = notes
+            original.notes = notes
         }
     }
 
@@ -528,7 +527,9 @@ final class EventEditorModel: Identifiable {
             draft.organizer = nil
         } else if draft.organizer == nil, let group, let email = group.ownEmail {
             var parameters: [DirectoryParameter] = []
-            if let name = group.ownName, !name.isEmpty { parameters.append(DirectoryParameter(name: "CN", values: [name])) }
+            if let name = group.ownName, !name.isEmpty {
+                parameters.append(DirectoryParameter(name: "CN", values: [name]))
+            }
             draft.organizer = DirectoryProperty(name: "ORGANIZER", parameters: parameters, value: "mailto:" + email)
         }
     }

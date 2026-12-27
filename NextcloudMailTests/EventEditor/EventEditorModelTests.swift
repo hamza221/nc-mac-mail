@@ -532,7 +532,10 @@ struct EventEditorCenterTests {
         fixture.center.edit(.new(EventSeed()))
         await fixture.center.settle()
         #expect(fixture.center.session?.size == .full)
-        #expect(await waitUntilAsync { (try? await fixture.store.metaValue(forKey: EventEditorCenter.skipsQuickEditorKey)) == "1" })
+        #expect(
+            await waitUntilAsync {
+                (try? await fixture.store.metaValue(forKey: EventEditorCenter.skipsQuickEditorKey)) == "1"
+            })
         let next = EventEditorCenter(shell: fixture.shell, mirror: fixture.store)
         await next.load()
         #expect(next.skipsQuickEditor)

@@ -132,6 +132,7 @@ struct MessageView: View {
                 .textSelection(.enabled)
                 .padding(.horizontal, theme.metrics.spacing.loose)
                 .padding(.vertical, theme.metrics.spacing.standard)
+            ThreadEventLine(model: model)
             envelopes(split.before)
             if model.expandedId != nil {
                 expandedMessage

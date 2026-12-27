@@ -112,7 +112,7 @@ old one stays.*
 | [0098](0098-new-mail-notifications-gate-on-the-inbox-enumeration.md) | New-mail banners: per inbox, the gate is `envelopesComplete` and the watermark the highest local id at that moment; more than five at once become one summary; suppressed when the key main window shows that inbox; Mail-app Nextcloud notifications are shown once each and never deleted on the server | Accepted |
 | [0099](0099-spotlight-indexes-the-newest-window-of-the-mirror.md) | Spotlight mirrors the newest 5 000 messages and every contact card, diffed from store observations; envelope fields only | Accepted |
 | [0100](0100-app-group-and-extension-targets.md) | Team-prefixed app group `$(TeamIdentifierPrefix)com.nextcloud.mail.macos` (no profile under ad-hoc signing); extensions signed ad hoc like the app and embedded by it; `NextcloudMailShared/` compiled into all three | Accepted |
-| [0101](0101-an-answered-invitation-shows-its-buttons-again-once-sent.md) | An invitation answered here shows its answer while it is queued and Accept/Decline again once sent, because calendar objects are not mirrored; mirroring them is the revisit trigger | Accepted |
+| [0101](0101-an-answered-invitation-shows-its-buttons-again-once-sent.md) | An invitation answered here shows its answer while it is queued and Accept/Decline again once sent, because calendar objects are not mirrored; mirroring them is the revisit trigger | Superseded by 0215 |
 | [0102](0102-no-not-grouped-contacts-entry.md) | The Contacts sidebar has no "Not grouped" entry; a `ContactsScope.notGrouped` case is the revisit trigger | Accepted |
 | [0103](0103-the-test-host-launches-inert.md) | A hosted test run launches inert: in-memory mirror, no `AppSession.start()`, so no Keychain consent prompt and no real engines under the suites | Accepted |
 | [0104](0104-one-fold-for-the-avatar-key.md) | The avatar key is SQLite's `lower()` of the address, computed by SQLite | Accepted |
@@ -167,6 +167,11 @@ old one stays.*
 | [0212](0212-the-repeat-rule-follows-the-event.md) | The repeat rule follows the event to its new day, and the last day belongs to the series | Accepted |
 | [0213](0213-one-editor-session-that-outlives-its-view.md) | One event is open in the editor; it outlives its view and asks before changes are lost | Accepted |
 | [0214](0214-event-files-are-uploaded-first-and-shared-when-saving.md) | A local file is uploaded when attached, and shared with guests when the event is saved | Accepted |
+| [0215](0215-the-card-shows-the-event-the-calendar-has.md) | The invitation card shows the event as the calendar has it, with the answer given on any device | Accepted, supersedes 0101 |
+| [0216](0216-busy-is-what-the-server-calls-busy.md) | "Overlaps" and "free" follow the server's rule for busy, over every login, without hidden calendars | Accepted |
+| [0217](0217-a-date-is-shown-only-when-there-is-one.md) | A message's date is shown only when it names exactly one, counted from the day it was sent | Accepted |
+| [0218](0218-an-event-from-a-message-starts-in-the-editor.md) | Every way from mail to an event makes one seed and ends in the editor | Accepted |
+| [0219](0219-one-switch-hides-the-calendar-in-mail.md) | One switch hides what the calendar says in mail; the invitation card and the full view stay | Accepted |
 | [0220](0220-reminders-ring-for-whom-the-server-rings.md) | Reminders ring for the calendars the server rings for, 64 at most; a new plan is compared with what macOS holds | Accepted — confirms 0147 |
 | [0221](0221-only-a-meeting-you-are-in-holds-mail-back.md) | New-mail banners wait only for a meeting the user is in, and come as one summary | Accepted |
 | [0222](0222-calendar-files-and-links-are-reviewed-first.md) | Calendar files and `webcal:` links are reviewed in a window; a known UID starts unselected; the app is never made the default | Accepted |

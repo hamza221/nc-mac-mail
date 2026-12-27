@@ -372,7 +372,8 @@ struct EventCategoriesField: View {
                     TextField("New category", text: $new, prompt: Text("Add a category"))
                         .onSubmit { add(new) }
                     Menu("Choose") {
-                        ForEach(EventEditorText.categories.filter { !model.draft.categories.contains($0) }, id: \.self) {
+                        ForEach(EventEditorText.categories.filter { !model.draft.categories.contains($0) }, id: \.self)
+                        {
                             name in
                             Button(name) { add(name) }
                         }

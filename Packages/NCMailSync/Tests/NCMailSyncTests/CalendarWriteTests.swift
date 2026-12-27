@@ -214,6 +214,54 @@ struct CalendarWriteTests {
         #expect(events.map { $0.attendee(matching: Harness.me)?.partstat } == [.needsAction, .declined])
     }
 
+    /// The invitation is to the series, and the user can only not come once.
+    @Test func answeringOneDateOfASeriesKeepsTheAnswerToTheRest() async throws {
+        let h = try await Harness()
+        try await h.seed()
+        try await h.writer.answer(try invitation(), as: .accepted, addresses: [Harness.me], in: h.personal)
+        let date = ICalRecurrenceID(rawValue: "20261007T073000Z")
+        for answer in [ICalPartstat.tentative, .declined] {
+            try await h.writer.answer(
+                try invitation(), as: answer, addresses: [Harness.me], on: date, in: h.personal)
+        }
+        await h.drainer.drain()
+
+        let held = try #require(await h.server.objects[Harness.personalPath + "a.ics"])
+        let events = try ICalendar.parse(held.text).events
+        #expect(events.map { $0.attendee(matching: Harness.me)?.partstat } == [.accepted, .declined])
+        #expect(events.last?.recurrenceRule == nil)
+        #expect(await h.server.count("PUT") == 1)
+
+        let row = try await h.object()
+        try await h.writer.answer(row, as: .accepted, addresses: [Harness.me], on: date)
+        let again = try ICalendar.parse(try await h.object().ics).events
+        #expect(again.map { $0.attendee(matching: Harness.me)?.partstat } == [.accepted, .accepted])
+        await #expect(throws: CalendarWriteError.noSuchObject) {
+            try await h.writer.answer(
+                row, as: .accepted, addresses: [Harness.me], on: ICalRecurrenceID(rawValue: "20261007T080000Z"))
+        }
+    }
+
+    /// The mirror does not know the event yet, and the series was accepted on the web.
+    @Test func answeringOneDateLeavesAnAnswerGivenElsewhere() async throws {
+        let h = try await Harness()
+        let delivered = Harness.personalPath + "sabredav-1.ics"
+        await h.server.write(
+            try Harness.standup().edited {
+                var event = ICalEvent(component: $0)
+                event.setParticipation(of: Harness.me, to: .accepted)
+                $0 = event.component
+            }.text, at: delivered)
+        try await h.writer.answer(
+            try invitation(), as: .declined, addresses: [Harness.me],
+            on: ICalRecurrenceID(rawValue: "20261007T073000Z"), in: h.personal)
+        await h.drainer.drain()
+        let held = try #require(await h.server.objects[delivered])
+        let events = try ICalendar.parse(held.text).events
+        #expect(events.map { $0.attendee(matching: Harness.me)?.partstat } == [.accepted, .declined])
+        #expect(await h.server.objects.count == 1)
+    }
+
     @Test func answeringASeriesAnswersItsChangedDatesToo() async throws {
         let h = try await Harness()
         var series = try invitation()

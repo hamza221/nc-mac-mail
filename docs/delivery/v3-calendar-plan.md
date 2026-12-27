@@ -108,7 +108,7 @@ This is the product; parity is what stands behind it
 - **The Calendar button opens the full view** in the same window, on the day the panel shows.
   The same button goes back to the same message at the same scroll position.
 - **Invitations know the calendar.** The card shows an answer given on any device, and what it
-  collides with. This closes the gap ADR-0101 recorded.
+  collides with. This closes the gap ADR-0101 recorded (ADR-0215).
 - **Mail becomes events.** "Create event from message", or dropping a message on the panel or
   the grid, prefills title, attendees, a date found in the text, and a link to the message.
 - **Events become mail.** "Email attendees" opens our composer; an attendee is a WS-26 bubble
@@ -139,7 +139,7 @@ editors is not a state to ship.
 | [WS-53](briefs/WS-53-event-editor.md) | Event editor: quick popover and full editor | 45, 50, 51 | `Views/EventEditor/**` except `Attendees/**` | XL |
 | WS-54 | Attendees, free/busy, rooms, resources, Talk | 46, 53 | `Views/EventEditor/Attendees/**`, `NCMailSync/Scheduling/**` | L |
 | WS-55 | Calendar management: create, subscribe, share, publish, trash, import, export, delegate | 46, 50, 51 | `Views/CalendarManagement/**` | L |
-| WS-56 | Calendar in mail: invitation card on the mirror, panel follows the message, events from messages, composer and contacts | 49, 50, 51; its create flow also needs 53 | `Views/Calendar/**`, one entry point each in `Views/Message/**`, `Views/Composer/**` and `Views/Contacts/**` | L |
+| [WS-56](briefs/WS-56-calendar-in-mail.md) | Calendar in mail: invitation card on the mirror, panel follows the message, events from messages, composer and contacts | 49, 50, 51; its create flow also needs 53 | `Views/Calendar/**`, one entry point each in `Views/Message/**`, `Views/Composer/**` and `Views/Contacts/**` | L |
 | WS-57 | Appointments and meeting proposals | 46, 48, 53 | `Views/Appointments/**`, `Views/Proposals/**` | L |
 | [WS-58](briefs/WS-58-reminders-and-system.md) | Reminders, widget, Spotlight, `.ics` and `webcal:` handling | 49, 51 | `Notifications/**`, `System/**`, `NextcloudMailWidgets/**`, `NextcloudMailShared/**`, `NextcloudMailShare/**`, `NextcloudMail.xcodeproj/**` | L |
 | WS-59 | Calendar settings, "Check server features" button | 51 | `Views/Settings/Calendar/**` | M |

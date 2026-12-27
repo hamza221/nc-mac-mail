@@ -47,8 +47,10 @@ struct ICalTimeZoneWritingTests {
             "RRULE:FREQ=DAILY")
         calendar.addMissingTimeZones()
         let written = try Self.anonymous(calendar)
-        let range = try Date(timeIntervalSince1970: TimeInterval(Self.seconds("20270101T000000")))..<Date(
-            timeIntervalSince1970: TimeInterval(Self.seconds("20280101T000000")))
+        let range =
+            try Date(
+                timeIntervalSince1970: TimeInterval(Self.seconds("20270101T000000")))..<Date(
+                timeIntervalSince1970: TimeInterval(Self.seconds("20280101T000000")))
         let ours = written.occurrences(in: range, displayZone: .gmt).occurrences.map(\.start)
         let system = calendar.occurrences(in: range, displayZone: .gmt).occurrences.map(\.start)
         #expect(ours.count == 353)
@@ -87,7 +89,8 @@ struct ICalTimeZoneWritingTests {
     }
 
     @Test func onlyMissingZonesAreAdded() throws {
-        var carried = try Self.event("DTSTART;TZID=Europe/Berlin:20270113T100000", "DTEND;TZID=Asia/Tokyo:20270113T200000")
+        var carried = try Self.event(
+            "DTSTART;TZID=Europe/Berlin:20270113T100000", "DTEND;TZID=Asia/Tokyo:20270113T200000")
         carried.addMissingTimeZones()
         #expect(carried.timezones.compactMap { $0.property("TZID")?.rawValue } == ["Europe/Berlin", "Asia/Tokyo"])
         #expect(carried.root.components.last?.name == "VEVENT")
@@ -95,7 +98,9 @@ struct ICalTimeZoneWritingTests {
         carried.addMissingTimeZones()
         #expect(carried == before)
 
-        for line in ["DTSTART:20270113T100000Z", "DTSTART:20270113T100000", "DTSTART;TZID=Nowhere/Land:20270113T100000"] {
+        for line in [
+            "DTSTART:20270113T100000Z", "DTSTART:20270113T100000", "DTSTART;TZID=Nowhere/Land:20270113T100000",
+        ] {
             var calendar = try Self.event(line)
             let before = calendar
             calendar.addMissingTimeZones()
