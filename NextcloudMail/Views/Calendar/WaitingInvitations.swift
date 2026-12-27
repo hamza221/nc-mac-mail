@@ -45,7 +45,8 @@ nonisolated struct WaitingInvitation: Identifiable, Equatable, Sendable {
     ) -> [WaitingInvitation] {
         func isOpen(_ event: ICalEvent) -> Bool {
             guard event.status?.uppercased() != "CANCELLED",
-                event.organizer?.email.map({ !login.addresses.contains($0) }) ?? false,
+                // Somebody without an email address invites under their address on the server.
+                let organizer = event.organizer, organizer.email.map({ !login.addresses.contains($0) }) ?? true,
                 let me = event.attendees.first(where: { $0.email.map(login.addresses.contains) ?? false })
             else { return false }
             return (me.partstat ?? .needsAction) == .needsAction
@@ -190,7 +191,7 @@ private struct WaitingInvitationRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: theme.metrics.spacing.hairline) {
             Button {
-                shell.focus.pick(shell.clock.day(of: invitation.date.start))
+                shell.showInAgenda(invitation.date.interval, isAllDay: invitation.date.isAllDay)
             } label: {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(verbatim: invitation.title).font(.callout.weight(theme.typography.element)).lineLimit(1)

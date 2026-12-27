@@ -34,12 +34,12 @@ struct MailCommands: Commands {
         // system item would be permanently grey while `MessageActions` held a perfectly good
         // stack (ADR-0051).
         CommandGroup(replacing: .undoRedo) {
-            Button(String(localized: "Undo")) { context.actions.undo() }
+            Button(String(localized: "Undo")) { router.undo() }
                 .keyboardShortcut("z")
-                .disabled(!context.actions.canUndo || !router.isMailVisible)
-            Button(String(localized: "Redo")) { context.actions.redo() }
+                .disabled(!router.canUndo)
+            Button(String(localized: "Redo")) { router.redo() }
                 .keyboardShortcut("z", modifiers: [.command, .shift])
-                .disabled(!context.actions.canRedo || !router.isMailVisible)
+                .disabled(!router.canRedo)
         }
 
         // ⌘N replaces File ▸ New Window: a second main window is not something this app
@@ -73,6 +73,8 @@ struct MailCommands: Commands {
 
         CommandMenu(router.calendar == nil ? Text("Message") : Text("Calendar")) {
             ContextMenuItems(router: router)
+            Divider()
+            EventMenuItems(shell: shell)
         }
 
         CommandMenu(String(localized: "Format")) {

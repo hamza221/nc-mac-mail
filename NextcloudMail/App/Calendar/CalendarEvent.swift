@@ -57,6 +57,8 @@ nonisolated struct CalendarEvent: Identifiable, Hashable, Sendable {
         var attendees: [Person]
         /// The event's own, which replaces the calendar's.
         var color: NCRGB?
+        /// A Deck card's labels, an event's categories.
+        var categories: [String] = []
     }
 
     let id: CalendarGridItem.ID
@@ -108,8 +110,27 @@ nonisolated struct CalendarEventEntry: Identifiable, Hashable, Sendable {
     let ownAnswer: CalendarEvent.Answer?
     let isOrganizer: Bool
     let limit: CalendarSeriesLimit?
+    /// Whether it can be dragged: the web's rule (`isOrganizerOrDelegate`), decided where the login's
+    /// addresses are known.
+    var canMove = false
 
     var id: CalendarGridItem.ID { event.id }
+
+    var isTask: Bool { event.details.kind != .event }
+
+    /// - Parameters:
+    ///   - limit: a series this app cannot expand is not rewritten either.
+    static func canMove(
+        _ details: CalendarEvent.Details, in calendar: CalendarInfo, of login: CalendarLogin,
+        limit: CalendarSeriesLimit? = nil
+    ) -> Bool {
+        guard calendar.isWritable, limit != .unsupportedRule else { return false }
+        // Without the user's address nobody can say whose meeting it is, and the server decides.
+        guard let organizer = details.organizer, !login.addresses.isEmpty else { return true }
+        guard let email = organizer.email?.lowercased() else { return false }
+        return login.addresses.contains(email)
+            || calendar.delegatorURL.flatMap { login.delegators[$0]?.contains(email) } ?? false
+    }
 
     /// How it is drawn: the web client's rules (`eventSourceFunction.js`), one style for each line
     /// of its legend. Whether it is past is the grid's to say, since that changes by the minute.
@@ -120,9 +141,9 @@ nonisolated struct CalendarEventEntry: Identifiable, Hashable, Sendable {
             color: details.color ?? calendar.color, answer: answer,
             isTentative: details.status == .tentative || ownAnswer == .tentative, isFree: details.isFree,
             isCancelled: details.status == .cancelled, location: details.location, calendarName: calendar.name,
-            calendarOrder: order,
-            // Read-only until WS-52, which decides per calendar and event.
-            canMove: false, canChangeAllDay: false)
+            calendarOrder: order, canMove: canMove,
+            // Every date of a series has to be of the same kind.
+            canChangeAllDay: canMove && !event.isRecurring)
         if case .task(let isCompleted, let percent) = details.kind {
             item.kind = .task(isCompleted: isCompleted)
             if let percent {
@@ -172,6 +193,9 @@ extension CalendarEvent.Details {
         organizer = event.organizer.map(CalendarEvent.Person.init)
         attendees = event.attendees.map(CalendarEvent.Person.init)
         color = component.property("COLOR").flatMap { CSSColorNames.color($0.rawValue) }
+        categories = component.properties("CATEGORIES").flatMap { $0.decodedComponents(separator: ",") }.filter {
+            !$0.isEmpty
+        }
     }
 }
 

@@ -30,7 +30,7 @@ actually delivers.
 | Store | `calendar` rows: name, colour, components, writability, default | Calendar objects, attendees, event search, the other calendar properties |
 | Sync | Since WS-49: calendars, delegated homes and every object, by token or ETag; the server check | — |
 | Queue | Since WS-50: create, update, delete, move, "this and future", answer, and calendars themselves, sent by a drainer per login, with 412 merge and optimistic rows | — |
-| UI | iMIP, meeting, task and itinerary cards in the message view | Every calendar view, the editor, calendar management |
+| UI | iMIP, meeting, task and itinerary cards in the message view; since WS-51 and WS-52 the agenda panel and every calendar view, with drag, tasks, search and conflicts | The editor, calendar management |
 
 ## Measured on the dev server, 2026-12-24
 
@@ -135,13 +135,13 @@ editors is not a state to ship.
 | [WS-49](briefs/WS-49-calendar-mirror.md) | Calendar object mirror; the feature check at setup, at launch and on request | 45, 46, 47 | `NCMailSync/Calendar/**` | L |
 | [WS-50](briefs/WS-50-calendar-writes.md) | Calendar writes: the login's queue and drainer, queue kinds, 412 merge, move | 45, 46, 47 | `NCMailSync/Operations/**` calendar files, `NCMailSync/Calendar/Writes/**` | L |
 | [WS-51](briefs/WS-51-calendar-shell.md) | Shell: the Calendar button, agenda panel, full-view switch, calendar list, commands | 47, 48 | `NextcloudMail/App/**`, `Views/Agenda/**`, `Views/CalendarSidebar/**`, `Commands/**` | L |
-| WS-52 | Calendar views: wiring, drag, tasks, search | 48, 49, 50, 51 | `Views/CalendarBrowser/**` | XL |
-| WS-53 | Event editor: quick popover and full editor | 45, 50, 51 | `Views/EventEditor/**` except `Attendees/**` | XL |
+| [WS-52](briefs/WS-52-calendar-views.md) | Calendar views: wiring, drag, tasks, search | 48, 49, 50, 51 | `Views/CalendarBrowser/**` | XL |
+| [WS-53](briefs/WS-53-event-editor.md) | Event editor: quick popover and full editor | 45, 50, 51 | `Views/EventEditor/**` except `Attendees/**` | XL |
 | WS-54 | Attendees, free/busy, rooms, resources, Talk | 46, 53 | `Views/EventEditor/Attendees/**`, `NCMailSync/Scheduling/**` | L |
 | WS-55 | Calendar management: create, subscribe, share, publish, trash, import, export, delegate | 46, 50, 51 | `Views/CalendarManagement/**` | L |
 | [WS-56](briefs/WS-56-calendar-in-mail.md) | Calendar in mail: invitation card on the mirror, panel follows the message, events from messages, composer and contacts | 49, 50, 51; its create flow also needs 53 | `Views/Calendar/**`, one entry point each in `Views/Message/**`, `Views/Composer/**` and `Views/Contacts/**` | L |
 | WS-57 | Appointments and meeting proposals | 46, 48, 53 | `Views/Appointments/**`, `Views/Proposals/**` | L |
-| WS-58 | Reminders, widget, Spotlight, `.ics` and `webcal:` handling | 49, 51 | `Notifications/**`, `System/**`, `NextcloudMailWidgets/**`, `NextcloudMail.xcodeproj/**` | L |
+| [WS-58](briefs/WS-58-reminders-and-system.md) | Reminders, widget, Spotlight, `.ics` and `webcal:` handling | 49, 51 | `Notifications/**`, `System/**`, `NextcloudMailWidgets/**`, `NextcloudMailShared/**`, `NextcloudMailShare/**`, `NextcloudMail.xcodeproj/**` | L |
 | WS-59 | Calendar settings, "Check server features" button | 51 | `Views/Settings/Calendar/**` | M |
 | WS-61 | Calendar-aware mail: list chips, snooze, send later, composer, teams, autoresponder | 52, 53, 56; two rows also need 54 and 57 | `Views/CalendarHints/**`, one entry point per hook in the catalogue | L |
 | WS-60 | Calendar parity audit, also on an older server and one without the Calendar app | all | Status columns of the Calendar matrix and the integration catalogue | M |

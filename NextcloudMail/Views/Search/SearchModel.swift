@@ -86,6 +86,16 @@ final class SearchModel {
         SearchQuery(text: text, scope: storeScope, flags: flags.isEmpty ? nil : flags, parameters: parameters)
     }
 
+    /// The words to look for among the events: while everything is searched, and from two characters
+    /// on, as for messages. Not while a filter narrows the messages, because events have none of what
+    /// it filters by.
+    var eventTerms: CalendarSearchTerms? {
+        guard scope == .allMail, !hasActiveFilters,
+            text.trimmingCharacters(in: .whitespacesAndNewlines).count > 1
+        else { return nil }
+        return CalendarSearchTerms(text)
+    }
+
     // MARK: - Filters
 
     /// Whether any chip, toggle or parameter is on — what keeps the filter bar on screen

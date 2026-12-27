@@ -194,6 +194,15 @@ extension MailStore {
         }
     }
 
+    /// The rows of every login, live, by login and then in `id` order: for the one place that says
+    /// how many changes wait for a decision.
+    public func observeLoginOperations() -> StoreObservation<[PendingOperationRecord]> {
+        observation { db in
+            try PendingOperationRecord.fetchAll(
+                db, sql: "SELECT * FROM pendingOperation WHERE loginId IS NOT NULL ORDER BY loginId, id")
+        }
+    }
+
     /// Claims rows for a request, so a second drain of the same queue cannot send them
     /// twice.
     ///

@@ -255,7 +255,8 @@ extension InvitationReading {
             guard let date, let theirs = other.date else { return date == nil && other.date == nil }
             return date.isSameTime(as: theirs)
                 && ["RRULE", "RDATE"].allSatisfy {
-                    event.component.properties($0).map(\.rawValue) == other.event.component.properties($0).map(\.rawValue)
+                    event.component.properties($0).map(\.rawValue)
+                        == other.event.component.properties($0).map(\.rawValue)
                 }
         }
 

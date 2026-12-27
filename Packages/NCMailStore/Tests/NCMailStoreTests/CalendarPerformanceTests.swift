@@ -56,7 +56,8 @@ struct CalendarPerformanceTests {
             href: "/remote.php/dav/calendars/ada/personal/\(uid).ics", etag: "\"\(index)\"", uid: uid,
             component: "VEVENT", ics: ics, summary: title, status: "CONFIRMED", firstStart: start,
             lastEnd: isEndless ? nil : start + 3600,
-            ownPartstat: index % 100 == 0 ? "NEEDS-ACTION" : "ACCEPTED", location: "Room \(index % 40)", description: text,
+            ownPartstat: index % 100 == 0 ? "NEEDS-ACTION" : "ACCEPTED", location: "Room \(index % 40)",
+            description: text,
             attendees: people.map { CalendarAttendeeWrite(email: $0, name: "Person", partstat: "ACCEPTED") })
     }
 
@@ -117,6 +118,15 @@ struct CalendarPerformanceTests {
             reportMeasurement("search, \(name): \(elapsed.formatted(.number.precision(.fractionLength(2)))) ms")
             #expect(elapsed < 500)
         }
+        for (name, text) in [("any of three words", "nothing nowhere 4711"), ("accents", "méeting")] {
+            let terms = try #require(CalendarSearchTerms(text))
+            let elapsed = try await PerformanceTests.best(of: 5) {
+                _ = try await store.read { try MailStore.fetchObjects($0, matching: terms, limit: 500) }
+            }
+            reportMeasurement(
+                "calendar search, \(name): \(elapsed.formatted(.number.precision(.fractionLength(2)))) ms")
+            #expect(elapsed < 1_000)
+        }
     }
 
     /// The timings above would not notice a scan of 10,000 rows on a fast Mac. The plan does.
@@ -130,5 +140,11 @@ struct CalendarPerformanceTests {
         }
         #expect(plan.filter { $0.contains("SEARCH calendarObject USING INDEX idxCalendarObjectRange") }.count == 2)
         #expect(!plan.contains { $0.hasPrefix("SCAN calendarObject") })
+        let tasks = try await store.read { db in
+            try Row.fetchAll(
+                db, sql: "EXPLAIN QUERY PLAN " + MailStore.unscheduledSQL, arguments: ["loginId": nil]
+            ).map { $0["detail"] as String }
+        }
+        #expect(tasks.contains { $0.contains("SEARCH calendarObject USING INDEX idxCalendarObjectRange") })
     }
 }

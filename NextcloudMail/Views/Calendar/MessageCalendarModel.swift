@@ -60,7 +60,7 @@ final class MessageCalendarModel {
     let services: MessageViewServices
     /// Where all-day events and times without a zone are placed.
     let timeZone: TimeZone
-    private let now: () -> Date
+    let now: () -> Date
     private(set) var context: Context?
     /// What the calendars and the other messages have for each UID.
     @ObservationIgnored private var copies: [String: [InvitationReading.Copy]] = [:]
@@ -104,6 +104,12 @@ final class MessageCalendarModel {
     /// Where the panel goes: the invitation's next date, or the date in the text.
     var day: Date? { invitations.isEmpty ? foundDate?.start : subject?.reading.dates.first?.start }
 
+    /// The time of ``day``, when there is one.
+    var time: DateInterval? {
+        if invitations.isEmpty { return foundDate.flatMap { $0.hasTime ? $0.interval : nil } }
+        return subject?.reading.dates.first.flatMap { $0.isAllDay ? nil : $0.interval }
+    }
+
     /// The invitation to draw among the day's events: unanswered, and in no calendar at this time.
     var proposal: CalendarGridItem? {
         guard let (invitation, reading) = subject, reading.state == .invited, reading.isMissingFromCalendar,
@@ -141,7 +147,7 @@ final class MessageCalendarModel {
     /// - Parameter openMessage: the one the list has open, which another message of the thread may be
     ///   expanded in.
     func publish(to focus: AgendaFocus, openMessage: Int64) {
-        focus.suggest(day: day.map { CivilDay($0, in: timeZone) }, for: openMessage)
+        focus.suggest(day: day.map { CivilDay($0, in: timeZone) }, time: time, for: openMessage)
         focus.propose(proposal, for: openMessage)
     }
 

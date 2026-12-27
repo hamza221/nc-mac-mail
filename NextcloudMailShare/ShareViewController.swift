@@ -9,10 +9,17 @@ import UniformTypeIdentifiers
 /// copied into the app group's inbox as one item (`SharedInboxDrop`), and the app is asked
 /// to open `ncmail://shared/<item id>`, which becomes `ComposeRequest.shared(inboxItemId:)`.
 ///
-/// There is no UI: the composer is the UI. The extension never sees an account, a password
+/// Two extensions are built from this: "Nextcloud Mail" for a message and "Nextcloud Event" for an
+/// event, which differ in ``SharedInboxDrop/Purpose`` (ADR-0223).
+///
+/// There is no UI: the composer, or the event editor, is the UI. The extension never sees an account, a password
 /// or the mirror, and has no network entitlement.
 final class ShareViewController: NSViewController {
     private static let logger = Logger(subsystem: "com.nextcloud.mail.macos", category: "share")
+
+    /// Nil in the extension for messages.
+    private static let purpose = (Bundle.main.object(forInfoDictionaryKey: "NCMailSharePurpose") as? String)
+        .flatMap(SharedInboxDrop.Purpose.init(rawValue:))
 
     override func loadView() {
         view = NSView(frame: .zero)
@@ -55,10 +62,11 @@ final class ShareViewController: NSViewController {
                 text: texts.isEmpty ? nil : texts.joined(separator: "\n\n"),
                 urls: urls,
                 files: files,
+                purpose: Self.purpose,
                 inbox: inbox
             )
             Self.logger.info("shared item written with \(files.count, privacy: .public) files")
-            if let link = SystemLink.shared(inboxItemId: itemId).url {
+            if let link = SharedInboxDrop.link(itemId: itemId, purpose: Self.purpose).url {
                 NSWorkspace.shared.open(link)
             }
             context.completeRequest(returningItems: nil)

@@ -170,8 +170,12 @@ struct CalendarShellHostedTests {
         host.session.navigation.setShowingCalendar(true)
         try await host.settle(.milliseconds(600))
         let own = host.visibleToolbarItems.filter { !$0.hasPrefix("NSToolbar") && !$0.hasPrefix("com.apple.") }
-        #expect(own == ["calendar.button", "calendar.view", "calendar.previous", "calendar.today", "calendar.next"])
-        #expect(!host.visibleToolbarItems.contains { $0.contains("search") })
+        #expect(
+            own == [
+                "calendar.button", "calendar.view", "calendar.previous", "calendar.today", "calendar.next",
+                "calendar.legend", "calendar.search",
+            ])
+        #expect(!host.visibleToolbarItems.contains { $0.contains("searchField") })
         #expect(host.window.title == host.session.calendar.view.title(locale: Locale(identifier: "en_GB")))
         #expect(try buttonFrame() == place)
 
@@ -206,6 +210,34 @@ struct CalendarShellHostedTests {
             try await host.settle(.milliseconds(700))
             let expected = isBeside ? width - AgendaPlacement.defaultWidth : width
             #expect(abs(split.frame.width - expected) < 1, "\(width)")
+        }
+    }
+
+    enum Opening: CaseIterable { case afterTheCalendar, remembered, outbox }
+
+    /// An empty state is as wide as its text, and the outbox has no detail at all. The column is
+    /// neither.
+    @Test("with no message in the message column, its place is still the column's", arguments: Opening.allCases)
+    func placementWithoutAMessage(opening: Opening) async throws {
+        for (width, isBeside) in [(1_440.0, true), (1_000.0, false)] {
+            let host = try ShellHost(try await ShellMirror.seed(), size: CGSize(width: width, height: 760))
+            defer { host.close() }
+            let shell = host.session.calendar
+            if opening == .outbox { host.session.navigation.select(.outbox) }
+            if opening == .remembered { shell.setAgendaOpen(true) }
+            #expect(await waitUntil { shell.catalog.hasCalendars })
+            try await host.settle(.milliseconds(600))
+            if opening != .remembered {
+                shell.toggleCalendar(host.session.navigation)
+                try await host.settle(.milliseconds(600))
+                shell.toggleCalendar(host.session.navigation)
+                try await host.settle(.milliseconds(600))
+                shell.setAgendaOpen(true)
+            }
+            try await host.settle(.milliseconds(700))
+            let split = try #require(host.views(NSSplitView.self).max { $0.frame.width < $1.frame.width })
+            let expected = isBeside ? width - AgendaPlacement.defaultWidth : width
+            #expect(abs(split.frame.width - expected) < 1, "\(opening) at \(width): \(split.frame.width)")
         }
     }
 

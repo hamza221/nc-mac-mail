@@ -130,7 +130,7 @@ old one stays.*
 | [0145](0145-the-calendar-grid-is-ours.md) | The calendar grid is our own component, with no mail or store types | Accepted |
 | [0145](0145-the-calendar-grid-is-ours.md) | The calendar grid is our own component, with no mail or store types | Proposed |
 | [0146](0146-calendar-preferences-are-local-and-written-through.md) | Calendar preferences live on this Mac and are written through, because the server's cannot be read | Proposed |
-| [0147](0147-reminders-are-scheduled-from-the-mirror.md) | Reminders are scheduled on this Mac from the mirror | Proposed |
+| [0147](0147-reminders-are-scheduled-from-the-mirror.md) | Reminders are scheduled on this Mac from the mirror | Accepted — confirmed by 0220 |
 | [0148](0148-calendar-integrations-suggest-and-never-act.md) | Calendar integrations read the mirror, suggest, and never act on their own | Proposed |
 | [0149](0149-calendar-and-contact-writes-belong-to-the-login.md) | Calendar and contact writes belong to the Nextcloud login, not to a mail account | Accepted |
 | [0150](0150-stable-from-prod-beta-from-main.md) | Stable versions are released from `prod`, betas from `main`; the feed stays on `main`, and version order must match build order | Accepted — refines 0108 |
@@ -158,6 +158,20 @@ old one stays.*
 | [0202](0202-a-key-follows-what-the-window-shows.md) | One menu follows the window, and what a key does is decided when it is pressed | Accepted |
 | [0203](0203-a-source-per-surface-over-one-expander.md) | Each calendar surface has its own events source, over one shared expander | Accepted |
 | [0204](0204-a-day-is-a-date-and-today-moves.md) | A remembered day is a date without a time; "today" moves at midnight and is where a relaunch opens | Accepted |
+| [0205](0205-a-dragged-series-moves-as-a-whole.md) | "All events" moves every date as far as the one that was dragged, and the rule with it; what cannot follow is not offered | Accepted |
+| [0206](0206-a-drag-asks-only-when-others-notice.md) | A drag asks when it repeats or people are emailed; undo writes the old time back, on the stack of what the window shows | Accepted |
+| [0207](0207-the-calendar-finds-any-word-anywhere.md) | Any word, any part of it, as on the web, for the grid and for a list of every match on this Mac | Accepted |
+| [0208](0208-a-conflict-shows-both-times.md) | A parked calendar write shows both times, on the event and in the footer | Accepted |
+| [0210](0210-the-editor-writes-only-what-changed.md) | The event editor writes only what changed; a time is a clock reading with a zone | Accepted |
+| [0211](0211-a-vtimezone-is-read-off-the-system-zone.md) | A missing `VTIMEZONE` is read off the system's zone, as a yearly rule where there is one | Accepted |
+| [0212](0212-the-repeat-rule-follows-the-event.md) | The repeat rule follows the event to its new day, and the last day belongs to the series | Accepted |
+| [0213](0213-one-editor-session-that-outlives-its-view.md) | One event is open in the editor; it outlives its view and asks before changes are lost | Accepted |
+| [0214](0214-event-files-are-uploaded-first-and-shared-when-saving.md) | A local file is uploaded when attached, and shared with guests when the event is saved | Accepted |
+| [0220](0220-reminders-ring-for-whom-the-server-rings.md) | Reminders ring for the calendars the server rings for, 64 at most; a new plan is compared with what macOS holds | Accepted — confirms 0147 |
+| [0221](0221-only-a-meeting-you-are-in-holds-mail-back.md) | New-mail banners wait only for a meeting the user is in, and come as one summary | Accepted |
+| [0222](0222-calendar-files-and-links-are-reviewed-first.md) | Calendar files and `webcal:` links are reviewed in a window; a known UID starts unselected; the app is never made the default | Accepted |
+| [0223](0223-a-share-extension-of-its-own-for-events.md) | "Nextcloud Event" is a Share extension of its own, from the same code | Accepted — extends 0100 |
+| [0224](0224-the-widget-snapshot-carries-two-weeks-of-events.md) | The widget snapshot has 20 events and the widget drops what is over; Spotlight has one item per event | Accepted — extends 0071, 0099 |
 
 ## Which ones matter most
 

@@ -24,7 +24,9 @@ struct InvitationReadingTests {
                 [InvitationReading.Copy(objectId: 1, calendarId: 7, calendar: try ICalendar.parse($0))]
             } ?? [],
             mails: try others.enumerated().map {
-                .init(messageId: Int64($0.offset), sentAt: Int64($0.offset), invitation: try Fixture.invitation($0.element))
+                .init(
+                    messageId: Int64($0.offset), sentAt: Int64($0.offset),
+                    invitation: try Fixture.invitation($0.element))
             },
             addresses: [Fixture.me], now: try grid.date(now), timeZone: grid.calendar.timeZone)
     }
@@ -36,7 +38,9 @@ struct InvitationReadingTests {
         let mail = Fixture.ics()
         #expect(try read(mail).state == .invited)
         #expect(try read(mail).isMissingFromCalendar)
-        for (partstat, answer) in [("ACCEPTED", ICalPartstat.accepted), ("DECLINED", .declined), ("TENTATIVE", .tentative)] {
+        for (partstat, answer) in [
+            ("ACCEPTED", ICalPartstat.accepted), ("DECLINED", .declined), ("TENTATIVE", .tentative),
+        ] {
             let reading = try read(mail, held: Fixture.ics(method: nil, answer: partstat))
             #expect(reading.state == .answered(answer))
             #expect(reading.calendarId == 7)
@@ -44,7 +48,9 @@ struct InvitationReadingTests {
         }
         #expect(try read(mail, held: Fixture.ics(method: nil)).state == .invited)
         // Still answered when it is over; not answered, it is only over.
-        #expect(try read(mail, held: Fixture.ics(method: nil, answer: "ACCEPTED"), now: "2027-02-01 09:00").state == .answered(.accepted))
+        #expect(
+            try read(mail, held: Fixture.ics(method: nil, answer: "ACCEPTED"), now: "2027-02-01 09:00").state
+                == .answered(.accepted))
         #expect(try read(mail, now: "2027-02-01 09:00").state == .past)
     }
 
@@ -73,7 +79,8 @@ struct InvitationReadingTests {
         #expect(reading.change?.title == nil)
         // The same without a calendar, from the newer message.
         let mailed = try read(
-            Fixture.ics(), others: [Fixture.ics(), Fixture.ics(start: "20270115T150000", end: "20270115T160000", sequence: 1)])
+            Fixture.ics(),
+            others: [Fixture.ics(), Fixture.ics(start: "20270115T150000", end: "20270115T160000", sequence: 1)])
         #expect(mailed.isOutdated)
         #expect(mailed.dates == reading.dates)
     }
@@ -84,7 +91,8 @@ struct InvitationReadingTests {
         let new = Fixture.ics(start: "20270115T150000", end: "20270115T160000", sequence: 1)
         let before = try GridFixture().date("2027-01-14 10:00")
         // The server has moved the event already, and asks again.
-        let moved = try read(new, held: new.replacingOccurrences(of: "METHOD:REQUEST\r\n", with: ""), others: [old, new])
+        let moved = try read(
+            new, held: new.replacingOccurrences(of: "METHOD:REQUEST\r\n", with: ""), others: [old, new])
         #expect(moved.change?.time?.start == before)
         #expect(!moved.isOutdated)
         #expect(!moved.isMissingFromCalendar)
@@ -112,7 +120,9 @@ struct InvitationReadingTests {
             try read(request, held: Fixture.ics(method: nil, answer: "ACCEPTED", extra: ["STATUS:CANCELLED"])).state
                 == .cancelled)
         // Some clients cancel without counting up.
-        #expect(try read(request, held: Fixture.ics(method: nil), others: [request, Fixture.ics(method: "CANCEL")]).state == .cancelled)
+        #expect(
+            try read(request, held: Fixture.ics(method: nil), others: [request, Fixture.ics(method: "CANCEL")]).state
+                == .cancelled)
         // It is on again.
         let again = try read(cancel, held: Fixture.ics(method: nil, sequence: 2))
         #expect(again.state == .informational)
@@ -126,7 +136,9 @@ struct InvitationReadingTests {
             method: "CANCEL", start: "20270121T100000", end: "20270121T110000", sequence: 1, extra: [date])
         let series = Fixture.ics(extra: ["RRULE:FREQ=WEEKLY"])
         #expect(try read(series, others: [series, cancel]).state == .invited)
-        #expect(try read(cancel, held: Fixture.ics(method: nil, answer: "ACCEPTED", extra: ["RRULE:FREQ=WEEKLY"])).state == .cancelled)
+        #expect(
+            try read(cancel, held: Fixture.ics(method: nil, answer: "ACCEPTED", extra: ["RRULE:FREQ=WEEKLY"])).state
+                == .cancelled)
     }
 
     // MARK: Series
@@ -186,8 +198,12 @@ struct InvitationReadingTests {
         }
         // Lorelai organises this one.
         let held = Fixture.ics(method: nil)
-            .replacingOccurrences(of: "ORGANIZER;CN=Sookie St. James:mailto:\(Fixture.sookie)", with: "ORGANIZER:mailto:\(Fixture.me)")
-            .replacingOccurrences(of: "ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:\(Fixture.me)", with: "ATTENDEE;PARTSTAT=ACCEPTED:mailto:\(Fixture.sookie)")
+            .replacingOccurrences(
+                of: "ORGANIZER;CN=Sookie St. James:mailto:\(Fixture.sookie)", with: "ORGANIZER:mailto:\(Fixture.me)"
+            )
+            .replacingOccurrences(
+                of: "ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:\(Fixture.me)",
+                with: "ATTENDEE;PARTSTAT=ACCEPTED:mailto:\(Fixture.sookie)")
         let answer = reply("luke@example.invalid", "DECLINED")
         let reading = try read(answer, held: held, others: [reply("luke@example.invalid", "ACCEPTED"), answer])
         #expect(reading.state == .replied(name: "luke@example.invalid", partstat: .declined))
@@ -195,13 +211,16 @@ struct InvitationReadingTests {
         // The reply carries no title: the event has it.
         #expect(reading.event.summary == "Menu tasting")
         // The event says that Sookie accepts, whatever an older mail said.
-        let sookie = try read(reply(Fixture.sookie, "DECLINED"), held: held, others: [reply(Fixture.sookie, "DECLINED")])
+        let sookie = try read(
+            reply(Fixture.sookie, "DECLINED"), held: held, others: [reply(Fixture.sookie, "DECLINED")])
         #expect(sookie.guests == InvitationReading.Guests(accepted: 1, waiting: 1))
         // An answer to a time that is over with.
         let moved = held.replacingOccurrences(of: "SEQUENCE:0", with: "SEQUENCE:1")
         #expect(try read(answer, held: moved, others: [answer]).guests?.declined == 0)
         // An invitation is as old as its list.
         #expect(try read(Fixture.ics()).guests == nil)
-        #expect(InvitationSummary.text(.init(accepted: 2, declined: 1, waiting: 1)) == "4 guests: 2 accepted, 1 declined, 1 has not answered")
+        #expect(
+            InvitationSummary.text(.init(accepted: 2, declined: 1, waiting: 1))
+                == "4 guests: 2 accepted, 1 declined, 1 has not answered")
     }
 }

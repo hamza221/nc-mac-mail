@@ -3,12 +3,13 @@
 
 import Foundation
 import NCMailStore
+import NextcloudUI
 import OSLog
 
 /// Writes `widget-snapshot.json` into the app group and asks WidgetKit to reload (ADR-0071).
 ///
-/// Fed by the inbox observations in `SystemIntegration`: every value is a sync pass (or a
-/// local triage write) that touched inbox rows. It writes only when the lists the widgets
+/// Fed by the inbox and calendar observations in `SystemIntegration`: every value is a sync pass (or a
+/// local triage write) that touched inbox rows or events. It writes only when the lists the widgets
 /// draw actually changed — a flag the widgets do not show changes nothing — so an idle
 /// mirror never wakes WidgetKit.
 actor WidgetSnapshotWriter {
@@ -35,10 +36,28 @@ actor WidgetSnapshotWriter {
     /// - Parameters:
     ///   - important: the inboxes' Important rows, newest first.
     ///   - unread: the inboxes' unread rows, in any order; sorted here.
+    ///   - unreadCount: all of them; nil when `unread` is all of them.
     /// - Returns: whether the file was written.
     @discardableResult
-    func update(important: [MessageRow], unread: [MessageRow]) -> Bool {
-        let snapshot = Self.snapshot(important: important, unread: unread, at: now())
+    func update(important: [MessageRow], unread: [MessageRow], unreadCount: Int? = nil) -> Bool {
+        let mail = Self.snapshot(important: important, unread: unread, at: now())
+        return write {
+            $0.important = mail.important
+            $0.unread = mail.unread
+            $0.unreadCount = unreadCount ?? mail.unreadCount
+        }
+    }
+
+    /// The other half of the file. Each half keeps what the other one wrote.
+    @discardableResult
+    func update(events: [WidgetSnapshot.Event]) -> Bool {
+        write { $0.events = Array(events.prefix(WidgetSnapshot.eventCap)) }
+    }
+
+    private func write(_ change: (inout WidgetSnapshot) -> Void) -> Bool {
+        var snapshot = last ?? .empty
+        change(&snapshot)
+        snapshot.writtenAt = Int64(now().timeIntervalSince1970)
         if let last, last.hasSameItems(as: snapshot) { return false }
         do {
             try snapshot.write(to: fileURL)
@@ -69,5 +88,32 @@ actor WidgetSnapshotWriter {
             sentAt: row.sentAt,
             isUnread: !row.isSeen
         )
+    }
+}
+
+nonisolated extension WidgetSnapshot.Event {
+    /// Nil for a task, a cancelled event, or one the user declined.
+    init?(_ entry: CalendarEventEntry, timeZone: TimeZone) {
+        let event = entry.event
+        guard event.details.kind == .event, event.details.status != .cancelled, entry.ownAnswer != .declined else {
+            return nil
+        }
+        func seconds(_ date: Date) -> Int64 {
+            Int64(
+                event.isAllDay
+                    ? CivilDay(date, in: timeZone).start(in: .gmt).timeIntervalSince1970
+                    : date.timeIntervalSince1970)
+        }
+        self.init(
+            objectId: event.objectId, recurrenceID: event.recurrenceID.rawValue,
+            title: event.details.title.allSatisfy(\.isWhitespace)
+                ? String(localized: "Untitled event") : event.details.title,
+            location: event.details.location?.split(whereSeparator: \.isNewline).joined(separator: ", "),
+            start: seconds(event.start), end: seconds(event.end), isAllDay: event.isAllDay,
+            color: Self.hex(event.details.color ?? entry.calendar.color), calendar: entry.calendar.name)
+    }
+
+    static func hex(_ color: NCRGB) -> String {
+        "#" + [color.red, color.green, color.blue].map { String(format: "%02X", Int(($0 * 255).rounded())) }.joined()
     }
 }

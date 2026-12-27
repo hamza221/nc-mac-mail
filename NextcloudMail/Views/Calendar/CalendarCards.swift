@@ -37,18 +37,26 @@ struct InvitationCard: View {
     var body: some View {
         if let reading = model.readings[invitation.id] {
             VStack(alignment: .leading, spacing: theme.metrics.spacing.tight) {
-                NCNoteCard(role(for: reading.state), title: headline(for: reading)) {
+                NCNoteCard(conflict == nil ? role(for: reading.state) : .warning, title: headline(for: reading)) {
                     InvitationSummary(reading: reading, when: when)
                 }
                 if reading.isOutdated, reading.state != .cancelled {
                     hint("This message is out of date. The event has changed since.")
                 }
-                if let uid = invitation.uid, let conflict = model.conflicts[uid] { refusal(conflict, uid: uid) }
-                if let clash = clash(reading) { ClashLine(text: clash.text, isClash: clash.isClash) }
-                answering(reading)
+                if let conflict {
+                    // The answer above is the one that was not taken. First this, then another answer.
+                    refusal(conflict.0, uid: conflict.uid)
+                } else {
+                    if let clash = clash(reading) { ClashLine(text: clash.text, isClash: clash.isClash) }
+                    answering(reading)
+                }
             }
             .onAppear { calendarId = calendarId ?? CalendarObjects.preferred(model.eventCalendars)?.id }
         }
+    }
+
+    private var conflict: (CalendarConflict, uid: String)? {
+        invitation.uid.flatMap { uid in model.conflicts[uid].map { ($0, uid) } }
     }
 
     @ViewBuilder
@@ -59,7 +67,7 @@ struct InvitationCard: View {
         case .answered:
             if isChangingAnswer {
                 buttons(reading)
-            } else if let last = reading.dates.last, last.end > .now {
+            } else if let last = reading.dates.last, last.end > model.now() {
                 Button("Change answer") { isChangingAnswer = true }.buttonStyle(.tertiary)
             }
         case .past:
@@ -213,6 +221,8 @@ struct InvitationSummary: View {
     let reading: InvitationReading
     let when: EventWhen
 
+    // All of it in the card's own colour: the shades SwiftUI derives from that are too faint to read on
+    // the card.
     @Environment(\.ncTheme) private var theme
 
     private var event: ICalEvent { reading.event }
@@ -224,23 +234,21 @@ struct InvitationSummary: View {
             if let date = reading.dates.first {
                 changed(reading.change?.time.map(when.full), to: when.full(date))
             }
-            if reading.isRecurring { Text("Repeats").foregroundStyle(.secondary) }
+            if reading.isRecurring { Text("Repeats") }
             ForEach(reading.answeredDates.prefix(3)) { answered in
                 Text(verbatim: "\(when.day(answered.date.start)): \(Self.word(answered.partstat))")
-                    .foregroundStyle(.secondary)
             }
-            changed(reading.change?.location, to: event.location).foregroundStyle(.secondary)
+            changed(reading.change?.location, to: event.location)
             if let organizer = event.organizer {
                 Text("Organizer: \(organizer.commonName ?? organizer.email ?? organizer.uri)")
-                    .foregroundStyle(.secondary)
             }
             if let guests = reading.guests {
-                Text(Self.text(guests)).foregroundStyle(.secondary)
+                Text(Self.text(guests))
             } else if !event.attendees.isEmpty {
-                Text("^[\(event.attendees.count) attendee](inflect: true)").foregroundStyle(.secondary)
+                Text("^[\(event.attendees.count) attendee](inflect: true)")
             }
             if let text = event.eventDescription, !text.isEmpty {
-                Text(verbatim: text).lineLimit(2).foregroundStyle(.secondary)
+                Text(verbatim: text).lineLimit(2)
             }
         }
         .textSelection(.enabled)
@@ -252,7 +260,7 @@ struct InvitationSummary: View {
         let new = new.flatMap { $0.isEmpty ? nil : $0 }
         if old != nil || new != nil {
             VStack(alignment: .leading, spacing: 0) {
-                if let old { Text(verbatim: old).strikethrough().foregroundStyle(.secondary) }
+                if let old { Text(verbatim: old).strikethrough() }
                 if let new { Text(verbatim: new).font(font).strikethrough(isCancelled) }
             }
             .accessibilityElement(children: .ignore)
@@ -280,10 +288,12 @@ struct InvitationSummary: View {
         if guests.waiting > 0 {
             parts.append(
                 guests.waiting == 1
-                    ? String(localized: "1 has not answered") : String(localized: "\(guests.waiting) have not answered"))
+                    ? String(localized: "1 has not answered") : String(localized: "\(guests.waiting) have not answered")
+            )
         }
         let answers = parts.formatted(.list(type: .and, width: .narrow))
-        return guests.count == 1 ? String(localized: "1 guest: \(answers)") : String(localized: "\(guests.count) guests: \(answers)")
+        return guests.count == 1
+            ? String(localized: "1 guest: \(answers)") : String(localized: "\(guests.count) guests: \(answers)")
     }
 }
 

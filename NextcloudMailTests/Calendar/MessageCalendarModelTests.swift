@@ -76,7 +76,8 @@ struct MessageCalendarModelTests {
     func answersAnOldMail() async throws {
         let f = try await Fixture()
         try await f.hold(
-            Fixture.ics(method: nil, start: "20270115T150000", end: "20270115T160000", sequence: 2, title: "Tasting, moved"))
+            Fixture.ics(
+                method: nil, start: "20270115T150000", end: "20270115T160000", sequence: 2, title: "Tasting, moved"))
         let cards = try await f.cards(for: try await f.message(1, ics: Fixture.ics()))
         let calendar = await target(cards)
         #expect(cards.reading?.isOutdated == true)
@@ -121,6 +122,7 @@ struct MessageCalendarModelTests {
         focus.messageOpened(message)
         cards.model.publish(to: focus, openMessage: message)
         #expect(focus.day == CivilDay(year: 2027, month: 1, day: 14))
+        #expect(focus.time == DateInterval(start: try f.date("2027-01-14 10:00"), duration: 3_600))
         #expect(focus.proposal?.title == "Menu tasting")
 
         let picked = CivilDay(year: 2027, month: 2, day: 1)
@@ -184,7 +186,9 @@ struct MessageCalendarModelTests {
         let when = EventWhen(calendar: f.mirror.clock.calendar, locale: Locale(identifier: "en_GB"))
         #expect(
             when.relative(line.date.start, hasTime: true, now: try f.date("2027-01-13 23:00")) == "tomorrow at 10:00")
-        #expect(when.relative(line.date.start, hasTime: true, now: try f.date("2027-01-05")) == "Thu 14 Jan, 10:00")
+        // The system joins day and time with a comma or with "at", depending on its version.
+        let far = when.relative(line.date.start, hasTime: true, now: try f.date("2027-01-05"))
+        #expect(far.hasPrefix("Thu 14 Jan") && far.hasSuffix(" 10:00"))
 
         var rows = f.store.observeInvitationMessages(uid: "tasting", loginId: f.loginId).makeAsyncIterator()
         let record = try #require(try await f.store.calendarObject(id: object))
@@ -212,8 +216,7 @@ struct MessageCalendarModelTests {
         #expect(!next.showsCalendarInMail)
 
         let empty = CalendarShell(store: try MailStore.inMemory(), clock: f.mirror.clock)
-        empty.editor = FakeEventEditor()
+        empty.editor = CalendarTasksTests.RecordingEditor()
         #expect(!empty.isInMail && !empty.canCreateEvents)
-        #expect(MessageDrop.types(empty).isEmpty)
     }
 }

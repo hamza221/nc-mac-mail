@@ -372,10 +372,17 @@ struct MessageViewLiveTests {
         #expect(model.conversationSize >= 3)
         #expect(model.threadSummary.value?.isEmpty == false)
 
-        // The menu gives up after ten seconds; the server's answer is a row by the next click.
+        // What the event editor asks for and follows.
+        let key = ServerResultKind.messageKey(opened)
+        let loginId = try #require(model.resolvedLoginId)
+        await model.services.serverResults?.request(kind: .eventData, key: key)
         var suggestion: MeetingSuggestion?
         let generated = await Self.waitUntil(.seconds(180)) {
-            suggestion = await MeetingSuggestion.request(for: opened, of: model, waits: true)
+            let row = try? await model.services.store.serverResult(
+                kind: ServerResultKind.eventData.rawValue, key: key, loginId: loginId)
+            if let row, case .ready(let data)? = try? ServerResultPayload(payloadJSON: row.payloadJSON) {
+                suggestion = MeetingSuggestion(data)
+            }
             return suggestion != nil
         }
         Self.report("event data after \(generated.map(String.init(describing:)) ?? "never")")

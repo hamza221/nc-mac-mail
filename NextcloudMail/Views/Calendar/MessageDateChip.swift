@@ -19,11 +19,13 @@ struct MessageDateChip: View {
         if let clashes {
             HStack(spacing: theme.metrics.spacing.standard) {
                 Button {
-                    shell.showInAgenda(date.start)
+                    shell.showInAgenda(date.interval, isAllDay: !date.hasTime)
                 } label: {
                     HStack(spacing: theme.metrics.spacing.tight) {
                         MailSymbol.calendar.view(size: .small, label: .decorative)
-                        Text(verbatim: "\(when) · \(availability(clashes))").lineLimit(1).truncationMode(.tail)
+                        // The title in it may be written in the other direction.
+                        Text(verbatim: "\(when) · \u{2068}\(availability(clashes))\u{2069}").lineLimit(1)
+                            .truncationMode(.tail)
                     }
                 }
                 .buttonStyle(.tertiary)

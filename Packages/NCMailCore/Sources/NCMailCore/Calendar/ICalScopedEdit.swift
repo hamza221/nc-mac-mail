@@ -143,6 +143,12 @@ extension ICalendar {
                 // With its real first occurrence deleted, the series starts before `slot`.
                 for name in ["DTSTART", "DTEND", "DUE", "RRULE"] { component.restore(name, from: master) }
             }
+            if component.recurrence == nil, series.recurrence != nil {
+                // Somebody who ends the repetition wants one event, not one and the dates that had
+                // been changed.
+                for name in ["EXDATE", "RDATE"] { component.removeProperties(name) }
+                for override in series.overrides { result.replace(override.component, with: nil) }
+            }
             component.record(change, sequence: master.sequence, at: now)
             result.replace(master, with: component)
             return .updated(result)
@@ -163,6 +169,9 @@ extension ICalendar {
             series.filterValues(of: "EXDATE", in: &component) { $0 > slot }
             series.filterValues(of: "RDATE", in: &component) { $0 > slot }
             series.moveSchedule(of: &component, from: slot, before: before)
+            if component.recurrence == nil, before.recurrence != nil {
+                for name in ["EXDATE", "RDATE"] { component.removeProperties(name) }
+            }
             component.addProperty(Self.sibling(of: master))
             for name in ["CREATED", "DTSTAMP", "LAST-MODIFIED"] { component.setProperty(name, to: now) }
             component.setProperty("SEQUENCE", to: "0")
@@ -174,6 +183,62 @@ extension ICalendar {
             result = shortened(series, before: slot, at: now, sibling: component)
             return .split(original: result, future: future)
         }
+    }
+
+    /// The scopes to offer for giving an occurrence another time, `edited` being what
+    /// ``retimed(_:start:end:isAllDay:displayZone:)`` made of it. Those of
+    /// ``scopes(for:changingRule:asAttendee:)`` without the ones the rest of the series cannot follow:
+    /// a rule like "the first working day", or dates listed one by one. Empty when nothing is left.
+    public func scopes(forMoving id: ICalRecurrenceID?, to edited: ICalComponent) -> [ICalScope] {
+        let offered = scopes(for: id)
+        guard let series = ICalSeries.all(in: self).first, series.isRecurring, let slot = id?.stamp,
+            series.override(at: slot) == nil
+        else { return offered }
+        guard let target = ICalTiming(edited, zones: series.zones), target.form.isDate == series.form.isDate else {
+            return []
+        }
+        return series.canFollow(from: slot, to: target) ? offered : offered.filter { $0 == .occurrence }
+    }
+
+    /// Applies `edited`, a copy of `component(at: id)` with other times and nothing else changed.
+    ///
+    /// Unlike ``changing(_:to:scope:newUID:timestamp:)``, `.series` moves every occurrence by as much
+    /// as this one was moved, and the rule goes along: whoever drags a Monday meeting to Tuesday and
+    /// says "all events" wants them all on Tuesday (ADR-0205).
+    public func moving(
+        _ id: ICalRecurrenceID?,
+        to edited: ICalComponent,
+        scope: ICalScope,
+        newUID: String = UUID().uuidString.lowercased(),
+        timestamp: Date = Date()
+    ) throws(ICalEditError) -> ICalEdit {
+        guard scopes(forMoving: id, to: edited).contains(scope) else { throw .scopeNotOffered }
+        guard scope != .occurrence, let series = ICalSeries.all(in: self).first, let slot = id?.stamp,
+            series.override(at: slot) == nil, let master = series.master, let timing = series.timing,
+            let target = ICalTiming(edited, zones: series.zones), edited != component(at: id)
+        else { return try changing(id, to: edited, scope: scope, newUID: newUID, timestamp: timestamp) }
+        let rule = series.rule(from: slot, to: target)
+
+        if scope == .future {
+            let edit = try changing(id, to: edited, scope: scope, newUID: newUID, timestamp: timestamp)
+            guard case .split(let original, var future) = edit else { return edit }
+            for index in future.root.components.indices { future.root.components[index].takeDays(of: rule) }
+            return .split(original: original, future: future)
+        }
+
+        var component = master
+        let start = series.moved(timing.start, from: slot, to: target)
+        component.setTiming(start: start, end: target.end(ofStart: start), form: target.form, zones: series.zones)
+        series.moveSchedule(of: &component, from: timing.start, before: master)
+        component.takeDays(of: rule)
+        var result = self
+        if let moved = ICalTiming(component, zones: series.zones), moved.start != timing.start {
+            result.moveOverrides(of: series, from: timing.start, to: moved)
+        }
+        component.record(
+            Significance(from: master, to: component), sequence: master.sequence, at: ICalEvent.utcTimestamp(timestamp))
+        result.replace(master, with: component)
+        return .updated(result)
     }
 
     /// Removes an occurrence, it and all later ones, or everything.
@@ -318,6 +383,21 @@ extension ICalSeries {
 
     // MARK: - Moving a schedule
 
+    /// The rule after the occurrence at `slot` moved to `target`; nil without one, or when it cannot
+    /// follow.
+    fileprivate func rule(from slot: Int, to target: ICalTiming) -> ICalRecurrenceRule? {
+        rule?.following(
+            from: form.wall(slot), to: target.form.wall(target.start),
+            hasExceptions: !exceptions.isEmpty || !overrides.isEmpty)
+    }
+
+    /// Whether the other occurrences can move by as much as this one.
+    fileprivate func canFollow(from slot: Int, to target: ICalTiming) -> Bool {
+        // Dates listed one by one stay where they are, and a rule nobody can read is not rewritten.
+        guard dates.isEmpty else { return false }
+        return recurrence == nil || rule(from: slot, to: target) != nil
+    }
+
     /// The slot `stamp` becomes when the occurrence at `slot` moves to `timing`: the same
     /// distance on the clock, so a move across a time change does not shear the series.
     fileprivate func moved(_ stamp: Int, from slot: Int, to timing: ICalTiming) -> Int {
@@ -400,7 +480,7 @@ extension ICalComponent {
     }
 
     /// Everybody but the organiser has to answer again. Without an organiser nobody was invited.
-    fileprivate mutating func resetAnswers(requestingReply: Bool) {
+    mutating func resetAnswers(requestingReply: Bool) {
         guard let organizer = property("ORGANIZER")?.rawValue.lowercased() else { return }
         for index in properties.indices
         where properties[index].isNamed("ATTENDEE") && properties[index].rawValue.lowercased() != organizer {
@@ -457,6 +537,15 @@ extension ICalComponent {
             }
         }
         properties.append(property)
+    }
+
+    /// Which days a moved rule names. Its end is the engine's to move, and stays as it is here.
+    fileprivate mutating func takeDays(of rule: ICalRecurrenceRule?) {
+        guard let rule, case .rule(var own) = recurrence else { return }
+        (own.days, own.monthDays, own.months, own.weekStart) = (
+            rule.days, rule.monthDays, rule.months, rule.weekStart
+        )
+        recurrence = .rule(own)
     }
 
     /// Rewrites one time and keeps the line's other parameters.

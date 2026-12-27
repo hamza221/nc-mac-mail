@@ -230,4 +230,13 @@ struct ICalendarTests {
             try ICalendar.parse(text)
         }
     }
+
+    /// Building the value is harmless; freeing it recurses once per level and took the process down.
+    @Test func refusesComponentsNestedDeepEnoughToOverflowTheStack() {
+        let depth = 100_000
+        let text =
+            "BEGIN:VCALENDAR\r\n" + String(repeating: "BEGIN:X\r\n", count: depth)
+            + String(repeating: "END:X\r\n", count: depth) + "END:VCALENDAR\r\n"
+        #expect(throws: DirectoryParseError.tooDeep) { try ICalendar.parse(text) }
+    }
 }

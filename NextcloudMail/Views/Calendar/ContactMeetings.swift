@@ -83,13 +83,17 @@ struct ContactMeetings: View {
 
     private func row(_ title: LocalizedStringKey, _ event: CalendarEvent) -> some View {
         Button {
-            shell.showInAgenda(event.start)
+            shell.showInAgenda(
+                DateInterval(start: event.start, end: max(event.start, event.end)), isAllDay: event.isAllDay)
         } label: {
             VStack(alignment: .leading, spacing: 0) {
                 Text(title).font(.caption).foregroundStyle(.secondary)
                 HStack(spacing: theme.metrics.spacing.tight) {
-                    Text(verbatim: event.details.title.isEmpty ? String(localized: "Untitled event") : event.details.title)
-                        .lineLimit(1)
+                    Text(
+                        verbatim: event.details.title.isEmpty
+                            ? String(localized: "Untitled event") : event.details.title
+                    )
+                    .lineLimit(1)
                     Spacer(minLength: theme.metrics.spacing.standard)
                     Text(
                         verbatim: shell.when(locale).relative(

@@ -31,32 +31,64 @@ struct AgendaPanel<Invitations: View>: View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: theme.metrics.spacing.standard) {
                 header
-                invitations()
-                MiniMonth(selected: focus.day, clock: shell.clock) { focus.pick($0) }
-                dayNavigation
+                if editing == nil {
+                    invitations()
+                    MiniMonth(selected: focus.day, clock: shell.clock) { focus.pick($0) }
+                    dayNavigation
+                }
             }
             .padding(theme.metrics.spacing.standard)
+            // The editor takes the place of the month, and the day under it is the event's.
+            if let editing, let center = shell.eventEditor {
+                Divider()
+                QuickEventEditor(center: center, model: editing)
+            }
             Divider()
             CalendarSurface(
-                shell: shell, source: source, mode: .compactDay, date: focus.date, proposal: focus.proposal, now: now,
-                selection: $selection, onIntent: handle)
+                shell: shell, source: source, mode: .compactDay, date: date, proposal: focus.proposal, now: now,
+                reveal: reveal, selection: $selection, onIntent: handle)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Agenda"))
     }
 
+    private var editing: EventEditorModel? { shell.eventEditor?.quickSession(at: .panel)?.model }
+
+    private var editedTime: DateInterval? {
+        editing.map { $0.draft.times.interval(in: $0.zones, displayZone: shell.clock.timeZone) }
+    }
+
+    private var date: Date {
+        guard let editedTime else { return focus.date }
+        return shell.clock.day(of: editedTime.start).start(in: shell.clock.timeZone)
+    }
+
+    private var reveal: DateInterval? {
+        guard let editing else { return focus.time }
+        return editing.draft.times.isAllDay ? nil : editedTime
+    }
+
     private var header: some View {
         HStack {
-            Text("Agenda").font(.headline).accessibilityAddTraits(.isHeader)
+            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
             Spacer()
             Button {
-                shell.setAgendaOpen(false)
+                if editing != nil { shell.eventEditor?.requestClose() } else { shell.setAgendaOpen(false) }
             } label: {
-                MailSymbol.remove.view(size: .small, label: .text("Close agenda"))
+                MailSymbol.remove.view(size: .small, label: .content(closeTitle))
             }
             .buttonStyle(.borderless)
-            .help("Close agenda")
+            .help(closeTitle)
         }
+    }
+
+    private var title: LocalizedStringKey {
+        guard let editing else { return "Agenda" }
+        return editing.isNew ? "New event" : "Event"
+    }
+
+    private var closeTitle: String {
+        editing == nil ? String(localized: "Close agenda") : String(localized: "Close event")
     }
 
     private var dayNavigation: some View {
@@ -89,7 +121,7 @@ struct AgendaPanel<Invitations: View>: View {
     private func handle(_ intent: CalendarGridIntent) {
         switch intent {
         case .reveal(let date), .showDay(let date): focus.pick(shell.clock.day(of: date))
-        // Read-only until WS-52 and WS-53; a compact day has no weeks to show.
+        // The surface does the rest itself, and a compact day has no weeks to show.
         case .open, .create, .move, .resize, .drop, .showWeek: break
         }
     }
@@ -125,7 +157,8 @@ struct AgendaColumn: View {
                     .fill(.background)
                     .shadow(color: .black.opacity(placement == .over ? 0.25 : 0), radius: Self.shadowRadius)
             }
-            .overlay(alignment: .leading) { Divider() }
+            // In a row, or the divider lies across the middle of the panel.
+            .overlay(alignment: .leading) { HStack(spacing: 0) { Divider() } }
             .overlay(alignment: .leading) { handle }
     }
 

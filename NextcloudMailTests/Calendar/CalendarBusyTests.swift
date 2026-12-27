@@ -37,9 +37,11 @@ struct CalendarBusyTests {
         let yale = try await mirror.calendar("Yale", login: 1)
         try await mirror.add("a", ["SUMMARY:Supplier"] + Self.time, to: home)
         try await mirror.add(
-            "b", ["SUMMARY:Stand-up", "DTSTART;TZID=Europe/Berlin:20261201T094500", "DURATION:PT30M", "RRULE:FREQ=DAILY"],
+            "b",
+            ["SUMMARY:Stand-up", "DTSTART;TZID=Europe/Berlin:20261201T094500", "DURATION:PT30M", "RRULE:FREQ=DAILY"],
             to: home)
-        try await mirror.add("c", ["SUMMARY:Fair", "DTSTART;VALUE=DATE:20270113", "DTEND;VALUE=DATE:20270115"], to: home)
+        try await mirror.add(
+            "c", ["SUMMARY:Fair", "DTSTART;VALUE=DATE:20270113", "DTEND;VALUE=DATE:20270115"], to: home)
         try await mirror.add("d", ["SUMMARY:Seminar"] + Self.time, to: yale)
         #expect(try await clashes(mirror) == ["Fair", "Stand-up", "Seminar", "Supplier"])
     }
@@ -62,7 +64,10 @@ struct CalendarBusyTests {
         // Only this week was declined.
         try await mirror.add(
             "series",
-            [organizer, "ATTENDEE;PARTSTAT=ACCEPTED:\(me)", "DTSTART;TZID=Europe/Berlin:20270107T100000", "DURATION:PT1H", "RRULE:FREQ=WEEKLY"],
+            [
+                organizer, "ATTENDEE;PARTSTAT=ACCEPTED:\(me)", "DTSTART;TZID=Europe/Berlin:20270107T100000",
+                "DURATION:PT1H", "RRULE:FREQ=WEEKLY",
+            ],
             to: home,
             others: [
                 [
@@ -108,9 +113,15 @@ struct CalendarBusyTests {
         #expect(ClashText.overlaps([a]) == "Overlaps “A”")
         #expect(ClashText.overlaps([a, b]) == "Overlaps “A” and “B”")
         #expect(ClashText.overlaps([a, b, c, d]) == "Overlaps “A”, “B” and 2 more")
-        let dates = [try grid.date("2027-01-14 10:00"), try grid.date("2027-01-21 10:00"), try grid.date("2027-01-28 10:00")]
+        let dates = [
+            try grid.date("2027-01-14 10:00"), try grid.date("2027-01-21 10:00"), try grid.date("2027-01-28 10:00"),
+        ]
         #expect(ClashText.overlaps([[], [], []], on: dates, when: when) == "You are free on the next 3 dates")
-        #expect(ClashText.overlaps([[], [b], []], on: dates, when: when) == "1 of the next 3 dates overlaps “B”, on Thu 21 Jan")
-        #expect(ClashText.overlaps([[], [b], [a]], on: dates, when: when) == "2 of the next 3 dates overlap, first “B” on Thu 21 Jan")
+        #expect(
+            ClashText.overlaps([[], [b], []], on: dates, when: when)
+                == "1 of the next 3 dates overlaps “B”, on Thu 21 Jan")
+        #expect(
+            ClashText.overlaps([[], [b], [a]], on: dates, when: when)
+                == "2 of the next 3 dates overlap, first “B” on Thu 21 Jan")
     }
 }

@@ -199,7 +199,14 @@ private struct TimeGridBody: View {
         .onChange(of: surface.hourHeight) { old, new in scroll.scrollTo(y: offset.y / old * new) }
         .onChange(of: surface.days) {
             // Paging keeps the hours in place, but an invitation has to be on screen.
-            if let proposed = proposedMinute { reveal(proposed, proposed + 60) }
+            if let wanted = wantedMinutes {
+                reveal(wanted.lowerBound, wanted.upperBound)
+            } else if let proposed = proposedMinute {
+                reveal(proposed, proposed + 60)
+            }
+        }
+        .onChange(of: context.reveal) {
+            if let wanted = wantedMinutes { reveal(wanted.lowerBound, wanted.upperBound) }
         }
         .onChange(of: context.selection) { revealSelection() }
     }
@@ -221,8 +228,18 @@ private struct TimeGridBody: View {
         surface.placements.filter { $0.item.answer == .proposed }.map(\.startMinute).min()
     }
 
-    /// The invitation, else two hours before now, else the start of a working day.
+    /// What the caller asked for, with a little of the day around it.
+    private var wantedMinutes: ClosedRange<Double>? {
+        guard let time = context.reveal, let day = surface.days.first(where: { $0.intersects(time.start, time.end) })
+        else { return nil }
+        let clock = CalendarGridClock(calendar: context.calendar)
+        let start = clock.minute(of: time.start, in: day)
+        return max(0, start - 30)...max(start, min(24 * 60, clock.minute(of: time.end, in: day) + 30))
+    }
+
+    /// What was asked for, else the invitation, else two hours before now, else the start of a working day.
     private var initialMinute: Double {
+        if let wantedMinutes { return wantedMinutes.lowerBound - 30 }
         if let proposedMinute { return proposedMinute - 60 }
         guard let today = surface.days.first(where: { $0.contains(context.now) }) else { return 7 * 60 }
         return CalendarGridClock(calendar: context.calendar).minute(of: context.now, in: today) - 120

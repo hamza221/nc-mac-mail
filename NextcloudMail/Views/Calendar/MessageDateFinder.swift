@@ -165,16 +165,25 @@ nonisolated private struct Match {
     init?(_ result: NSTextCheckingResult, in line: String, calendar: Calendar) {
         // A time without a zone is read on the system's clock.
         let system = Calendar.gregorian(.current)
-        guard let found = result.date, let range = Range(result.range, in: line),
+        guard var found = result.date, let range = Range(result.range, in: line) else { return nil }
+        let text = String(line[range])
+        let words = Self.words(in: text)
+        var duration = result.duration
+        if let first = words.first, duration > 0,
+            DateWords.until.contains(first) || DateWords.day.contains(first) && duration >= 86_400
+        {
+            // "Until 14 January" is found as a stretch from this moment to then. The text names its end.
+            found += duration
+            duration = 0
+        }
+        guard
             let date = result.timeZone == nil
                 ? calendar.date(from: system.dateComponents([.year, .month, .day, .hour, .minute], from: found))
                 : found
         else { return nil }
-        let text = String(line[range])
-        let words = Self.words(in: text)
         let numbers = Self.numbers(in: text)
         self.date = date
-        duration = result.duration
+        self.duration = duration
         weekday = words.lazy.compactMap { DateWords.weekdays[$0] }.first
         let parts = calendar.dateComponents([.month, .day, .hour, .minute], from: date)
         // Noon is also what the detector says when there is no time.
@@ -203,9 +212,10 @@ nonisolated private struct Match {
             kind = .weekday(weekday)
             return
         }
-        let days = system.dateComponents(
-            [.day], from: system.startOfDay(for: .now), to: system.startOfDay(for: found)
-        ).day ?? 0
+        let days =
+            system.dateComponents(
+                [.day], from: system.startOfDay(for: .now), to: system.startOfDay(for: found)
+            ).day ?? 0
         if words.contains(where: DateWords.today.contains) {
             kind = .relative(0)
             needsTime = true
@@ -307,6 +317,9 @@ nonisolated private enum DateWords {
     static let today: Set<String> = [
         "today", "tonight", "this", "heute", "aujourd", "soir", "matin", "midi", "abend", "evening", "afternoon",
     ]
+    static let day: Set<String> = ["today", "heute", "aujourd"]
+    /// These name an end, and the detector gives them a beginning.
+    static let until: Set<String> = ["until", "till", "through", "before", "due", "bis", "jusqu", "avant"]
     static let noon: Set<String> = ["noon", "mittag", "mittags", "midi"]
     /// What stands around a time and names no day.
     static let clock: Set<String> = [

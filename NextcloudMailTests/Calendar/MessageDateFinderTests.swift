@@ -12,7 +12,9 @@ import Testing
 struct MessageDateFinderTests {
     private static let zone = "Europe/Berlin"
 
-    private static func finder(sent: String = "2027-01-05 09:00", now: String = "2027-01-05 20:00") throws
+    private static func finder(
+        sent: String = "2027-01-05 09:00", now: String = "2027-01-05 20:00"
+    ) throws
         -> MessageDateFinder
     {
         let grid = try GridFixture(zone: zone)
@@ -57,6 +59,10 @@ struct MessageDateFinderTests {
             ("Donnerstag 9.30 Uhr in der Küche", "2027-01-07 09:30"),
             ("Bis morgen um 15 Uhr", "2027-01-06 15:00"),
             ("Morgen um 10 Uhr passt gut", "2027-01-06 10:00"),
+            ("The offer is valid until 14 January 2027", "2027-01-14"),
+            ("Bitte bis zum 14. Januar antworten", "2027-01-14"),
+            ("Réponds-moi avant le 14 janvier", "2027-01-14"),
+            ("The kitchen is closed today until 14 January 2027", "2027-01-14"),
             ("Wir sehen uns übermorgen", "2027-01-07"),
             ("Kommst du am 14. März?", "2027-03-14"),
             ("Heute Abend um 19 Uhr bei mir", "2027-01-05 19:00"),

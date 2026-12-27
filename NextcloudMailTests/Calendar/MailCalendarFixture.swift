@@ -62,7 +62,8 @@ struct MailCalendarFixture {
     /// Sookie invites Lorelai and Luke. Times are on the clock of Berlin.
     static func ics(
         method: String? = "REQUEST", uid: String = "tasting", start: String = "20270114T100000",
-        end: String = "20270114T110000", sequence: Int = 0, answer: String = "NEEDS-ACTION", title: String = "Menu tasting",
+        end: String = "20270114T110000", sequence: Int = 0, answer: String = "NEEDS-ACTION",
+        title: String = "Menu tasting",
         extra: [String] = [], parts: [[String]] = []
     ) -> String {
         let event =
@@ -75,7 +76,8 @@ struct MailCalendarFixture {
         let events = ([event] + parts.map { ["UID:\(uid)", "DTSTAMP:20270101T000000Z"] + $0 })
             .flatMap { ["BEGIN:VEVENT"] + $0 + ["END:VEVENT"] }
         return
-            (["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//tests//EN"] + [method.map { "METHOD:\($0)" }].compactMap(\.self)
+            (["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//tests//EN"]
+            + [method.map { "METHOD:\($0)" }].compactMap(\.self)
             + events + ["END:VCALENDAR", ""]).joined(separator: "\r\n")
     }
 
@@ -175,17 +177,5 @@ struct MailCalendarFixture {
         deinit { task.cancel() }
 
         var reading: InvitationReading? { model.invitations.first.flatMap { model.readings[$0.id] } }
-    }
-}
-
-/// An editor that only remembers what it was asked to open.
-@MainActor
-final class FakeEventEditor: EventEditing {
-    private(set) var requests: [EventEditorRequest] = []
-
-    func edit(_ request: EventEditorRequest) { requests.append(request) }
-
-    var seed: EventSeed? {
-        if case .new(let seed) = requests.last { seed } else { nil }
     }
 }

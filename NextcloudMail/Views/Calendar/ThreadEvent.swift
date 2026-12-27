@@ -34,7 +34,7 @@ struct ThreadEventLine: View {
         VStack(alignment: .leading, spacing: 0) {
             if let shell, let event {
                 Button {
-                    shell.showInAgenda(event.date.start)
+                    shell.showInAgenda(event.date.interval, isAllDay: event.date.isAllDay)
                 } label: {
                     HStack(spacing: theme.metrics.spacing.tight) {
                         MailSymbol.calendar.view(size: .small, label: .decorative)
@@ -117,8 +117,11 @@ struct EventMailSection: View {
                         SystemEvents.shared.post(.message(message.id))
                     } label: {
                         VStack(alignment: .leading, spacing: 0) {
-                            Text(verbatim: message.subject.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "No subject"))
-                                .lineLimit(1)
+                            Text(
+                                verbatim: message.subject.flatMap { $0.isEmpty ? nil : $0 }
+                                    ?? String(localized: "No subject")
+                            )
+                            .lineLimit(1)
                             Text(verbatim: "\(message.fromLabel ?? message.fromEmail ?? "") · \(sent(message))")
                                 .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
@@ -132,7 +135,8 @@ struct EventMailSection: View {
         }
         .task(id: objectId) {
             guard let object = try? await shell.store.calendarObject(id: objectId), let uid = object.uid else { return }
-            let addresses = shell.catalog.logins
+            let addresses =
+                shell.catalog.logins
                 .first { $0.calendars.contains { $0.id == object.calendarId } }?.addresses ?? []
             do {
                 for try await rows in shell.store.observeInvitationMessages(uid: uid, loginId: loginId) {

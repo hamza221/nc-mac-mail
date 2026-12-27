@@ -88,6 +88,10 @@ public struct ICalendar: Sendable, Equatable {
 
     // MARK: - Parsing
 
+    /// How deep components may nest. RFC 5545 needs three. A value nested a hundred thousand
+    /// deep, which any mail can carry, overflows the stack when it is freed.
+    private static let maximumDepth = 16
+
     public static func parse(_ data: Data) throws(DirectoryParseError) -> ICalendar {
         let text =
             String(data: data, encoding: .utf8)
@@ -102,6 +106,7 @@ public struct ICalendar: Sendable, Equatable {
         for line in ContentLine.unfold(text) {
             let property = try ContentLine.parse(line)
             if property.isNamed("BEGIN") {
+                guard stack.count < maximumDepth else { throw .tooDeep }
                 stack.append(ICalComponent(name: property.rawValue))
                 continue
             }

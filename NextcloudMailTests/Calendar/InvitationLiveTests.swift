@@ -20,6 +20,9 @@ import Testing
 /// TEST_RUNNER_NCMAIL_LIVE_WS56=http://nextcloud.local \
 ///   xcodebuild … test -only-testing:NextcloudMailTests/InvitationLiveTests
 /// ```
+///
+/// Alice needs an email address in her profile for all of it. Without one the server delivers her
+/// invitation but not the reply (`SCHEDULE-STATUS=3.7`), and her copy is left out with a line that says so.
 @Suite("Invitations against a live server", .serialized)
 @MainActor
 struct InvitationLiveTests {
@@ -32,10 +35,13 @@ struct InvitationLiveTests {
         let server: URL
         let store: MailStore
         let loginId: Int64
+        let client: DAVClient
         let sync: CalendarSync
         let drainer: OperationDrainer
         let queue: MutationQueue
+        /// As it stands behind ORGANIZER and ATTENDEE.
         let address: String
+        var email: String { address.replacingOccurrences(of: "mailto:", with: "") }
 
         init(_ name: String, at server: URL) async throws {
             self.name = name
@@ -49,6 +55,7 @@ struct InvitationLiveTests {
                 AccountWrite(identity: identity, remoteId: 1, name: name, emailAddress: "\(name)@mail.example.invalid")
             ])
             let client = DAVClient(server: server, credentials: credentials)
+            self.client = client
             let configuration = MutationQueueConfiguration(calendar: CalendarWriteSender(store: store, client: client))
             // Nothing wakes the drainer: rows wait, as offline, until the test drains.
             let queue = MutationQueue(store: store, configuration: configuration)
@@ -61,7 +68,9 @@ struct InvitationLiveTests {
             let json = try #require(
                 try await store.metaValue(forKey: MailStore.calendarOwnAddressesKey(loginId: loginId)))
             let addresses = try JSONDecoder().decode([String].self, from: Data(json.utf8))
-            address = try #require(addresses.first { $0.contains("@") })
+            // Alice may have no email. The server knows her by her principal as well.
+            address =
+                addresses.first.map { "mailto:" + $0 } ?? "/remote.php/dav/principals/users/\(name)/"
         }
 
         func request(_ method: String, _ path: String, _ body: String? = nil) async throws -> (Int, String) {
@@ -72,8 +81,8 @@ struct InvitationLiveTests {
             request.setValue("1", forHTTPHeaderField: "X-NC-CalDAV-No-Trashbin")
             request.setValue(
                 "Basic " + Data("\(name):\(name)".utf8).base64EncodedString(), forHTTPHeaderField: "Authorization")
-            let (data, response) = try await URLSession.shared.data(for: request)
-            return (try #require(response as? HTTPURLResponse).statusCode, String(decoding: data, as: UTF8.self))
+            let (data, response) = try await URLSessionTransport().send(request)
+            return (response.statusCode, String(decoding: data, as: UTF8.self))
         }
 
         func path(_ file: String) -> String { "/remote.php/dav/calendars/\(name)/personal/\(file)" }
@@ -86,16 +95,27 @@ struct InvitationLiveTests {
         formatter.timeZone = TimeZone(identifier: zone)
         formatter.dateFormat = "yyyyMMdd'T'HHmmss"
         return
-            (["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//ncmail//EN"] + [method.map { "METHOD:\($0)" }].compactMap(\.self) + [
+            (["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//ncmail//EN"]
+            + [method.map { "METHOD:\($0)" }].compactMap(\.self) + [
                 "BEGIN:VEVENT", "UID:\(uid)", "DTSTAMP:20261224T000000Z", "SEQUENCE:0",
                 "DTSTART;TZID=\(zone):\(formatter.string(from: start))", "DURATION:PT1H",
             ] + lines + ["END:VEVENT", "END:VCALENDAR", ""]).joined(separator: "\r\n")
     }
 
-    private func partstats(_ person: Person, _ file: String, of address: String) async throws -> [ICalPartstat?] {
-        let (status, text) = try await person.request("GET", person.path(file))
-        try #require(status == 200)
-        return try ICalendar.parse(text).events.map { $0.attendee(matching: address)?.partstat }
+    /// Admin's answers, series first, as the server has them for both.
+    private func expectAnswers(_ answers: [ICalPartstat], uid: String, _ admin: Person, _ alice: Person) async throws {
+        func found(_ person: Person, _ path: String) async throws -> [ICalPartstat?] {
+            let (status, text) = try await person.request("GET", path)
+            try #require(status == 200)
+            return try ICalendar.parse(text).events.map { $0.attendee(matching: admin.email)?.partstat }
+        }
+        let held = try #require(try await admin.store.calendarObjects(uid: uid, loginId: admin.loginId).first)
+        #expect(try await found(admin, held.href) == answers)
+        guard alice.address.hasPrefix("mailto:") else {
+            FileHandle.standardError.write(Data("  [not checked] alice's copy: she has no email address\n".utf8))
+            return
+        }
+        #expect(try await found(alice, alice.path("\(uid).ics")) == answers)
     }
 
     /// The next Thursday but one at ten, on the clock of Berlin.
@@ -144,14 +164,15 @@ struct InvitationLiveTests {
         let clash = Self.prefix + "clash-" + UUID().uuidString
         let start = try start()
         let people = [
-            "SUMMARY:\(Self.prefix)tasting", "ORGANIZER;CN=alice:mailto:\(alice.address)",
-            "ATTENDEE;CN=alice;PARTSTAT=ACCEPTED:mailto:\(alice.address)",
-            "ATTENDEE;CN=admin;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:\(admin.address)",
+            "SUMMARY:\(Self.prefix)tasting", "ORGANIZER;CN=alice:\(alice.address)",
+            "ATTENDEE;CN=alice;PARTSTAT=ACCEPTED:\(alice.address)",
+            "ATTENDEE;CN=admin;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:\(admin.address)",
         ]
         do {
             let supplier = Self.ics(clash, ["SUMMARY:\(Self.prefix)supplier"], start: start.addingTimeInterval(1_800))
             #expect(try await admin.request("PUT", admin.path("\(clash).ics"), supplier).0 == 201)
-            #expect(try await alice.request("PUT", alice.path("\(uid).ics"), Self.ics(uid, people, start: start)).0 == 201)
+            #expect(
+                try await alice.request("PUT", alice.path("\(uid).ics"), Self.ics(uid, people, start: start)).0 == 201)
             _ = await admin.sync.syncNow()
 
             let (model, task) = try await card(admin, Self.ics(uid, people, start: start, method: "REQUEST"))
@@ -164,7 +185,8 @@ struct InvitationLiveTests {
 
             let shell = CalendarShell(store: admin.store)
             shell.catalog.watch([("admin", ServerIdentity(serverURL: server.absoluteString, loginName: "admin"))])
-            #expect(await waitUntil { shell.catalog.logins.first?.addresses.isEmpty == false && shell.catalog.isLoaded })
+            #expect(
+                await waitUntil { shell.catalog.logins.first?.addresses.isEmpty == false && shell.catalog.isLoaded })
             let query = CalendarBusyQuery(
                 times: model.busyTimes, uid: uid, logins: shell.catalog.logins, timeZone: shell.clock.timeZone)
             let busy = Task { await shell.followBusy(query) { model.set(clashes: $0) } }
@@ -186,19 +208,21 @@ struct InvitationLiveTests {
             #expect(await waitUntil { !waiting.invitations.contains { $0.object.uid == uid } })
             await admin.drainer.drain()
             #expect(try await admin.queue.pendingDAVWrites(loginId: admin.loginId).isEmpty)
-            #expect(try await partstats(alice, "\(uid).ics", of: admin.address) == [.accepted])
+            try await expectAnswers([.accepted], uid: uid, admin, alice)
 
             // On the web, admin changes their mind.
             let held = try #require(try await admin.store.calendarObjects(uid: uid, loginId: admin.loginId).first)
             let (_, text) = try await admin.request("GET", held.href)
             var event = try #require(try ICalendar.parse(text).events.first)
-            event.setParticipation(of: admin.address, to: .declined)
+            event.setParticipation(of: admin.email, to: .declined)
             var changed = try ICalendar.parse(text)
             changed.replaceEvent(event)
-            #expect(try await admin.request("PUT", held.href, String(decoding: changed.serialize(), as: UTF8.self)).0 == 204)
+            #expect(
+                try await admin.request("PUT", held.href, String(decoding: changed.serialize(), as: UTF8.self)).0 == 204
+            )
             _ = await admin.sync.syncNow()
             #expect(await waitUntil { model.readings[invitation.id]?.state == .answered(.declined) })
-            #expect(try await partstats(alice, "\(uid).ics", of: admin.address) == [.declined])
+            try await expectAnswers([.declined], uid: uid, admin, alice)
         } catch { Issue.record(error) }
         // Admin's copy goes with alice's: deleting it cancels it there, and that is deleted too.
         try await clean(admin, alice, uid: uid, others: [admin.path("\(clash).ics")])
@@ -212,11 +236,12 @@ struct InvitationLiveTests {
         let uid = Self.prefix + UUID().uuidString
         let start = try start()
         let lines = [
-            "SUMMARY:\(Self.prefix)weekly", "RRULE:FREQ=WEEKLY;COUNT=5", "ORGANIZER;CN=alice:mailto:\(alice.address)",
-            "ATTENDEE;CN=admin;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:\(admin.address)",
+            "SUMMARY:\(Self.prefix)weekly", "RRULE:FREQ=WEEKLY;COUNT=5", "ORGANIZER;CN=alice:\(alice.address)",
+            "ATTENDEE;CN=admin;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:\(admin.address)",
         ]
         do {
-            #expect(try await alice.request("PUT", alice.path("\(uid).ics"), Self.ics(uid, lines, start: start)).0 == 201)
+            #expect(
+                try await alice.request("PUT", alice.path("\(uid).ics"), Self.ics(uid, lines, start: start)).0 == 201)
             _ = await admin.sync.syncNow()
             let (model, task) = try await card(admin, Self.ics(uid, lines, start: start, method: "REQUEST"))
             defer { task.cancel() }
@@ -230,8 +255,8 @@ struct InvitationLiveTests {
             await admin.drainer.drain()
             #expect(try await admin.queue.pendingDAVWrites(loginId: admin.loginId).isEmpty)
             #expect(model.conflicts.isEmpty)
-            // Alice has the series accepted, and that date declined.
-            #expect(try await partstats(alice, "\(uid).ics", of: admin.address) == [.accepted, .declined])
+            // The series is accepted, and that date declined.
+            try await expectAnswers([.accepted, .declined], uid: uid, admin, alice)
             #expect(await waitUntil { model.readings[invitation.id]?.answeredDates.map(\.date) == [second] })
         } catch { Issue.record(error) }
         try await clean(admin, alice, uid: uid, others: [])
@@ -246,5 +271,15 @@ struct InvitationLiveTests {
         }
         _ = await admin.sync.syncNow()
         #expect(try await admin.store.calendarObjects(uid: uid, loginId: admin.loginId).isEmpty)
+        // The server puts them in the trash bin all the same.
+        for person in [admin, alice] {
+            let home = person.client.resolve(href: "/remote.php/dav/calendars/\(person.name)/")
+            guard let bin = try await person.client.calendarHome(home).trashBin else { continue }
+            for object in try await person.client.trashedObjects(in: bin)
+            where object.calendarData.contains(Self.prefix) {
+                try await person.client.delete(object.url)
+            }
+            #expect(try await !person.client.trashedObjects(in: bin).contains { $0.calendarData.contains(Self.prefix) })
+        }
     }
 }

@@ -45,7 +45,8 @@ final class CalendarCatalog {
             known[session.id]
                 ?? CalendarLogin(
                     id: session.id, loginName: session.identity.loginName,
-                    host: URL(string: session.identity.serverURL)?.host() ?? session.identity.serverURL)
+                    host: URL(string: session.identity.serverURL)?.host() ?? session.identity.serverURL,
+                    server: URL(string: session.identity.serverURL))
         }
         for session in sessions where watches[session.id] == nil {
             watches[session.id] = Watch(task: observe(session.identity, id: session.id))
@@ -61,8 +62,17 @@ final class CalendarCatalog {
                 // The row appears moments after a first sign-in, and then keeps its id.
                 for try await login in store.observeLogin(for: identity) {
                     guard let self, let loginId = login?.id else { continue }
-                    let addresses = observeAddresses(loginId: loginId, id: id)
-                    defer { addresses.cancel() }
+                    let addresses = observeAddresses(
+                        MailStore.calendarOwnAddressesKey(loginId: loginId), as: Set<String>.self, id: id
+                    ) { $0.addresses = $1 ?? [] }
+                    let delegators = observeAddresses(
+                        MailStore.calendarDelegatorAddressesKey(loginId: loginId), as: [String: Set<String>].self,
+                        id: id
+                    ) { $0.delegators = $1 ?? [:] }
+                    defer {
+                        addresses.cancel()
+                        delegators.cancel()
+                    }
                     for try await records in store.observeCalendars(loginId: loginId) {
                         calendarsChanged(records.compactMap(CalendarInfo.init), id: id)
                     }
@@ -85,16 +95,20 @@ final class CalendarCatalog {
         if loaded != isLoaded { isLoaded = loaded }
     }
 
-    /// The user's own addresses, as the calendar mirror read them from the login's principal.
-    private func observeAddresses(loginId: Int64, id: String) -> Task<Void, Never> {
+    /// The user's own addresses, or their delegators', as the calendar mirror read them from the
+    /// principals.
+    private func observeAddresses<Value: Decodable & Sendable>(
+        _ key: String, as type: Value.Type, id: String,
+        set: @escaping @MainActor (inout CalendarLogin, Value?) -> Void
+    ) -> Task<Void, Never> {
         Task { [weak self, store] in
             do {
-                for try await json in store.observeMetaValue(
-                    forKey: MailStore.calendarOwnAddressesKey(loginId: loginId))
-                {
-                    let found = json.flatMap { try? JSONDecoder().decode(Set<String>.self, from: Data($0.utf8)) } ?? []
+                for try await json in store.observeMetaValue(forKey: key) {
+                    let found = json.flatMap { try? JSONDecoder().decode(type, from: Data($0.utf8)) }
                     guard let self, let index = logins.firstIndex(where: { $0.id == id }) else { continue }
-                    if logins[index].addresses != found { logins[index].addresses = found }
+                    var login = logins[index]
+                    set(&login, found)
+                    if logins[index] != login { logins[index] = login }
                 }
             } catch {
                 Self.logger.error("address observation stopped: \(String(describing: error), privacy: .public)")

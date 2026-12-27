@@ -35,10 +35,11 @@ nonisolated enum CalendarBusy {
         let busy = entries.filter { !ignoring.contains($0.event.objectId) && isBusy($0) }.map(\.event)
         return times.map { time in
             // Two calendars can have the same event: it is in the way once.
-            let clashes = Set(busy.filter { overlaps($0, time) }.map { event in
-                let title = event.details.title.isEmpty ? String(localized: "Untitled event") : event.details.title
-                return CalendarClash(title: title, start: event.start, end: event.end)
-            })
+            let clashes = Set(
+                busy.filter { overlaps($0, time) }.map { event in
+                    let title = event.details.title.isEmpty ? String(localized: "Untitled event") : event.details.title
+                    return CalendarClash(title: title, start: event.start, end: event.end)
+                })
             return clashes.sorted { ($0.start, $0.title) < ($1.start, $1.title) }
         }
     }

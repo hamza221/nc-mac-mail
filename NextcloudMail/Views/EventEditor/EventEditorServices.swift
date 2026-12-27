@@ -1,0 +1,103 @@
+// SPDX-FileCopyrightText: Hamza Mahjoubi
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import Foundation
+import NCMailCore
+import NCMailStore
+import NCMailSync
+import NextcloudUI
+
+/// The doors the editor needs into the app. No view and no model of the editor sends a request.
+@MainActor
+struct EventEditorServices {
+    let store: MailStore
+    let clock: CalendarClock
+    let logins: () -> [CalendarLogin]
+    /// Queues a login's edits; nil when it is not running.
+    let writer: (_ sessionId: String) -> CalendarWriter?
+    /// A login's Files, for attachments.
+    var files: (_ sessionId: String) -> FilesListingSync? = { _ in nil }
+    var results: (_ sessionId: String) -> ServerResultFetcher? = { _ in nil }
+    var isOffline: () -> Bool = { false }
+    var now: () -> Date = { .now }
+}
+
+/// A calendar as the editor offers it.
+nonisolated struct EventCalendarChoice: Identifiable, Hashable, Sendable {
+    let info: CalendarInfo
+    let sessionId: String
+    /// Takes changes, and takes events.
+    let isWritable: Bool
+    let isDefault: Bool
+    /// Events here never make the user busy.
+    let isTransparent: Bool
+    /// Seconds from the start; nil when the calendar has none, or the server does not know the feature.
+    let reminder: Int?
+    let allDayReminder: Int?
+
+    var id: Int64 { info.id }
+
+    var isDelegated: Bool { if case .delegated = info.group { true } else { false } }
+}
+
+/// One login's calendars, with what the editor needs to know about the login.
+nonisolated struct EventCalendarGroup: Identifiable, Hashable, Sendable {
+    let loginId: Int64
+    let sessionId: String
+    /// Names the login where there are several.
+    let title: String
+    let server: URL?
+    /// The user's own addresses, lowercased.
+    let addresses: Set<String>
+    /// The address to invite from.
+    let ownEmail: String?
+    let ownName: String?
+    /// Whether the web calendar can open a link to one event.
+    let hasEventLinks: Bool
+    let calendars: [EventCalendarChoice]
+
+    var id: Int64 { loginId }
+}
+
+extension EventEditorServices {
+    /// Every calendar that holds events, the read-only ones included: an event of one can be read.
+    func calendars() async throws -> [EventCalendarGroup] {
+        let logins = logins()
+        let titles = CalendarListSections.titles(of: logins)
+        var groups: [EventCalendarGroup] = []
+        for login in logins {
+            guard let loginId = login.calendars.first?.loginId else { continue }
+            let snapshot = try await store.serverSnapshot(loginId: loginId)?.snapshot
+            let hasReminders = ServerFeature.defaultCalendarAlarms.isAvailable(on: snapshot)
+            let row = try await store.logins().first { $0.id == loginId }
+            let account = try await account(of: row, among: login.addresses)
+            let calendars = try await store.calendars(loginId: loginId).filter(\.supportsEvents)
+            groups.append(
+                EventCalendarGroup(
+                    loginId: loginId, sessionId: login.id, title: titles[loginId] ?? login.loginName,
+                    server: (row?.serverURL).flatMap(URL.init(string:)), addresses: login.addresses,
+                    ownEmail: account?.emailAddress.lowercased() ?? login.addresses.min(), ownName: account?.name,
+                    hasEventLinks: ServerFeature.eventLinks.isAvailable(on: snapshot),
+                    calendars: calendars.compactMap { record in
+                        CalendarInfo(record).map { info in
+                            EventCalendarChoice(
+                                info: info, sessionId: login.id, isWritable: record.isWritable,
+                                isDefault: record.isDefaultSchedule, isTransparent: record.isTransparent,
+                                reminder: hasReminders ? record.defaultAlarmPartDay : nil,
+                                allDayReminder: hasReminders ? record.defaultAlarmFullDay : nil)
+                        }
+                    }))
+        }
+        return groups
+    }
+
+    /// The mail account whose address the calendar server knows as the user's. The server only
+    /// sends invitations for that one, and the principal's list of addresses has no order.
+    private func account(of login: LoginRecord?, among addresses: Set<String>) async throws -> AccountRecord? {
+        guard let login else { return nil }
+        let accounts = try await store.accounts().filter {
+            $0.serverURL == login.serverURL && $0.loginName == login.loginName
+        }
+        return accounts.first { addresses.contains($0.emailAddress.lowercased()) }
+    }
+}

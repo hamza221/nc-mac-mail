@@ -192,7 +192,8 @@ struct CalendarEventTitle: View {
         if showsTaskBox, case .task(let isCompleted) = item.kind {
             glyphs.append(isCompleted ? .taskCompleted : .taskOpen)
         }
-        if item.answer == .allDeclined { glyphs.append(.warning) }
+        // One sign for both: what to do about it is in the words.
+        if item.needsDecision || item.answer == .allDeclined { glyphs.append(.warning) }
         if item.isTentative { glyphs.append(.eventTentative) }
         if item.hasAttendees, item.kind == .event { glyphs.append(.eventAttendees) }
         return glyphs

@@ -64,7 +64,8 @@ struct CalendarInvitationTests {
         let invitation = try #require(
             CalendarInvitation.invitations(
                 schedulingJSON: try Self.scheduling(
-                    method: "REQUEST", Self.event(attendees: ["ATTENDEE;PARTSTAT=ACCEPTED:mailto:user@example.com"])))
+                    method: "REQUEST", Self.event(attendees: ["ATTENDEE;PARTSTAT=ACCEPTED:mailto:user@example.com"]))
+            )
             .first)
         #expect(invitation.state(addresses: Self.me, now: Self.before) == .answered(.accepted))
         #expect(invitation.state(addresses: Self.me, answered: .needsAction, now: Self.before) == .invited)

@@ -31,14 +31,16 @@ struct WaitingInvitationTests {
         let yale = try await f.mirror.calendar("Yale", login: 1)
         try await f.hold(Fixture.ics(method: nil), name: "a")
         try await f.hold(
-            Fixture.ics(method: nil, uid: "seminar", start: "20270107T100000", end: "20270107T110000", title: "Seminar"),
+            Fixture.ics(
+                method: nil, uid: "seminar", start: "20270107T100000", end: "20270107T110000", title: "Seminar"),
             in: yale, name: "b")
         try await f.hold(Fixture.ics(method: nil, uid: "done", answer: "ACCEPTED"), name: "c")
         try await f.hold(
             Fixture.ics(method: nil, uid: "over", start: "20270104T100000", end: "20270104T110000"), name: "d")
         // Lorelai asks herself nothing.
         try await f.hold(
-            Fixture.ics(method: nil, uid: "own").replacingOccurrences(of: "mailto:\(Fixture.sookie)", with: "mailto:\(Fixture.me)"),
+            Fixture.ics(method: nil, uid: "own").replacingOccurrences(
+                of: "mailto:\(Fixture.sookie)", with: "mailto:\(Fixture.me)"),
             name: "e")
         // Accepted, and one date was moved since: only that is asked again.
         try await f.hold(
@@ -56,7 +58,9 @@ struct WaitingInvitationTests {
         defer { task.cancel() }
         #expect(await waitUntil { model.invitations.count == 3 })
         #expect(model.invitations.map(\.title) == ["Seminar", "Menu tasting", "Weekly"])
-        #expect(model.invitations.map(\.sessionId) == [f.mirror.logins[1], f.mirror.logins[0], f.mirror.logins[0]].map(\.sessionId))
+        #expect(
+            model.invitations.map(\.sessionId)
+                == [f.mirror.logins[1], f.mirror.logins[0], f.mirror.logins[0]].map(\.sessionId))
         #expect(model.invitations.first?.organizer == "Sookie St. James")
         #expect(model.invitations.last?.onlyDate == ICalRecurrenceID(rawValue: "20270121T090000Z"))
         #expect(model.invitations.last?.date.start == (try f.date("2027-01-22 10:00")))
@@ -73,6 +77,18 @@ struct WaitingInvitationTests {
         // Answered on a phone.
         try await f.hold(Fixture.ics(method: nil, answer: "ACCEPTED"), name: "a")
         #expect(await waitUntil { model.invitations.map(\.title) == ["Seminar"] })
+    }
+
+    @Test("an organiser without an email address asks as well")
+    func organizerWithoutEmail() async throws {
+        let f = try await Fixture()
+        // As the server delivers it from a user who has none.
+        try await f.hold(
+            Fixture.ics(method: nil).replacingOccurrences(
+                of: "mailto:\(Fixture.sookie)", with: "/remote.php/dav/principals/users/sookie/"))
+        let (model, task) = try model(f, try await f.shell())
+        defer { task.cancel() }
+        #expect(await waitUntil { model.invitations.map(\.organizer) == ["Sookie St. James"] })
     }
 
     @Test("a login that is not running keeps its row and says why")

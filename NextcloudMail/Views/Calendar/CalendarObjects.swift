@@ -12,7 +12,7 @@ enum CalendarObjects {
     /// `importCalendarEvent` makes, because a CalDAV object holds exactly one UID. A component
     /// without a UID gets a fresh one rather than being refused by the server. Order follows
     /// the file.
-    static func split(_ calendar: ICalendar) -> [(uid: String, object: ICalendar)] {
+    nonisolated static func split(_ calendar: ICalendar) -> [(uid: String, object: ICalendar)] {
         let kinds = ["VEVENT", "VTODO", "VJOURNAL"]
         var order: [String] = []
         var groups: [String: [ICalComponent]] = [:]
@@ -30,12 +30,14 @@ enum CalendarObjects {
                 groups[key, default: []].append(component)
             }
         }
+        // Once: reading them walks every component of the file.
+        let timezones = calendar.timezones
         return order.compactMap { key in
             guard let components = groups[key], let uid = key.split(separator: "|", maxSplits: 1).last else {
                 return nil
             }
             var object = ICalendar()
-            object.root.components.append(contentsOf: calendar.timezones)
+            object.root.components.append(contentsOf: timezones)
             object.root.components.append(contentsOf: components)
             return (String(uid), object)
         }
