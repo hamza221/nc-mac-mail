@@ -11,6 +11,49 @@ import Testing
 
 @testable import NCMailSync
 
+/// The two delegation groups of a server that takes its time. Its answers are the recorded ones with
+/// other members.
+private actor DelegateServer: MailTransport {
+    private(set) var members: [String: [String]]
+
+    init(writers: [String]) { members = ["calendar-proxy-write": writers, "calendar-proxy-read": []] }
+
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let url = try #require(request.url)
+        let answer = try answer(request, url)
+        // Whoever asks meanwhile gets the same answer.
+        for _ in 0..<50 { await Task.yield() }
+        return (
+            answer.body,
+            try #require(
+                HTTPURLResponse(
+                    url: url, statusCode: answer.status, httpVersion: "HTTP/1.1", headerFields: answer.headers))
+        )
+    }
+
+    private func answer(_ request: URLRequest, _ url: URL) throws -> StubResponse {
+        let group = url.lastPathComponent
+        let body = String(decoding: request.httpBody ?? Data(), as: UTF8.self)
+        if request.httpMethod == "PROPPATCH" {
+            members[group] = body.matches(of: /principals\/users\/([a-z]+)\//).map {
+                "/remote.php/dav/principals/users/\($0.1)/"
+            }
+            return try .fixture("dav-delegates-set-ws46.xml", status: 207)
+        }
+        if let people = members[group] {
+            let alice = "<d:href>/remote.php/dav/principals/users/alice/</d:href>"
+            let text = String(decoding: try FixtureBytes.data("dav-delegates-ws46.xml"), as: UTF8.self)
+                .replacingOccurrences(of: alice, with: people.map { "<d:href>\($0)</d:href>" }.joined())
+            return StubResponse(status: 207, body: Data(text.utf8))
+        }
+        return switch group {
+        case "dav": try .fixture("dav-current-user-principal.xml", status: 207)
+        case "user": try .fixture("dav-principal-ws46.xml", status: 207)
+        default: .status(404)
+        }
+    }
+}
+
 /// Every online command of calendar management against recorded answers: when it works, when the
 /// server refuses, and offline.
 @Suite("Calendar management commands")
@@ -395,6 +438,63 @@ struct CalendarManagerTests {
         try await stubGroups()
         #expect(await manager.run(.revokeDelegate(try #require(user))).isSuccess)
         #expect(await transport.requests.filter { $0.httpMethod == "PROPPATCH" }.count == 1)
+    }
+
+    /// Each request replaces the whole group, so the second has to start from what the first left.
+    @Test func accessTakenFromTwoAtOnceIsTakenFromBoth() async throws {
+        let server = try #require(URL(string: "https://cloud.example.com"))
+        let people = ["alice", "bob", "carol"].map { "/remote.php/dav/principals/users/\($0)/" }
+        let groups = DelegateServer(writers: people)
+        let credentials = BasicCredentials(loginName: "user", appPassword: "secret")
+        let manager = CalendarManager(
+            store: store, dav: DAVClient(server: server, credentials: credentials, transport: groups),
+            client: MailClient(server: server, credentials: credentials, transport: groups), loginId: loginId,
+            refresh: {})
+        let users = people.compactMap { URL(string: $0, relativeTo: server)?.absoluteURL }
+        async let first = manager.run(.revokeDelegate(users[0]))
+        async let second = manager.run(.revokeDelegate(users[1]))
+        async let third = manager.run(.delegate(to: users[2], .read))
+        let outcomes = await [first, second, third]
+        #expect(outcomes.map(\.isSuccess) == [true, true, true])
+        #expect(await groups.members == ["calendar-proxy-write": [], "calendar-proxy-read": [people[2]]])
+        let listed = try #require(try await answer([CalendarDelegate].self, CalendarManagementRow.delegates))
+        #expect(listed.map(\.url) == [users[2]] && listed.map(\.access) == [.read])
+    }
+
+    // MARK: - Signing out
+
+    /// One request of each command that has several, and one more command that waits for its turn.
+    @Test(.timeLimit(.minutes(1)), arguments: ["PROPPATCH", "/calendar-proxy-write", "POST", "home", "/sharees"])
+    func aCommandEndsWithTheSignOut(stage: String) async throws {
+        try await allow(36)
+        try await stubPeople()
+        try await stubGroups()
+        try await stubTrash()
+        await transport.stub(.method("POST"), with: .status(200))
+        let user = try #require(user)
+        let (command, request): (CalendarManagementCommand, RequestMatcher) =
+            switch stage {
+            case "PROPPATCH": (.delegate(to: user, .read), .proppatch)
+            case "POST": (.share(calendarId: calendar, with: Self.alice, canWrite: true), .method("POST"))
+            case "home": (.readTrash, .propfind && .pathSuffix("/calendars/user"))
+            case "/sharees": (.findSharees("desk"), .report)
+            default: (.revokeDelegate(user), .propfind && Self.write)
+            }
+        async let stalled = transport.stall(request)
+        async let outcome = manager.run(command)
+        _ = await stalled
+        async let waiting = manager.run(command)
+        // Teams and people elsewhere are asked for beside the search.
+        if stage == "/sharees" { while await bodies(.pathSuffix("/sharees")).count < 2 { await Task.yield() } }
+        let sent = await transport.sendCount
+        await manager.stop()
+        // Only a request that was cancelled ever comes back.
+        #expect(await !outcome.isSuccess)
+        #expect(await !waiting.isSuccess)
+        #expect(await !manager.run(.readDelegates).isSuccess)
+        #expect(await transport.sendCount == sent)
+        #expect(refreshes.all.isEmpty)
+        #expect(try await answer([CalendarDelegate].self, CalendarManagementRow.delegates) == nil)
     }
 
     @Test func aRefusedDelegateIsNotListed() async throws {

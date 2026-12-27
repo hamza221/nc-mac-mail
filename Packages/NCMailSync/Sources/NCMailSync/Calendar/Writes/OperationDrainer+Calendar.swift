@@ -24,7 +24,8 @@ extension OperationDrainer {
                 let logins = try? await store.logins(), !logins.contains(where: { $0.id == transfer.partnerLoginId })
             else { continue }
             released =
-                (try? await CalendarDiscard(store: store, now: configuration.now()).run(item, among: work)) != nil
+                (try? await CalendarDiscard(store: store, now: configuration.now())
+                    .run(item, among: work, isSender: true)) != nil
                 || released
         }
         return released

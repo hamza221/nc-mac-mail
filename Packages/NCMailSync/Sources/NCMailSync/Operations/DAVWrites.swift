@@ -78,6 +78,9 @@ public struct DAVWritePayload: Codable, Sendable, Equatable {
     /// Undoes on the server what a discarded write had done there. The mirror is as it should be
     /// already, so discarding this one changes nothing here.
     var isCleanup: Bool?
+    /// On a deletion that takes an earlier change back: somebody else's edit of the object stops it.
+    /// The user asked for the change to go away, and not for that.
+    var isOnlyIfUnchanged: Bool?
     public var before: DAVWriteSnapshot
 
     public init(

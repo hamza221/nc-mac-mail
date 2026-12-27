@@ -81,6 +81,16 @@ nonisolated struct CalendarTimePlan: Sendable {
         try object.moving(recurrenceID, to: edited, scope: scope, timestamp: now)
     }
 
+    /// Whether the event is where it is in `other`, whatever else is different.
+    func hasTime(of other: ICalendar) -> Bool {
+        func time(_ calendar: ICalendar) -> [String]? {
+            calendar.component(at: recurrenceID).map { component in
+                ["DTSTART", "DTEND", "DURATION", "DUE"].flatMap { component.properties($0).map(\.serializedLine) }
+            }
+        }
+        return time(object) == time(other)
+    }
+
     /// Whom the server will write to: everybody invited but the organiser and the user.
     ///
     /// Nobody when all of it is over (`IMipPlugin::schedule`), and nobody whom the organiser's client

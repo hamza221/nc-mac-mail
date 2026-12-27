@@ -321,6 +321,61 @@ struct CalendarChangesTests {
         _ = store
     }
 
+    @Test("a split is not undone over what somebody else did to the later dates")
+    func undoSplitAfterOthers() async throws {
+        let fixture = try await CalendarEditingFixture()
+        let store = fixture.mirror.store
+        try await fixture.mirror.add("a", Self.weekly, to: fixture.calendar)
+        let changes = fixture.changes()
+        try await fixture.drag(
+            "Stand-up", "2027-01-21 10:00", to: try fixture.grid.range("2027-01-22 12:00", "2027-01-22 13:00"),
+            in: changes)
+        await changes.answer(try #require(changes.question), .future)
+        let later = try #require(
+            try await store.calendarObjects(overlapping: 0..<4_000_000_000).first { $0.uid != "a" })
+        let split = try await fixture.starts("Stand-up")
+
+        var theirs = try ICalendar.parse(later.ics)
+        let index = try #require(theirs.root.components.firstIndex { $0.name == "VEVENT" })
+        theirs.root.components[index].setProperty("LOCATION", to: "Hartford")
+        let write = try #require(
+            CalendarObjectWrite(
+                calendar: theirs, ics: String(decoding: theirs.serialize(), as: UTF8.self), href: later.href,
+                etag: "\"2\"", ownAddresses: []))
+        try await store.upsert(calendarObjects: [write], calendarId: fixture.calendar)
+
+        fixture.shell.history.undo()
+        #expect(await waitUntil { changes.failure != nil })
+        #expect(changes.failure?.message.contains("later dates") == true)
+        #expect(try await store.calendarObject(id: later.id)?.ics.contains("Hartford") == true)
+        #expect(try await fixture.starts("Stand-up") == split)
+        #expect(try await fixture.rows().count == 1)
+
+        // It was not taken back, so there is nothing to do again.
+        changes.failure = nil
+        fixture.shell.history.redo()
+        try await fixture.drag(
+            "Stand-up", "2027-01-14 10:00", to: try fixture.grid.range("2027-01-14 11:00", "2027-01-14 12:00"),
+            in: changes)
+        #expect(changes.failure == nil)
+    }
+
+    @Test("a change is not made again over a time somebody else chose since")
+    func redoAfterOthers() async throws {
+        let fixture = try await CalendarEditingFixture()
+        try await fixture.mirror.add("a", Self.hour + ["SUMMARY:Dentist"], to: fixture.calendar)
+        let changes = fixture.changes()
+        try await fixture.drag(
+            "Dentist", to: try fixture.grid.range("2027-01-14 12:00", "2027-01-14 13:00"), in: changes)
+        fixture.shell.history.undo()
+        #expect(await eventually { try await fixture.starts("Dentist") == ["2027-01-14 10:00"] })
+        try await fixture.mirror.add(
+            "a", ["DTSTART:20270118T090000Z", "DTEND:20270118T100000Z", "SUMMARY:Dentist"], to: fixture.calendar)
+        fixture.shell.history.redo()
+        #expect(await waitUntil { changes.failure != nil })
+        #expect(try await fixture.starts("Dentist") == ["2027-01-18 10:00"])
+    }
+
     @Test("beside mail a change is on mail's stack, and the calendar's stays empty")
     func stacks() async throws {
         let fixture = try await CalendarEditingFixture()

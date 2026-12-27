@@ -48,6 +48,19 @@ public actor CalendarManager {
     private let now: @Sendable () -> Date
     /// The login's own, which does not change while it is signed in.
     private var principal: CalendarPrincipal?
+    /// The last command in each line.
+    private var lines: [Line: Task<Void, Never>] = [:]
+    private let commands = RunningCommands()
+
+    /// Commands that go one after the other. Each reads something, changes it and reads it back, and the
+    /// actor lets another in at every request: the second would write what it read before the first.
+    private enum Line: Hashable {
+        /// The server only replaces a whole group of delegates.
+        case delegates
+        /// A link is made only where there is none, and what was read last has to be written last.
+        case sharing(Int64)
+        case trash
+    }
 
     /// How long the answers to a search are kept: they are other people's names and addresses.
     private static let searchLife: Int64 = 3_600
@@ -67,7 +80,37 @@ public actor CalendarManager {
     }
 
     public func run(_ command: CalendarManagementCommand) async -> CommandOutcome {
+        guard let line = Self.line(of: command) else {
+            return await commands.run { [self] in await outcome(of: command) }
+        }
+        let earlier = lines[line]
+        // Ends with this call, when nothing of the command is running any more.
+        let (end, ended) = AsyncStream.makeStream(of: Never.self)
+        lines[line] = Task { for await _ in end {} }
+        defer { ended.finish() }
+        return await commands.run { [self] in
+            await earlier?.value
+            return await outcome(of: command)
+        }
+    }
+
+    /// Ends the commands under way, and those waiting for their turn, and waits for them: nothing is sent
+    /// or written after a sign-out. A calendar that was just shared stays shared.
+    public func stop() async { await commands.stop() }
+
+    private static func line(of command: CalendarManagementCommand) -> Line? {
+        switch command {
+        case .share(let id, _, _), .unshare(let id, _), .publish(let id), .unpublish(let id): .sharing(id)
+        case .readTrash, .restore, .deleteForever: .trash
+        case .readDelegates, .delegate, .revokeDelegate: .delegates
+        case .findSharees, .emailPublicLink: nil
+        }
+    }
+
+    private func outcome(of command: CalendarManagementCommand) async -> CommandOutcome {
         do {
+            // It may have been called off while it waited for its turn.
+            try Task.checkCancellation()
             try await perform(command)
             return .success
         } catch {
@@ -102,7 +145,9 @@ public actor CalendarManager {
         case .publish(let id):
             _ = try await change(id) { url in
                 // A second one would leave the first link working beside it.
-                if try await dav.calendar(at: url).publishURL == nil { _ = try await dav.publish(url) }
+                guard try await dav.calendar(at: url).publishURL == nil else { return }
+                try Task.checkCancellation()
+                _ = try await dav.publish(url)
             }
         case .unpublish(let id):
             _ = try await change(id) { try await dav.unpublish($0) }
@@ -117,7 +162,10 @@ public actor CalendarManager {
         case .findSharees(let term):
             let snapshot = try await store.serverSnapshot(loginId: loginId)?.snapshot
             let search = CalendarShareeSearch(dav: dav, client: client, snapshot: snapshot)
-            let found = try await search.find(term, own: ownPrincipal().url)
+            let own = try await ownPrincipal().url
+            try Task.checkCancellation()
+            let found = try await search.find(term, own: own)
+            try Task.checkCancellation()
             try await store.deleteServerResults(
                 kind: CalendarManagementRow.sharees, olderThan: seconds - Self.searchLife, loginId: loginId)
             try await write(found, kind: CalendarManagementRow.sharees, key: term)
@@ -149,18 +197,24 @@ public actor CalendarManager {
         let url = dav.resolve(href: try await calendar(id).url)
         try await request(url)
         do {
+            try Task.checkCancellation()
             let state = try await dav.calendar(at: url)
             try await store.setCalendarSharing(
                 sharesJSON: CalendarListSync.json(state.shares ?? []), publishURL: state.publishURL?.absoluteString,
                 calendarId: id)
             // A list pass that was under way may write what it read before this.
-            await refresh()
+            await listAgain()
             return state
         } catch {
             // It may have been done; the next list says.
-            await refresh()
+            await listAgain()
             throw error
         }
+    }
+
+    private func listAgain() async {
+        // The calendar sync is being stopped as well.
+        if !commands.isStopped { await refresh() }
     }
 
     private func calendar(_ id: Int64) async throws -> CalendarRecord {
@@ -179,8 +233,12 @@ public actor CalendarManager {
     }
 
     private func readTrash() async throws {
+        // It follows a request that may have been called off.
+        try Task.checkCancellation()
         guard let url = try await ownPrincipal().calendarHome else { throw DAVError.notFound }
+        try Task.checkCancellation()
         let home = try await dav.calendarHome(url)
+        try Task.checkCancellation()
         let objects =
             if let bin = home.trashBin { try await dav.trashedObjects(in: bin) } else { [TrashedCalendarObject]() }
         let trash = CalendarTrash(
@@ -197,7 +255,7 @@ public actor CalendarManager {
             try? await readTrash()
             throw error
         }
-        await refresh()
+        await listAgain()
         try await readTrash()
     }
 
@@ -222,6 +280,8 @@ public actor CalendarManager {
     // MARK: - Delegates
 
     private func readDelegates() async throws {
+        // It follows a request that may have been called off.
+        try Task.checkCancellation()
         let groups = try await dav.delegates(of: ownPrincipal().url)
         // Somebody in both groups may write.
         let people =
@@ -229,6 +289,7 @@ public actor CalendarManager {
             + groups.readers.filter { !groups.writers.contains($0) }.map { ($0, .read) }
         var delegates: [CalendarDelegate] = []
         for (url, access) in people {
+            try Task.checkCancellation()
             // One without a name is still somebody who can be revoked.
             let person = try? await dav.principal(url)
             delegates.append(
@@ -249,10 +310,12 @@ public actor CalendarManager {
             // access, which the list shows, and not none.
             for (group, members) in [(DelegateAccess.read, groups.readers), (.write, groups.writers)]
             where group == access && !members.contains(where: isUser) {
+                try Task.checkCancellation()
                 try await dav.setDelegates(members + [user], of: own, access: group)
             }
             for (group, members) in [(DelegateAccess.read, groups.readers), (.write, groups.writers)]
             where group != access && members.contains(where: isUser) {
+                try Task.checkCancellation()
                 try await dav.setDelegates(members.filter { !isUser($0) }, of: own, access: group)
             }
         } catch {
@@ -268,7 +331,9 @@ public actor CalendarManager {
 
     private func ownPrincipal() async throws -> CalendarPrincipal {
         if let principal { return principal }
-        let found = try await dav.principal(dav.currentUserPrincipal())
+        let url = try await dav.currentUserPrincipal()
+        try Task.checkCancellation()
+        let found = try await dav.principal(url)
         principal = found
         return found
     }

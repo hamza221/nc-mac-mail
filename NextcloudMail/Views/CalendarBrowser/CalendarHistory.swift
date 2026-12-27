@@ -23,8 +23,13 @@ final class CalendarHistory {
         let scope: ICalScope
         fileprivate(set) var before: CalendarObjectRecord?
         fileprivate(set) var after: CalendarObjectRecord?
-        /// The second object of "this and future".
-        fileprivate(set) var futureUID: String?
+        /// The second object of "this and future", as the change made it.
+        fileprivate(set) var future: CalendarObjectRecord?
+        /// The event after the change was taken back.
+        fileprivate(set) var undone: CalendarObjectRecord?
+        /// Whether the change is in the event now. The stacks move at once and the work comes later, so a
+        /// step can be on the wrong one after something failed.
+        fileprivate(set) var isApplied = false
         /// The surface that says what happened to it.
         weak var surface: CalendarChanges?
 
@@ -109,11 +114,17 @@ final class CalendarHistory {
 
     /// Takes back one change, from the line that announced it, whatever was done since.
     func undo(_ step: Step) {
+        forget(step)
+        takeBack(step)
+    }
+
+    /// Takes a step off every stack.
+    private func forget(_ step: Step) {
         done.removeAll { $0 === step }
+        undone.removeAll { $0 === step }
         mailUndoManager?.removeAllActions(withTarget: step)
         besideMail.removeAll { $0 === step }
         stackChanged()
-        takeBack(step)
     }
 
     /// Each direction registers the other one at once, inside the call of the undo manager: that is
@@ -130,8 +141,13 @@ final class CalendarHistory {
             step.request.verb == .resize ? String(localized: "Resize") : String(localized: "Move"))
     }
 
-    private func takeBack(_ step: Step) { run(step) { [self] in try await revert(step) } }
-    private func doAgain(_ step: Step) { run(step) { [self] in try await apply(step) } }
+    private func takeBack(_ step: Step) {
+        run(step) { [self] in if step.isApplied { try await revert(step) } }
+    }
+
+    private func doAgain(_ step: Step) {
+        run(step) { [self] in if !step.isApplied { try await apply(step) } }
+    }
 
     private func run(_ step: Step, _ body: @escaping @MainActor () async throws -> Void) {
         step.surface?.takenBack(step)
@@ -140,6 +156,8 @@ final class CalendarHistory {
                 try await inTurn(body)
             } catch {
                 Self.logger.error("undoing a calendar change failed: \(String(describing: error), privacy: .private)")
+                // Neither done nor undone as the stacks say, and what refused it once does so again.
+                forget(step)
                 step.surface?.fail(error, title: step.request.title)
             }
         }
@@ -165,33 +183,39 @@ final class CalendarHistory {
         }
         let plan = try CalendarTimePlan(request, ics: object.ics, displayZone: zone())
         guard plan.scopes.contains(step.scope) else { throw CalendarWriteErrors.cannotFollow }
+        // Doing it again must not take a time away that somebody chose since, as undoing does not.
+        if let undone = step.undone, let old = try? ICalendar.parse(undone.ics), !plan.hasTime(of: old) {
+            throw CalendarWriteError.changedSinceOpened
+        }
         let edit = try plan.edit(step.scope)
         try await writer.save(edit, to: object)
         step.before = object
         step.after = try await store.calendarObject(id: request.objectId)
-        step.futureUID =
-            if case .split(_, let future) = edit {
-                future.root.components.lazy.compactMap { $0.property("UID")?.decodedValue() }.first
-            } else {
-                nil
-            }
+        step.future = nil
+        if case .split(_, let future) = edit,
+            let uid = future.root.components.lazy.compactMap({ $0.property("UID")?.decodedValue() }).first
+        {
+            step.future = try await store.calendarObjects(uid: uid, loginId: request.calendar.loginId)
+                .first { $0.calendarId == object.calendarId }
+        }
+        step.isApplied = true
     }
 
     /// The text from before the change, on whatever the event has become. The writer merges, so an
-    /// edit somebody made in between stays, and only a second new time is refused.
+    /// edit somebody made in between stays, and only a second new time is refused. The second object of a
+    /// split goes away as a whole, so any edit of that one is refused.
     private func revert(_ step: Step) async throws {
         guard let writer = writer(step.request.calendar) else { throw CalendarWriteErrors.notConnected }
         guard let before = step.before, let after = step.after, let old = try? ICalendar.parse(before.ics),
             let new = try? ICalendar.parse(after.ics)
         else { return }
-        // First the old series whole again, then the new one away. Stopping in between shows a
-        // meeting twice and never loses it.
-        try await writer.save(.updated(CalendarRestoring.restored(old, over: new)), to: after)
-        guard let uid = step.futureUID else { return }
-        let calendar = step.request.calendar
-        for object in try await store.calendarObjects(uid: uid, loginId: calendar.loginId)
-        where object.calendarId == after.calendarId {
-            try await writer.delete(object)
+        let restored = CalendarRestoring.restored(old, over: new)
+        if let future = step.future {
+            try await writer.undoSplit(restoring: restored, onto: after, removing: future)
+        } else {
+            try await writer.save(.updated(restored), to: after)
         }
+        step.undone = try await store.calendarObject(id: after.id)
+        step.isApplied = false
     }
 }

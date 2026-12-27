@@ -43,6 +43,9 @@ public actor OperationDrainer: OperationDraining {
     private var lastSummary = PendingSummary()
     /// Rows with a request out. They cannot be discarded: the server may be acting on them.
     private var sending: Set<Int64> = []
+    /// Rows being discarded. They cannot be sent: that takes several steps, and a pass may run between
+    /// them.
+    private var discarding: Set<Int64> = []
     private var isRunning = false
     private var isOffline = false
     private var isStopped = false
@@ -317,9 +320,9 @@ public actor OperationDrainer: OperationDraining {
                 index += 1
                 continue
             }
-            if item.sendsNothing {
-                if await finishWithoutSending(item) { work.remove(at: index) } else { index += 1 }
-                publish(work)
+            guard discarding.isDisjoint(with: item.absorbedIds) else {
+                // Still in `work`, so what depends on it waits as well.
+                index += 1
                 continue
             }
             sending.formUnion(item.absorbedIds)
@@ -334,6 +337,11 @@ public actor OperationDrainer: OperationDraining {
             } catch {
                 OperationLog.queue.error("queue claim failed: \(describeOperation(error), privacy: .public)")
                 return
+            }
+            if item.sendsNothing {
+                if await finishWithoutSending(item) { work.remove(at: index) } else { index += 1 }
+                publish(work)
+                continue
             }
             let outcome = await attempt(item)
             if outcome.resolved {
@@ -625,7 +633,8 @@ public actor OperationDrainer: OperationDraining {
         let rows = await pendingRows()
         let ids = rows.compactMap(\.id)
         guard !ids.isEmpty else { return }
-        try? await store.reschedule(ids: ids, attempts: nil, nextAttemptAt: nil, lastError: nil)
+        // One that is being sent stays claimed, or it could be discarded while the server acts on it.
+        try? await store.reschedule(ids: ids, attempts: nil, nextAttemptAt: nil, lastError: nil, ifWaiting: true)
         await drain()
     }
 
@@ -679,7 +688,8 @@ public actor OperationDrainer: OperationDraining {
 
     private func discardEdits(_ rows: [CollapsedOperation]) async {
         var work = rows
-        while let item = work.last(where: { !$0.isCleanup }) {
+        // One that is being sent stays, and must not keep the others from going.
+        while let item = work.last(where: { !$0.isCleanup && sending.isDisjoint(with: $0.absorbedIds) }) {
             await revert(item)
             // Read again: discarding the deletion of a calendar brings back what waited in it.
             let left = OperationCollapse.collapse(await pendingRows())
@@ -689,19 +699,24 @@ public actor OperationDrainer: OperationDraining {
     }
 
     private func revert(_ item: CollapsedOperation) async {
+        guard sending.isDisjoint(with: item.absorbedIds) else { return }
+        discarding.formUnion(item.absorbedIds)
+        defer { discarding.subtract(item.absorbedIds) }
         guard item.kind.isCalendar else {
             await resolve(item, applying: reversal(of: item))
             await revertDAV(item)
             return
         }
-        guard sending.isDisjoint(with: item.absorbedIds) else { return }
         do {
             let work = OperationCollapse.collapse(await pendingRows())
-            let gone = try await CalendarDiscard(store: store, now: configuration.now()).run(item, among: work)
+            guard
+                let gone = try await CalendarDiscard(store: store, now: configuration.now())
+                    .run(item, among: work, isSender: true)
+            else { return }
             let ids = gone.compactMap(\.payload.dav).flatMap { [$0.calendarId, $0.destinationCalendarId] }
             // The server may have changed the object meanwhile, and the sync left it alone.
             await configuration.refreshCalendars?(Set(ids.compactMap(\.self)))
-            // What it may have left on the server is taken back there.
+            // What it may have left on the server is taken back there, once this is not held any more.
             if isRunning { wake() }
         } catch {
             OperationLog.queue.error("discard failed: \(describeOperation(error), privacy: .public)")

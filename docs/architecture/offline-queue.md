@@ -351,6 +351,12 @@ is a read, and the drainer already holds the collapsed list, so re-reading the q
 every operation would buy nothing. `AppStatus.pendingFailures` is `PendingSummary.failing`. Subscribing yields the
 current summary immediately, so a view drawn late is not blank until something changes.
 
+**What is being sent cannot be taken back.** The drainer claims a row before its request
+(`markInFlight`). Everybody else who takes rows away or replaces them, such as the Undo of a deleted
+calendar or a decision about a conflict, goes through `finish(ids:applying:unclaimed:)`. It checks the claim
+in the transaction that puts the mirror back, and changes nothing when it is too late. The drainer itself
+knows what it is sending, and does not send what it is discarding.
+
 **Discard has one exception.** A `delete` of a message that was already in trash erased the
 row, and there is nothing left to restore. Discarding it drops the operation and the next
 sync brings the message back, because the server was never told.

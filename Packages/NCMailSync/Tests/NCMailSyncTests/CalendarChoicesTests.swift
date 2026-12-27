@@ -255,6 +255,30 @@ struct CalendarChoicesTests {
         #expect(try await f.calendar("/contact_birthdays/")?.id == row.id)
     }
 
+    /// The changes are folded into the row that switches the calendar on, and have to go with it.
+    @Test func whatIsChangedBeforeTheServerHeardIsSentAfterSwitchingOn() async throws {
+        let f = try await fixture {
+            try await Self.proppatched($0)
+            await $0.stub(.method("DELETE"), with: StubResponse(status: 204))
+            await $0.stub(.method("POST"), with: StubResponse(status: 204))
+        }
+        try await f.queue.calendar.setBirthdayCalendar(false, loginId: f.loginId)
+        await f.drainer.drain()
+        try await f.queue.calendar.setBirthdayCalendar(true, loginId: f.loginId)
+        let id = try #require(try await f.calendar("/contact_birthdays/")?.id)
+        try await f.queue.calendar.update(calendarId: id, CalendarChange(name: "Cakes", color: "#112233"))
+        try await f.queue.calendar.update(calendarId: id, CalendarChange(order: 7, isEnabled: false))
+        await f.drainer.drain()
+        let sent = await f.writes().dropFirst()
+        #expect(sent.map(\.method) == ["POST", "PROPPATCH"])
+        let change = try #require(sent.last)
+        #expect(change.path == Self.birthdays)
+        for value in ["Cakes", "#112233", ">7<", "calendar-enabled"] {
+            #expect(change.body.contains(value), "\(value)")
+        }
+        #expect(try await f.rows().isEmpty)
+    }
+
     @Test func discardingTheSwitchTakesTheCalendarAwayAgain() async throws {
         let f = try await fixture { await $0.stub(.method("DELETE"), with: StubResponse(status: 204)) }
         try await f.queue.calendar.setBirthdayCalendar(false, loginId: f.loginId)

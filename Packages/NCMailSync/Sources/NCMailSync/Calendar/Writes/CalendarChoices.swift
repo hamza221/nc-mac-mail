@@ -60,8 +60,8 @@ extension CalendarWriter {
         if let deletion = work.first(where: {
             $0.kind == .calendarCollectionDelete && $0.attempts == 0 && !$0.isInFlight
                 && $0.payload.dav?.before.calendar?.isBirthdays == true
-        }) {
-            return try await queue.discardCalendar(deletion, among: work)
+        }), try await queue.discardCalendar(deletion, among: work) {
+            return
         }
 
         let url = try await home(loginId: loginId, siblings: own) + CalendarRecord.birthdaysName + "/"

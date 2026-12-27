@@ -451,7 +451,16 @@ read when the full calendar or a proposal opens, never on a timer, not twice in 
 429 not before its window is over. Changes are commands (ADR-0068): the server's answer goes into the
 row, and the list is read again only when there was no row or the answer was 404. After a change to a
 proposal `CalendarSync` is woken, because the server keeps the proposed times, and then the meeting, as
-events.
+events. `stop()` ends a command under way as well as a read: a sign-out in the middle of making a meeting
+sends nothing after the request that was out.
+
+### On request: sharing, delegates and the trash bin — `CalendarManager` (ADR-0068)
+
+One actor per login. Its commands read something, change it and read it back into the mirror. Those about
+the login's delegates go one after the other from the first request to the last, because the server only
+replaces a whole group, and one that started from an older list would give back access that was just taken
+away. So do those about one calendar's sharing, and those about the trash bin. `stop()` ends what is running
+and what waits for its turn, and nothing is sent after it. What the server had done by then stays done.
 
 ### At launch and on request: what the server can do — `ServerFeatureCheck` (ADR-0151)
 

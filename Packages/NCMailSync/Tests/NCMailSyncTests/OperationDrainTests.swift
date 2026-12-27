@@ -312,6 +312,34 @@ struct OperationDrainTests {
         #expect(await fixture.transport.sendCount == 0)
     }
 
+    /// The server may be acting on it, so its change stays here as well. The others are discarded.
+    @Test func whatIsBeingSentIsNotDiscarded() async throws {
+        let fixture = try await QueueTest.make()
+        let wasFlagged = try await fixture.message(0).isFlagged
+        await fixture.transport.stub(.any, with: .json("{}"))
+        try await fixture.queue.perform(
+            .setFlags(messageIds: [fixture.messageIds[0]], flags: ["flagged": !wasFlagged]),
+            accountId: fixture.accountId
+        )
+        try await fixture.queue.perform(
+            .move(messageIds: [fixture.messageIds[1]], destinationMailboxId: fixture.junkId),
+            accountId: fixture.accountId
+        )
+        async let stalled = fixture.transport.stall(.any)
+        async let drained: Void = fixture.drainer.drain()
+        let release = await stalled
+        async let discarded: Void = fixture.drainer.discardAll()
+        while try await fixture.rows().count > 1 { await Task.yield() }
+        release.resume()
+        await drained
+        await discarded
+
+        #expect(try await fixture.rows().isEmpty)
+        #expect(try await fixture.message(0).isFlagged != wasFlagged)
+        #expect(try await fixture.message(1).mailboxId == fixture.inboxId)
+        #expect(await fixture.transport.sendCount == 1)
+    }
+
     @Test func pendingIntentsAnswerTheCollapsedFinalStatePerMessage() async throws {
         let fixture = try await QueueTest.make()
         try await fixture.queue.perform(
