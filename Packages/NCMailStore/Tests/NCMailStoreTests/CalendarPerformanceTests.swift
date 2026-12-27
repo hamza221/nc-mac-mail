@@ -113,6 +113,20 @@ struct CalendarPerformanceTests {
         }
         reportMeasurement("unanswered: \(waiting.formatted(.number.precision(.fractionLength(2)))) ms")
         #expect(waiting < 100)
+        let linked = try await PerformanceTests.best(of: 5) {
+            var values = store.observeCalendarObjects(aboutMessages: [1], link: "%3Cnowhere%3E", loginId: loginId)
+                .makeAsyncIterator()
+            _ = try await values.next()
+        }
+        reportMeasurement("made from a message: \(linked.formatted(.number.precision(.fractionLength(2)))) ms")
+        #expect(linked < 500)
+        let several = [now..<now + 3_600, now + 180 * Self.day..<now + 180 * Self.day + 3_600]
+        let apart = try await PerformanceTests.best(of: 5) {
+            var values = store.observeCalendarObjects(overlappingAnyOf: several).makeAsyncIterator()
+            _ = try await values.next()
+        }
+        reportMeasurement("two hours half a year apart: \(apart.formatted(.number.precision(.fractionLength(2)))) ms")
+        #expect(apart < 100)
         for (name, text) in [("a common word", "meeting"), ("one title", "\"meeting 4711\"")] {
             let elapsed = try await PerformanceTests.best(of: 5) { _ = try await store.searchCalendarObjects(text) }
             reportMeasurement("search, \(name): \(elapsed.formatted(.number.precision(.fractionLength(2)))) ms")

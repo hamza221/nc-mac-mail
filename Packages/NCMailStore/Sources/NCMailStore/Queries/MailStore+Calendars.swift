@@ -251,7 +251,7 @@ extension MailStore {
     /// How far a range is widened on each side. An all-day or floating time has no absolute
     /// instant, so its stored one can be up to a day away from where the display time zone
     /// puts it (ADR-0142).
-    private static let rangeSlack: Int64 = 86_400
+    static let rangeSlack: Int64 = 86_400
 
     /// The objects of shown calendars whose first to last occurrence overlaps `range`, by
     /// start: the candidates for a day, week or month, for the recurrence engine to expand.
@@ -298,7 +298,7 @@ extension MailStore {
          ORDER BY firstStart, id
         """
 
-    private static let shownCalendars =
+    static let shownCalendars =
         "SELECT id FROM calendar WHERE isEnabled AND NOT isRemoved AND (:loginId IS NULL OR loginId = :loginId)"
 
     /// Every copy of one event or task a login can see, the user's own first: the calendar
@@ -328,8 +328,13 @@ extension MailStore {
     private static let uidSQL = """
         SELECT o.* FROM calendarObject o JOIN calendar c ON c.id = o.calendarId
          WHERE o.uid = ? AND c.loginId = ? AND NOT c.isRemoved
-         ORDER BY c.isDefaultSchedule DESC, c.delegatorURL IS NOT NULL, c.sharedBy IS NOT NULL,
-                  c.isWritable DESC, c.position, o.id
+         ORDER BY \(bestCopyFirst)
+        """
+
+    /// Which copy of an event speaks for the user, over `calendar c` and `calendarObject o`.
+    static let bestCopyFirst = """
+        c.isDefaultSchedule DESC, c.delegatorURL IS NOT NULL, c.sharedBy IS NOT NULL, c.isWritable DESC, c.position,
+        o.id
         """
 
     /// The events that messages carry an invitation, answer or cancellation for, live: what a
