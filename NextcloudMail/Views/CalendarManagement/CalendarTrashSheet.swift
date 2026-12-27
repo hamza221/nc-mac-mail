@@ -42,7 +42,7 @@ struct CalendarTrashSheet: View {
             isPresented: Binding(get: { model.question != nil }, set: { if !$0 { model.question = nil } }),
             presenting: model.question
         ) { question in
-            Button(question.button, role: .destructive) { Task { await model.confirm() } }
+            Button(question.button, role: .destructive) { Task { await model.confirm(question) } }
             Button("Cancel", role: .cancel) {}
         } message: { question in
             Text(verbatim: question.message)

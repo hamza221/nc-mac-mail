@@ -10,6 +10,13 @@ import NextcloudUI
 import OSLog
 import Observation
 
+/// Runs a login's online commands. `CalendarManager` in the app.
+nonisolated protocol CalendarManaging: Sendable {
+    func run(_ command: CalendarManagementCommand) async -> CommandOutcome
+}
+
+extension CalendarManager: CalendarManaging {}
+
 /// Everything one does with a calendar rather than with an event, wherever it is chosen: the calendar
 /// list, its menus or the menu bar ([ux-spec.md](../../../docs/product/ux-spec.md#managing-calendars-ws-55)).
 ///
@@ -56,7 +63,7 @@ final class CalendarManagementCenter {
     var failure: Failure?
 
     /// A login's online commands; nil when it is not running. Set in `AppSession.connectCalendar()`.
-    @ObservationIgnored var manager: @MainActor (_ sessionId: String) -> CalendarManager? = { _ in nil }
+    @ObservationIgnored var manager: @MainActor (_ sessionId: String) -> (any CalendarManaging)? = { _ in nil }
     @ObservationIgnored var isOffline: @MainActor () -> Bool = { false }
     @ObservationIgnored private(set) weak var shell: CalendarShell?
     /// How long the line with Undo stays.
@@ -142,9 +149,9 @@ final class CalendarManagementCenter {
     func cancelRemoval() { question = nil }
 
     /// It is gone from every list now. The server hears of it when nobody took it back in time.
-    func confirmRemoval() async {
-        guard let removal = question?.removal else { return }
-        question = nil
+    ///
+    /// - Parameter removal: what was asked. The alert takes ``question`` away before its button acts.
+    func remove(_ removal: CalendarRemoval) async {
         do {
             guard let writer = shell?.writer(removal.sessionId) else { throw CalendarWriteError.noSuchCalendar }
             let wait = Self.undoSeconds + Self.undoMargin

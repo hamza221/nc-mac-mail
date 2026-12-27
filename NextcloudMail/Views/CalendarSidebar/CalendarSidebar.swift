@@ -117,7 +117,8 @@ private struct CalendarSidebarPlaces: View {
         Button {
             shell.management.open(sheet(), in: view)
         } label: {
-            NCNavigationItem(title, icon: symbol.symbol)
+            // As the names above it: the system greys what has no style while the window is not in front.
+            NCNavigationItem(title, icon: symbol.symbol).foregroundStyle(.primary)
         }
         .buttonStyle(.plain)
     }

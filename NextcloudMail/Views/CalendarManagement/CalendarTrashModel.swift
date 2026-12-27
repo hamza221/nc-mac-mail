@@ -99,9 +99,8 @@ final class CalendarTrashModel {
 
     func restore(_ line: Line) async { await run(.restore(line.id), [line.id]) }
 
-    func confirm() async {
-        guard let question else { return }
-        self.question = nil
+    /// - Parameter question: the one asked. The alert takes ``question`` away before its button acts.
+    func confirm(_ question: Question) async {
         let urls: [URL] =
             switch question {
             case .delete(let line): [line.id]

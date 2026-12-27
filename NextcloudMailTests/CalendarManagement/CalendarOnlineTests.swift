@@ -207,9 +207,9 @@ struct CalendarOnlineTests {
             model.question = .delete(calendar)
             #expect(model.question?.message.contains("everybody it was shared with") == true)
             #expect(await !f.server.log.contains { $0.method == "DELETE" })
-            await model.confirm()
+            await model.confirm(try #require(model.question))
             #expect(model.phase == .failed("Your server refused this for at least one of them."))
-            #expect(model.lines?.count == 2 && model.question == nil && model.busy.isEmpty)
+            #expect(model.lines?.count == 2 && model.busy.isEmpty)
         }
     }
 
@@ -230,9 +230,8 @@ struct CalendarOnlineTests {
             #expect(await !f.server.log.contains { $0.method == "PROPPATCH" })
             await model.setAccess(delegate, .read)
             #expect(await f.server.log.filter { $0.method == "PROPPATCH" }.count == 2)
-            model.revoking = delegate
-            await model.confirmRevoking()
-            #expect(model.failure == nil && model.revoking == nil)
+            await model.revoke(delegate)
+            #expect(model.failure == nil)
             #expect(await f.server.log.filter { $0.method == "PROPPATCH" }.count == 3)
         }
         await f.server.goOffline()

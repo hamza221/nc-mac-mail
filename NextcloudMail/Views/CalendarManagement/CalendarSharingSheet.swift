@@ -25,12 +25,10 @@ struct CalendarSharingSheet: View {
                 CalendarFailureLine(
                     text: String(localized: "You are offline. Sharing needs a connection to your server."))
             }
-            Group {
-                if model.canShare { people }
-                if model.canShare, model.canPublish { Divider() }
-                if model.canPublish { publicLink }
-            }
-            .disabled(model.isOffline)
+            if model.canShare { people.disabled(model.isOffline) }
+            if model.canShare, model.canPublish { Divider() }
+            // The addresses can be copied without a connection.
+            if model.canPublish { publicLink }
             Divider()
             internalLink
             if let failure = model.failure { CalendarFailureLine(text: failure) }
@@ -129,7 +127,9 @@ struct CalendarSharingSheet: View {
                         : String(localized: "Anybody who has it can see this calendar."))
                 Spacer()
                 if isBusy { ProgressView().controlSize(.small) }
-                if links.subscription == nil { Button("Create Link") { Task { await model.publish() } } }
+                if links.subscription == nil {
+                    Button("Create Link") { Task { await model.publish() } }.disabled(model.isOffline)
+                }
             }
             if links.subscription != nil {
                 HStack(spacing: theme.metrics.spacing.standard) {
@@ -141,8 +141,9 @@ struct CalendarSharingSheet: View {
                 }
                 HStack(spacing: theme.metrics.spacing.standard) {
                     Button("Email Link…") { startEmail(links) }
+                        .disabled(model.isOffline && model.serverSendsLink)
                     Spacer()
-                    Button("Delete Link…", role: .destructive) { isUnpublishing = true }
+                    Button("Delete Link…", role: .destructive) { isUnpublishing = true }.disabled(model.isOffline)
                 }
                 if isEmailing { emailField }
             }

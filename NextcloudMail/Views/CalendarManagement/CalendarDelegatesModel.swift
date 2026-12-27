@@ -69,11 +69,7 @@ final class CalendarDelegatesModel {
         await run(.delegate(to: delegate.url, access), delegate.url)
     }
 
-    func confirmRevoking() async {
-        guard let url = revoking?.url else { return }
-        revoking = nil
-        await run(.revokeDelegate(url), url)
-    }
+    func revoke(_ delegate: CalendarDelegate) async { await run(.revokeDelegate(delegate.url), delegate.url) }
 
     @discardableResult
     private func run(_ command: CalendarManagementCommand, _ url: URL) async -> Bool {

@@ -167,7 +167,7 @@ struct CalendarManagementSheets: ViewModifier {
                 isPresented: Binding(get: { removal != nil }, set: { if !$0 { center.cancelRemoval() } }),
                 presenting: removal
             ) { removal in
-                Button(removal.button, role: .destructive) { Task { await center.confirmRemoval() } }
+                Button(removal.button, role: .destructive) { Task { await center.remove(removal) } }
                 Button("Cancel", role: .cancel) {}
             } message: { removal in
                 Text(verbatim: removal.message)

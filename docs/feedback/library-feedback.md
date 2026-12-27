@@ -2053,3 +2053,12 @@ A narrow form wants its label above the field; `Form` puts it beside, so the row
 with a chosen one is ours too. What would have helped: `NCField(title:)` and an `NCColorPicker` over a list of
 named colours. In AppKit, `popoverDidClose` comes after the fade: the click that closed one event may have opened the
 next by then, so the popover reports in `popoverWillClose`.
+
+### Calendar management: a colour field, and an alert that forgets what it asked
+**Workstream:** WS-55 · **Component:** none (`CalendarColorField`), `NCNavigationItem` · **Severity:** worth knowing
+**Where:** NextcloudMail/Views/CalendarManagement/, NextcloudMail/Views/CalendarSidebar/CalendarSidebar.swift
+A second form with a row of colour swatches, now with a free colour beside it: the `NCColorPicker` wished for above
+would serve both. `NCFlowLayout` is internal, so an app writes its own to wrap buttons. `NCNavigationItem` sets no text
+style, and in the sidebar of a window that is not in front the system greys it beside rows that do. SwiftUI, not the
+library: an alert sets its binding to false before the task of its button runs, so an action that reads the bound state
+finds nothing. Give the action the presented value. The unit tests were green, only the hosted click found it.

@@ -44,8 +44,8 @@ struct CalendarDelegatesView: View {
             "Revoke access?",
             isPresented: Binding(get: { model.revoking != nil }, set: { if !$0 { model.revoking = nil } }),
             presenting: model.revoking
-        ) { _ in
-            Button("Revoke Access", role: .destructive) { Task { await model.confirmRevoking() } }
+        ) { delegate in
+            Button("Revoke Access", role: .destructive) { Task { await model.revoke(delegate) } }
             Button("Cancel", role: .cancel) {}
         } message: { delegate in
             Text("\(delegate.name) will not see your calendars any more, and can no longer act in your name.")

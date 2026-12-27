@@ -136,11 +136,13 @@ struct CalendarPersonRow<Actions: View>: View {
     @ViewBuilder
     private var icon: some View {
         switch kind {
-        case .group: MailSymbol.group.view(label: .decorative)
-        case .team: MailSymbol.team.view(label: .decorative)
-        case .user, .remoteUser, nil: NCAvatar(displayName: name, size: .small, label: .decorative)
+        case .group: avatar.hidden().overlay { MailSymbol.group.view(label: .decorative) }
+        case .team: avatar.hidden().overlay { MailSymbol.team.view(label: .decorative) }
+        case .user, .remoteUser, nil: avatar
         }
     }
+
+    private var avatar: some View { NCAvatar(displayName: name, size: .small, label: .decorative) }
 
     private var subtitle: String? {
         switch kind {

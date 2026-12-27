@@ -75,7 +75,8 @@ public enum ServerFeature: String, Sendable, Hashable, CaseIterable {
         case .proposals: ServerVersion(32)
         // Calendar 6.4.0 brought them and needs Nextcloud 32.
         case .eventLinks: ServerVersion(32)
-        case .appointments, .savedSettings, .publicCalendarPages, .publicLinkEmail, .talk, .talkRoomCreation, .teams, .openInTasks,
+        case .appointments, .savedSettings, .publicCalendarPages, .publicLinkEmail, .talk, .talkRoomCreation, .teams,
+            .openInTasks,
             .openInDeck:
             nil
         }
