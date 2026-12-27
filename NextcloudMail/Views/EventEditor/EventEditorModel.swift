@@ -299,7 +299,7 @@ final class EventEditorModel: Identifiable {
         updateDefaultReminder()
     }
 
-    /// The calendar's own reminder goes along with the calendar and with all-day, as on the web. An
+    /// The default reminder goes along with the calendar and with all-day, as on the web. An
     /// event that exists only has it exchanged, never added or taken away.
     private func updateDefaultReminder() {
         let seconds = draft.times.isAllDay ? calendar?.allDayReminder : calendar?.reminder
@@ -786,10 +786,6 @@ final class EventEditorModel: Identifiable {
 
     // MARK: - Attachments
 
-    /// The web client's default. WS-59 lets the user choose another.
-    static let attachmentsFolderKey = "calendar.attachmentsFolder"
-    static let attachmentsFolder = "/Calendar"
-
     var canAttach: Bool { canEdit && !services.isOffline() && files != nil }
 
     private var files: FilesListingSync? { group.flatMap { services.files($0.sessionId) } }
@@ -818,8 +814,7 @@ final class EventEditorModel: Identifiable {
         isBusy = true
         defer { isBusy = false }
         failure = nil
-        let chosen = (try? await services.store.metaValue(forKey: Self.attachmentsFolderKey)) ?? nil
-        let folder = chosen ?? Self.attachmentsFolder
+        let folder = services.preferences().attachmentsFolder
         for url in urls {
             // Only files from outside the sandbox need it, and only those say yes.
             let isScoped = url.startAccessingSecurityScopedResource()

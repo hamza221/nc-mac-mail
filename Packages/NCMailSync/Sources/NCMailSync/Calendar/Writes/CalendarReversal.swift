@@ -16,6 +16,10 @@ struct CalendarReversal {
     /// Each step that may have happened on the server is undone there by a row of its own. Without
     /// that the next sync would bring back what the user threw away.
     func undo(_ item: CollapsedOperation) async throws -> [CalendarEffect] {
+        if item.kind == .calendarDefault, let dav = item.payload.dav {
+            // Should an answer have been lost, the next sync brings back what the server has.
+            return [.setDefaultCalendar(loginId: dav.loginId, calendarId: dav.before.calendar?.id)]
+        }
         guard !item.isCleanup, let dav = item.payload.dav, let calendarId = dav.calendarId, let href = dav.href else {
             return []
         }
@@ -23,7 +27,7 @@ struct CalendarReversal {
         var effects: [CalendarEffect] = []
 
         switch item.kind {
-        case .calendarCollectionCreate, .calendarSubscribe:
+        case .calendarCollectionCreate, .calendarSubscribe, .calendarBirthdays:
             effects = [.deleteCalendar(calendarId: calendarId)]
             if progress.isCalendarSent { effects.append(try remove(href, .calendarCollectionDelete, dav)) }
         case .calendarCollectionUpdate:
@@ -117,6 +121,10 @@ struct CalendarReversal {
     func decide(
         _ item: CollapsedOperation, _ stop: CalendarStop, keeping choice: CalendarConflict.Choice
     ) async throws -> Decision {
+        if item.kind == .calendarDefault, var dav = item.payload.dav {
+            dav.conflict = nil
+            return choice == .mine ? .send(item.kind, dav, []) : .discard
+        }
         guard var dav = item.payload.dav, let href = dav.currentHref, let calendarId = dav.currentCalendarId else {
             return .discard
         }

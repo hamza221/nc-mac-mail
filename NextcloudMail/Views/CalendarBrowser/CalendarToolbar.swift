@@ -29,7 +29,7 @@ struct CalendarToolbar: ToolbarContent {
         if let booking = shell.booking, booking.offersAnything {
             ToolbarItem(id: "calendar.new") { BookingNewMenu(center: booking, view: view) }
         }
-        if !shell.tasks.tasks.isEmpty {
+        if shell.hasUnscheduledTasks {
             ToolbarItem(id: "calendar.tasks") { tasksButton }
         }
         ToolbarItem(id: "calendar.legend") { CalendarLegendButton() }

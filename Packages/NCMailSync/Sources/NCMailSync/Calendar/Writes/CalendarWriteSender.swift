@@ -51,6 +51,8 @@ public struct CalendarWriteSender: Sendable {
             case .calendarCollectionCreate, .calendarSubscribe: return try await createCalendar(write, journal)
             case .calendarCollectionUpdate: return try await updateCalendar(write, journal)
             case .calendarCollectionDelete: return try await deleteCalendar(write)
+            case .calendarDefault: return try await chooseDefault(write)
+            case .calendarBirthdays: return try await enableBirthdays(write, journal)
             default: return try await change(write, journal)
             }
         } catch let stop as CalendarStop where write.payload.isCleanup == true && stop.reason == .deleted {
@@ -366,6 +368,29 @@ public struct CalendarWriteSender: Sendable {
             // Gone already.
         }
         return Sent(effects: write.payload.calendarId.map { [.deleteCalendar(calendarId: $0)] } ?? [])
+    }
+
+    /// The property is the principal's, and not the schedule inbox's as in RFC 6638 (read in
+    /// `CustomPropertiesBackend`).
+    private func chooseDefault(_ write: DAVWrite) async throws -> Sent {
+        guard let id = write.payload.calendarId, let calendar = try await store.calendar(id: id),
+            let path = URL(string: calendar.url)?.path(percentEncoded: true)
+        else {
+            // The calendar went away meanwhile, and the server has chosen another.
+            return Sent()
+        }
+        try await client.proppatch(
+            try await client.currentUserPrincipal(),
+            set: [DAVProposedProperty(.scheduleDefaultCalendarURL, value: .hrefs([path]))])
+        return Sent()
+    }
+
+    private func enableBirthdays(_ write: DAVWrite, _ journal: CalendarJournal) async throws -> Sent {
+        guard let href = write.payload.href else { throw DAVError.notFound }
+        let home = client.resolve(href: href).deletingLastPathComponent()
+        // Written down like the creation of a calendar, so that a Discard takes it away again.
+        try await journal.perform(.calendar(CalendarChange())) { try await client.enableBirthdayCalendar(in: home) }
+        return Sent()
     }
 
     // MARK: - Requests

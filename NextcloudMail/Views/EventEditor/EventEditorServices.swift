@@ -20,6 +20,8 @@ struct EventEditorServices {
     var results: (_ sessionId: String) -> ServerResultFetcher? = { _ in nil }
     var isOffline: () -> Bool = { false }
     var now: () -> Date = { .now }
+    /// The default reminders, and where attached files go.
+    var preferences: () -> CalendarPreferences = { CalendarPreferences() }
 }
 
 /// A calendar as the editor offers it.
@@ -31,7 +33,7 @@ nonisolated struct EventCalendarChoice: Identifiable, Hashable, Sendable {
     let isDefault: Bool
     /// Events here never make the user busy.
     let isTransparent: Bool
-    /// Seconds from the start; nil when the calendar has none, or the server does not know the feature.
+    /// Of a new event, in seconds from its start: the calendar's own, else the one chosen for all.
     let reminder: Int?
     let allDayReminder: Int?
 
@@ -64,6 +66,7 @@ extension EventEditorServices {
     func calendars() async throws -> [EventCalendarGroup] {
         let logins = logins()
         let titles = CalendarListSections.titles(of: logins)
+        let preferences = self.preferences()
         var groups: [EventCalendarGroup] = []
         for login in logins {
             guard let loginId = login.calendars.first?.loginId else { continue }
@@ -83,8 +86,9 @@ extension EventEditorServices {
                             EventCalendarChoice(
                                 info: info, sessionId: login.id, isWritable: record.isWritable,
                                 isDefault: record.isDefaultSchedule, isTransparent: record.isTransparent,
-                                reminder: hasReminders ? record.defaultAlarmPartDay : nil,
-                                allDayReminder: hasReminders ? record.defaultAlarmFullDay : nil)
+                                reminder: (hasReminders ? record.defaultAlarmPartDay : nil) ?? preferences.reminder,
+                                allDayReminder: (hasReminders ? record.defaultAlarmFullDay : nil)
+                                    ?? preferences.allDayReminder)
                         }
                     }))
         }

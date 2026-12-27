@@ -129,7 +129,7 @@ old one stays.*
 | [0144](0144-a-calendar-conflict-merges-details-and-stops-on-time.md) | A calendar 412 merges details, and asks when both sides moved the event | Proposed |
 | [0145](0145-the-calendar-grid-is-ours.md) | The calendar grid is our own component, with no mail or store types | Accepted |
 | [0145](0145-the-calendar-grid-is-ours.md) | The calendar grid is our own component, with no mail or store types | Proposed |
-| [0146](0146-calendar-preferences-are-local-and-written-through.md) | Calendar preferences live on this Mac and are written through, because the server's cannot be read | Proposed |
+| [0146](0146-calendar-preferences-are-local-and-written-through.md) | Calendar preferences live on this Mac and are written through, because the server's cannot be read | Accepted |
 | [0147](0147-reminders-are-scheduled-from-the-mirror.md) | Reminders are scheduled on this Mac from the mirror | Accepted — confirmed by 0220 |
 | [0148](0148-calendar-integrations-suggest-and-never-act.md) | Calendar integrations read the mirror, suggest, and never act on their own | Proposed |
 | [0149](0149-calendar-and-contact-writes-belong-to-the-login.md) | Calendar and contact writes belong to the Nextcloud login, not to a mail account | Accepted |
@@ -185,6 +185,8 @@ old one stays.*
 | [0235](0235-booking-lists-are-read-when-the-calendar-opens.md) | Appointments and proposals are rows read when the calendar opens; a change is written from the server's answer | Accepted — extends 0067, 0068, 0175 |
 | [0236](0236-the-appointment-form-says-what-the-server-does.md) | The appointment form shows hours in their own time zone, and the first and last day the web leaves out | Accepted |
 | [0237](0237-the-server-makes-the-meeting-of-a-proposal.md) | The server makes the meeting of a proposal in one step, not our calendar queue | Accepted |
+| [0240](0240-calendar-choices-wait-in-the-logins-queue.md) | A Calendar app setting, the default calendar and the birthday calendar are rows of the login's queue | Accepted |
+| [0241](0241-the-chosen-time-zone-is-the-whole-calendars.md) | A chosen time zone applies to everything of the calendar, reminders and widgets included, and has its own midnight | Accepted, extends 0204 |
 
 ## Which ones matter most
 

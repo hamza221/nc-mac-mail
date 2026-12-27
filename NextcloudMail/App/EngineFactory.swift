@@ -218,6 +218,7 @@ struct EngineFactory {
             let configuration = MutationQueueConfiguration(
                 dav: handler,
                 calendar: CalendarWriteSender(store: store, client: session.dav),
+                calendarSettings: session.client,
                 refreshCalendars: { await calendars.refresh(calendarIds: $0) },
                 wakeLogin: hooks.wakeLogin
             )

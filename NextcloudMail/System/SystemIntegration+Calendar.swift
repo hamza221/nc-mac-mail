@@ -42,16 +42,19 @@ extension SystemIntegration {
         let (clock, expander) = (shell.clock, shell.expander)
         return Task {
             var current: Task<Void, Never>?
-            var last: CalendarEventsQuery?
-            for await query in Observations({ access.logins.map { widgetQuery(clock: clock, logins: $0) } }) {
-                guard let query, query != last else { continue }
-                last = query
+            var last: (query: CalendarEventsQuery, zone: String?)?
+            for await (query, zone) in Observations({
+                (access.logins.map { widgetQuery(clock: clock, logins: $0) }, clock.fixedZone?.identifier)
+            }) {
+                guard let query, query != last?.query || zone != last?.zone else { continue }
+                last = (query, zone)
                 current?.cancel()
                 let range = range(from: query.interval.start, to: query.interval.end)
                 current = Task.detached {
                     for await objects in throttled(store.observeCalendarObjects(overlapping: range)) {
                         guard let snapshot = await expander.snapshot(of: objects, for: query) else { continue }
-                        await writer.update(events: widgetEvents(snapshot, now: .now, timeZone: query.timeZone))
+                        await writer.update(
+                            events: widgetEvents(snapshot, now: .now, timeZone: query.timeZone), fixedZone: zone)
                         try? await Task.sleep(for: throttle)
                     }
                 }

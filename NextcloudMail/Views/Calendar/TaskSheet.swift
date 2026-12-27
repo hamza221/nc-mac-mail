@@ -50,6 +50,7 @@ struct TaskSheet: View {
                     }
                 }
                 .formStyle(.grouped)
+                .environment(\.timeZone, calendar.timeZone)
             }
             if let failure = calendar.failure {
                 Text(failure).font(.caption).foregroundStyle(theme.colors.error.element).padding(.horizontal)

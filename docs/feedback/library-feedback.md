@@ -2073,3 +2073,12 @@ would serve both. `NCFlowLayout` is internal, so an app writes its own to wrap b
 style, and in the sidebar of a window that is not in front the system greys it beside rows that do. SwiftUI, not the
 library: an alert sets its binding to false before the task of its button runs, so an action that reads the bound state
 finds nothing. Give the action the presented value. The unit tests were green, only the hosted click found it.
+
+### SwiftUI, not the library: a `Picker` has no items until its menu opens
+**Workstream:** WS-59 · **Component:** none (`Picker`, `LabeledContent`) · **Severity:** worth knowing
+**Where:** NextcloudMailTests/Settings/Calendar/CalendarSettingsHostedTests.swift
+A test that looks for a choice in a `Picker` finds an `NSPopUpButton` with a title and no items. Its
+coordinator fills the menu when the cell tells it `popUpButtonCell:willShowMenu:`, so the test sends that.
+A SwiftUI `Button` is no `NSButton` either and has to be clicked by place, while a `Toggle` is an `NSSwitch`
+that takes `performClick`. From the library, the page needed only `NCNoteCard`. What would have helped: a row
+that shows a value and copies it, as the web has in `NcFormBoxCopyButton`; ours is `CopyableAddress`.

@@ -39,6 +39,7 @@ private struct Row: Sendable, CustomTestStringConvertible {
 
     static let all: [Row] = [
         Row(feature: .absence, before: ServerVersion(27, 1, 11), since: ServerVersion(28)),
+        Row(feature: .defaultInvitationCalendar, before: ServerVersion(28, 0, 14), since: ServerVersion(29)),
         Row(feature: .federatedCalendarSharing, before: ServerVersion(31, 0, 14), since: ServerVersion(32)),
         Row(feature: .defaultCalendarAlarms, before: ServerVersion(33, 0, 12), since: ServerVersion(34)),
         Row(feature: .invitationForwarding, before: ServerVersion(33, 0, 12), since: ServerVersion(34)),
@@ -148,7 +149,8 @@ struct ServerFeatureTests {
     @Test func storedNamesDoNotChange() {
         #expect(
             ServerFeature.allCases.map(\.rawValue) == [
-                "absence", "federatedCalendarSharing", "defaultCalendarAlarms", "invitationForwarding", "delegation",
+                "absence", "federatedCalendarSharing", "defaultCalendarAlarms",
+                "defaultInvitationCalendar", "invitationForwarding", "delegation",
                 "mutedCalendars", "extendedDateRange", "appointments", "proposals", "savedSettings",
                 "eventLinks", "publicCalendarPages", "publicLinkEmail", "talk", "talkRoomCreation", "teams",
                 "openInTasks", "openInDeck",

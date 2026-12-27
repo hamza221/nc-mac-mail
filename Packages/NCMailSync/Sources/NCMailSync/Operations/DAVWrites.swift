@@ -22,6 +22,8 @@ public import NCMailStore
 /// | `calendarAnswer` | the same, and `attendee` |
 /// | `calendarCollection…`, `calendarSubscribe` | `href` (the calendar), `calendarChange`, `components`, \
 /// `sourceURL` |
+/// | `calendarDefault` | `calendarId`, `before.calendar` (the one it was) |
+/// | `calendarBirthdays` | `calendarId`, `href` (the birthday calendar) |
 /// | `contactFavorite` | `contactId`, `href`, `enabled` (the new favourite state), `before.isFavorite` |
 /// | `contactSocialAvatar` | `href`, `collectionHref`, `contactUID`, `socialNetwork` |
 ///

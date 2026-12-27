@@ -16,6 +16,8 @@ public enum ServerFeature: String, Sendable, Hashable, CaseIterable {
     case federatedCalendarSharing
     /// Default reminders per calendar.
     case defaultCalendarAlarms
+    /// Choosing the calendar for invitations.
+    case defaultInvitationCalendar
     /// The switch that lets attendees forward an invitation.
     case invitationForwarding
     case delegation
@@ -67,6 +69,7 @@ public enum ServerFeature: String, Sendable, Hashable, CaseIterable {
     var firstVersion: ServerVersion? {
         switch self {
         case .absence: ServerVersion(28)
+        case .defaultInvitationCalendar: ServerVersion(29)
         case .federatedCalendarSharing: ServerVersion(32)
         case .defaultCalendarAlarms, .invitationForwarding, .delegation: ServerVersion(34)
         // Not released when this was written; read the code again once 36.0.0 is.

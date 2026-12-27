@@ -6,8 +6,8 @@ import Observation
 
 /// What the user chose about reminders and about banners during meetings.
 ///
-/// Kept on this Mac and never sent anywhere: they are about this Mac's Notification Centre. WS-59
-/// puts the controls on them; ``CalendarReminders`` and ``MeetingQuiet`` follow a change at once.
+/// Kept on this Mac and never sent anywhere: they are about this Mac's Notification Centre. The
+/// controls are on Settings' Calendar page; ``CalendarReminders`` and ``MeetingQuiet`` follow a change at once.
 @MainActor
 @Observable
 final class CalendarAlertSettings {

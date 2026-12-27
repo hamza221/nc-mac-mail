@@ -199,12 +199,6 @@ struct EventZoneMenu: View {
     var offersFloating = true
     let set: (ICalEventTimes.Zone) -> Void
 
-    private static let regions: [(name: String, zones: [String])] = {
-        let zones = TimeZone.knownTimeZoneIdentifiers.filter { $0.contains("/") }
-        let groups = Dictionary(grouping: zones) { String($0.prefix { $0 != "/" }) }
-        return groups.map { ($0.key, $0.value.sorted()) }.sorted { $0.name < $1.name }
-    }()
-
     var body: some View {
         Menu {
             let here = ICalEventTimes.Zone(text.calendar.timeZone)
@@ -213,15 +207,7 @@ struct EventZoneMenu: View {
             if offersFloating { choice(.floating) }
             if zone != here, case .named = zone { choice(zone) }
             Divider()
-            ForEach(Self.regions, id: \.name) { region in
-                Menu(region.name) {
-                    ForEach(region.zones, id: \.self) { id in
-                        Button(id.dropFirst(region.name.count + 1).replacingOccurrences(of: "_", with: " ")) {
-                            set(.named(id))
-                        }
-                    }
-                }
-            }
+            TimeZoneRegionMenus { set(.named($0)) }
         } label: {
             Text(verbatim: name(zone))
         }
@@ -239,6 +225,29 @@ struct EventZoneMenu: View {
         switch zone {
         case .floating: String(localized: "The same in every zone")
         case .utc, .named: text.zone(zone)
+        }
+    }
+}
+
+/// The system's zones as one menu for each continent.
+struct TimeZoneRegionMenus: View {
+    let choose: (_ identifier: String) -> Void
+
+    private static let regions: [(name: String, zones: [String])] = {
+        let zones = TimeZone.knownTimeZoneIdentifiers.filter { $0.contains("/") }
+        let groups = Dictionary(grouping: zones) { String($0.prefix { $0 != "/" }) }
+        return groups.map { ($0.key, $0.value.sorted()) }.sorted { $0.name < $1.name }
+    }()
+
+    var body: some View {
+        ForEach(Self.regions, id: \.name) { region in
+            Menu(region.name) {
+                ForEach(region.zones, id: \.self) { id in
+                    Button(id.dropFirst(region.name.count + 1).replacingOccurrences(of: "_", with: " ")) {
+                        choose(id)
+                    }
+                }
+            }
         }
     }
 }

@@ -60,7 +60,7 @@ final class AppSession {
     let calendar: CalendarShell
     /// WS-41's new-mail banners, Mail-app Nextcloud notifications and the Dock badge.
     let notifier: MailNotifier
-    /// Event reminders, and the options WS-59 shows (WS-58).
+    /// Event reminders, and their options (WS-58).
     let reminders: CalendarReminders
     let signedInCalendars: SignedInCalendars
     /// The mirror on disk could not be opened, so this session runs on an empty in-memory
@@ -99,7 +99,9 @@ final class AppSession {
         notifier = MailNotifier(store: store, center: center)
         let isSignedOut = SignedOutCheck()
         signedInCalendars = SignedInCalendars(catalog: calendar.catalog) { isSignedOut.session?.needsSignIn ?? false }
-        reminders = CalendarReminders(store: store, access: signedInCalendars, center: center)
+        reminders = CalendarReminders(
+            store: store, access: signedInCalendars, center: center,
+            calendar: { [clock = calendar.clock] in clock.calendar })
         isSignedOut.session = self
     }
 
@@ -211,7 +213,9 @@ final class AppSession {
         calendar.history.mailUndoManager = triage.actions.undoManager
 
         reminders.start()
-        let quiet = MeetingQuiet(store: store, catalog: calendar.catalog, settings: reminders.settings)
+        let quiet = MeetingQuiet(
+            store: store, catalog: calendar.catalog, settings: reminders.settings,
+            timeZone: { [clock = calendar.clock] in clock.timeZone })
         notifier.busyUntil = { await quiet.busyUntil() }
 
         // Behind the calendar no mailbox is on screen, so new mail in the selected one is news.
@@ -229,6 +233,7 @@ final class AppSession {
         services.files = { [engine] in engine.files(sessionId: $0) }
         services.results = { [engine] in engine.serverResults(sessionId: $0) }
         services.isOffline = { [status] in status.isOffline }
+        services.preferences = { [weak calendar] in calendar?.preferences ?? CalendarPreferences() }
         let editor = EventEditorCenter(
             shell: calendar, services: services,
             isShowingCalendar: { [weak navigation] in navigation?.isShowingCalendar == true })

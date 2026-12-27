@@ -5,8 +5,7 @@ import Foundation
 import NCMailCore
 import NCMailStore
 
-/// What the user chose to see. The web's defaults, until WS-59 puts settings behind them
-/// ([ADR-0146](../../../docs/decisions/0146-calendar-preferences-are-local-and-written-through.md)).
+/// What the user chose to see. Starts as the web's defaults.
 nonisolated struct CalendarDisplayOptions: Hashable, Sendable {
     var showsDeclined = true
     var showsTasks = true
@@ -15,7 +14,7 @@ nonisolated struct CalendarDisplayOptions: Hashable, Sendable {
     var search: CalendarSearchTerms?
 }
 
-/// How the calendar is drawn, as far as a setting decides it: the one value WS-59 writes.
+/// How the calendar is drawn, as far as a setting decides it. Part of ``CalendarPreferences``.
 nonisolated struct CalendarDisplay: Hashable, Sendable {
     var events = CalendarDisplayOptions()
     var density = CalendarGridConfiguration.Density.thirtyMinutes

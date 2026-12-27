@@ -80,6 +80,7 @@ Every brief has the same shape:
 | [WS-56](WS-56-calendar-in-mail.md) | Calendar in mail | v3, 3 |
 | [WS-57](WS-57-appointments-proposals.md) | Appointments and meeting proposals | v3, 4 |
 | [WS-58](WS-58-reminders-and-system.md) | Reminders and the calendar in macOS | v3, 3 |
+| [WS-59](WS-59-calendar-settings.md) | Calendar settings | v3, 4 |
 
 ## Rules that apply to every brief
 

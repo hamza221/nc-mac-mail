@@ -47,6 +47,10 @@ struct CalendarListSync: Sendable {
         let before = try await pendingWrites()
         let listing = try await client.calendarHome(home.url)
         let writes = WaitingWrites(try await before + pendingWrites())
+        var home = home
+        if home.delegator == nil, let id = writes.defaultCalendarId, let chosen = try await store.calendar(id: id) {
+            home.defaultCalendar = URL(string: chosen.url)
+        }
 
         let delegatorURL = home.delegator?.absoluteString
         var tokens: [String: String] = [:]
@@ -90,13 +94,16 @@ struct CalendarListSync: Sendable {
         var creations: Set<String> = []
         var deletions: [String: DAVWrite] = [:]
         var changes: [String: CalendarChange] = [:]
+        /// The last one chosen for invitations.
+        var defaultCalendarId: Int64?
 
         init(_ writes: [DAVWrite]) {
             for write in writes {
+                if write.kind == .calendarDefault { defaultCalendarId = write.payload.calendarId }
                 guard write.kind.isCalendarCollection, let path = write.payload.href.map(Self.path) else { continue }
                 switch write.kind {
                 case .calendarCollectionDelete: deletions[path] = write
-                case .calendarCollectionCreate, .calendarSubscribe: creations.insert(path)
+                case _ where write.kind.makesCalendar: creations.insert(path)
                 default: break
                 }
                 if let change = write.payload.calendarChange {

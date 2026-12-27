@@ -89,6 +89,7 @@ private struct SettingsRootView: View {
         case .accounts: AccountsSettingsView()
         case .appearance: AppearanceSettingsView()
         case .messages: MessagesSettingsView()
+        case .calendar: CalendarSettingsView(session: session)
         case .privacy: PrivacySettingsView()
         case .security: SecuritySettingsView()
         case .assistance: AssistanceSettingsView()
@@ -112,6 +113,7 @@ enum SettingsTab: String, CaseIterable {
     case accounts
     case appearance
     case messages
+    case calendar
     case privacy
     case security
     case assistance
@@ -126,6 +128,7 @@ enum SettingsTab: String, CaseIterable {
         case .accounts: String(localized: "Accounts")
         case .appearance: String(localized: "Appearance")
         case .messages: String(localized: "Messages")
+        case .calendar: String(localized: "Calendar")
         case .privacy: String(localized: "Privacy")
         case .security: String(localized: "Security")
         case .assistance: String(localized: "Assistance")
@@ -143,6 +146,7 @@ enum SettingsTab: String, CaseIterable {
         case .accounts: .settingsAccounts
         case .appearance: .settingsAppearance
         case .messages: .settingsMessages
+        case .calendar: .calendar
         case .privacy: .settingsPrivacy
         case .security: .settingsSecurity
         case .assistance: .settingsAssistance

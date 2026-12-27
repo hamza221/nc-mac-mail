@@ -148,6 +148,8 @@ struct QueueV2Tests {
         let queuedKinds = Set(queued.compactMap { OperationKind(rawValue: $0.kind) })
         let v2Kinds = Set(OperationKind.allCases.filter { !$0.isCalendar }).subtracting([
             .setFlags, .move, .delete, .moveThread, .deleteThread, .trustSender,
+            // A login's, queued through its `CalendarWriter` (`CalendarChoicesTests`).
+            .calendarSetting,
         ])
         #expect(queuedKinds == v2Kinds, "missing: \(v2Kinds.subtracting(queuedKinds))")
         #expect(await dav.applied.count == 8)

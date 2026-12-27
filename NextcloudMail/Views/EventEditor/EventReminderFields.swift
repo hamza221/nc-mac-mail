@@ -92,7 +92,7 @@ private struct EventReminderRow: View {
     private var details: String {
         [
             reminder.action == .display ? nil : text.kind(reminder.action),
-            reminder.isDefault ? String(localized: "The calendar's default") : nil,
+            reminder.isDefault ? String(localized: "Default reminder") : nil,
         ].compactMap(\.self).joined(separator: " · ")
     }
 

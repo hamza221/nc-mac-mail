@@ -40,7 +40,7 @@ final class EventEditorCenter: EventEditing {
     private(set) var session: Session? {
         didSet { if oldValue?.id != session?.id { shell?.commands.refreshMenus() } }
     }
-    /// Goes straight to all details. Kept on this Mac.
+    /// Goes straight to all details. The web client has the same setting, and follows.
     private(set) var skipsQuickEditor = false
     /// The event somebody asked for is not there any more.
     var isMissing = false
@@ -71,10 +71,9 @@ final class EventEditorCenter: EventEditing {
     }
 
     func setSkipsQuickEditor(_ skips: Bool) {
+        guard skips != skipsQuickEditor else { return }
         skipsQuickEditor = skips
-        Task { [store = services.store] in
-            try? await store.setMetaValue(skips ? "1" : "0", forKey: Self.skipsQuickEditorKey)
-        }
+        shell?.save(.skipPopover, skips ? "yes" : "no", keeping: (Self.skipsQuickEditorKey, skips ? "1" : "0"))
     }
 
     // MARK: - Opening
