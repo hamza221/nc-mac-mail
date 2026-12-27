@@ -33,8 +33,8 @@ struct TriageCommandsTests {
         for action in bound {
             #expect(rows.contains { $0.id == action.rawValue })
         }
-        // The calendar's, and the one that opens it.
-        let calendar = CalendarCommand.allCases.count { $0.shortcut != nil } + 1
+        // The calendar's, the one that opens it, and an open event's.
+        let calendar = CalendarCommand.allCases.count { $0.shortcut != nil } + 1 + EventCommand.allCases.count
         #expect(
             rows.count == bound.count + ComposerCommand.allCases.count + calendar
                 + KeyboardShortcutRow.platform.count)

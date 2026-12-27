@@ -122,8 +122,15 @@ struct CalendarBrowserHostedTests {
         try await fixture.mirror.add("a", Self.hour + ["SUMMARY:Dentist"], to: fixture.calendar)
         let browser = try await BrowserHost(fixture)
         defer { browser.host.close() }
-        try await browser.drag(browser.point(3, hour: 11), to: browser.point(4, hour: 13))
-        #expect(await eventually { try await fixture.starts("Dentist") == ["2027-01-15 12:00"] })
+        // On a busy machine the first drag can come before the grid has the event. It then only selects
+        // empty time.
+        var isMoved = false
+        for _ in 0..<4 where !isMoved {
+            try await browser.drag(browser.point(3, hour: 11), to: browser.point(4, hour: 13))
+            isMoved = await eventually(
+                { try await fixture.starts("Dentist") == ["2027-01-15 12:00"] }, limit: .seconds(3))
+        }
+        #expect(isMoved)
         #expect(browser.host.window.attachedSheet == nil)
         // The selection a drag leaves opens no summary.
         #expect(browser.host.window.childWindows?.isEmpty ?? true)

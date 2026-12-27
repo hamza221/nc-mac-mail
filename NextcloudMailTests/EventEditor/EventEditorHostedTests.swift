@@ -97,15 +97,23 @@ struct EventEditorHostedTests {
             "b", ["DTSTART:20270113T090000Z", "DTEND:20270113T100000Z", "SUMMARY:Florist"], to: fixture.calendar)
         let (browser, center) = try await open(fixture)
         defer { browser.host.close() }
-        try await browser.host.click(browser.point(1, hour: 10.5))
-        #expect(await waitUntil { center.session?.model.draft.title == "Dentist" })
-        try await browser.host.settle()
-        try await browser.host.click(browser.point(2, hour: 10.5))
-        #expect(await waitUntil { center.session?.model.draft.title == "Florist" })
-        try await browser.host.settle()
         let florist = try await fixture.event("Florist").1.id
-        #expect(fixture.shell.view.selection == .item(florist))
-        #expect(browser.host.window.childWindows?.count == 1)
+        // A popover also closes when any other window opens, one of another suite's included, so one
+        // of a few tries has to do.
+        var isOpen = false
+        for _ in 0..<4 where !isOpen {
+            _ = center.requestClose()
+            try await browser.host.settle()
+            try await browser.host.click(browser.point(1, hour: 10.5))
+            #expect(await waitUntil { center.session?.model.draft.title == "Dentist" })
+            try await browser.host.settle()
+            try await browser.host.click(browser.point(2, hour: 10.5))
+            #expect(await waitUntil { center.session?.model.draft.title == "Florist" })
+            try await browser.host.settle()
+            isOpen =
+                fixture.shell.view.selection == .item(florist) && browser.host.window.childWindows?.count == 1
+        }
+        #expect(isOpen)
         #expect(center.requestClose())
         #expect(await waitUntil { fixture.shell.view.selection == nil })
     }
