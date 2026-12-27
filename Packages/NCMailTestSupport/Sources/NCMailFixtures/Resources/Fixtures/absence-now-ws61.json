@@ -1,0 +1,19 @@
+{
+  "ocs": {
+    "meta": {
+      "status": "ok",
+      "statuscode": 200,
+      "message": "OK"
+    },
+    "data": {
+      "id": "1",
+      "userId": "fixture-away",
+      "startDate": 1798329600,
+      "endDate": 1798934340,
+      "shortMessage": "Away",
+      "message": "I am away. Alice answers for me.",
+      "replacementUserId": "alice",
+      "replacementUserDisplayName": "alice"
+    }
+  }
+}

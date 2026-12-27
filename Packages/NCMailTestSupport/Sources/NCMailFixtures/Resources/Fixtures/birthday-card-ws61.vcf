@@ -1,0 +1,9 @@
+BEGIN:VCARD
+VERSION:3.0
+PRODID:-//ws61//EN
+UID:ncmail-ws61-card
+FN:Fixture Person
+N:Person;Fixture;;;
+EMAIL;TYPE=HOME:fixture-person@example.com
+BDAY;VALUE=DATE:19900305
+END:VCARD

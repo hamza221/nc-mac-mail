@@ -143,7 +143,7 @@ editors is not a state to ship.
 | [WS-57](briefs/WS-57-appointments-proposals.md) | Appointments and meeting proposals | 46, 48, 53 | `Views/Appointments/**`, `Views/Proposals/**`, `NCMailSync/Booking/**` | L |
 | [WS-58](briefs/WS-58-reminders-and-system.md) | Reminders, widget, Spotlight, `.ics` and `webcal:` handling | 49, 51 | `Notifications/**`, `System/**`, `NextcloudMailWidgets/**`, `NextcloudMailShared/**`, `NextcloudMailShare/**`, `NextcloudMail.xcodeproj/**` | L |
 | WS-59 | Calendar settings, "Check server features" button | 51 | `Views/Settings/Calendar/**` | M |
-| WS-61 | Calendar-aware mail: list chips, snooze, send later, composer, teams, autoresponder | 52, 53, 56; two rows also need 54 and 57 | `Views/CalendarHints/**`, one entry point per hook in the catalogue | L |
+| [WS-61](briefs/WS-61-calendar-aware-mail.md) | Calendar-aware mail: list chips, snooze, send later, composer, teams, autoresponder | 52, 53, 56; two rows also need 54 and 57 | `Views/CalendarHints/**`, one entry point per hook in the catalogue | L |
 | WS-60 | Calendar parity audit, also on an older server and one without the Calendar app | all | Status columns of the Calendar matrix and the integration catalogue | M |
 
 The ownership table in [workstreams.md](workstreams.md) governs everything not listed here.
