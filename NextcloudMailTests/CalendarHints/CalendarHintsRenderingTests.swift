@@ -195,7 +195,8 @@ struct CalendarHintsRenderingTests {
                         TeamDetailView(sessionId: session, teamId: "t1").frame(width: 420)
                         Form {
                             AwayEventOffer(
-                                days: AwayDays(first: day, last: day), loginId: mail.loginId, shell: app.calendar) {}
+                                days: AwayDays(first: day, last: day), loginId: mail.loginId, shell: app.calendar
+                            ) {}
                         }
                         .formStyle(.grouped)
                     })

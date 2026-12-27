@@ -44,7 +44,15 @@ nonisolated struct InvitationChip: Equatable, Sendable {
         }
     }
 
-    func text(_ when: EventWhen) -> String {
+    /// With the titles in it, for the tooltip and VoiceOver.
+    func text(_ when: EventWhen) -> String { text(when, status) }
+
+    /// For the row, which has no room for a title: a chip that is too long loses its middle.
+    func shortText(_ when: EventWhen) -> String {
+        text(when, isClash ? String(localized: "Overlaps") : status)
+    }
+
+    private func text(_ when: EventWhen, _ status: String) -> String {
         // The title in it may be written in the other direction.
         "\(when.moment(date.start, hasTime: !date.isAllDay)) · \u{2068}\(status)\u{2069}"
     }

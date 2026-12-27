@@ -158,6 +158,12 @@ struct ComposerHintsHostedTests {
             for step in 1...4 { try await mouse(.leftMouseDragged, from + (to - from) * CGFloat(step) / 4) }
             try await mouse(.leftMouseUp, to)
         }
+        let event = try #require(
+            Spoken.elements(host.window).first { $0.label.hasPrefix("Supplier meeting") }?.element as AnyObject?)
+        let frame = host.window.convertFromScreen(try #require(event.accessibilityFrame?()))
+        try await host.click(NSPoint(x: frame.midX, y: frame.midY))
+        #expect(await waitUntil { host.window.childWindows?.count == 1 }, "what the event is")
+        host.window.childWindows?.forEach { $0.close() }
         try await drag(300, 180)
         #expect(await waitUntil { hints.picks.count == 1 })
         let first = try #require(hints.picks.first)
@@ -182,7 +188,9 @@ struct ComposerHintsHostedTests {
         let start = Date.now
         model.insert(
             freeTimes: FreeTimesText(
-                times: [DateInterval(start: start, duration: 1_800), DateInterval(start: start + 86_400, duration: 1_800)],
+                times: [
+                    DateInterval(start: start, duration: 1_800), DateInterval(start: start + 86_400, duration: 1_800),
+                ],
                 when: when))
         #expect(model.document.plainText().split(separator: "\n").count == 3)
     }

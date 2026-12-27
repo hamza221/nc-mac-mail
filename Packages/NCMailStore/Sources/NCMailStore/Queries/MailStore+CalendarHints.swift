@@ -104,7 +104,8 @@ extension MailStore {
             let list = try String(
                 decoding: JSONEncoder().encode(
                     ranges.map { [$0.lowerBound - Self.rangeSlack, $0.upperBound + Self.rangeSlack] }), as: UTF8.self)
-            return try CalendarObjectRecord.fetchAll(db, sql: Self.rangesSQL, arguments: ["ranges": list, "loginId": nil])
+            return try CalendarObjectRecord.fetchAll(
+                db, sql: Self.rangesSQL, arguments: ["ranges": list, "loginId": nil])
         }
     }
 

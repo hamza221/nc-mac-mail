@@ -139,8 +139,9 @@ final class ListInvitations {
             interval: DateInterval(start: start, end: max(end, start.addingTimeInterval(1))), timeZone: timeZone,
             logins: logins, options: CalendarDisplayOptions(showsDeclined: false, showsTasks: false))
         let ranges = times.map {
-            Int64($0.start.timeIntervalSince1970)..<max(
-                Int64($0.end.timeIntervalSince1970.rounded(.up)), Int64($0.start.timeIntervalSince1970) + 1)
+            Int64(
+                $0.start.timeIntervalSince1970)..<max(
+                    Int64($0.end.timeIntervalSince1970.rounded(.up)), Int64($0.start.timeIntervalSince1970) + 1)
         }
         do {
             for try await objects in shell.store.observeCalendarObjects(overlappingAnyOf: ranges) {

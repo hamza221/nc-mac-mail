@@ -957,6 +957,14 @@ offers four hours; 16:00 to 24:00 and 16:00 to 01:00 offer none.
 
 **Suggestion:** add the days between the two moments to the end, or refuse such hours.
 
+### 59. The entry an absence makes in the calendar is not an all-day event
+
+Setting an absence writes an event with `X-NEXTCLOUD-OUT-OF-OFFICE` into the default calendar (seen on
+Nextcloud 36, WS-61). It has a time, midnight, and no day. A client draws it across the hours of the grid
+and not among the all-day events. `VALUE=DATE` would
+say what is meant. This client takes an event with a time for no absence (ADR-0249), so the entry offers
+no autoresponder, whose account follows the absence already.
+
 ## Deliberate behaviour that looks like a bug, and should be documented as deliberate
 
 ### 14. The 1x1 tracking pixel is unrecoverable, which is right

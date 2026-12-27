@@ -173,7 +173,8 @@ struct ComposerDay: View {
                     .disabled(hints.picks.isEmpty && !hasFreeTimes)
                     .help(
                         hints.picks.isEmpty
-                            ? String(localized: "Writes the free times of this day between 9:00 and 17:00 into the message")
+                            ? String(
+                                localized: "Writes the free times of this day between 9:00 and 17:00 into the message")
                             : String(localized: "Writes these times into the message"))
                 if !hints.picks.isEmpty { Button("Clear") { hints.clearPicks() } }
                 Spacer(minLength: 0)
@@ -207,7 +208,11 @@ struct ComposerDay: View {
         let leading = layoutDirection == .rightToLeft ? size.width - frame.maxX : frame.minX
         let item = opened.flatMap { id in source.snapshot.items.first { $0.id == id } }
         return EventPopover(
-            isPresented: Binding { item != nil } set: { if !$0 { selection = nil } }, edge: .leading
+            isPresented: Binding {
+                item != nil
+            } set: {
+                if !$0 { selection = nil }
+            }, edge: .leading
         ) {
             if let item {
                 CalendarEventSummary(

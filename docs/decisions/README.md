@@ -180,6 +180,11 @@ old one stays.*
 | [0235](0235-booking-lists-are-read-when-the-calendar-opens.md) | Appointments and proposals are rows read when the calendar opens; a change is written from the server's answer | Accepted — extends 0067, 0068, 0175 |
 | [0236](0236-the-appointment-form-says-what-the-server-does.md) | The appointment form shows hours in their own time zone, and the first and last day the web leaves out | Accepted |
 | [0237](0237-the-server-makes-the-meeting-of-a-proposal.md) | The server makes the meeting of a proposal in one step, not our calendar queue | Accepted |
+| [0245](0245-the-list-reads-its-invitations-at-once.md) | The message list reads its invitations at once, by the card's rules | Accepted — extends 0215 |
+| [0246](0246-free-time-is-a-working-day-without-events.md) | Free time is a working day without events, and is for oneself | Accepted — extends 0216 |
+| [0247](0247-a-recipients-absence-is-asked-by-their-account.md) | A recipient's absence is asked by their account on the server | Accepted — extends 0067 |
+| [0248](0248-the-composer-has-a-day-of-its-own.md) | The composer has a day of its own, and its hints cannot stop a message | Accepted — extends 0148, 0217 |
+| [0249](0249-away-is-offered-both-ways-and-never-set.md) | An absence is offered both ways and never set | Accepted — extends 0148 |
 
 ## Which ones matter most
 

@@ -60,7 +60,8 @@ struct CalendarHintQueryTests {
 
         try await f.store.deleteCalendarObjects(hrefs: ["\(RecordedInvitation.uid).ics"], calendarId: try f.id(0))
         #expect(try await windows.next()?.facts[key]?.objects.count == 1)
-        #expect(try await f.store.read { try MailStore.fetchInvitations($0, messageIds: [2, 4]) } == InvitationWindow())
+        #expect(
+            try await f.store.read { try MailStore.fetchInvitations($0, messageIds: [2, 4]) } == InvitationWindow())
         #expect(try await f.store.read { try MailStore.fetchInvitations($0, messageIds: []) } == InvitationWindow())
     }
 

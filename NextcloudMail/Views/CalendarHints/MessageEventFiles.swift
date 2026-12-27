@@ -39,7 +39,9 @@ final class MessageEventFiles {
                 let now = shell.clock.now
                 let found = await Task.detached(priority: .userInitiated) { () -> Target? in
                     for object in objects where writable.contains(object.calendarId) && object.status != "CANCELLED" {
-                        guard let next = EventLocator.find(.next, in: object, now: now, timeZone: zone) else { continue }
+                        guard let next = EventLocator.find(.next, in: object, now: now, timeZone: zone) else {
+                            continue
+                        }
                         return Target(
                             objectId: object.id, recurrenceID: next.recurrenceID,
                             title: object.summary.flatMap { $0.isEmpty ? nil : $0 }

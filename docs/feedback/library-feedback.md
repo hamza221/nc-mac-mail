@@ -2064,3 +2064,15 @@ at the very edge of a sidebar, further out than the menus of the rows under it, 
 From the library, `NCAvatar` and `NCNavigationCaption` were right. The question at the foot of a sheet now
 exists twice in this app (`EventQuestionBar`, `BookingQuestionBar`), which is a case for an
 `NCQuestionBar(title:details:choices:)`.
+
+### Calendar-aware mail: a chip that loses its middle, a row that grows unseen, and menus in tests
+**Workstream:** WS-61 · **Component:** `NCChip`; SwiftUI `List`, `Menu` · **Severity:** worth knowing
+**Where:** NextcloudMail/Views/CalendarHints/InvitationChip.swift, NextcloudMailTests/CalendarHints/CalendarHintsSupport.swift
+`NCChip` cuts a long text in the middle, which is right for a file name and wrong for "Mon 4 Jan at 10:00 ·
+Overlaps “…”": the time went first. The chip in the list says "Overlaps" and the tooltip has the title. What
+would have helped: `NCChip(_:truncation:)`. A row of a `List` that grows by a line gets its new height only
+in a window that was on a display, so pictures of an off-screen window scroll the list once. An optional view
+that keeps a `.task` alive needs a container, and an empty container still takes the spacing of the stack
+around it: put several into one, or give the space to what is shown. In a test, a SwiftUI `Menu` is filled by
+`popUpButtonCell:willShowMenu:` of the button's delegate, and in a toolbar by `menuNeedsUpdate`; both work
+without showing the menu to anybody.

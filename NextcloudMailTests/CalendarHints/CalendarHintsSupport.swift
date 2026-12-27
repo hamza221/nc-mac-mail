@@ -150,7 +150,9 @@ struct HintMirror {
     }
 
     /// The main window on the inbox, with everything mail knows about the calendar read.
-    func host(_ size: CGSize = CGSize(width: 1_300, height: 760), look: ShellHost.Look = .init()) async throws
+    func host(
+        _ size: CGSize = CGSize(width: 1_300, height: 760), look: ShellHost.Look = .init()
+    ) async throws
         -> ShellHost
     {
         let host = try ShellHost(mirror, size: size, look: look)
@@ -178,7 +180,8 @@ extension ShellHost {
             return own + view.subviews.flatMap(menus)
         }
         let items = window.toolbar?.items ?? []
-        return (items.map { ($0 as? NSMenuToolbarItem)?.menu }
+        return
+            (items.map { ($0 as? NSMenuToolbarItem)?.menu }
             + (items.compactMap(\.view) + [window.contentView].compactMap(\.self)).flatMap(menus)).compactMap(\.self)
     }
 
@@ -234,7 +237,8 @@ extension HintMirror {
             var data = try #require(ocs["data"] as? [String: Any])
             data["userId"] = user
             data["endDate"] = Int(Date.now.timeIntervalSince1970) + days * 86_400
-            payload = String(decoding: try JSONSerialization.data(withJSONObject: ["status": "ready", "data": data]), as: UTF8.self)
+            payload = String(
+                decoding: try JSONSerialization.data(withJSONObject: ["status": "ready", "data": data]), as: UTF8.self)
         }
         try await store.upsert(
             serverResult: ServerResultRecord(

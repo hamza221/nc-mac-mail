@@ -26,7 +26,8 @@ struct EventAndMailHostedTests {
         let server = try #require(URL(string: mail.mirror.identities[0].serverURL))
         let credentials = BasicCredentials(loginName: "lorelai", appPassword: "not-a-password")
         let files = FilesListingSync(
-            store: mail.store, dav: DAVClient(server: server, credentials: credentials, transport: ReplayTransport.offline),
+            store: mail.store,
+            dav: DAVClient(server: server, credentials: credentials, transport: ReplayTransport.offline),
             client: MailClient(
                 server: server, credentials: credentials, transport: ReplayTransport.offline, clientVersion: "test"),
             loginId: mail.loginId)

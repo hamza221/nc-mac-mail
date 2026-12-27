@@ -2188,7 +2188,7 @@ login. What opens the editor is not there without one.
 
 ### Invitations in the message list
 
-A message that carries an invitation has a chip in front of its tags:
+A message that carries an invitation has a chip on a line of its own, above its tags:
 
 ```
  (S) Sookie St. James                 09:12
@@ -2200,7 +2200,7 @@ A message that carries an invitation has a chip in front of its tags:
 | Chip ends in | When |
 | --- | --- |
 | Needs answer | The user is invited, has not answered, and it is ahead |
-| Overlaps “Supplier meeting” | The same, and something is in the way ([ADR-0216](../decisions/0216-busy-is-what-the-server-calls-busy.md)). In the warning colour |
+| Overlaps | The same, and something is in the way ([ADR-0216](../decisions/0216-busy-is-what-the-server-calls-busy.md)). In the warning colour. The tooltip and VoiceOver say what it is |
 | Accepted, Maybe, Declined | The answer on the event, wherever it was given |
 | Cancelled | By this message or a later one |
 
@@ -2231,8 +2231,8 @@ a connection.
 The Agenda button in the composer's toolbar opens the day beside the text: the mini month, the day and the
 user's events. The day is the composer's own and does not move the main window's.
 
-- Dragging over empty time, or the key for a new range, picks a time. It is drawn dashed and can be dragged. Clicking it takes
-  it away.
+- Dragging over empty time, or the key for a new range, picks a time. It is drawn dashed and can be dragged.
+  The picked times are listed under the day, each with a button that takes it away.
 - **Insert 2 Times** writes the picked times at the caret, **Insert Free Times** without any picked writes
   the free times of the day between 9:00 and 17:00 that are half an hour or longer:
 
@@ -2250,7 +2250,8 @@ One line each under the subject. None of them stops a message from being sent.
   “Supplier meeting” then". Clicking it opens the day. The rules for the date are
   [those of the chip](#date-chip), counted from now. Nothing is said when the user is free.
 - **Somebody is away.** "Sookie is away until 12 January. Luke takes over." for each recipient with an account on the same
-  server who has set an absence that is on now. The server is asked at most once an hour for each person
+  server who has set an absence that is on now. Three are named, the others counted. The server is asked at
+  most once an hour about somebody who is away, and every quarter of an hour about somebody who is not
   ([ADR-0247](../decisions/0247-a-recipients-absence-is-asked-by-their-account.md)).
 
 In the composer's … menu:

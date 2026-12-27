@@ -1532,6 +1532,25 @@ fetch shares-with-me-ws37.json "$OCSAPI/apps/files_sharing/api/v1/shares?shared_
 record_calendar
 record_calendar_mirror
 
+# WS-61: somebody who is away and somebody who is not. Needs an administrator, because the person who
+# is away is made for it and deleted again. Their id in the fixture is "fixture-away".
+echo "-- absence (WS-61)"
+WS61_USER="ncmail-ws61-away"
+WS61_PASSWORD="$(uuidgen)"
+WS61_ABSENCE="$OCSAPI/apps/dav/api/v1/outOfOffice"
+quiet POST "$OCSAPI/cloud/users" "{\"userid\":\"$WS61_USER\",\"password\":\"$WS61_PASSWORD\"}"
+if curl -sf -o /dev/null -u "$WS61_USER:$WS61_PASSWORD" -H 'OCS-APIRequest: true' "$OCSAPI/cloud/user"; then
+    curl -sS -o /dev/null -X POST -u "$WS61_USER:$WS61_PASSWORD" -H 'OCS-APIRequest: true' \
+        -H 'Content-Type: application/json' "$WS61_ABSENCE/$WS61_USER" \
+        -d "{\"firstDay\":\"$(date +%F)\",\"lastDay\":\"$(date -v+7d +%F)\",\"status\":\"Away\",\"message\":\"I am away.\",\"replacementUserId\":\"$LOGIN\"}"
+    fetch absence-now-ws61.json "$WS61_ABSENCE/$WS61_USER/now"
+    sed -i '' "s/$WS61_USER/fixture-away/" "$OUT/absence-now-ws61.json"
+    fetch absence-now-none-ws61.json "$WS61_ABSENCE/$LOGIN/now"
+    quiet DELETE "$OCSAPI/cloud/users/$WS61_USER"
+else
+    echo "  (absence skipped: no user could be made)"
+fi
+
 echo
 echo "Done. Before committing:"
 echo "  1. grep the fixtures for your real domain and your real addresses."

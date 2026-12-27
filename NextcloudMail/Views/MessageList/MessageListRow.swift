@@ -120,7 +120,8 @@ struct MessageListRow: View {
                 }
                 // A line of its own: beside tags there is no room for a time and a title.
                 if let invitation = adornments.invitation {
-                    InvitationChipView(text: text(of: invitation), isClash: invitation.isClash)
+                    InvitationChipView(text: invitation.shortText(when), isClash: invitation.isClash)
+                        .help(Text(verbatim: invitation.text(when)))
                 }
                 if !adornments.tags.isEmpty || !chips.isEmpty {
                     // Chips scroll off the trailing edge rather than wrap: a row's height is
@@ -147,9 +148,7 @@ struct MessageListRow: View {
         }
     }
 
-    private func text(of invitation: InvitationChip) -> String {
-        invitation.text(EventWhen(calendar: calendar, locale: locale))
-    }
+    private var when: EventWhen { EventWhen(calendar: calendar, locale: locale) }
 
     private var avatarDiameter: CGFloat {
         isCompact ? theme.metrics.avatar.small : theme.metrics.avatar.medium
@@ -194,7 +193,7 @@ struct MessageListRow: View {
             parts.append(String(localized: "tagged \(adornments.tags.map(\.displayName).joined(separator: ", "))"))
         }
         if !isCompact, let invitation = adornments.invitation {
-            parts.append(String(localized: "invitation, \(text(of: invitation))"))
+            parts.append(String(localized: "invitation, \(invitation.text(when))"))
         }
         if !isCompact, let preview = adornments.preview {
             parts.append(adornments.previewIsSummary ? String(localized: "AI summary: \(preview)") : preview)

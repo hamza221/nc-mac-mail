@@ -86,7 +86,8 @@ extension CalendarShell {
             guard entry.calendar.group == .own else { return false }
             let event = entry.event
             return AwayDays(
-                title: event.details.title, interval: DateInterval(start: event.start, end: max(event.start, event.end)),
+                title: event.details.title,
+                interval: DateInterval(start: event.start, end: max(event.start, event.end)),
                 isAllDay: event.isAllDay, timeZone: clock.timeZone)?.overlaps(days) == true
         }
     }
