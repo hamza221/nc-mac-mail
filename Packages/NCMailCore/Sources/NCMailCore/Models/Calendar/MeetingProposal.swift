@@ -7,8 +7,13 @@ public import Foundation
 ///
 /// One type both ways, as in the web client. A new proposal has no ids. A modified one goes
 /// back with the ids it came with, because the server matches participants and dates by id and
-/// treats one without as new. Votes are the participants' and are never sent.
+/// treats one without as new. Votes are the participants': they are kept in the proposal's row and
+/// never sent.
 public struct MeetingProposal: Codable, Sendable, Hashable {
+    /// The location that asks for a Talk conversation once a date is chosen. The web client's
+    /// marker, the same in every language.
+    public static let talkLocation = "Talk conversation"
+
     public var id: Int?
     /// Has to go back unchanged: it becomes the UID of the meeting.
     public var uuid: String?
@@ -101,8 +106,8 @@ public struct MeetingProposal: Codable, Sendable, Hashable {
         }
     }
 
-    public struct Vote: Decodable, Sendable, Hashable {
-        public enum Answer: String, Decodable, Sendable {
+    public struct Vote: Codable, Sendable, Hashable {
+        public enum Answer: String, Codable, Sendable {
             case yes = "Y"
             case no = "N"
             case maybe = "M"
@@ -113,6 +118,12 @@ public struct MeetingProposal: Codable, Sendable, Hashable {
         /// ``ProposedDate/id``.
         public let date: Int
         public let vote: Answer
+
+        public init(participant: Int, date: Int, vote: Answer) {
+            self.participant = participant
+            self.date = date
+            self.vote = vote
+        }
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -131,7 +142,7 @@ public struct MeetingProposal: Codable, Sendable, Hashable {
         responseNotify = try container.decode(Bool.self, forKey: .responseNotify)
         participants = try container.decode([Participant].self, forKey: .participants)
         dates = try container.decode([ProposedDate].self, forKey: .dates)
-        votes = try container.decode([Vote].self, forKey: .votes)
+        votes = try container.decodeIfPresent([Vote].self, forKey: .votes) ?? []
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -145,5 +156,13 @@ public struct MeetingProposal: Codable, Sendable, Hashable {
         try container.encode(responseNotify, forKey: .responseNotify)
         try container.encode(participants, forKey: .participants)
         try container.encode(dates, forKey: .dates)
+        if !votes.isEmpty { try container.encode(votes, forKey: .votes) }
+    }
+
+    /// As a request carries it.
+    public var withoutVotes: MeetingProposal {
+        var copy = self
+        copy.votes = []
+        return copy
     }
 }

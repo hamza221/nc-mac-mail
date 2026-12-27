@@ -102,8 +102,9 @@ struct CalendarEndpointTests {
         await #expect {
             _ = try await client.put(.updateAppointmentConfig(id: 7), body: settings)
         } throws: {
-            guard case MailError.server(status: 422, _) = $0 else { return false }
-            return true
+            // The Calendar app's own words, which are no object as the Mail app's are.
+            guard case MailError.server(status: 422, let message) = $0 else { return false }
+            return message == "Length must be greater than zero"
         }
     }
 

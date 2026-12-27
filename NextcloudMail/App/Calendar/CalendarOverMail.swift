@@ -56,6 +56,7 @@ struct CalendarOverMail: ViewModifier {
             }
             .toolbar { if isShowingCalendar { CalendarToolbar(shell: shell, view: shell.view) } }
             .modifier(EventEditorSheet(shell: shell, view: shell.view))
+            .modifier(BookingSheet(shell: shell, view: shell.view))
             .background(
                 CalendarWindowBridge(
                     commands: shell.commands, isMain: true, calendar: isShowingCalendar ? shell.view : nil,

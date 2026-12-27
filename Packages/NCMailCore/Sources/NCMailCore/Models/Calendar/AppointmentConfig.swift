@@ -138,14 +138,21 @@ public struct AppointmentAvailability: Codable, Sendable, Hashable {
     }
 }
 
-/// An appointment configuration as stored.
-public struct AppointmentConfig: Decodable, Sendable, Hashable, Identifiable {
+/// An appointment configuration as the server keeps it, and as its row does.
+public struct AppointmentConfig: Codable, Sendable, Hashable, Identifiable {
     public let id: Int
     /// The booking page is `/index.php/apps/calendar/appointment/{token}`.
     public let token: String
     /// ``AppointmentSettings/length`` with the time before and after it.
     public let totalLength: Int
     public let settings: AppointmentSettings
+
+    public init(id: Int, token: String, totalLength: Int, settings: AppointmentSettings) {
+        self.id = id
+        self.token = token
+        self.totalLength = totalLength
+        self.settings = settings
+    }
 
     private enum CodingKeys: String, CodingKey {
         case id, token, totalLength
@@ -157,5 +164,14 @@ public struct AppointmentConfig: Decodable, Sendable, Hashable, Identifiable {
         token = try container.decode(String.self, forKey: .token)
         totalLength = try container.decode(Int.self, forKey: .totalLength)
         settings = try AppointmentSettings(from: decoder)
+    }
+
+    /// One flat object, as it came.
+    public func encode(to encoder: any Encoder) throws {
+        try settings.encode(to: encoder)
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(token, forKey: .token)
+        try container.encode(totalLength, forKey: .totalLength)
     }
 }

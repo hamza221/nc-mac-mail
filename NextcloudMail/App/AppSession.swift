@@ -232,8 +232,32 @@ final class AppSession {
             isShowingCalendar: { [weak navigation] in navigation?.isShowingCalendar == true })
         calendar.editor = editor
         calendar.view.newEvent = editor.newEvent(in: calendar.view)
-        SystemAppDelegate.mayQuit = { [weak editor] quit in editor?.mayQuit(then: quit) ?? true }
+        let booking = connectBooking()
+        SystemAppDelegate.mayQuit = { [weak editor, weak booking] quit in
+            let quitAfterBooking: @MainActor () -> Void = { if booking?.mayQuit(then: quit) ?? true { quit() } }
+            return (editor?.mayQuit(then: quitAfterBooking) ?? true) && (booking?.mayQuit(then: quit) ?? true)
+        }
         Task { await editor.load() }
+    }
+
+    /// Appointments and meeting proposals (WS-57).
+    private func connectBooking() -> BookingCenter {
+        var services = BookingServices(shell: calendar)
+        services.refresh = { [engine] sessionId, list in
+            guard let booking = engine.booking(sessionId: sessionId) else { return false }
+            await booking.refresh(list)
+            return true
+        }
+        services.run = { [engine] sessionId, command in
+            await engine.booking(sessionId: sessionId)?.run(command) ?? .failure(.notFound)
+        }
+        services.results = { [engine] in engine.serverResults(sessionId: $0) }
+        services.isOffline = { [status] in status.isOffline }
+        let center = BookingCenter(services: services) { [calendar] in $0 === calendar.view }
+        center.meetingMade = { [calendar] in calendar.view.show(calendar.clock.day(of: $0)) }
+        calendar.booking = center
+        engine.loginStarted = { [weak center] in center?.loginStarted($0) }
+        return center
     }
 
     /// What the detail column needs to draw one message: the mirror it reads from, the client

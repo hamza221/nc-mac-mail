@@ -59,6 +59,10 @@ final class CalendarShell {
     /// Nil until there is an editor, and then nothing offers to open one.
     var editor: (any EventEditing)?
 
+    /// Appointments and meeting proposals. Nil until there is something to run them, and then nothing
+    /// offers them.
+    var booking: BookingCenter?
+
     /// Queues a login's calendar edits, by ``CalendarLogin/id``. Nil when that login is not
     /// running. Set in `AppSession.connectCalendar()`.
     @ObservationIgnored var writer: @MainActor (_ sessionId: String) -> CalendarWriter? = { _ in nil }
