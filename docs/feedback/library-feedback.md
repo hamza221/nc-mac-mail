@@ -1978,3 +1978,6 @@ The settings section needed nothing from the library: `Form` with `Picker`, `Tog
 
 ### Signature fixes: nothing new
 The status line under the editor is `NCNoteCard`, already covered by its existing entry.
+
+### Reply buttons in the toolbar: nothing new
+`NCButtonStyle.icon` and the existing symbols covered it.

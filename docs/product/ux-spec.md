@@ -303,7 +303,10 @@ to Lorelai Gilmore, Michel Gerard  ▾                       NCChip each, collap
 - **Remote content blocked** — **Show images** and **Always show from
   attacker@evil.example**: the trust button names the address it trusts, and is not
   offered when the sender has no address.
-- **Toolbar**: Archive, Delete, Junk, Move ▾, Star, Mark unread, Refresh. `NCButtonStyle.icon`
+- **Toolbar**: Reply, Reply all, Forward, then Archive, Delete, Junk, Move ▾, Star, Mark unread,
+  Refresh. The first three act on the open message, also when it is not the selected one in its
+  conversation; Reply all needs more than one recipient, and Reply reads "Follow up" on a
+  follow-up ([ADR-0163](../decisions/0163-the-toolbar-replies-to-the-open-message.md)). `NCButtonStyle.icon`
   with `.help` tooltips carrying the shortcut.
 - **Thread** — siblings listed below, collapsed, newest last, with the selected one
   expanded. Clicking a sibling expands it in place; it does not navigate.

@@ -25,6 +25,9 @@ struct MessageView: View {
     /// Where `⌘P` finds what this pane is showing. Nil in previews and tests, which print
     /// nothing.
     let printer: MessagePrintController?
+    /// Where the toolbar's Reply, Reply all and Forward find the message this pane has open. Nil
+    /// in a message window, which has no toolbar.
+    let triage: TriageContext?
 
     @State private var model: MessageViewModel
     @State private var sheet: MessageSheet?
@@ -37,11 +40,13 @@ struct MessageView: View {
         services: MessageViewServices,
         messageId: Int64?,
         isOffline: Bool = false,
-        printer: MessagePrintController? = nil
+        printer: MessagePrintController? = nil,
+        triage: TriageContext? = nil
     ) {
         self.messageId = messageId
         self.isOffline = isOffline
         self.printer = printer
+        self.triage = triage
         _model = State(initialValue: MessageViewModel(services: services))
     }
 
@@ -68,9 +73,11 @@ struct MessageView: View {
                 from: model
             )
         }
+        .onChange(of: openMessage, initial: true) { _, message in triage?.show(message, from: model) }
         .onDisappear {
             model.present(messageId: nil)
             printer?.withdraw(from: model)
+            triage?.withdraw(from: model)
         }
         .quickLookPreview($model.previewURL)
         .sheet(item: $sheet) { sheet in
@@ -301,6 +308,13 @@ struct MessageView: View {
     }
 
     // MARK: - Actions
+
+    private var openMessage: TriageContext.OpenMessage? {
+        model.header.map {
+            TriageContext.OpenMessage(
+                messageId: $0.messageId, hasSeveralRecipients: $0.hasSeveralRecipients, isFollowUp: model.isFollowUp)
+        }
+    }
 
     /// Reply all when there is more than one person to answer, "Follow up" on a follow-up.
     private func reply(_ mode: ReplyMode?) {

@@ -124,9 +124,9 @@ old one stays.*
 | [0130](0130-queued-settings-are-column-changes-and-a-refused-signature-is-reported.md) | Queued account and alias changes are column changes the store re-applies over a refresh; a signature the server refuses is put back and reported | Accepted |
 | [0131](0131-draft-rows-keep-the-signature-and-quote-apart.md) | Draft rows keep the signature and quote apart from the editor, and reopened bodies are taken apart by their markers | Accepted — amends 0089 |
 | [0132](0132-the-signature-editor-never-loses-text-silently.md) | The signature editor never loses text silently, and typing keys belong to text | Accepted |
-| [0132](0132-the-signature-editor-never-loses-text-silently.md) | The signature editor never loses text silently, and ⌘Z belongs to text | Accepted |
 | [0133](0133-the-signature-editor-speaks-the-web-editors-html.md) | The signature editor speaks the web editor's HTML: tables, remote images and CSS values as written | Accepted — extends 0065 and 0073 |
 | [0150](0150-stable-from-prod-beta-from-main.md) | Stable versions are released from `prod`, betas from `main`; the feed stays on `main`, and version order must match build order | Accepted — refines 0108 |
+| [0163](0163-the-toolbar-replies-to-the-open-message.md) | The toolbar's Reply, Reply all and Forward act on the open message, not the selection | Accepted |
 
 ## Which ones matter most
 

@@ -154,4 +154,18 @@ struct TriageCommandsTests {
         await context.actions.refreshAvailability(for: Selection(messageIds: [a, b]))
         #expect(await context.moveDestinations().isEmpty)
     }
+
+    @Test("a pane that goes after its replacement came leaves the toolbar's message alone")
+    func onlyTheLatestPaneWithdrawsItsMessage() async throws {
+        let context = TriageContext(store: try await TriageMirror.seed().store)
+        let (old, new) = (NSObject(), NSObject())
+        let message = TriageContext.OpenMessage(messageId: 1, hasSeveralRecipients: true, isFollowUp: false)
+        context.show(message, from: old)
+        context.show(message, from: new)
+
+        context.withdraw(from: old)
+        #expect(context.openMessage == message)
+        context.withdraw(from: new)
+        #expect(context.openMessage == nil)
+    }
 }

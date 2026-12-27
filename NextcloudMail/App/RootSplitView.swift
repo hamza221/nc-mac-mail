@@ -101,7 +101,7 @@ struct RootSplitView: View {
             } detail: {
                 detailColumn
                     .navigationSplitViewColumnWidth(min: ColumnWidth.detail.min, ideal: ColumnWidth.detail.ideal)
-                    // Archive, Delete, Junk, Move, Star, Mark unread, Refresh: the message
+                    // Reply, Forward, Archive, Delete, Junk, Move, Star, Mark unread, Refresh: the message
                     // pane's toolbar (ux-spec.md#message-view). Built since WS-10 and never
                     // installed, which is why there was no Refresh button.
                     .toolbar { if showsMailbox { TriageToolbar(context: session.triage) } }
@@ -172,7 +172,8 @@ struct RootSplitView: View {
                 services: services,
                 messageId: messageList.focusedMessageId,
                 isOffline: session.status.isOffline,
-                printer: session.printer
+                printer: session.printer,
+                triage: session.triage
             )
             .id(accountId)
             .task(id: messageList.focusedMessageId) {
