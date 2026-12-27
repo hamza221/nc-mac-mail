@@ -119,6 +119,31 @@ final class BookingFixture {
                 payloadJSON: #"{"status":"ready","data":\#(json)}"#, fetchedAt: 0))
     }
 
+    /// Somebody's busy times as `SchedulingSync` writes them, for the days `form` asks about now. Nil: the
+    /// server does not know them.
+    func busy(
+        _ address: String, _ periods: [(String, String, BusyTimes.Kind)]?, for form: ProposalFormModel
+    ) async throws {
+        let query = try #require(form.timesQuery)
+        let times = try periods.map { periods in
+            BusyTimes(
+                periods: try periods.map {
+                    BusyTimes.Period(start: try date($0.0), end: try date($0.1), kind: $0.2)
+                })
+        }
+        try await answer(.busyTimes, SchedulingKey.busy(address, in: query.interval), times)
+    }
+
+    func answer(_ kind: SchedulingKind, _ key: String, _ value: (any Encodable)?) async throws {
+        let payload =
+            try value.map { value in
+                #"{"status":"ready","data":\#(String(decoding: try JSONEncoder().encode(value), as: UTF8.self))}"#
+            } ?? #"{"status":"empty"}"#
+        try await store.upsert(
+            serverResult: ServerResultRecord(
+                loginId: login, kind: kind.rawValue, key: key, payloadJSON: payload, fetchedAt: 0))
+    }
+
     private func refresh(_ list: BookingList) -> Bool {
         if isRunning { refreshed.append(list) }
         return isRunning

@@ -120,6 +120,26 @@ final class ShellHost {
         }
     }
 
+    /// Every element in the window with what it says, asked the way VoiceOver does.
+    ///
+    /// SwiftUI's elements answer the messages without adopting `NSAccessibilityProtocol`, and SwiftUI builds
+    /// them only once something announces itself as an assistive technology would.
+    func elements() -> [(element: AnyObject, words: String)] {
+        NSApp.perform(
+            NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+        func collect(_ element: AnyObject) -> [(AnyObject, String)] {
+            let words = [#selector(NSView.accessibilityLabel), #selector(NSView.accessibilityValue)].compactMap {
+                element.responds(to: $0) ? element.perform($0)?.takeUnretainedValue() as? String : nil
+            }
+            let children =
+                element.perform(#selector(NSView.accessibilityChildren))?.takeUnretainedValue() as? [AnyObject]
+            return [(element, words.joined(separator: ", "))] + (children ?? []).flatMap(collect)
+        }
+        return window.contentView.map(collect) ?? []
+    }
+
+    func says(_ words: String) -> Bool { elements().contains { $0.words.contains(words) } }
+
     var visibleToolbarItems: [String] {
         (window.toolbar?.items ?? []).filter { !$0.isHidden }.map(\.itemIdentifier.rawValue)
     }

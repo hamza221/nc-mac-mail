@@ -73,7 +73,7 @@ struct AttendeeModelTests {
         let model = try await fixture.new()
         #expect(model.organizer == nil && model.canInvite)
         let finder = AttendeeFinder(services: model.services)
-        let group = try #require(model.group)
+        let group = try #require(model.group).people
         let search = Task { await finder.find("so", in: group, invited: model.invited, pause: .zero) }
         #expect(await waitUntil { finder.suggestions.map(\.name) == ["Sookie St. James", "Sol"] })
         search.cancel()
@@ -119,7 +119,7 @@ struct AttendeeModelTests {
         let model = try await fixture.new()
         let finder = AttendeeFinder(services: model.services)
         let search = Task {
-            await finder.find("kitchen", in: try #require(model.group), invited: model.invited, pause: .zero)
+            await finder.find("kitchen", in: try #require(model.group).people, invited: model.invited, pause: .zero)
         }
         #expect(await waitUntil { finder.suggestions.count == 1 })
         search.cancel()

@@ -35,6 +35,20 @@ struct BookingHostedTests {
         return window.contentView.map(all)?.filter(\.isEditable) ?? []
     }
 
+    private func peopleField(_ host: ShellHost) throws -> NSTextField {
+        try #require(fields(host.window).first { $0.placeholderString?.hasPrefix("Add a person") == true })
+    }
+
+    /// Return in the people field.
+    ///
+    /// The form puts the focus on its title when it appears, on a busy machine after the first letters here.
+    private func accept(in host: ShellHost) throws {
+        let field = try peopleField(host)
+        // Asking for what it has already would end the editing first.
+        if field.currentEditor() == nil { #expect(host.window.makeFirstResponder(field)) }
+        try host.key(36, "\r")
+    }
+
     private func type(_ text: String, into field: NSTextField, _ window: NSWindow) throws {
         #expect(window.makeFirstResponder(field))
         let editor = try #require(field.currentEditor() as? NSTextView)
@@ -151,14 +165,45 @@ struct BookingHostedTests {
         let form = try await fixture.proposal()
         let host = try await host(ProposalSheet.formSize) { ProposalSheet(center: fixture.center, model: form) }
         defer { host.close() }
-        let field = try #require(
-            fields(host.window).first { ($0.placeholderString ?? "").isEmpty && $0.stringValue.isEmpty })
+        let field = try peopleField(host)
         try type("Sookie <sookie@example.invalid>", into: field, host.window)
         try await host.settle()
-        host.window.sendEvent(try key(36, "\r"))
+        try accept(in: host)
         #expect(await waitUntil { form.draft.participants.count == 1 })
         #expect(form.draft.participants.first?.address == "sookie@example.invalid")
         #expect(form.draft.participants.first?.name == "Sookie")
+    }
+
+    @Test("a user of the server is found by name, and the form says in words when they are busy")
+    func busyTimes() async throws {
+        let fixture = try await BookingFixture()
+        let form = try await fixture.proposal()
+        try await fixture.answer(
+            .principalSearch, "so", [FoundPrincipal(userId: "sol", name: "Sol", email: "sol@example.invalid")])
+        await form.add([
+            .init(email: "luke@example.invalid", name: "Luke"), .init(email: "michel@example.invalid", name: "Michel"),
+        ])
+        form.addTime(try fixture.date("2027-01-15 10:00"))
+        try await fixture.busy("luke@example.invalid", [], for: form)
+        try await fixture.busy("michel@example.invalid", nil, for: form)
+        let host = try await host(ProposalSheet.formSize) { ProposalSheet(center: fixture.center, model: form) }
+        defer { host.close() }
+        #expect(await waitUntil { host.says("Everyone else is free at this time.") })
+        #expect(host.says("Times not known: Michel") && host.says("Free on the days shown"))
+        #expect(host.says("Michel: Times not known"))
+
+        let field = try peopleField(host)
+        try type("so", into: field, host.window)
+        #expect(await waitUntil { host.says("sol@example.invalid") })
+        try await host.settle()
+        try accept(in: host)
+        #expect(await waitUntil { form.draft.participants.map(\.name) == ["Luke", "Michel", "Sol"] })
+        #expect(await waitUntil { host.says("Asking when everybody is free…") })
+        #expect(!host.says("Everyone else is free"))
+        try await fixture.busy(
+            "sol@example.invalid", [("2027-01-15 09:00", "2027-01-15 10:15", .busy)], for: form)
+        #expect(await waitUntil { host.says("Sol is busy at this time.") })
+        #expect(host.says("Sol, busy") && host.says("Busy at times") && !host.says("Everyone else is free"))
     }
 
     @Test(

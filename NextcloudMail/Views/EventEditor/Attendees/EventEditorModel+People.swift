@@ -12,9 +12,9 @@ extension EventEditorModel {
     /// The event's time as it is in the editor.
     var time: DateInterval { draft.times.interval(in: zones, displayZone: services.clock.timeZone) }
 
-    /// When the event is in everybody's calendar now. Nil for one that is new.
-    var savedTime: DateInterval? {
-        isNew ? nil : original.times.interval(in: zones, displayZone: services.clock.timeZone)
+    /// When the event is in everybody's calendar now. Empty for one that is new.
+    var savedTimes: [DateInterval] {
+        isNew ? [] : [original.times.interval(in: zones, displayZone: services.clock.timeZone)]
     }
 
     /// Whoever invites: the one the event has, or the one it gets with its first attendee.

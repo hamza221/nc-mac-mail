@@ -28,14 +28,23 @@ nonisolated enum Attendance: Hashable, Sendable {
 nonisolated struct MeetingTimes: Hashable, Sendable {
     /// What is known, by lowercased address. Nobody without an answer is in here.
     var busy: [String: BusyTimes] = [:]
-    /// When the event itself is in everybody's calendar already.
-    var ownTime: DateInterval?
+    /// When the event itself is in everybody's calendar already. A proposal is there at each of its times.
+    /// Earliest first.
+    var ownTimes: [DateInterval] = []
 
     /// The stretches of one person, without the event itself. Nil: not known.
     func periods(of address: String) -> [BusyTimes.Period]? {
-        busy[address.lowercased()]?.periods.filter { period in
-            ownTime.map { $0.start != period.start || $0.end != period.end } ?? true
+        busy[address.lowercased()]?.periods.filter { !isOwn($0) }
+    }
+
+    /// Exactly one of the own times, or several that touch: the server makes one stretch of those.
+    private func isOwn(_ period: BusyTimes.Period) -> Bool {
+        var reached: Date?
+        for time in ownTimes where time.start >= period.start && time.end <= period.end {
+            guard time.start <= reached ?? period.start else { return false }
+            reached = max(reached ?? time.end, time.end)
         }
+        return reached == period.end
     }
 
     /// Nil: not known.

@@ -111,6 +111,107 @@ struct ProposalFormTests {
         #expect(form.draft.participants.map(\.name) == ["Michel"])
     }
 
+    @Test("a group or team is its members, because the server writes to every participant")
+    func groups() async throws {
+        let fixture = try await BookingFixture()
+        let form = try await fixture.proposal()
+        let crew = EventInvitee(email: "Kitchen+crew@group", name: "Kitchen crew", kind: .group)
+        let members = ["sookie@example.invalid", "MANNY@example.invalid", "not an address"].map {
+            EventInvitee(email: $0, group: "mailto:Kitchen+crew@group")
+        }
+        #expect(!form.invite([crew]) && !form.invite([crew, members[2]]))
+        #expect(form.invite([crew] + members))
+        #expect(await waitUntil { form.draft.participants.count == 2 })
+        #expect(form.draft.participants.map(\.address) == ["sookie@example.invalid", "MANNY@example.invalid"])
+        #expect(form.invited == ["sookie@example.invalid", "manny@example.invalid"])
+    }
+
+    // MARK: - When the people are busy
+
+    @Test("other people or another week ask again, another day, title or time do not")
+    func asking() async throws {
+        let fixture = try await BookingFixture()
+        let form = try await fixture.proposal()
+        #expect(form.timesQuery == nil)
+        await form.add([.init(email: "Sookie@example.invalid")])
+        let first = try #require(form.timesQuery)
+        #expect(first.addresses == ["sookie@example.invalid"])
+        #expect(first.interval.start == (try fixture.date("2027-01-11 00:00")))
+        form.draft.title = "Menu"
+        form.minutes = "60"
+        form.addTime(try fixture.date("2027-01-18 10:00"))
+        form.grid.show(.day)
+        form.grid.step(by: 1)
+        #expect(form.timesQuery == first)
+        form.grid.show(.week)
+        form.grid.step(by: 1)
+        let second = try #require(form.timesQuery)
+        #expect(second.interval.start == (try fixture.date("2027-01-18 00:00")))
+        await form.add([.init(email: "luke@example.invalid")])
+        #expect(form.timesQuery?.addresses.count == 2 && form.timesQuery?.interval == second.interval)
+        form.draft.participants = []
+        #expect(form.timesQuery == nil)
+    }
+
+    @Test("busy, free, asking and not known are told apart, in the calendar and at each time")
+    func busy() async throws {
+        let fixture = try await BookingFixture()
+        let form = try await fixture.proposal()
+        let names = ["sookie", "luke", "michel", "rory"]
+        await form.add(names.map { .init(email: "\($0)@example.invalid", name: $0.capitalized) })
+        let (morning, evening) = (try fixture.date("2027-01-15 10:00"), try fixture.date("2027-01-15 18:00"))
+        try await fixture.busy(
+            "sookie@example.invalid",
+            [("2027-01-15 09:30", "2027-01-15 10:15", .busy), ("2027-01-16 09:00", "2027-01-16 10:00", .unavailable)],
+            for: form)
+        try await fixture.busy("luke@example.invalid", [], for: form)
+        try await fixture.busy("michel@example.invalid", nil, for: form)
+        func states(_ date: Date) -> [Attendance]? { form.attendance(at: date)?.map(\.attendance) }
+        #expect(states(morning) == [.asking, .asking, .asking, .asking])
+        let query = try #require(form.timesQuery)
+        let following = Task { await form.follow(query) }
+        defer { following.cancel() }
+        #expect(await waitUntil { states(morning) == [.busy, .free, .unknown, .asking] })
+        #expect(states(evening) == [.free, .free, .unknown, .asking])
+
+        let text = EventEditorText(calendar: fixture.shell.clock.calendar, locale: Locale(identifier: "en_GB"))
+        func items() -> [CalendarGridItem] {
+            form.times.items(
+                of: form.draft.participants.map { ($0.address, $0.name ?? "") }, in: form.shownInterval, text: text)
+        }
+        #expect(
+            items().map(\.title) == ["Sookie, busy", "Sookie, away", "Michel: Times not known", "Rory: Asking…"])
+        #expect(items().map(\.isAllDay) == [false, false, true, true] && items().allSatisfy { !$0.canMove })
+        // What is known of this week says nothing about the week after next.
+        form.grid.step(by: 2)
+        #expect(items().map(\.title) == ["Sookie", "Luke", "Michel", "Rory"].map { "\($0): Asking…" })
+        #expect(form.attendance(at: morning) == nil)
+    }
+
+    @Test("the times the server holds for the proposal do not make its people busy")
+    func held() async throws {
+        let fixture = try await BookingFixture()
+        var proposal = try BookingFixture.recordedProposal()
+        proposal.duration = 60
+        proposal.dates = try ["2027-01-15 12:00", "2027-01-15 11:00"].enumerated().map { index, text in
+            var date = MeetingProposal.ProposedDate(date: try fixture.date(text))
+            date.id = index
+            return date
+        }
+        let form = try await fixture.proposal(proposal)
+        // Both holds are one stretch of the server's answer.
+        try await fixture.busy(
+            proposal.participants[0].address,
+            [("2027-01-15 11:00", "2027-01-15 13:00", .tentative), ("2027-01-15 15:00", "2027-01-15 16:00", .busy)],
+            for: form)
+        form.moveTime(proposal.dates[0].date, to: try fixture.date("2027-01-15 15:30"))
+        let query = try #require(form.timesQuery)
+        let following = Task { await form.follow(query) }
+        defer { following.cancel() }
+        #expect(await waitUntil { form.attendance(at: proposal.dates[1].date)?.map(\.attendance) == [.free] })
+        #expect(form.draft.dates.map { form.attendance(at: $0.date)?.first?.attendance } == [.free, .busy])
+    }
+
     @Test("a change keeps every id, and what is typed while an answer comes in")
     func modify() async throws {
         let fixture = try await BookingFixture()

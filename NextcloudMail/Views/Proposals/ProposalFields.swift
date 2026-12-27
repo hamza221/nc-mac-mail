@@ -65,7 +65,7 @@ struct ProposalFields: View {
                     text: BookingText(calendar: model.services.clock.calendar, locale: locale))
             }
             Toggle("Notify me when people answer", isOn: $model.draft.responseNotify).toggleStyle(.checkbox)
-            row("People") { ProposalPeople(model: model) }
+            row("People") { ProposalPeople(model: model, text: eventText) }
             row("Times") { times }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -89,30 +89,34 @@ struct ProposalFields: View {
         return VStack(alignment: .leading, spacing: theme.metrics.spacing.tight) {
             ForEach(model.draft.dates, id: \.date) { date in
                 let name = text.full(date.date, minutes: model.draft.duration)
-                HStack {
-                    Button {
-                        model.grid.show(model.services.clock.day(of: date.date))
-                        model.grid.selection = .item(ProposalTimesGrid.id(date.date))
-                    } label: {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(verbatim: text.day(date.date))
-                            Text(verbatim: text.times(date.date, minutes: model.draft.duration))
-                                .font(.caption).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: theme.metrics.spacing.hairline) {
+                    HStack {
+                        Button {
+                            model.grid.show(model.services.clock.day(of: date.date))
+                            model.grid.selection = .item(ProposalTimesGrid.id(date.date))
+                        } label: {
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(verbatim: text.day(date.date))
+                                Text(verbatim: text.times(date.date, minutes: model.draft.duration))
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            .contentShape(Rectangle())
                         }
-                        .contentShape(Rectangle())
+                        .buttonStyle(.plain)
+                        .help("Show in the calendar")
+                        .accessibilityLabel(Text(verbatim: name))
+                        Spacer(minLength: 0)
+                        Button {
+                            model.removeTime(date.date)
+                        } label: {
+                            MailSymbol.remove.view(size: .small, label: .text("Remove \(name)"))
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Remove this time")
                     }
-                    .buttonStyle(.plain)
-                    .help("Show in the calendar")
-                    .accessibilityLabel(Text(verbatim: name))
-                    Spacer(minLength: 0)
-                    Button {
-                        model.removeTime(date.date)
-                    } label: {
-                        MailSymbol.remove.view(size: .small, label: .text("Remove \(name)"))
-                    }
-                    .buttonStyle(.borderless)
-                    .help("Remove this time")
+                    suits(date.date)
                 }
+                .padding(.bottom, theme.metrics.spacing.tight)
             }
             HStack {
                 DatePicker("Another time", selection: $typed, displayedComponents: [.date, .hourAndMinute])
@@ -129,6 +133,20 @@ struct ProposalFields: View {
                     model.timeProblem == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(theme.colors.error.element)
                 )
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var eventText: EventEditorText {
+        EventEditorText(calendar: model.services.clock.calendar, locale: locale)
+    }
+
+    /// Whether everybody can come then, as far as that was asked.
+    @ViewBuilder
+    private func suits(_ date: Date) -> some View {
+        if let people = model.attendance(at: date) {
+            AttendanceLines(people: people, isOffline: model.isOffline, text: eventText).font(.caption)
+        } else if !model.draft.participants.isEmpty {
+            Text("Show it in the calendar to see who is free.").font(.caption).foregroundStyle(.secondary)
         }
     }
 
