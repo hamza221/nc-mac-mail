@@ -2493,3 +2493,73 @@ Opening the agenda panel leaves the keyboard in the message list.
 ### What the styles mean
 
 A button in the toolbar shows the legend of the event styles.
+
+## Calendar settings (WS-59)
+
+A **Calendar** tab in the Settings window, after Messages, in the look of the other tabs. A change is
+there at once, in every window. Closing the window saves nothing, because everything is saved already.
+
+```
+  Time zone            [ Automatic (Europe/Berlin)          ⌄ ]
+  Show the calendar beside mail                          (●)
+
+  APPEARANCE
+  Weekends                                               (●)
+  Week numbers                                           ( )
+  Limit the number of events shown in month view         (●)
+  Declined events                                        (●)
+  Density in day and week view               [ 30 minutes  ⌄ ]
+
+  TASKS
+  Tasks in the calendar                                  (●)
+  Completed tasks                                        (●)
+
+  EDITING
+  Simple event editor                                    (●)
+  Default reminder                           [ None        ⌄ ]
+  Default reminder for all-day events        [ None        ⌄ ]
+  Attachments folder            /Calendar          [ Choose… ]
+    These choices are also saved for Nextcloud Calendar in the
+    browser. Changes made there do not appear here.
+
+  REMINDERS ON THIS MAC
+  Show event reminders                                   (●)
+  Snooze for                                 [ 10 minutes  ⌄ ]
+  Hold back new-mail banners during meetings             ( )
+
+  LORELAI ON CLOUD.EXAMPLE.COM
+  Default calendar for invitations           [ ● Personal  ⌄ ]
+  Birthday calendar                                      (●)
+  Availability                                      [ Open… ]
+  CalDAV address                                     [ Copy ]
+  Server address for iOS and macOS                   [ Copy ]
+  Nextcloud 36.0.0, checked 3 minutes ago
+                                    [ Check Server Features ]
+
+  WHAT THE STYLES MEAN
+  (the legend)                       [ Keyboard Shortcuts… ]
+```
+
+**Time zone.** Automatic is the Mac's, and follows it. A fixed one applies to everything that belongs to
+the calendar: every view, the agenda panel, the editor and the zone of a new event, the invitation card
+and the date found in a message, reminders, quiet during meetings, and the widgets. "Today" changes at
+that zone's midnight. Mail's own dates, Send later and Snooze stay on the Mac's clock, and so does
+Spotlight, which writes its dates itself.
+
+**Completed tasks** is there only while tasks are shown. **Snooze for** needs reminders to be on.
+
+**Default reminder.** A calendar's own default wins, as on the web.
+
+**Attachments folder.** The Files picker, on the first login. The path is used for every login and is
+made when it is missing.
+
+**One section per login.** Default calendar: the login's own calendars that take events. Birthday
+calendar: switching it off deletes the calendar, as on the web, and switching it on makes the server
+write it again from the contacts. Both work offline and are sent later. Copy says "Copied" for a moment.
+
+**Check Server Features** asks the server again what it can do. It turns while it asks, and is off while
+offline. When there is no answer the line under it says so and nothing changes.
+
+**What is missing.** A login without a calendar app, or whose server was not checked yet, is not told
+about the web's options. When no login has the app, the note says "Kept on this Mac." Without any
+calendar, only the login sections are there: switching on the birthday calendar works then as well.
