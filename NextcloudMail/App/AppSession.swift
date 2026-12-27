@@ -205,6 +205,7 @@ final class AppSession {
     private func connectCalendar() {
         calendar.visibility = CalendarVisibilityQueue(engine: engine)
         calendar.writer = { [engine] in engine.loginQueue(sessionId: $0)?.calendar }
+        calendar.history.mailUndoManager = triage.actions.undoManager
 
         reminders.start()
         let quiet = MeetingQuiet(store: store, catalog: calendar.catalog, settings: reminders.settings)

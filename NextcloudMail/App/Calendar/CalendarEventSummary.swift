@@ -12,6 +12,18 @@ struct CalendarEventSummary: View {
     let calendar: Calendar
     /// The login the calendar belongs to, when there are several.
     let login: String?
+    /// False for a task without a date.
+    var isDated = true
+    var links: [Link] = []
+    /// The change of it that waits for the user, and the way to the choice.
+    var conflict: (explanation: String, decide: () -> Void)?
+
+    /// A page of another app on the server.
+    struct Link: Identifiable {
+        let title: String
+        let open: @MainActor () -> Void
+        var id: String { title }
+    }
 
     @Environment(\.locale) private var locale
     @Environment(\.ncTheme) private var theme
@@ -30,14 +42,27 @@ struct CalendarEventSummary: View {
                     .font(.headline)
                     .strikethrough(item.isStruckThrough)
             }
+            if let conflict {
+                NCNoteCard(.warning) {
+                    HStack {
+                        Text(conflict.explanation).fixedSize(horizontal: false, vertical: true)
+                        Button("Choose…", action: conflict.decide)
+                    }
+                }
+            }
             VStack(alignment: .leading, spacing: theme.metrics.spacing.hairline) {
-                Text(labels.spoken(item.range))
+                Text(isDated ? labels.spoken(item.range) : String(localized: "No date"))
                 if entry?.event.isRecurring == true { Text("Repeats").foregroundStyle(.secondary) }
                 ForEach(states(labels), id: \.self) { Text($0).foregroundStyle(.secondary) }
             }
             if let location = item.location { row(String(localized: "Where"), location) }
             if let name = item.calendarName {
-                row(String(localized: "Calendar"), login.map { "\(name) · \($0)" } ?? name)
+                row(
+                    entry?.calendar.isDeck == true ? String(localized: "Board") : String(localized: "Calendar"),
+                    login.map { "\(name) · \($0)" } ?? name)
+            }
+            if let labels = entry?.event.details.categories, !labels.isEmpty {
+                row(String(localized: "Labels"), labels.formatted(.list(type: .and).locale(locale)))
             }
             if let entry { people(entry.event.details) }
             if let text = entry?.event.details.description {
@@ -52,16 +77,21 @@ struct CalendarEventSummary: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
             }
+            if !links.isEmpty {
+                HStack { ForEach(links) { link in Button(link.title, action: link.open) } }
+            }
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(width: Self.width, alignment: .leading)
         .padding(theme.metrics.spacing.comfortable)
     }
 
-    /// Everything the drawing says with a shape. The people are listed below by name.
+    /// Everything the drawing says with a shape. The people are listed below by name, and a conflict
+    /// has its own note above.
     private func states(_ labels: CalendarGridLabels) -> [String] {
         var item = item
         item.hasAttendees = false
+        item.needsDecision = false
         return labels.states(item)
     }
 

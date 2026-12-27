@@ -2018,3 +2018,11 @@ from its view, and at the mirrored place in right to left. An `NSPopover` given 
 Inside a `Link`, `.primary` and `.secondary` are shades of the link's blue, so the secondary text of a
 row had too little contrast. `Color.primary` and `Color.secondary` are the label colours. The widget
 extension links no package, so it cannot use `NextcloudUI`'s tokens.
+
+### SwiftUI, not the library: an alert with four buttons shows three
+**Workstream:** WS-52 · **Component:** SwiftUI on macOS 26 · **Severity:** worth knowing
+**Where:** NextcloudMail/Views/CalendarBrowser/CalendarChangeDialogs.swift (`CalendarQuestionSheet`)
+`alert` with four buttons silently leaves out the fourth, which was Cancel. The question about a series is a
+sheet for that reason. What would have helped: an `NCQuestionSheet(title:lines:choices:)`. From the library,
+`NCNoteCard` was right for the note about a conflict; a card with a border for the list of conflicts had to be
+drawn, because there is no token or container for a plain bordered group.

@@ -28,6 +28,18 @@ final class CalendarShell {
     let view: CalendarViewState
     let commands = CalendarCommandCenter()
     @ObservationIgnored let expander = CalendarExpander()
+    /// How every calendar is drawn. The server's defaults until WS-59 lets the user choose.
+    var display = CalendarDisplay()
+    @ObservationIgnored let features: CalendarFeatures
+    @ObservationIgnored let tasks: UnscheduledTasks
+    /// What dragging changed, for `⌘Z`.
+    @ObservationIgnored private(set) lazy var history = CalendarHistory(
+        store: store, writer: { [weak self] in self?.writer(for: $0) }, zone: { [clock] in clock.timeZone },
+        stackChanged: { [commands] in commands.refreshMenus() })
+    @ObservationIgnored private(set) lazy var conflicts = CalendarConflicts(store: store) { [weak self] loginId in
+        guard let self else { return nil }
+        return catalog.logins.first { $0.calendars.contains { $0.loginId == loginId } }.flatMap { self.writer($0.id) }
+    }
 
     /// Whether the agenda panel is open. It shows only while there are calendars and mail is on
     /// screen.
@@ -45,7 +57,7 @@ final class CalendarShell {
     /// running. Set in `AppSession.connectCalendar()`.
     @ObservationIgnored var writer: @MainActor (_ sessionId: String) -> CalendarWriter? = { _ in nil }
 
-    private let store: MailStore
+    let store: MailStore
 
     private static let logger = Logger(subsystem: "com.nextcloud.mail.macos", category: "calendar")
 
@@ -59,6 +71,8 @@ final class CalendarShell {
         self.store = store
         self.clock = clock
         catalog = CalendarCatalog(store: store)
+        features = CalendarFeatures(store: store)
+        tasks = UnscheduledTasks(store: store, catalog: catalog, expander: expander)
         focus = AgendaFocus(clock: clock)
         view = CalendarViewState(clock: clock)
         view.modeDidChange = { [weak self] in self?.persist($0.rawValue, MetaKey.view) }
@@ -120,6 +134,68 @@ final class CalendarShell {
     func saveAgendaWidth() { persist(String(agendaWidth), MetaKey.agendaWidth) }
 
     func makeSource() -> CalendarEventsSource { CalendarEventsSource(store: store, expander: expander) }
+    func makeSearch() -> EventSearch { EventSearch(store: store, expander: expander) }
+
+    /// An event found from mail: the calendar opens on it.
+    func reveal(_ hit: CalendarEventHit, in navigation: NavigationState) {
+        view.searchText = ""
+        view.reveal(hit)
+        navigation.setShowingCalendar(true)
+    }
+
+    /// What was typed in mail's search, in the calendar's.
+    func search(_ text: String, in navigation: NavigationState) {
+        view.searchText = text
+        navigation.setShowingCalendar(true)
+    }
+
+    // MARK: - Other apps' pages
+
+    /// Opens a task in the Tasks app. Nil for an event, a Deck card, and where there is no Tasks app.
+    func taskPage(of entry: CalendarEventEntry, open: @escaping @MainActor (URL) -> Void) -> (@MainActor () -> Void)? {
+        guard entry.isTask, !entry.calendar.isDeck, features.has(.openInTasks, loginId: entry.calendar.loginId) else {
+            return nil
+        }
+        return page(of: entry, CalendarWebLinks.task, open: open)
+    }
+
+    /// What a summary offers to open in the browser.
+    func links(
+        for entry: CalendarEventEntry, open: @escaping @MainActor (URL) -> Void
+    ) -> [CalendarEventSummary.Link] {
+        if entry.calendar.isDeck {
+            guard features.has(.openInDeck, loginId: entry.calendar.loginId) else { return [] }
+            return [
+                .init(
+                    title: String(localized: "Open in Deck"),
+                    open: page(of: entry, CalendarWebLinks.deckCard, open: open)),
+                .init(
+                    title: String(localized: "Show Board"),
+                    open: page(of: entry, CalendarWebLinks.deckBoard, open: open)),
+            ]
+        }
+        return taskPage(of: entry, open: open).map { [.init(title: String(localized: "Open in Tasks"), open: $0)] }
+            ?? []
+    }
+
+    /// The address is made from the object's path, which only the row has.
+    private func page(
+        of entry: CalendarEventEntry, _ address: @escaping @Sendable (String, URL) -> URL?,
+        open: @escaping @MainActor (URL) -> Void
+    ) -> @MainActor () -> Void {
+        let server = catalog.logins.first { $0.calendars.contains { $0.id == entry.calendar.id } }?.server
+        return { [store] in
+            Task {
+                guard let server, let object = try? await store.calendarObject(id: entry.event.objectId),
+                    let calendar = try? await store.calendar(id: object.calendarId)
+                else { return }
+                // The board is in the calendar's address, and a path may be relative to it.
+                let path = object.href.contains("/") ? object.href : calendar.url + object.href
+                guard let url = address(path, server) else { return }
+                open(url)
+            }
+        }
+    }
 
     private func value(_ key: String) async -> String? { try? await store.metaValue(forKey: key) }
 
