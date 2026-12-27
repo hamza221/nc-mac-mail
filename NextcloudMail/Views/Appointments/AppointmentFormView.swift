@@ -105,9 +105,13 @@ struct AppointmentFormView: View {
             Divider()
             heading("Limits")
             pair {
-                row("Free time before") { lengths("Free time before", $model.draft.before, in: 0...Self.hour, zero: "None") }
+                row("Free time before") {
+                    lengths("Free time before", $model.draft.before, in: 0...Self.hour, zero: "None")
+                }
             } _: {
-                row("Free time after") { lengths("Free time after", $model.draft.after, in: 0...Self.hour, zero: "None") }
+                row("Free time after") {
+                    lengths("Free time after", $model.draft.after, in: 0...Self.hour, zero: "None")
+                }
             }
             pair {
                 row("Shortest notice") {
@@ -122,7 +126,8 @@ struct AppointmentFormView: View {
             }
             row("How far ahead") {
                 lengths(
-                    "How far ahead", Binding(get: { model.draft.future ?? 0 }, set: { model.draft.future = $0 == 0 ? nil : $0 }),
+                    "How far ahead",
+                    Binding(get: { model.draft.future ?? 0 }, set: { model.draft.future = $0 == 0 ? nil : $0 }),
                     in: 7 * Self.day...365 * Self.day, zero: "No limit")
             }
             pair {

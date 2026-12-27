@@ -93,9 +93,10 @@ struct AppointmentDraftTests {
         #expect(settings.visibility == .private && settings.calendarFreeBusyUris.isEmpty && !settings.createTalkRoom)
         let week = try #require(settings.availability)
         #expect(week.timezoneId == "Europe/Berlin")
-        #expect(week.slots.mapValues(\.count) == [
-            .monday: 1, .tuesday: 1, .wednesday: 1, .thursday: 1, .friday: 1, .saturday: 0, .sunday: 0,
-        ])
+        #expect(
+            week.slots.mapValues(\.count) == [
+                .monday: 1, .tuesday: 1, .wednesday: 1, .thursday: 1, .friday: 1, .saturday: 0, .sunday: 0,
+            ])
         let grid = try GridFixture()
         #expect(week.slots[.monday]?.first?.start == Int(try grid.date("2027-01-14 09:00").timeIntervalSince1970))
         #expect(week.slots[.monday]?.first?.end == Int(try grid.date("2027-01-14 17:00").timeIntervalSince1970))
@@ -191,7 +192,8 @@ struct AppointmentDraftTests {
 
     @Test("the lengths are the web client's, and one it does not have stays a choice")
     func lengths() {
-        #expect(BookingText.lengths(0...3_600, including: 0).map { $0 / 60 } == Array(stride(from: 5, through: 60, by: 5)))
+        #expect(
+            BookingText.lengths(0...3_600, including: 0).map { $0 / 60 } == Array(stride(from: 5, through: 60, by: 5)))
         #expect(BookingText.lengths(0...3_600, including: 420).contains(420))
         #expect(
             BookingText.lengths(7 * 86_400...365 * 86_400, including: nil).map { $0 / 86_400 }

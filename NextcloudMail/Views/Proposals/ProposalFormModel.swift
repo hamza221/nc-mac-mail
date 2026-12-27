@@ -56,7 +56,8 @@ final class ProposalFormModel: BookingForm {
             results(account.sessionId)
         }
         // The web client's defaults, which differ from the server's in the notification.
-        let draft = proposal ?? MeetingProposal(title: "", duration: 30, responseNotify: false, participants: [], dates: [])
+        let draft =
+            proposal ?? MeetingProposal(title: "", duration: 30, responseNotify: false, participants: [], dates: [])
         self.draft = draft
         original = draft
         minutes = String(draft.duration)
@@ -67,7 +68,9 @@ final class ProposalFormModel: BookingForm {
     }
 
     var isNew: Bool { proposal == nil }
-    var text: BookingText { BookingText(calendar: services.clock.calendar, locale: services.clock.calendar.locale ?? .current) }
+    var text: BookingText {
+        BookingText(calendar: services.clock.calendar, locale: services.clock.calendar.locale ?? .current)
+    }
     var isOffline: Bool { services.isOffline() }
     var hasChanges: Bool { page == .form && draft != original }
 
@@ -129,7 +132,9 @@ final class ProposalFormModel: BookingForm {
     /// yes and keeps the old one (`ProposalParticipantCollection::compare` looks at addresses only).
     static func canSetAttendance(of participant: MeetingProposal.Participant) -> Bool { participant.id == nil }
 
-    func setAttendance(_ attendance: MeetingProposal.Participant.Attendance, of participant: MeetingProposal.Participant) {
+    func setAttendance(
+        _ attendance: MeetingProposal.Participant.Attendance, of participant: MeetingProposal.Participant
+    ) {
         guard Self.canSetAttendance(of: participant),
             let index = draft.participants.firstIndex(where: { $0.address == participant.address })
         else { return }

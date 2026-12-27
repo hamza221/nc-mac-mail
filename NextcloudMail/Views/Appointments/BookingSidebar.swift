@@ -16,7 +16,9 @@ struct BookingSidebarSections: View {
 
     var body: some View {
         // One loop: a list takes two sections with the same id for one, and an account has both.
-        ForEach(BookingList.allCases.flatMap { list in center.accounts(with: list).map { Part(list: list, account: $0) } }) {
+        ForEach(
+            BookingList.allCases.flatMap { list in center.accounts(with: list).map { Part(list: list, account: $0) } }
+        ) {
             part in
             switch part.list {
             case .appointments: appointments(part.account)
@@ -291,7 +293,9 @@ private struct BookingDeletion: ViewModifier {
                 presenting: center.failure
             ) { _ in
                 Button("OK", role: .cancel) {}
-            } message: { Text(verbatim: $0) }
+            } message: {
+                Text(verbatim: $0)
+            }
     }
 
     private var isAsking: Binding<Bool> {

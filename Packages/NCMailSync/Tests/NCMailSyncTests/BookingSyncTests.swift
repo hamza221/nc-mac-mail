@@ -350,13 +350,18 @@ struct BookingSyncTests {
         try await base.store.upsert(
             serverResult: ServerResultRecord(
                 loginId: base.loginId, kind: BookingList.proposals.kind, key: BookingList.key,
-                payloadJSON: #"{"status":"ready","data":\#(String(decoding: try JSONEncoder().encode([proposal]), as: UTF8.self))}"#,
+                payloadJSON:
+                    #"{"status":"ready","data":\#(String(decoding: try JSONEncoder().encode([proposal]), as: UTF8.self))}"#,
                 fetchedAt: 0))
         await base.transport.stub(
             .pathSuffix("/room"),
             with: .json(
-                #"{"ocs":{"meta":{"status":"ok","statuscode":200,"message":"OK"},"data":{"token":"abc","displayName":"T","type":3,"participantType":1,"objectType":"event"}}}"#))
-        await base.transport.stub(.pathSuffix("/sharees"), with: .json(#"{"ocs":{"meta":{"status":"ok","statuscode":200,"message":"OK"},"data":{"exact":{"users":[]}}}}"#))
+                #"{"ocs":{"meta":{"status":"ok","statuscode":200,"message":"OK"},"data":{"token":"abc","displayName":"T","type":3,"participantType":1,"objectType":"event"}}}"#
+            ))
+        await base.transport.stub(
+            .pathSuffix("/sharees"),
+            with: .json(
+                #"{"ocs":{"meta":{"status":"ok","statuscode":200,"message":"OK"},"data":{"exact":{"users":[]}}}}"#))
         await base.transport.stub(.pathSuffix("/participants"), with: .status(403))
         await base.transport.stubSequence(
             .pathSuffix("/convert"),

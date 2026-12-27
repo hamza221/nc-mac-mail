@@ -2547,7 +2547,7 @@ name for VoiceOver. At the end of each row **Create Meeting…** asks once more 
 the default calendar, invites everybody and ends the proposal.
 
 **The form.** Leading: title, description, place or a Talk conversation, length, "Notify me when people
-answer", people with required or optional, the times. Trailing: a week or a day of the user's calendar.
+answer", people with required or optional (until it is sent: the server keeps that), the times. Trailing: a week or a day of the user's calendar.
 A drag or a double click adds a time of the chosen length, a time can be dragged elsewhere. A date field
 does the same for the keyboard. Times in the past are refused.
 

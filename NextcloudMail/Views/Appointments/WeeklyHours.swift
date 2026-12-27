@@ -52,7 +52,8 @@ nonisolated struct WeeklyHours: Hashable, Sendable {
     init(_ availability: AppointmentAvailability) {
         let calendar = Self.calendar(availability.timezoneId)
         self.init(
-            zoneId: availability.timezoneId, days: availability.slots.mapValues { $0.map { Stretch($0, in: calendar) } })
+            zoneId: availability.timezoneId, days: availability.slots.mapValues { $0.map { Stretch($0, in: calendar) } }
+        )
     }
 
     func stretches(_ day: Weekday) -> [Stretch] { days[day] ?? [] }
@@ -95,7 +96,8 @@ nonisolated struct WeeklyHours: Hashable, Sendable {
 
     // MARK: - Moments
 
-    private static func slot(_ stretch: Stretch, from today: Date, _ calendar: Calendar) -> AppointmentAvailability.Slot {
+    private static func slot(_ stretch: Stretch, from today: Date, _ calendar: Calendar) -> AppointmentAvailability.Slot
+    {
         if let slot = untouched(stretch, calendar) { return slot }
         var slot = AppointmentAvailability.Slot(start: 0, end: 0)
         // A clock that is put forward has no 02:30 that day. The next day has.

@@ -2053,3 +2053,14 @@ A narrow form wants its label above the field; `Form` puts it beside, so the row
 with a chosen one is ours too. What would have helped: `NCField(title:)` and an `NCColorPicker` over a list of
 named colours. In AppKit, `popoverDidClose` comes after the fade: the click that closed one event may have opened the
 next by then, so the popover reports in `popoverWillClose`.
+
+### Appointments and proposals: two sections with one id, a tint of the tint, and a number field
+**Workstream:** WS-57 · **Component:** SwiftUI; missing `NCField`, a minutes field, a question bar · **Severity:** worth knowing
+**Where:** NextcloudMail/Views/Appointments/BookingSidebar.swift, NextcloudMail/Views/Appointments/BookingForm.swift
+`.tint(.tint)` in an `AnyShapeStyle` compiles and overflows the stack as soon as the button is drawn. Two
+`ForEach` in one `List` whose elements have the same ids draw the first section twice and the second not at
+all, without a word in the log. Both were found by looking at pictures. `NCNavigationCaption` puts its action
+at the very edge of a sidebar, further out than the menus of the rows under it, so it gets padding here.
+From the library, `NCAvatar` and `NCNavigationCaption` were right. The question at the foot of a sheet now
+exists twice in this app (`EventQuestionBar`, `BookingQuestionBar`), which is a case for an
+`NCQuestionBar(title:details:choices:)`.

@@ -16,6 +16,7 @@ struct ProposalTimesGrid: View {
     @State private var source: CalendarEventsSource
     /// The events the server made of these very times.
     @State private var blockers: Set<Int64> = []
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.locale) private var locale
     @Environment(\.ncTheme) private var theme
 
@@ -55,7 +56,9 @@ struct ProposalTimesGrid: View {
                 CalendarGridItem(
                     id: Self.id(date.date), title: title, start: date.date,
                     end: date.date.addingTimeInterval(TimeInterval(max(model.draft.duration, 1) * 60)),
-                    color: NCBrand.nextcloud.lightPrimary, answer: .proposed, canChangeAllDay: false)
+                    color: colorScheme == .dark
+                        ? NCBrand.nextcloud.darkPrimary : NCBrand.nextcloud.lightPrimary, answer: .proposed,
+                    canChangeAllDay: false)
             }
     }
 

@@ -72,7 +72,9 @@ final class AppointmentFormModel: BookingForm {
     }
 
     var isNew: Bool { configId == nil }
-    var text: BookingText { BookingText(calendar: services.clock.calendar, locale: services.clock.calendar.locale ?? .current) }
+    var text: BookingText {
+        BookingText(calendar: services.clock.calendar, locale: services.clock.calendar.locale ?? .current)
+    }
     var isOffline: Bool { services.isOffline() }
     var hasChanges: Bool { !isSaved && draft != original }
     var problem: String? { draft.problem(text) }
@@ -87,7 +89,8 @@ final class AppointmentFormModel: BookingForm {
     func save() async {
         guard canSave, let settings = draft.settings(today: services.clock.now) else { return }
         let known = Set(await configs().map(\.id))
-        let command = configId.map { BookingCommand.updateAppointment(id: $0, settings) } ?? .createAppointment(settings)
+        let command =
+            configId.map { BookingCommand.updateAppointment(id: $0, settings) } ?? .createAppointment(settings)
         guard await run(command) else { return }
         let configs = await configs()
         saved = configs.first { config in configId.map { $0 == config.id } ?? !known.contains(config.id) }

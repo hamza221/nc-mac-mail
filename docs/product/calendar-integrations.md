@@ -42,7 +42,7 @@ with evidence, as in the parity matrix.
 | I13 | Insert free times | Pick slots in the panel; they are written into the text, with the time zone | `ComposerEditor` | WS-61 | M19 | Planned |
 | I14 | Clash hint | You write "Thursday at 10": a quiet line says "You have Supplier then" | `ComposerWarning`, as an inline hint; it never blocks sending | WS-61 | M19 | Planned |
 | I15 | Recipient is away | "Sookie is away until 12 January", with the replacement the server names | `outOfOffice/{userId}/now` as a `serverResult` row; same-server users only | WS-61 | M20 | Planned |
-| I16 | Offer a booking link or a proposal | Insert an appointment link, or start a meeting proposal with the recipients | WS-57's appointments and proposals | WS-57, WS-61 | M20 | Planned |
+| I16 | Offer a booking link or a proposal | Insert an appointment link, or start a meeting proposal with the recipients | WS-57's appointments and proposals: `BookingCenter.links(loginId:)` and `propose(to:title:loginId:)`, both tested (`BookingCenterTests`). The composer's button is WS-61's | WS-57, WS-61 | M20 | Half: what the button calls is there |
 | I17 | Send later, around meetings | "Before your meeting with Sookie, Thu 09:00" when a recipient is in an upcoming event | `SendLaterPreset` | WS-61 | M19 | Planned |
 
 ## People

@@ -16,7 +16,9 @@ import Testing
 struct BookingHostedTests {
     /// - Parameter content: what fills the window. A sheet of its own is a window AppKit gives no
     ///   gestures, so what the pointer is for is put into the window itself.
-    private func host<Content: View>(_ size: CGSize, @ViewBuilder _ content: @escaping () -> Content) async throws
+    private func host<Content: View>(
+        _ size: CGSize, @ViewBuilder _ content: @escaping () -> Content
+    ) async throws
         -> ShellHost
     {
         let host = try ShellHost(
@@ -159,7 +161,8 @@ struct BookingHostedTests {
         #expect(form.draft.participants.first?.name == "Sookie")
     }
 
-    @Test("the New button is in the toolbar where the server has something to make, and the sidebar asks for both lists")
+    @Test(
+        "the New button is in the toolbar where the server has something to make, and the sidebar asks for both lists")
     func toolbar() async throws {
         for apps in [["calendar"], ["mail"]] {
             let mirror = try await ShellMirror.seed()

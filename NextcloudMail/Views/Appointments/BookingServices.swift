@@ -33,7 +33,8 @@ extension BookingServices {
     init(shell: CalendarShell) {
         self.init(
             store: shell.store, clock: shell.clock, logins: { [catalog = shell.catalog] in catalog.logins },
-            features: shell.features, makeSource: { [weak shell, store = shell.store] in
+            features: shell.features,
+            makeSource: { [weak shell, store = shell.store] in
                 shell?.makeSource() ?? CalendarEventsSource(store: store, expander: CalendarExpander())
             }, display: { [weak shell] in shell?.display ?? CalendarDisplay() })
     }

@@ -933,6 +933,18 @@ kept or above the current one. Sabre turns that into the 403.
 
 ---
 
+### 57. Changing whether somebody has to come to a proposed meeting is accepted and not done
+
+**Where:** `apps/calendar/lib/Objects/Proposal/ProposalParticipantCollection.php`, `compare`; Calendar
+6.8.0-dev.1, live 2026-12-27
+**Kind:** bug · **Impact:** low, the organiser believes the change was made
+
+`compare` finds a participant changed only when the address is another one, and then even returns the old
+participant. A new `attendance` or name sent to `/proposal/modify` answers 200 with the old value. The web
+client shows the switch for people who were invited already.
+
+**Suggestion:** compare the attendance and the name too, and put the new participant into `modified`.
+
 ## Deliberate behaviour that looks like a bug, and should be documented as deliberate
 
 ### 14. The 1x1 tracking pixel is unrecoverable, which is right

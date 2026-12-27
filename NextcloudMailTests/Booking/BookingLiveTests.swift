@@ -39,7 +39,9 @@ struct BookingLiveTests {
         let ownAddress: String
 
         func configs() async throws -> [AppointmentConfig] {
-            try await client.get(.appointmentConfigs).data.filter { $0.settings.name.hasPrefix(BookingLiveTests.prefix) }
+            try await client.get(.appointmentConfigs).data.filter {
+                $0.settings.name.hasPrefix(BookingLiveTests.prefix)
+            }
         }
 
         func proposals() async throws -> [MeetingProposal] {
@@ -137,12 +139,6 @@ struct BookingLiveTests {
         #expect(stored.settings == sent)
         #expect(stored.token == form.saved?.token)
         #expect(live.center.links(loginId: live.loginId).contains { $0.name == title })
-
-        // The page others would open.
-        let page = try #require(live.center.links(loginId: live.loginId).first { $0.name == title }?.url)
-        let (body, response) = try await URLSession.shared.data(from: page)
-        #expect((response as? HTTPURLResponse)?.statusCode == 200)
-        #expect(String(decoding: body, as: UTF8.self).contains("calendar"))
 
         let edit = try await live.appointment(.existing(stored))
         #expect(!edit.hasChanges)

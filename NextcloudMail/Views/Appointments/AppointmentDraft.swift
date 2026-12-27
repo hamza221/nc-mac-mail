@@ -89,7 +89,8 @@ nonisolated struct AppointmentDraft: Hashable, Sendable {
     /// The body of a create or an update. Nil while there is a problem with it.
     func settings(today: Date) -> AppointmentSettings? {
         guard let calendarURI, let typed = BookingText.number(minutes), typed > 0 else { return nil }
-        let untouched = loaded.map { String(Int((Double($0.length) / 60).rounded())) == minutes ? $0.length : nil } ?? nil
+        let untouched =
+            loaded.map { String(Int((Double($0.length) / 60).rounded())) == minutes ? $0.length : nil } ?? nil
         return AppointmentSettings(
             name: name, description: notes, location: location.isEmpty ? nil : location, visibility: visibility,
             targetCalendarUri: calendarURI, calendarFreeBusyUris: busyURIs,
