@@ -16,10 +16,10 @@ internal import OSLog
 /// offline nothing is sent and nothing touched, so the picker keeps showing the last
 /// listing it had.
 ///
-/// The two actions that need an answer *now* — a public share link to paste, an image's
-/// bytes to embed — are online-only commands in ADR-0068's shape: the caller awaits a
+/// The actions that need an answer *now* — a public share link to paste, an image's bytes to
+/// embed, a file to attach — are online-only commands in ADR-0068's shape: the caller awaits a
 /// ``CommandOutcome`` and reads the result from a `serverResult` row
-/// (``shareLinkKind``, ``imageKind``), never from a return value.
+/// (``shareLinkKind``, ``imageKind``, ``uploadKind``), never from a return value.
 ///
 /// One per login, started by `AccountEngine`.
 public actor FilesListingSync {
@@ -32,6 +32,9 @@ public actor FilesListingSync {
     /// `serverResult.kind` of an image staged for embedding, keyed by Files path; data
     /// `{"localPath": …, "mime": …}`.
     public static let imageKind = "filesImage"
+    /// `serverResult.kind` of a file uploaded from this Mac, keyed by the path that was asked for;
+    /// data is the ``FilesEntry`` it became.
+    public static let uploadKind = "filesUpload"
     /// The web client's Insert image limit.
     public static let maximumImageBytes: Int64 = 10 * 1024 * 1024
     /// The web client's Insert image types.
@@ -44,7 +47,9 @@ public actor FilesListingSync {
         DAVQualifiedName(DAVQualifiedName.dav, "getlastmodified"),
         DAVQualifiedName(DAVQualifiedName.owncloud, "fileid"),
         DAVQualifiedName(DAVQualifiedName.owncloud, "size"),
+        DAVQualifiedName(DAVQualifiedName.nextcloud, "has-preview"),
     ]
+    static let mountType = DAVQualifiedName(DAVQualifiedName.nextcloud, "mount-type")
 
     private let store: MailStore
     private let dav: DAVClient
@@ -151,39 +156,116 @@ public actor FilesListingSync {
         let root = try await filesRoot()
         let folderURL = Self.url(of: path, under: root, isFolder: true)
         let resources = try await dav.propfind(folderURL, depth: .one, properties: Self.properties)
-        let rootPath = root.path(percentEncoded: false)
         let folderPath = FilesPath.normalize(path)
+        return entries(resources, under: root).filter { $0.path != folderPath }.sorted { lhs, rhs in
+            if lhs.isFolder != rhs.isFolder { return lhs.isFolder }
+            return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+        }
+    }
+
+    private func entries(_ resources: [DAVResource], under root: URL) -> [FilesEntry] {
+        let rootPath = root.path(percentEncoded: false)
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone(identifier: "GMT")
         formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
 
-        var entries: [FilesEntry] = []
-        for resource in resources {
+        return resources.compactMap { resource in
             let absolute = dav.resolve(href: resource.href).path(percentEncoded: false)
-            guard absolute.hasPrefix(rootPath) || absolute + "/" == rootPath else { continue }
+            guard absolute.hasPrefix(rootPath) || absolute + "/" == rootPath else { return nil }
             let relative = FilesPath.normalize(String(absolute.dropFirst(min(rootPath.count, absolute.count))))
-            guard relative != folderPath, let name = FilesPath.components(relative).last else { continue }
+            guard let name = FilesPath.components(relative).last else { return nil }
             let isFolder = resource.isCollection
             let length = resource.property(DAVQualifiedName(DAVQualifiedName.dav, "getcontentlength"))?.text
             let ocSize = resource.property(DAVQualifiedName(DAVQualifiedName.owncloud, "size"))?.text
             let modified = resource.property(DAVQualifiedName(DAVQualifiedName.dav, "getlastmodified"))?.text
-            entries.append(
-                FilesEntry(
-                    path: relative,
-                    name: name,
-                    isFolder: isFolder,
-                    mime: isFolder ? nil : resource.property(.getcontenttype)?.text,
-                    size: (length ?? ocSize).flatMap { Int64($0) },
-                    modifiedAt: modified.flatMap { formatter.date(from: $0) }.map { Int64($0.timeIntervalSince1970) },
-                    fileId: resource.property(DAVQualifiedName(DAVQualifiedName.owncloud, "fileid"))?.text
-                        .flatMap { Int64($0) }
-                ))
+            let preview = resource.property(DAVQualifiedName(DAVQualifiedName.nextcloud, "has-preview"))?.text
+            return FilesEntry(
+                path: relative,
+                name: name,
+                isFolder: isFolder,
+                mime: isFolder ? nil : resource.property(.getcontenttype)?.text,
+                size: (length ?? ocSize).flatMap { Int64($0) },
+                modifiedAt: modified.flatMap { formatter.date(from: $0) }.map { Int64($0.timeIntervalSince1970) },
+                fileId: resource.property(DAVQualifiedName(DAVQualifiedName.owncloud, "fileid"))?.text
+                    .flatMap { Int64($0) },
+                hasPreview: preview.flatMap { $0.isEmpty ? nil : $0 == "true" }
+            )
         }
-        return entries.sorted { lhs, rhs in
-            if lhs.isFolder != rhs.isFolder { return lhs.isFolder }
-            return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+    }
+
+    // MARK: - Upload
+
+    /// Puts a file of this Mac into a folder of Files and writes what it became into the
+    /// ``uploadKind`` row for `folder/name`.
+    ///
+    /// The folder is made when it is missing. One that somebody shared is not used, as in the web
+    /// client: the file would be theirs. A name that is taken gets a number, so nothing is replaced.
+    ///
+    /// Online-only, for the same reason as a share link: the event that names the file is saved now.
+    public func upload(_ file: URL, toFolder folder: String) async -> CommandOutcome {
+        let name = Self.uploadName(of: file)
+        do {
+            // Mapped, so that a large file is not in memory twice.
+            let data = try Data(contentsOf: file, options: .mappedIfSafe)
+            let root = try await filesRoot()
+            let target = try await ownFolder(folder, under: root)
+            let url = try await put(data, named: name, in: target, under: root)
+            let resources = try await dav.propfind(url, depth: .zero, properties: Self.properties)
+            guard let entry = entries(resources, under: root).first else {
+                throw DAVError.invalidResponse("the uploaded file")
+            }
+            let encoded = try JSONDecoder().decode(AnyJSON.self, from: JSONEncoder().encode(entry))
+            try await writeResult(
+                kind: Self.uploadKind, key: Self.uploadKey(of: file, toFolder: folder), data: encoded.objectValue ?? [:])
+            FilesLog.files.info("file uploaded")
+            return .success
+        } catch {
+            FilesLog.files.error("upload failed: \(Self.describe(error), privacy: .public)")
+            return .failure(Self.mailError(error))
         }
+    }
+
+    /// macOS hands out names with letters and accents apart, and the server keeps them together.
+    private static func uploadName(of file: URL) -> String {
+        file.lastPathComponent.precomposedStringWithCanonicalMapping
+    }
+
+    /// Where ``upload(_:toFolder:)`` writes its result.
+    public static func uploadKey(of file: URL, toFolder folder: String) -> String {
+        FilesPath.appending(uploadName(of: file), to: folder)
+    }
+
+    private func put(_ data: Data, named name: String, in folder: String, under root: URL) async throws -> URL {
+        let (stem, ext) = ((name as NSString).deletingPathExtension, (name as NSString).pathExtension)
+        for number in 1...100 {
+            let candidate = number == 1 ? name : "\(stem) (\(number))" + (ext.isEmpty ? "" : ".\(ext)")
+            let url = Self.url(of: FilesPath.appending(candidate, to: folder), under: root, isFolder: false)
+            do {
+                try await dav.put(url, data: data, contentType: "application/octet-stream", createOnly: true)
+                return url
+            } catch DAVError.preconditionFailed {
+                continue
+            }
+        }
+        throw DAVError.preconditionFailed
+    }
+
+    /// `folder`, made if it was missing, or the nearest folder above it that is the user's own.
+    private func ownFolder(_ folder: String, under root: URL) async throws -> String {
+        var path = FilesPath.root
+        for component in FilesPath.components(folder) {
+            let next = FilesPath.appending(component, to: path)
+            let url = Self.url(of: next, under: root, isFolder: true)
+            do {
+                try await dav.mkcolExtended(url, resourceTypes: [])
+            } catch DAVError.collectionConflict(status: 405, message: _) {
+                let found = try await dav.propfind(url, depth: .zero, properties: [Self.mountType])
+                if found.first?.property(Self.mountType)?.text == "shared" { return path }
+            }
+            path = next
+        }
+        return path
     }
 
     // MARK: - Share link
@@ -300,6 +382,14 @@ public actor FilesListingSync {
             let text = data.objectValue?.string("url")
         else { return nil }
         return URL(string: text)
+    }
+
+    /// The file an ``uploadKind`` row describes.
+    public static func uploadedEntry(in record: ServerResultRecord) -> FilesEntry? {
+        guard case .ready(let data) = try? ServerResultPayload(payloadJSON: record.payloadJSON),
+            let json = try? JSONEncoder().encode(data)
+        else { return nil }
+        return try? JSONDecoder().decode(FilesEntry.self, from: json)
     }
 
     /// The staged file an ``imageKind`` row points at.

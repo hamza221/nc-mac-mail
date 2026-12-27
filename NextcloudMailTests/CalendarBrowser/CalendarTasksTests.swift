@@ -16,7 +16,7 @@ struct CalendarTasksTests {
     /// An editor that keeps what it was asked to open.
     final class RecordingEditor: EventEditing {
         private(set) var requests: [EventEditorRequest] = []
-        func edit(_ request: EventEditorRequest) { requests.append(request) }
+        func open(_ request: EventEditorRequest, at place: EventEditorPlace?) { requests.append(request) }
     }
 
     private func task(_ fixture: CalendarEditingFixture, _ name: String) async throws -> UnscheduledTask {

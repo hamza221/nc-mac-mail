@@ -51,6 +51,7 @@ Read the two rows for 36 again when 36.0.0 is published.
 | --- | --- | --- |
 | Appointments | `calendar` in the user's app list. In the app since 3.0.0 | No appointments section |
 | Meeting proposals | `calendar` in the app list. In the app since 6.0.0, which needs Nextcloud 32, so nothing older is asked. Older app versions answer 404 to the first list request, which hides the section | No proposals section |
+| Links to one event (`/apps/calendar/object/{uid}`) | `calendar` in the app list. In the app since 6.4.0 (`ObjectController`), which needs Nextcloud 32, so nothing older is asked | No "Copy Link" in the event editor |
 | Saving view settings, sending a public link by email | `calendar` in the app list | Settings stay on this Mac; "Copy link" and our own composer |
 | Talk conversations | Capability `spreed`, and its `config.conversations.can-create` for a new one | No Talk button |
 | Teams as attendees and sharees | Capability `circles` | Teams are not suggested |

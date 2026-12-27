@@ -38,10 +38,22 @@ nonisolated struct EventSeed: Hashable, Sendable {
     var loginId: Int64?
     /// The message the event was made from (ADR-0148).
     var messageId: Int64?
+    /// Asks the server for a title and a description made from ``messageId``'s thread, and fills in
+    /// those the user has not changed. For "Reply with meeting".
+    var usesThreadSummary = false
+    /// An iCalendar object with one event to start from, every line of it kept: an itinerary, an
+    /// `.ics` file. The fields above are then ignored, except where it goes. Saving it a second time
+    /// updates the event the calendar has under its `UID`.
+    var ics: String?
 }
 
 /// Opens the event editor. There is one, whoever asks.
 @MainActor
 protocol EventEditing: AnyObject {
-    func edit(_ request: EventEditorRequest)
+    /// - Parameter place: nil lets the window in front decide.
+    func open(_ request: EventEditorRequest, at place: EventEditorPlace?)
+}
+
+extension EventEditing {
+    func edit(_ request: EventEditorRequest) { open(request, at: nil) }
 }

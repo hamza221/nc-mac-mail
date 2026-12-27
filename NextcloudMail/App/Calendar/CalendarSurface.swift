@@ -10,8 +10,8 @@ import SwiftUI
 /// The grid with real events: the full view and the agenda panel both draw this.
 ///
 /// It keeps its ``CalendarEventsSource`` on what is on screen and does everything the grid asks for
-/// that concerns events: opening one, changing its time, taking a drop, asking for the editor. Where
-/// to go next is the caller's (`onIntent`).
+/// that concerns events: opening one in the quick editor, changing its time, taking a drop. Where to
+/// go next is the caller's (`onIntent`).
 struct CalendarSurface: View {
     let shell: CalendarShell
     let source: CalendarEventsSource
@@ -27,8 +27,8 @@ struct CalendarSurface: View {
     let onIntent: (CalendarGridIntent) -> Void
 
     @State private var changes: CalendarChanges
-    /// The event whose summary is open, and whether a click opened it. Closing one that was
-    /// clicked clears the selection, so that a second click opens it again.
+    /// What was opened, in the editor or as a summary, and whether a click opened it. Closing one
+    /// that was clicked clears the selection, so that a second click opens it again.
     @State private var opened: (id: CalendarGridItem.ID, byClick: Bool)?
     /// What the pointer just did to an event, so that the selection it leaves opens nothing, and the
     /// second half of a double-click does not open a page twice.
@@ -76,7 +76,18 @@ struct CalendarSurface: View {
                 items[index].needsDecision = waiting.contains(entry.event.objectId)
             }
         }
-        return items + (proposal.map { [$0] } ?? [])
+        return items + [proposal, newItem].compactMap(\.self)
+    }
+
+    /// Which quick editor is this surface's.
+    private var place: EventEditorPlace { full.map { .calendar(ObjectIdentifier($0)) } ?? .agenda }
+
+    private var session: EventEditorCenter.Session? { shell.eventEditor?.quickSession(at: place) }
+
+    /// The new event in the editor, here or in the panel above this day.
+    private var newItem: CalendarGridItem? {
+        let panel = place == .agenda ? shell.eventEditor?.quickSession(at: .panel) : nil
+        return (session ?? panel).flatMap { $0.model.isNew ? $0.model.gridItem : nil }
     }
 
     var body: some View {
@@ -87,7 +98,7 @@ struct CalendarSurface: View {
                 focusRequest: full?.gridFocusRequests, selection: $selection, onIntent: handle
             )
             .overlayPreferenceValue(CalendarGridSelectionAnchor.self) { anchor in
-                GeometryReader { proxy in summary(at: anchor.map { proxy[$0] }, in: proxy.size) }
+                GeometryReader { proxy in popover(at: anchor.map { proxy[$0] }, in: proxy.size) }
                     .allowsHitTesting(false)
             }
             .modifier(
@@ -109,6 +120,12 @@ struct CalendarSurface: View {
         .onChange(of: query, initial: true) { _, new in source.show(new) }
         .onDisappear { source.stop() }
         .onChange(of: selection) { _, new in selectionChanged(new) }
+        // The popover points at what is selected.
+        .onChange(of: session?.id, initial: true) { _, id in
+            if id != nil, let newItem { selection = .item(newItem.id) }
+            // Not when another event is on its way: what is selected then is already that one.
+            if id == nil, openedItem == nil, shell.eventEditor?.isOpening != true { closed() }
+        }
         .onChange(of: source.snapshot) { _, new in changes.mirrorChanged(new.items) }
         .sheet(isPresented: Binding(get: { deciding != nil }, set: { if !$0 { deciding = nil } })) {
             CalendarConflictSheet(conflicts: shell.conflicts, clock: shell.clock, objectId: deciding)
@@ -120,7 +137,7 @@ struct CalendarSurface: View {
     private func handle(_ intent: CalendarGridIntent) {
         switch intent {
         case .open(let id): open(id, byClick: false)
-        case .create(let range): shell.editor?.edit(.new(EventSeed(at: range)))
+        case .create(let range): shell.editor?.open(.new(EventSeed(at: range)), at: place)
         case .move(let id, let range): change(id, to: range, isResize: false)
         case .resize(let id, let range): change(id, to: range, isResize: true)
         case .drop(let providers, let range): Task { await changes.drop(providers, at: range) }
@@ -135,48 +152,71 @@ struct CalendarSurface: View {
         Task { await changes.change(entry, item: item, to: range, isResize: isResize) }
     }
 
-    /// - Parameter byClick: a single click, which shows. Return and a double-click open.
+    /// - Parameter byClick: a single click. Return and a double-click are not.
     private func open(_ id: CalendarGridItem.ID, byClick: Bool) {
+        // The new event is open already: its editor selected it.
+        guard id != newItem?.id else { return }
         if let handled, handled.id == id, Date.now.timeIntervalSince(handled.at) < NSEvent.doubleClickInterval {
             return
         }
-        guard let entry = source.snapshot.entries[id] else {
-            opened = (id, byClick)
-            return
+        if let entry = source.snapshot.entries[id], !needsDecision(entry) {
+            if let openPage = shell.taskPage(of: entry, open: { openURL($0) }) {
+                handled = (id, .now)
+                openPage()
+                // Or a second click on the same task would change nothing, and open nothing.
+                if byClick { selection = nil }
+                return
+            }
+            if hasEditor(entry) {
+                shell.editor?.open(
+                    .existing(objectId: entry.event.objectId, recurrenceID: entry.event.recurrenceID), at: place)
+            }
         }
-        let needsDecision = shell.conflicts.item(objectId: entry.event.objectId) != nil
-        if !needsDecision, let openPage = shell.taskPage(of: entry, open: { openURL($0) }) {
-            handled = (id, .now)
-            openPage()
-            // Or a second click on the same task would change nothing, and open nothing.
-            if byClick { selection = nil }
-        } else if !byClick, !needsDecision, !entry.isTask, let editor = shell.editor {
-            opened = nil
-            editor.edit(.existing(objectId: entry.event.objectId, recurrenceID: entry.event.recurrenceID))
-        } else {
-            opened = (id, byClick)
-        }
+        opened = (id, byClick)
     }
 
-    /// A click selects an event and asks for its summary. Moving the selection with the keyboard
+    private func needsDecision(_ entry: CalendarEventEntry) -> Bool {
+        shell.conflicts.item(objectId: entry.event.objectId) != nil
+    }
+
+    private func hasEditor(_ entry: CalendarEventEntry) -> Bool { !entry.isTask && shell.editor != nil }
+
+    /// A click selects an event and opens it. Moving the selection with the keyboard
     /// does not: a popover that takes the focus would end the walk at its first step.
     private func selectionChanged(_ new: CalendarGridSelection?) {
         guard case .item(let id) = new else {
-            opened = nil
+            if let opened, session?.model.isNew == false, shell.eventEditor?.requestClose() == false {
+                // It asks about unsaved changes, and points at its event while it does.
+                selection = .item(opened.id)
+            } else {
+                opened = nil
+            }
             return
         }
         if NSApp.currentEvent?.type != .keyDown { open(id, byClick: true) } else if opened?.id != id { opened = nil }
     }
 
-    // MARK: - The summary
+    private func closed() {
+        guard let closed = opened else { return }
+        opened = nil
+        if closed.byClick, selection == .item(closed.id) { selection = nil }
+    }
 
-    private func summary(at frame: CGRect?, in size: CGSize) -> some View {
+    // MARK: - The popover
+
+    private func popover(at frame: CGRect?, in size: CGSize) -> some View {
         // An event inside "+N more" has no place of its own in the grid.
         let frame = frame ?? CGRect(x: size.width / 2, y: size.height / 3, width: 1, height: 1)
         // The anchor is measured from the left, and an offset goes from the leading edge.
         let leading = layoutDirection == .rightToLeft ? size.width - frame.maxX : frame.minX
-        return EventPopover(isPresented: isSummaryShown, edge: mode == .compactDay ? .leading : .trailing) {
-            if let item = openedItem {
+        return EventPopover(
+            isPresented: isPopoverShown, edge: mode == .compactDay ? .leading : .trailing,
+            isSticky: session?.model.isEditing == true,
+            mayClose: { session == nil || shell.eventEditor?.requestClose() != false }
+        ) {
+            if let center = shell.eventEditor, let session {
+                QuickEventEditor(center: center, model: session.model).frame(width: QuickEventEditor.popoverWidth)
+            } else if let item = openedItem {
                 let entry = source.snapshot.entries[item.id]
                 CalendarEventSummary(
                     item: item, entry: entry, calendar: shell.clock.calendar, login: login(of: item),
@@ -200,17 +240,19 @@ struct CalendarSurface: View {
         )
     }
 
+    /// What is opened and has no editor: a task, a card, the open message's invitation, and an event
+    /// whose change waits for a decision.
     private var openedItem: CalendarGridItem? {
-        opened.flatMap { opened in items.first { $0.id == opened.id } }
+        guard let opened else { return nil }
+        if let entry = source.snapshot.entries[opened.id], hasEditor(entry), !needsDecision(entry) { return nil }
+        return items.first { $0.id == opened.id }
     }
 
-    private var isSummaryShown: Binding<Bool> {
+    private var isPopoverShown: Binding<Bool> {
         Binding {
-            openedItem != nil
+            session != nil || openedItem != nil
         } set: { isShown in
-            guard !isShown, let closed = opened else { return }
-            opened = nil
-            if closed.byClick, selection == .item(closed.id) { selection = nil }
+            if !isShown { closed() }
         }
     }
 

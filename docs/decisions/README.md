@@ -162,6 +162,11 @@ old one stays.*
 | [0206](0206-a-drag-asks-only-when-others-notice.md) | A drag asks when it repeats or people are emailed; undo writes the old time back, on the stack of what the window shows | Accepted |
 | [0207](0207-the-calendar-finds-any-word-anywhere.md) | Any word, any part of it, as on the web, for the grid and for a list of every match on this Mac | Accepted |
 | [0208](0208-a-conflict-shows-both-times.md) | A parked calendar write shows both times, on the event and in the footer | Accepted |
+| [0210](0210-the-editor-writes-only-what-changed.md) | The event editor writes only what changed; a time is a clock reading with a zone | Accepted |
+| [0211](0211-a-vtimezone-is-read-off-the-system-zone.md) | A missing `VTIMEZONE` is read off the system's zone, as a yearly rule where there is one | Accepted |
+| [0212](0212-the-repeat-rule-follows-the-event.md) | The repeat rule follows the event to its new day, and the last day belongs to the series | Accepted |
+| [0213](0213-one-editor-session-that-outlives-its-view.md) | One event is open in the editor; it outlives its view and asks before changes are lost | Accepted |
+| [0214](0214-event-files-are-uploaded-first-and-shared-when-saving.md) | A local file is uploaded when attached, and shared with guests when the event is saved | Accepted |
 | [0220](0220-reminders-ring-for-whom-the-server-rings.md) | Reminders ring for the calendars the server rings for, 64 at most; a new plan is compared with what macOS holds | Accepted — confirms 0147 |
 | [0221](0221-only-a-meeting-you-are-in-holds-mail-back.md) | New-mail banners wait only for a meeting the user is in, and come as one summary | Accepted |
 | [0222](0222-calendar-files-and-links-are-reviewed-first.md) | Calendar files and `webcal:` links are reviewed in a window; a known UID starts unselected; the app is never made the default | Accepted |

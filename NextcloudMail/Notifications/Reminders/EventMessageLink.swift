@@ -9,6 +9,14 @@ import NCMailCore
 ///
 /// It only ever opens a message this Mac already has, so a made-up one leads nowhere.
 nonisolated enum EventMessageLink {
+    /// `ncmail://open/…` as the web Mail app's page for the same message.
+    static func web(for link: String, server: URL) -> URL? {
+        guard case .openMessageId(let header)? = URL(string: link).flatMap(SystemLink.init(url:)) else { return nil }
+        // The same spelling as in `ncmail:`, so that a slash in the id stays in it.
+        let id = SystemLink.openMessageId(header).url?.path(percentEncoded: true) ?? ""
+        return URL(string: server.appending(path: "index.php/apps/mail/open").absoluteString + id)
+    }
+
     /// The `Message-ID` header, brackets included.
     static func messageId(in component: ICalComponent, ownHosts: Set<String>) -> String? {
         for name in ["URL", "ATTACH", "DESCRIPTION"] {

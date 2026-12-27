@@ -98,7 +98,7 @@ struct EventRoutingTests {
     @MainActor
     private final class Editor: EventEditing {
         var requests: [EventEditorRequest] = []
-        func edit(_ request: EventEditorRequest) { requests.append(request) }
+        func open(_ request: EventEditorRequest, at place: EventEditorPlace?) { requests.append(request) }
     }
 
     @MainActor
