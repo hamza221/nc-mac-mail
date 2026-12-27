@@ -20,7 +20,8 @@ import Testing
 ///   xcodebuild … test -only-testing:NextcloudMailTests/BookingLiveTests
 /// ```
 ///
-/// The only people written to are the login itself and `NCMAIL_LIVE_GUEST`, a user of the same server.
+/// The login proposes to itself only: whoever is in a proposal also gets something into the scheduling
+/// inbox of their own, which this could not take away.
 @Suite(
     "Booking against a live server", .serialized,
     .enabled(if: ProcessInfo.processInfo.environment["NCMAIL_LIVE_BOOKING"] != nil))
@@ -161,11 +162,10 @@ struct BookingLiveTests {
     }
 
     private func proposals(_ live: Live, _ title: String) async throws {
-        let guest = try #require(ProcessInfo.processInfo.environment["NCMAIL_LIVE_GUEST"])
         let form = try await live.proposal()
         form.draft.title = title
         form.draft.location = "Kitchen"
-        await form.add([.init(email: guest, name: "Guest")])
+        await form.add([.init(email: live.ownAddress, name: "Self")])
         form.setAttendance(.optional, of: form.draft.participants[0])
         let day = live.shell.clock.now.addingTimeInterval(40 * 86_400)
         form.addTime(day)
@@ -174,7 +174,7 @@ struct BookingLiveTests {
         #expect(form.failure == nil && form.page == .answers)
         let stored = try #require(try await live.proposals().first { $0.title == title })
         #expect(stored == form.proposal)
-        #expect(stored.dates.count == 2 && stored.participants.map(\.address) == [guest])
+        #expect(stored.dates.count == 2 && stored.participants.map(\.address) == [live.ownAddress])
         #expect(stored.participants.first?.attendance == .optional)
 
         form.edit()
@@ -189,7 +189,7 @@ struct BookingLiveTests {
         await form.delete()
         #expect(form.failure == nil && live.center.session == nil)
 
-        // The second one, with nobody but the login itself, becomes a meeting.
+        // The second one becomes a meeting.
         let meeting = try await live.proposal()
         meeting.draft.title = title
         await meeting.add([.init(email: live.ownAddress, name: "Self")])
