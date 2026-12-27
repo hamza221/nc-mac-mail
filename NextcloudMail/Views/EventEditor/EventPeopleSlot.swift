@@ -47,7 +47,7 @@ struct EventPeopleSlot: View {
                 guard let query else { return }
                 // Dragging the date picker along passes many weeks.
                 do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
-                await times.follow(query, ownTime: model.savedTime, wantsDetails: true)
+                await times.follow(query, ownTimes: model.savedTimes, wantsDetails: true)
             }
             .sheet(isPresented: $isFindingTime) { FindTimeSheet(model: model, text: text) }
         } else {

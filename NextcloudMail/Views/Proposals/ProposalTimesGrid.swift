@@ -7,9 +7,8 @@ import SwiftUI
 
 /// A week or a day of the user's calendar with the proposed times in it
 /// ([ADR-0145](../../../docs/decisions/0145-the-calendar-grid-is-ours.md)). Dragging over empty time
-/// proposes it, dragging a proposed time moves it. The user's events only stand there.
-///
-/// When the others are busy belongs in ``items`` too, once WS-54 keeps it in rows.
+/// proposes it, dragging a proposed time moves it. The user's events and the
+/// others' busy times only stand there.
 struct ProposalTimesGrid: View {
     let model: ProposalFormModel
 
@@ -29,13 +28,9 @@ struct ProposalTimesGrid: View {
 
     static func id(_ date: Date) -> CalendarGridItem.ID { "proposed/\(Int(date.timeIntervalSince1970))" }
 
-    private var configuration: CalendarGridConfiguration {
-        model.services.display().configuration(model.services.clock.calendar)
-    }
-
     private var query: CalendarEventsQuery {
         CalendarEventsQuery(
-            interval: CalendarGridDates(configuration).interval(for: model.grid.mode, containing: model.grid.date),
+            interval: model.shownInterval,
             timeZone: model.services.clock.timeZone, logins: model.services.logins(),
             options: model.services.display().events)
     }
@@ -51,14 +46,16 @@ struct ProposalTimesGrid: View {
             return item
         }
         let title = model.draft.title.isEmpty ? String(localized: "Proposed time") : model.draft.title
-        return own
+        let people = model.times.items(
+            of: model.draft.participants.map { ($0.address, ProposalAnswersTable.name($0)) }, in: model.shownInterval,
+            text: EventEditorText(calendar: model.services.clock.calendar, locale: locale))
+        return own + people
             + model.draft.dates.map { date in
                 CalendarGridItem(
-                    id: Self.id(date.date), title: title, start: date.date,
-                    end: date.date.addingTimeInterval(TimeInterval(max(model.draft.duration, 1) * 60)),
+                    id: Self.id(date.date), title: title, start: date.date, end: model.interval(of: date.date).end,
                     color: colorScheme == .dark
                         ? NCBrand.nextcloud.darkPrimary : NCBrand.nextcloud.lightPrimary, answer: .proposed,
-                    canChangeAllDay: false)
+                    calendarOrder: -1, canChangeAllDay: false)
             }
     }
 
@@ -81,11 +78,17 @@ struct ProposalTimesGrid: View {
             .padding(theme.metrics.spacing.comfortable)
             Divider()
             CalendarGridView(
-                mode: grid.mode, date: grid.date, items: items, configuration: configuration,
+                mode: grid.mode, date: grid.date, items: items, configuration: model.gridConfiguration,
                 now: nil, selection: $grid.selection, onIntent: handle)
         }
         .onChange(of: query, initial: true) { _, new in source.show(new) }
         .onDisappear { source.stop() }
+        .task(id: model.timesQuery) {
+            guard let query = model.timesQuery else { return }
+            // Turning pages passes many weeks.
+            do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+            await model.follow(query)
+        }
         .task(id: model.proposal?.uuid) { await findBlockers() }
     }
 

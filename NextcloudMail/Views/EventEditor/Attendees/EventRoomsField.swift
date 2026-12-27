@@ -49,7 +49,7 @@ struct EventRoomsField: View {
         .task(id: query) {
             guard let query else { return }
             do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
-            await times.follow(query, ownTime: model.savedTime, wantsDetails: false)
+            await times.follow(query, ownTimes: model.savedTimes, wantsDetails: false)
         }
         .sheet(isPresented: $isChoosing) { RoomPicker(model: model, rooms: rooms, times: times, text: text) }
     }

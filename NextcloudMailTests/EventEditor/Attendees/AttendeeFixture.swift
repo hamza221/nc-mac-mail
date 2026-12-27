@@ -90,7 +90,7 @@ struct AttendeeFixture {
     func following(_ model: EventEditorModel, _ work: (AttendeeTimes) async throws -> Void) async throws {
         let times = AttendeeTimes(services: model.services)
         let query = try #require(model.timesQuery(for: model.peopleToAsk, around: model.time))
-        let task = Task { await times.follow(query, ownTime: model.savedTime, wantsDetails: true) }
+        let task = Task { await times.follow(query, ownTimes: model.savedTimes, wantsDetails: true) }
         defer { task.cancel() }
         try await work(times)
     }

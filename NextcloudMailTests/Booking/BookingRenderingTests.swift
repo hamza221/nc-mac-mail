@@ -6,6 +6,7 @@ import Foundation
 import NCMailCore
 import NCMailNet
 import NCMailStore
+import NCMailSync
 import SwiftUI
 import Testing
 
@@ -36,6 +37,7 @@ struct BookingRenderingTests {
 
     private func save<Content: View>(
         _ name: String, _ look: ShellHost.Look, size: CGSize, scrolledBy offset: CGFloat = 0,
+        typing: String? = nil,
         @ViewBuilder _ content: @escaping () -> Content
     ) async throws {
         let host = try ShellHost(
@@ -50,6 +52,14 @@ struct BookingRenderingTests {
             scroll.contentView.scroll(to: NSPoint(x: 0, y: offset))
             scroll.reflectScrolledClipView(scroll.contentView)
             try await host.settle(.milliseconds(400))
+        }
+        if let typing {
+            let field = try #require(
+                host.views(NSTextField.self).first { $0.placeholderString?.hasPrefix("Add a person") == true })
+            #expect(host.window.makeFirstResponder(field))
+            (field.currentEditor() as? NSTextView)?.insertText(
+                typing, replacementRange: NSRange(location: 0, length: 0))
+            try await host.settle(.seconds(1))
         }
         try #require(try host.image().representation(using: .png, properties: [:]))
             .write(to: folder.appending(path: "\(name).png"))
@@ -189,8 +199,35 @@ struct BookingRenderingTests {
             let edit = try await fixture.proposal(proposal)
             edit.addTime(try fixture.date("2027-01-13 10:00"))
             edit.draft.title = "Menu tasting, second try"
+            // Sookie has other things, Michel nothing, nobody knows Luke, Rory said maybe once, and Jackson is
+            // still being asked about.
+            try await fixture.busy(
+                "sook@example.invalid",
+                [
+                    ("2027-01-15 10:30", "2027-01-15 11:45", .busy),
+                    ("2027-01-12 08:00", "2027-01-12 18:00", .unavailable),
+                    ("2027-01-14 14:00", "2027-01-14 15:30", .busy),
+                ], for: edit)
+            try await fixture.busy("mich@example.invalid", [], for: edit)
+            try await fixture.busy("luke@example.invalid", nil, for: edit)
+            try await fixture.busy(
+                "rory@example.invalid", [("2027-01-14 14:30", "2027-01-14 16:00", .tentative)], for: edit)
             try await form("form", edit)
+            try await fixture.busy("jack@example.invalid", nil, for: edit)
+            try await save("proposal-times\(suffix)", look, size: ProposalSheet.formSize, scrolledBy: 420) {
+                ProposalSheet(center: fixture.center, model: edit)
+            }
             fixture.center.discard()
+            let search = try await fixture.proposal()
+            try await fixture.answer(
+                .principalSearch, "so",
+                [
+                    FoundPrincipal(userId: "sol", name: "Sol Weisz", email: "sol@example.invalid"),
+                    FoundPrincipal(userId: "soren", name: "Soren Lind", email: nil),
+                ])
+            try await save("proposal-search\(suffix)", look, size: ProposalSheet.formSize, typing: "so") {
+                ProposalSheet(center: fixture.center, model: search)
+            }
 
             let reading = try await fixture.proposal(proposal, page: .answers)
             try await answers("answers", reading)

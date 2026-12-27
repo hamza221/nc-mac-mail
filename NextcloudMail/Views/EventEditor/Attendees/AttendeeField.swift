@@ -9,7 +9,13 @@ import SwiftUI
 ///
 /// The list is part of the form and not a popover: the quick editor is one already.
 struct AttendeeField: View {
-    let model: EventEditorModel
+    let services: any PeopleServices
+    /// Nil while there is nobody to look with.
+    let login: PeopleSource?
+    /// Who is there already, lowercased, and is not found again.
+    let invited: Set<String>
+    /// Takes a group with its members after it. False when none of them can be invited.
+    let onAdd: ([EventInvitee]) -> Bool
 
     @State private var finder: AttendeeFinder
     @State private var text = ""
@@ -20,9 +26,22 @@ struct AttendeeField: View {
     @FocusState private var isFocused: Bool
     @Environment(\.ncTheme) private var theme
 
+    init(
+        services: any PeopleServices, login: PeopleSource?, invited: Set<String>,
+        onAdd: @escaping ([EventInvitee]) -> Bool
+    ) {
+        self.services = services
+        self.login = login
+        self.invited = invited
+        self.onAdd = onAdd
+        _finder = State(initialValue: AttendeeFinder(services: services))
+    }
+
     init(model: EventEditorModel) {
-        self.model = model
-        _finder = State(initialValue: AttendeeFinder(services: model.services))
+        self.init(services: model.services, login: model.group?.people, invited: model.invited) {
+            model.invite($0)
+            return true
+        }
     }
 
     private struct Search: Hashable {
@@ -62,10 +81,10 @@ struct AttendeeField: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .task(id: Search(text: text, loginId: model.group?.loginId, invited: model.invited)) {
-            guard !text.isEmpty, let group = model.group else { return finder.clear() }
+        .task(id: Search(text: text, loginId: login?.loginId, invited: invited)) {
+            guard !text.isEmpty, let login else { return finder.clear() }
             problem = nil
-            await finder.find(text, in: group, invited: model.invited)
+            await finder.find(text, in: login, invited: invited)
         }
         .onChange(of: choices.map(\.id)) { _, ids in
             if !ids.isEmpty {
@@ -136,32 +155,39 @@ struct AttendeeField: View {
     }
 
     private func add(_ people: [EventInvitee]) {
-        model.invite(people)
+        let isAdded = onAdd(people)
         text = ""
         // For the next one, after a click in the list too.
         isFocused = true
-        if let first = people.first {
+        guard let first = people.first else { return }
+        if isAdded {
             AccessibilityNotification.Announcement(String(localized: "\(first.name ?? first.email) added")).post()
+        } else {
+            problem = nobody(in: first.name ?? first.email)
         }
     }
 
+    private func nobody(in name: String) -> String {
+        String(localized: "Nobody in “\(name)” can be invited by email.")
+    }
+
     private func addTeam(_ id: String, _ name: String) {
-        guard let group = model.group, !isAddingTeam else { return }
+        guard let login, !isAddingTeam else { return }
         isAddingTeam = true
         text = ""
         Task {
             defer { isAddingTeam = false }
-            guard let guests = await finder.members(ofTeam: id, in: group) else {
+            guard let guests = await finder.members(ofTeam: id, in: login) else {
                 problem =
-                    model.services.isOffline()
+                    services.isOffline()
                     ? String(localized: "Adding a team needs a connection.")
-                    : String(localized: "Nobody in “\(name)” can be invited by email.")
+                    : nobody(in: name)
                 return
             }
             // The web client's address of a team; the server writes it into its members' lines.
             let address =
                 guests.compactMap(\.team).first.map { $0.replacing(/^mailto:/.ignoresCase(), with: "") }
-                ?? "circle+\(id)@\(group.server?.host() ?? "")"
+                ?? "circle+\(id)@\(login.server?.host() ?? "")"
             let members = guests.map { EventInvitee(email: $0.email, name: $0.name, group: "mailto:" + address) }
             add([EventInvitee(email: address, name: name, kind: .group)] + members)
         }
