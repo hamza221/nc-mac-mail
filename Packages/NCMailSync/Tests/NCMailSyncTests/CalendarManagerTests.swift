@@ -50,13 +50,16 @@ struct CalendarManagerTests {
             store: store, dav: DAVClient(server: server, credentials: credentials, transport: transport),
             client: MailClient(server: server, credentials: credentials, transport: transport), loginId: id,
             refresh: { [refreshes] in refreshes.record(0) }, now: { Date(timeIntervalSince1970: 1_800_000_000) })
-        await transport.stub(.propfind && .path("/remote.php/dav"), with: try .fixture("dav-current-user-principal.xml", status: 207))
+        await transport.stub(
+            .propfind && .path("/remote.php/dav"), with: try .fixture("dav-current-user-principal.xml", status: 207))
         await transport.stub(Self.own, with: try .fixture("dav-principal-ws46.xml", status: 207))
     }
 
     private func record() async throws -> CalendarRecord { try #require(try await store.calendar(id: calendar)) }
 
-    private func answer<Value: Decodable>(_ type: Value.Type, _ kind: String, key: String = "all") async throws -> Value? {
+    private func answer<Value: Decodable>(
+        _ type: Value.Type, _ kind: String, key: String = "all"
+    ) async throws -> Value? {
         try await store.serverResult(kind: kind, key: key, loginId: loginId)?.answer(as: type)
     }
 
@@ -88,7 +91,8 @@ struct CalendarManagerTests {
             ])
 
         #expect(await manager.run(.share(calendarId: calendar, with: Self.alice, canWrite: false)).isSuccess)
-        #expect(try await record().shares == [CalendarShare(principal: Self.alice, displayName: "alice", canWrite: false)])
+        #expect(
+            try await record().shares == [CalendarShare(principal: Self.alice, displayName: "alice", canWrite: false)])
         #expect(await manager.run(.share(calendarId: calendar, with: Self.alice, canWrite: true)).isSuccess)
         #expect(try await record().shares.map(\.canWrite) == [true])
         #expect(await manager.run(.unshare(calendarId: calendar, from: Self.alice)).isSuccess)
@@ -106,7 +110,8 @@ struct CalendarManagerTests {
     @Test func aShareTheServerSkippedIsAFailure() async throws {
         await transport.stub(.method("POST"), with: try .recordedHeaders("dav-calendar-share-ignored-ws55.txt"))
         await transport.stub(Self.state, with: try .fixture("dav-calendar-state-private-ws55.xml", status: 207))
-        let outcome = await manager.run(.share(calendarId: calendar, with: "principal:principals/users/nobody-ws55", canWrite: false))
+        let outcome = await manager.run(
+            .share(calendarId: calendar, with: "principal:principals/users/nobody-ws55", canWrite: false))
         guard case .failure(.forbidden) = outcome else {
             Issue.record("a skipped share counted as done")
             return
@@ -136,7 +141,8 @@ struct CalendarManagerTests {
         await offline()
         // The stubs of `init` come first and answer; these fail at their own first request.
         for command: CalendarManagementCommand in [
-            .share(calendarId: calendar, with: Self.alice, canWrite: true), .unshare(calendarId: calendar, from: Self.alice),
+            .share(calendarId: calendar, with: Self.alice, canWrite: true),
+            .unshare(calendarId: calendar, from: Self.alice),
             .publish(calendarId: calendar), .unpublish(calendarId: calendar), .findSharees("ali"), .readTrash,
             .readDelegates, .delegate(to: URL(filePath: "/x"), .read), .revokeDelegate(URL(filePath: "/x")),
         ] { await expectOffline(command) }
@@ -180,7 +186,8 @@ struct CalendarManagerTests {
         #expect(await !manager.run(.emailPublicLink(calendarId: calendar, to: "a@example.com")).isSuccess)
         #expect(await transport.sendCount == 0)
         try await store.setCalendarSharing(
-            sharesJSON: "[]", publishURL: "https://cloud.example.com/remote.php/dav/public-calendars/toKen/", calendarId: calendar)
+            sharesJSON: "[]", publishURL: "https://cloud.example.com/remote.php/dav/public-calendars/toKen/",
+            calendarId: calendar)
         await transport.stubSequence(
             .pathSuffix("/public/sendmail"), [try .fixture("calendar-link-sent-ws46.json"), .status(429)])
         #expect(await manager.run(.emailPublicLink(calendarId: calendar, to: "a@example.com")).isSuccess)
@@ -323,7 +330,9 @@ struct CalendarManagerTests {
     /// Where something was: the login's own calendar, one shared to it, and one of a delegator's.
     @Test func whereADeletedEventWas() throws {
         func row(_ id: Int64, _ url: String, delegator: String? = nil) -> CalendarRecord {
-            CalendarRecord(id: id, loginId: 1, url: "https://h/remote.php/dav/calendars/" + url, fetchedAt: 0, delegatorURL: delegator)
+            CalendarRecord(
+                id: id, loginId: 1, url: "https://h/remote.php/dav/calendars/" + url, fetchedAt: 0,
+                delegatorURL: delegator)
         }
         let rows = [
             row(1, "user/work/"), row(2, "user/work_shared_by_alice/"),
@@ -340,7 +349,8 @@ struct CalendarManagerTests {
                 object("work"), object("work_shared_by_alice"),
                 object("work_delegated_by_alice", delegator: "principals/users/alice"), object("gone", source: "gone"),
             ], calendars: rows, zone: .gmt)
-        let found = Dictionary(uniqueKeysWithValues: trash.items.map { ($0.url.deletingPathExtension().lastPathComponent, $0.calendarId) })
+        let found = Dictionary(
+            uniqueKeysWithValues: trash.items.map { ($0.url.deletingPathExtension().lastPathComponent, $0.calendarId) })
         #expect(found == ["work": 1, "work_shared_by_alice": 2, "work_delegated_by_alice": 3, "gone": nil])
     }
 

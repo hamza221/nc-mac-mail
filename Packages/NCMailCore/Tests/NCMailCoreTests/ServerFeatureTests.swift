@@ -150,7 +150,8 @@ struct ServerFeatureTests {
             ServerFeature.allCases.map(\.rawValue) == [
                 "absence", "federatedCalendarSharing", "defaultCalendarAlarms", "invitationForwarding", "delegation",
                 "mutedCalendars", "extendedDateRange", "appointments", "proposals", "savedSettings",
-                "eventLinks", "publicCalendarPages", "publicLinkEmail", "talk", "talkRoomCreation", "teams", "openInTasks", "openInDeck",
+                "eventLinks", "publicCalendarPages", "publicLinkEmail", "talk", "talkRoomCreation", "teams",
+                "openInTasks", "openInDeck",
             ])
     }
 }

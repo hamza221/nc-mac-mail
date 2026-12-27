@@ -81,7 +81,8 @@ public actor CalendarManager {
     private static func mailError(_ error: any Error) -> MailError {
         switch error {
         case let error as MailError: error
-        case let error as DAVError: OperationDrainer.mailError(for: error) as? MailError ?? .server(status: 412, message: nil)
+        case let error as DAVError:
+            OperationDrainer.mailError(for: error) as? MailError ?? .server(status: 412, message: nil)
         case is CommandError: .notFound
         default: .transport(error)
         }
@@ -180,7 +181,8 @@ public actor CalendarManager {
     private func readTrash() async throws {
         guard let url = try await ownPrincipal().calendarHome else { throw DAVError.notFound }
         let home = try await dav.calendarHome(url)
-        let objects = if let bin = home.trashBin { try await dav.trashedObjects(in: bin) } else { [TrashedCalendarObject]() }
+        let objects =
+            if let bin = home.trashBin { try await dav.trashedObjects(in: bin) } else { [TrashedCalendarObject]() }
         let trash = CalendarTrash(
             home: home, objects: objects, calendars: try await store.calendars(loginId: loginId), zone: .current)
         try await write(trash, kind: CalendarManagementRow.trash)

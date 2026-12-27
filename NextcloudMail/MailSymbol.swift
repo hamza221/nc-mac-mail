@@ -132,6 +132,8 @@ enum MailSymbol: CaseIterable {
     // WS-53 event editor
     case collapse
     case reminder
+    // WS-55 calendar management
+    case reminderOff
     // Settings tabs
     case settingsGeneral
     case settingsAccounts
@@ -277,6 +279,8 @@ enum MailSymbol: CaseIterable {
         // MDI `chevron-up` and `bell-outline` — not in the catalogue.
         case .collapse: NCSymbol(asset: "chevron-up", systemFallback: "chevron.up")
         case .reminder: NCSymbol(asset: "bell-outline", systemFallback: "bell")
+        // MDI `bell-off-outline` — not in the catalogue.
+        case .reminderOff: NCSymbol(asset: "bell-off-outline", systemFallback: "bell.slash")
         // Settings tabs — macOS Settings-window glyphs; no MDI asset, so the fallback renders.
         case .settingsGeneral: NCSymbol(asset: "settings-general", systemFallback: "gearshape")
         case .settingsAccounts: NCSymbol(asset: "settings-accounts", systemFallback: "at")
@@ -402,6 +406,7 @@ enum MailSymbol: CaseIterable {
         case .checkmark: .text("Selected")
         case .collapse: .text("Collapse")
         case .reminder: .text("Reminder")
+        case .reminderOff: .text("Reminders muted")
         case .settingsGeneral: .text("General")
         case .settingsAccounts: .text("Accounts")
         case .settingsAppearance: .text("Appearance")

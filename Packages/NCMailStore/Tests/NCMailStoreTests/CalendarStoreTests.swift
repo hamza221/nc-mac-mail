@@ -71,7 +71,9 @@ struct CalendarStoreTests {
     @Test func anExportReadsAHiddenCalendarToo() async throws {
         let f = try await fixture()
         try await f.store.upsert(
-            calendarObjects: [Self.object("late", start: 9), Self.object("early"), Self.object("undated", start: nil, end: nil)],
+            calendarObjects: [
+                Self.object("late", start: 9), Self.object("early"), Self.object("undated", start: nil, end: nil),
+            ],
             calendarId: f.workId)
         var hidden = try #require(try await f.store.calendar(id: f.workId))
         hidden.isEnabled = false

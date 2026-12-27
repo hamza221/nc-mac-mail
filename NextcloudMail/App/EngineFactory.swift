@@ -130,6 +130,8 @@ nonisolated struct LoginEngines: Sendable {
     var files: FilesListingSync?
     var calendars: CalendarSync?
     var features: ServerFeatureCheck?
+    /// Sharing, publishing, the trash bin and delegates (ADR-0068).
+    var management: CalendarManager?
 }
 
 /// Everything running for one mail account row.
@@ -219,6 +221,9 @@ struct EngineFactory {
                 identity: session.identity,
                 onFollowedUp: hooks.followedUp
             )
+            let management = CalendarManager(
+                store: store, dav: session.dav, client: session.client, loginId: loginId,
+                refresh: { await calendars.wake() })
             let notices = ServerNotificationPoller(store: store, client: session.client, identity: session.identity)
             return LoginEngines(
                 parts: [drainer, features, calendars, contacts, results, files, serverState, notices],
@@ -228,7 +233,8 @@ struct EngineFactory {
                 results: results,
                 files: files,
                 calendars: calendars,
-                features: features
+                features: features,
+                management: management
             )
         },
         account: { store, row, session, login in

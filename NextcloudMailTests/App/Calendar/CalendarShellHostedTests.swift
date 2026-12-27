@@ -131,7 +131,7 @@ struct CalendarShellHostedTests {
         let host = try ShellHost(
             try await ShellMirror.seed(calendars: false, messages: 1), size: CGSize(width: 240, height: 40),
             takesClicks: true
-        ) { _ in AnyView(CalendarListRow(calendar: calendar, setShown: change)) }
+        ) { _ in AnyView(CalendarListRow(calendar: calendar, setShown: change) { Button("Edit…") {} }) }
         defer { host.close() }
         try await host.settle()
         // The window takes the size of the row.

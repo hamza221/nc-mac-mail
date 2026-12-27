@@ -36,6 +36,8 @@ final class CalendarShell {
     @ObservationIgnored private(set) lazy var history = CalendarHistory(
         store: store, writer: { [weak self] in self?.writer(for: $0) }, zone: { [clock] in clock.timeZone },
         stackChanged: { [commands] in commands.refreshMenus() })
+    /// Making, sharing and deleting calendars.
+    @ObservationIgnored private(set) lazy var management = CalendarManagementCenter(shell: self)
     @ObservationIgnored private(set) lazy var conflicts = CalendarConflicts(store: store) { [weak self] loginId in
         guard let self else { return nil }
         return catalog.logins.first { $0.calendars.contains { $0.loginId == loginId } }.flatMap { self.writer($0.id) }

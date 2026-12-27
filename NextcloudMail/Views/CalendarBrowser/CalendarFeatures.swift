@@ -63,7 +63,7 @@ nonisolated enum CalendarWebLinks {
     }
 
     /// With `index.php`, which works on every server; the pretty addresses need a rewrite rule.
-    private static func page(_ path: String, on server: URL) -> URL? {
+    static func page(_ path: String, on server: URL) -> URL? {
         let base = server.absoluteString
         return URL(string: base + (base.hasSuffix("/") ? "" : "/") + "index.php/apps/" + path)
     }

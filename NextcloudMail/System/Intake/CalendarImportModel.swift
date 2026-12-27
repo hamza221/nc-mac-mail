@@ -90,7 +90,9 @@ final class CalendarImportModel {
         // The default calendar if it takes what is in the file, else the first that does.
         let needsTasks = items.allSatisfy(\.isTask)
         let fitting = all.filter { needsTasks ? $0.supportsTasks : $0.supportsEvents }
-        await choose(fitting.first(where: \.isDefaultSchedule) ?? fitting.first ?? all.first)
+        await choose(
+            fitting.first { $0.id == source.calendarId } ?? fitting.first(where: \.isDefaultSchedule)
+                ?? fitting.first ?? all.first)
     }
 
     /// Looks up every UID in the calendar's login, and selects what is new.

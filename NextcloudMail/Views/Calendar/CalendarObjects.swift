@@ -44,7 +44,7 @@ enum CalendarObjects {
     }
 
     /// RFC 5545 TEXT escaping, for SUMMARY/DESCRIPTION values built here.
-    static func escape(_ text: String) -> String {
+    nonisolated static func escape(_ text: String) -> String {
         var escaped = ""
         escaped.reserveCapacity(text.count)
         for character in text {
