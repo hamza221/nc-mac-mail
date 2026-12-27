@@ -191,6 +191,8 @@ final class CalendarChanges {
             String(localized: "You can only read this calendar.")
         case CalendarWriteError.changedSinceOpened:
             String(localized: "Somebody else moved it in the meantime.")
+        case CalendarWriteError.laterDatesChanged:
+            String(localized: "The later dates were changed in the meantime. Undoing would lose that.")
         default:
             String(localized: "Something went wrong on this Mac. Try again later.")
         }

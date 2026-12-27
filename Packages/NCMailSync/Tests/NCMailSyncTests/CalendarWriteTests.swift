@@ -139,6 +139,68 @@ struct CalendarWriteTests {
         #expect(await h.server.log.isEmpty)
     }
 
+    @Test(arguments: [false, true])
+    func aSplitTakenBackLeavesOneSeries(serverRewrites: Bool) async throws {
+        let h = try await Harness()
+        let whole = try await h.seed()
+        if serverRewrites { await h.server.setRewritesOnPut() }
+        try await split(h)
+        await h.drainer.drain()
+        try await h.writer.undoSplit(
+            restoring: try ICalendar.parse(whole.ics), onto: try await h.object(),
+            removing: try await h.object(uid: "future"))
+        #expect(try await h.snapshot(uid: "future").isEmpty)
+        await h.drainer.drain()
+        #expect(await h.server.objects.keys.sorted() == [whole.href])
+        #expect(try await h.onServer().recurrenceRule?.contains("UNTIL") == false)
+        #expect(try await h.rows().isEmpty)
+    }
+
+    /// Somebody changed the new series, and the mirror has not heard of it.
+    @Test(arguments: [true, false])
+    func takingASplitBackDoesNotDeleteWhatOthersChanged(hasETag: Bool) async throws {
+        let h = try await Harness()
+        let whole = try ICalendar.parse(try await h.seed().ics)
+        try await split(h)
+        await h.drainer.drain()
+        var future = try await h.object(uid: "future")
+        if !hasETag {
+            let row = try #require(
+                CalendarObjectWrite(ics: future.ics, href: future.href, etag: nil, ownAddresses: [Harness.me]))
+            try await h.store.upsert(calendarObjects: [row], calendarId: h.personal)
+            future = try await h.object(uid: "future")
+        }
+        try await h.editOnServer(future.href) { $0.setProperty("LOCATION", to: "Room 9") }
+        try await h.writer.undoSplit(restoring: whole, onto: try await h.object(), removing: future)
+        await h.drainer.drain()
+
+        #expect(try await h.onServer(future.href).location == "Room 9")
+        let conflict = try await h.conflict()
+        #expect(conflict.reason == .changedAgain && conflict.kind == .calendarDelete)
+        // Keeping theirs shows it again; keeping mine deletes it after all.
+        try await h.writer.resolve(conflict.id, loginId: h.loginId, keeping: hasETag ? .theirs : .mine)
+        await h.drainer.drain()
+        #expect(try await h.rows().isEmpty)
+        #expect(try await h.snapshot(uid: "future").count == (hasETag ? 1 : 0))
+        #expect((await h.server.objects[future.href] != nil) == hasETag)
+    }
+
+    @Test func takingASplitBackIsRefusedWhenTheMirrorHasAnotherVersion() async throws {
+        let h = try await Harness()
+        let whole = try ICalendar.parse(try await h.seed().ics)
+        try await split(h)
+        await h.drainer.drain()
+        let future = try await h.object(uid: "future")
+        try await h.writer.move(future, to: h.work)
+        let before = try await (h.snapshot(), h.snapshot(uid: "future"), h.rows())
+        await #expect(throws: CalendarWriteError.laterDatesChanged) {
+            try await h.writer.undoSplit(restoring: whole, onto: try await h.object(), removing: future)
+        }
+        #expect(try await h.snapshot() == before.0)
+        #expect(try await h.snapshot(uid: "future") == before.1)
+        #expect(try await h.rows() == before.2)
+    }
+
     // MARK: - Answers
 
     /// The invitation as the mail has it: METHOD, and the user has not answered.
@@ -421,6 +483,41 @@ struct CalendarWriteTests {
         await #expect(throws: CalendarWriteError.noSuchCalendar) {
             try await h.writer.undoDeletion(ofCalendar: h.personal)
         }
+    }
+
+    /// The drainer takes the row between the moment Undo reads the queue and the moment it writes.
+    @Test func undoIsTooLateOnceTheDeletionWasClaimed() async throws {
+        let h = try await Harness()
+        try await h.seed()
+        try await h.writer.deleteCalendar(h.personal, undoFor: 10)
+        let work = OperationCollapse.collapse(try await h.rows())
+        let deletion = try #require(work.first)
+        #expect(try await h.store.markInFlight(ids: deletion.absorbedIds))
+
+        try await h.queue.discardCalendar(deletion, among: work)
+        #expect(try await h.store.calendar(id: h.personal)?.isRemoved == true)
+        #expect(try await h.rows().map(\.state) == [.inFlight])
+        await #expect(throws: CalendarWriteError.noSuchCalendar) {
+            try await h.writer.undoDeletion(ofCalendar: h.personal)
+        }
+    }
+
+    /// "Retry now" must not make a row that is being sent look as if it were waiting.
+    @Test func retryingLeavesTheClaimOfWhatIsBeingSent() async throws {
+        let h = try await Harness()
+        try await h.seed()
+        try await h.writer.deleteCalendar(h.personal)
+        async let held: Void = h.server.hold("DELETE")
+        await h.server.waitUntilHolding()
+        async let sent: Void = h.drainer.drain()
+        await held
+        await h.drainer.retryAll()
+        await #expect(throws: CalendarWriteError.noSuchCalendar) {
+            try await h.writer.undoDeletion(ofCalendar: h.personal)
+        }
+        await h.server.release()
+        await sent
+        #expect(try await h.store.calendar(id: h.personal) == nil)
     }
 
     @Test func leavingAReadOnlyShareNeedsNoRights() async throws {

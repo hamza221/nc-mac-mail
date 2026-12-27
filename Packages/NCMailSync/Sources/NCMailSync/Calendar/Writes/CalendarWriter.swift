@@ -86,6 +86,45 @@ public struct CalendarWriter: Sendable {
         }
     }
 
+    /// Takes a split back: the series whole again, and the one with the later dates away, in one
+    /// transaction.
+    ///
+    /// Throws ``CalendarWriteError/laterDatesChanged`` when somebody changed the later dates since, and
+    /// changes nothing then. A change the mirror has not heard of stops the deletion when it is sent,
+    /// and the user decides.
+    ///
+    /// - Parameters:
+    ///   - whole: the series as it was before, onto `object`, which is what the split left of it.
+    ///   - future: the later dates as the split made them.
+    public func undoSplit(
+        restoring whole: ICalendar, onto object: CalendarObjectRecord, removing future: CalendarObjectRecord
+    ) async throws {
+        var writes: [(OperationKind, DAVWritePayload, [CalendarEffect])] = []
+        let (current, body) = try await onto(object, whole)
+        if let there = try? ICalendar.parse(current.ics), !CalendarMerge.haveSameContent(body, there) {
+            writes.append(try await changing(current, to: body.text, object: body))
+        }
+        let calendar = try await writableCalendar(future.calendarId)
+        if let uid = future.uid {
+            let held = try await store.calendarObjects(uid: uid, loginId: calendar.loginId)
+            if let later = held.first(where: { $0.calendarId == future.calendarId }) {
+                guard let theirs = try? ICalendar.parse(later.ics), let ours = try? ICalendar.parse(future.ics),
+                    CalendarMerge.haveSameContent(theirs, ours)
+                else { throw CalendarWriteError.laterDatesChanged }
+                var payload = payload(for: later, in: calendar)
+                payload.isOnlyIfUnchanged = true
+                writes.append(
+                    (.calendarDelete, payload, [.deleteObject(calendarId: later.calendarId, href: later.href)]))
+            } else if !held.isEmpty {
+                // Moved to another calendar.
+                throw CalendarWriteError.laterDatesChanged
+            }
+        }
+        guard !writes.isEmpty else { return }
+        // The series before the deletion: stopping in between shows a meeting twice and never loses it.
+        try await queue.enqueueCalendar(writes)
+    }
+
     /// Deletes the event or task with every occurrence. The server moves it to its trash bin and
     /// tells the attendees.
     public func delete(_ object: CalendarObjectRecord) async throws {
@@ -405,18 +444,28 @@ public struct CalendarWriter: Sendable {
         _ current: CalendarObjectRecord, to body: String, object: ICalendar, kind: OperationKind = .calendarUpdate,
         attendee: String? = nil
     ) async throws {
+        try await queue.enqueueCalendar([
+            try await changing(current, to: body, object: object, kind: kind, attendee: attendee)
+        ])
+    }
+
+    private func changing(
+        _ current: CalendarObjectRecord, to body: String, object: ICalendar, kind: OperationKind = .calendarUpdate,
+        attendee: String? = nil
+    ) async throws -> (OperationKind, DAVWritePayload, [CalendarEffect]) {
         let calendar = try await writableCalendar(current.calendarId, for: object)
         var payload = payload(for: current, in: calendar)
         payload.body = body
         payload.attendee = attendee
         let own = await store.calendarOwnAddresses(loginId: calendar.loginId)
-        try await enqueue(
+        return (
             kind, payload,
             [
                 try upsert(
                     object, body: body, href: current.href, etag: current.etag, calendarId: current.calendarId,
                     own: own)
-            ])
+            ]
+        )
     }
 
     func enqueue(

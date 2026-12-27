@@ -161,7 +161,11 @@ struct CalendarReversal {
 
         case (.changedAgain, .mine):
             // The merge runs again on whatever the server has by now.
-            if item.kind == .calendarDelete { dav.etag = stop.serverETag }
+            if item.kind == .calendarDelete {
+                dav.etag = stop.serverETag
+                // The user has seen what it is now.
+                dav.isOnlyIfUnchanged = nil
+            }
             return .send(item.kind, dav, [])
         case (.changedAgain, .theirs), (.deleted, .theirs), (.duplicate, .theirs):
             return try takeTheirs()
@@ -230,19 +234,24 @@ extension MutationQueue {
         else { throw CalendarWriteError.noSuchConflict }
 
         let reversal = CalendarReversal(store: store, now: configuration.now())
+        let isDecided: Bool
         switch try await reversal.decide(item, stop, keeping: choice) {
         case .send(let kind, let dav, let effects):
             let row = CalendarEffect.rewriteOperation(
                 id: item.id, kind: kind.rawValue, payloadJSON: try OperationPayload(dav: dav).encoded(), unpark: true)
-            try await store.finish(
+            isDecided = try await store.finish(
                 ids: Array(item.absorbedIds.dropFirst()),
-                applying: [LocalEffect(messageIds: [], rows: (effects + [row]).map(RowEffect.calendar))])
+                applying: [LocalEffect(messageIds: [], rows: (effects + [row]).map(RowEffect.calendar))],
+                unclaimed: item.absorbedIds)
         case .done(let effects):
-            try await store.finish(
-                ids: item.finishedIds, applying: [LocalEffect(messageIds: [], rows: effects.map(RowEffect.calendar))])
+            isDecided = try await store.finish(
+                ids: item.finishedIds, applying: [LocalEffect(messageIds: [], rows: effects.map(RowEffect.calendar))],
+                unclaimed: item.absorbedIds)
         case .discard:
-            try await discardCalendar(item, among: OperationCollapse.collapse(rows))
+            isDecided = try await discardCalendar(item, among: OperationCollapse.collapse(rows))
         }
+        // "Retry now" has sent it again meanwhile.
+        guard isDecided else { throw CalendarWriteError.noSuchConflict }
         await refreshCalendars(of: [item])
         await wake(logins: [loginId])
     }
@@ -257,7 +266,7 @@ extension MutationQueue {
                 $0.kind == .calendarCollectionDelete && $0.payload.dav?.calendarId == calendarId
             }), !item.isInFlight
         else { throw CalendarWriteError.noSuchCalendar }
-        try await discardCalendar(item, among: work)
+        guard try await discardCalendar(item, among: work) else { throw CalendarWriteError.noSuchCalendar }
         await refreshCalendars(of: [item])
         await wake(logins: [loginId])
     }
@@ -269,8 +278,12 @@ extension MutationQueue {
 
     /// Throws a calendar write away, with everything that was built on it: an edit of an event
     /// whose creation is discarded has nothing left to edit.
-    func discardCalendar(_ item: CollapsedOperation, among work: [CollapsedOperation]) async throws {
-        try await CalendarDiscard(store: store, now: configuration.now()).run(item, among: work)
+    ///
+    /// - Returns: false when it is too late, because a drainer has taken or sent one of them since
+    ///   `work` was read. Nothing has changed then.
+    @discardableResult
+    func discardCalendar(_ item: CollapsedOperation, among work: [CollapsedOperation]) async throws -> Bool {
+        try await CalendarDiscard(store: store, now: configuration.now()).run(item, among: work) != nil
     }
 }
 
@@ -279,25 +292,33 @@ struct CalendarDiscard {
     let store: MailStore
     let now: Int64
 
-    @discardableResult
-    func run(_ item: CollapsedOperation, among work: [CollapsedOperation]) async throws -> [CollapsedOperation] {
+    /// - Parameter isSender: the caller is the drainer of these rows and is not sending them. A claim
+    ///   it finds on one is left from a launch that ended, and does not count.
+    /// - Returns: what was thrown away, or nil when a drainer has taken or sent some of it since `work`
+    ///   was read. Nothing has changed then.
+    func run(
+        _ item: CollapsedOperation, among work: [CollapsedOperation], isSender: Bool = false
+    ) async throws -> [CollapsedOperation]? {
         let reversal = CalendarReversal(store: store, now: now)
         var doomed = [item]
         for later in work where later.kind.isCalendar && !later.isCleanup && later.order > item.order {
             if doomed.contains(where: { later.mustFollow($0) }) { doomed.append(later) }
         }
-        // The other half of a copy to another login.
+        var unclaimed = isSender ? [] : doomed.flatMap(\.absorbedIds)
+        // The other half of a copy to another login, which has a drainer of its own.
         if let transfer = item.payload.dav?.transfer, !transfer.isCopied {
             let partner = OperationCollapse.collapse(
                 try await store.pendingOperations(loginId: transfer.partnerLoginId))
-            doomed += partner.filter { $0.payload.dav?.transfer?.token == transfer.token && !$0.isInFlight }
+            let halves = partner.filter { $0.payload.dav?.transfer?.token == transfer.token && !$0.isInFlight }
+            doomed += halves
+            unclaimed += halves.flatMap(\.absorbedIds)
         }
         var effects: [CalendarEffect] = []
         for item in doomed.reversed() { effects += try await reversal.undo(item) }
         // A deleted calendar keeps the rows it had set aside: they wait again.
-        try await store.finish(
+        let isDone = try await store.finish(
             ids: doomed.flatMap(\.absorbedIds),
-            applying: [LocalEffect(messageIds: [], rows: effects.map(RowEffect.calendar))])
-        return doomed
+            applying: [LocalEffect(messageIds: [], rows: effects.map(RowEffect.calendar))], unclaimed: unclaimed)
+        return isDone ? doomed : nil
     }
 }

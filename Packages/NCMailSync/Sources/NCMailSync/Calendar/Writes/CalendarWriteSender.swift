@@ -259,7 +259,10 @@ public struct CalendarWriteSender: Sendable {
     private func delete(_ write: DAVWrite) async throws -> Sent {
         guard let href = write.payload.href else { throw DAVError.notFound }
         let url = client.resolve(href: href)
+        let isGuarded = write.payload.isOnlyIfUnchanged == true
         do {
+            // Without an ETag nothing would stop it, so it asks what is there first.
+            if isGuarded, write.payload.etag == nil { throw DAVError.preconditionFailed }
             try await client.delete(url, ifMatch: write.payload.etag)
         } catch DAVError.notFound {
             return Sent()
@@ -267,7 +270,7 @@ public struct CalendarWriteSender: Sendable {
             // Also the answer for an object that is gone (measured).
             guard let server = try await fetch(href) else { return Sent() }
             // The copy in the other login does not have what changed here since.
-            if write.payload.transfer != nil {
+            if write.payload.transfer != nil || (isGuarded && !write.payload.isOurs(server.text)) {
                 throw CalendarStop(reason: .changedAgain, serverBody: server.text, serverETag: server.etag)
             }
             // The user wants it gone; that somebody reworded it in between changes nothing.
@@ -390,6 +393,11 @@ public struct CalendarWriteSender: Sendable {
         let home = client.resolve(href: href).deletingLastPathComponent()
         // Written down like the creation of a calendar, so that a Discard takes it away again.
         try await journal.perform(.calendar(CalendarChange())) { try await client.enableBirthdayCalendar(in: home) }
+        // What was changed about it while this waited is folded into it, and the request takes no
+        // properties. Asking for a calendar that is on already does nothing, so all of it can be repeated.
+        if let change = write.payload.calendarChange {
+            try await journal.perform(.calendar(change)) { try await set(change, on: client.resolve(href: href)) }
+        }
         return Sent()
     }
 
@@ -440,6 +448,17 @@ extension CalendarObjectWrite {
     init?(ics: String, href: String, etag: String?, ownAddresses: Set<String>) {
         guard let calendar = try? ICalendar.parse(ics) else { return nil }
         self.init(calendar: calendar, ics: ics, href: href, etag: etag, ownAddresses: ownAddresses)
+    }
+}
+
+extension DAVWritePayload {
+    /// Whether this is the object as the write found it, or as an earlier step of the write left it.
+    fileprivate func isOurs(_ text: String) -> Bool {
+        guard let theirs = try? ICalendar.parse(text) else { return false }
+        let sent = href.flatMap { progress?.bodies[$0] } ?? []
+        return ([before.body].compactMap(\.self) + sent).contains {
+            (try? ICalendar.parse($0)).map { CalendarMerge.haveSameContent($0, theirs) } ?? false
+        }
     }
 }
 

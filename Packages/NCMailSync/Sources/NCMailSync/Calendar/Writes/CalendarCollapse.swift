@@ -217,6 +217,7 @@ extension CollapsedOperation {
         mine.body = nil
         mine.conflict = nil
         mine.transfer = later.transfer ?? mine.transfer
+        mine.isOnlyIfUnchanged = later.isOnlyIfUnchanged
         item.payload.dav = mine
         return item
     }

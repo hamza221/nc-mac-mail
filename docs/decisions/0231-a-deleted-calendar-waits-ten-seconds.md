@@ -21,7 +21,8 @@ taken back on the server, and a trash bin may be switched off.
   public link stops, and what the trash bin keeps.
 - Then the calendar is hidden and the deletion queued at once, with its first attempt twelve seconds
   ahead: ten for the line with "Undo", two so that a late click is still in time.
-- "Undo" takes the row out of the queue and shows the calendar again. Nothing was sent.
+- "Undo" takes the row out of the queue and shows the calendar again, in one transaction that does nothing
+  when the drainer has claimed the row. Nothing was sent.
 - When the time is over, "Undo" says so and points at the trash bin.
 
 ## Consequences

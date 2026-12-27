@@ -31,7 +31,8 @@ All three are rows of the login's queue ([ADR-0149](0149-calendar-and-contact-wr
   ([ADR-0198](0198-a-refused-calendar-write-waits-for-the-user.md)), only the last choice is sent, and it
   waits for a calendar that is still being created. A list pass does not put the old one back meanwhile.
 - **`calendarBirthdays`** is treated as the creation of a calendar whose name is known. Its row is there at
-  once and empty. Off is the deletion that exists already.
+  once and empty. Off is the deletion that exists already. The request takes no properties, so a name, a
+  colour or an order chosen while it waited goes out right after it, in the same operation.
 
 Choosing the calendar for invitations is possible from Nextcloud 29.0.0 on and hidden before
 (`ServerFeature.defaultInvitationCalendar`).

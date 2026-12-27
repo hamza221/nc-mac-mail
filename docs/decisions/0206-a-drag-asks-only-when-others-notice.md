@@ -28,7 +28,15 @@ be taken back. For an event nobody else is in, a question on every drag would be
   emailed."
 - `⌘Z` belongs to what the window shows. The calendar has stacks of its own. A change made in the agenda
   panel goes on mail's stack, among the archived messages, in the order things were done.
-- Redo makes the change again on the event as it is then.
+- Undoing "this and future" also deletes the series the change made. It does so only while that series
+  says what the change left it with, time stamps and delivery status aside. If anybody changed it since,
+  an attendee's answer included, or moved it to another calendar, undoing is refused and nothing happens.
+  A change the mirror has not heard of is found when the deletion is sent: it does not go through, and
+  waits for the user like any refused write
+  ([ADR-0198](0198-a-refused-calendar-write-waits-for-the-user.md)). Until then the meetings are there
+  twice.
+- Redo makes the change again on the event as it is then, unless somebody chose another time since.
+- What could not be undone is not offered to be done again, and the other way round.
 
 ## Consequences
 

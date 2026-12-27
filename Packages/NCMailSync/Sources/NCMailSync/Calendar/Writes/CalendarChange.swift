@@ -214,6 +214,8 @@ public enum CalendarWriteError: Error, Sendable, Equatable {
     /// The event was moved elsewhere while it was being edited. The editor still has the user's
     /// input and can show both.
     case changedSinceOpened
+    /// A split cannot be undone: the later dates were changed since, and that would be lost.
+    case laterDatesChanged
     /// Moving an event with attendees to another login would cancel it for all of them.
     case hasAttendees
     /// None of the user's addresses is on the invitation.

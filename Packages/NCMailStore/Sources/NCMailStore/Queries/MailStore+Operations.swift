@@ -211,10 +211,7 @@ extension MailStore {
     public func markInFlight(ids: [Int64]) async throws -> Bool {
         guard !ids.isEmpty else { return true }
         return try await dbQueue.write { db in
-            let count = try Int.fetchOne(
-                db, sql: "SELECT COUNT(*) FROM pendingOperation WHERE id IN \(databaseQuestionMarks(count: ids.count))",
-                arguments: StatementArguments(ids))
-            guard count == ids.count else { return false }
+            guard try Self.count(Set(ids), in: db) == ids.count else { return false }
             try db.execute(
                 sql: """
                     UPDATE pendingOperation SET state = 'inFlight'
@@ -230,11 +227,14 @@ extension MailStore {
     ///
     /// - Parameter attempts: nil leaves the count alone, which is what a 429 does: the server
     ///   asked for patience, and patience is not a failure.
+    /// - Parameter ifWaiting: leaves out rows that are being sent. For everybody but the one who sends
+    ///   them.
     public func reschedule(
         ids: [Int64],
         attempts: Int?,
         nextAttemptAt: Int64?,
-        lastError: String?
+        lastError: String?,
+        ifWaiting: Bool = false
     ) async throws {
         guard !ids.isEmpty else { return }
         try await dbQueue.write { db in
@@ -248,8 +248,9 @@ extension MailStore {
                            nextAttemptAt = ?,
                            lastError = ?
                      WHERE id IN \(databaseQuestionMarks(count: ids.count))
+                       AND (state = 'pending' OR NOT ?)
                     """,
-                arguments: StatementArguments(arguments)
+                arguments: StatementArguments(arguments + [ifWaiting])
             )
         }
     }
@@ -261,14 +262,43 @@ extension MailStore {
     /// effects when a move gathered messages from several folders and each one has to go
     /// back where it came from.
     public func finish(ids: [Int64], applying effects: [LocalEffect]) async throws {
+        try await dbQueue.write { db in try Self.finish(ids, applying: effects, in: db) }
+    }
+
+    /// ``finish(ids:applying:)`` for whoever takes rows back without being the one who sends them.
+    /// Between reading the queue and this, a drainer may have sent or claimed them.
+    ///
+    /// - Parameter unclaimed: rows no request may be out for. They need not be among `ids`.
+    /// - Returns: false when a row is gone, or one of `unclaimed` is being sent. Nothing has changed
+    ///   then.
+    public func finish(ids: [Int64], applying effects: [LocalEffect], unclaimed: [Int64]) async throws -> Bool {
         try await dbQueue.write { db in
-            for effect in effects { try Self.apply(effect, in: db) }
-            guard !ids.isEmpty else { return }
-            try db.execute(
-                sql: "DELETE FROM pendingOperation WHERE id IN \(databaseQuestionMarks(count: ids.count))",
-                arguments: StatementArguments(ids)
-            )
+            guard try Self.count(Set(ids), in: db) == Set(ids).count,
+                try Self.count(Set(unclaimed), and: "state = 'pending'", in: db) == Set(unclaimed).count
+            else { return false }
+            try Self.finish(ids, applying: effects, in: db)
+            return true
         }
+    }
+
+    private static func finish(_ ids: [Int64], applying effects: [LocalEffect], in db: Database) throws {
+        for effect in effects { try apply(effect, in: db) }
+        guard !ids.isEmpty else { return }
+        try db.execute(
+            sql: "DELETE FROM pendingOperation WHERE id IN \(databaseQuestionMarks(count: ids.count))",
+            arguments: StatementArguments(ids)
+        )
+    }
+
+    private static func count(_ ids: Set<Int64>, and condition: String = "1", in db: Database) throws -> Int {
+        guard !ids.isEmpty else { return 0 }
+        return try Int.fetchOne(
+            db,
+            sql: """
+                SELECT COUNT(*) FROM pendingOperation
+                 WHERE id IN \(databaseQuestionMarks(count: ids.count)) AND \(condition)
+                """,
+            arguments: StatementArguments(ids)) ?? 0
     }
 
     /// Every message of one thread within one account, oldest first.
