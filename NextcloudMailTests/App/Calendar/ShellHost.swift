@@ -126,12 +126,14 @@ final class ShellHost {
 
     /// The window as the window server has it, glass and toolbar included, which drawing the views
     /// again does not give. A process may always read its own windows.
-    func image(of window: NSWindow? = nil) throws -> NSBitmapImageRep {
+    func image(of window: NSWindow? = nil) throws -> NSBitmapImageRep { try Self.image(of: window ?? self.window) }
+
+    static func image(of window: NSWindow) throws -> NSBitmapImageRep {
         typealias Create = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
         let symbol = try #require(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"))
         let create = unsafeBitCast(symbol, to: Create.self)
         // This window only, without its shadow.
-        let number = UInt32((window ?? self.window).windowNumber)
+        let number = UInt32(window.windowNumber)
         return NSBitmapImageRep(cgImage: try #require(create(.null, 1 << 3, number, 1)).takeRetainedValue())
     }
 }
