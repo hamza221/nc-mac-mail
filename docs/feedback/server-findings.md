@@ -945,6 +945,18 @@ client shows the switch for people who were invited already.
 
 **Suggestion:** compare the attendance and the name too, and put the new participant into `modified`.
 
+### 58. Appointment hours that end at midnight or later are stored and offer nothing
+
+**Where:** `apps/calendar/lib/Service/Appointments/AvailabilityGenerator.php`, `filterDates`;
+`AppointmentConfigController::validateAvailability`; live 2026-12-27
+**Kind:** bug · **Impact:** medium, a page nobody can book on, without a word to its owner
+
+The controller accepts any `start < end`. The generator puts both times of day on the same date, so
+16:00 to 24:00 becomes 16:00 to 00:00 of that day, which ends before it starts. Monday 16:00 to 20:00
+offers four hours; 16:00 to 24:00 and 16:00 to 01:00 offer none.
+
+**Suggestion:** add the days between the two moments to the end, or refuse such hours.
+
 ## Deliberate behaviour that looks like a bug, and should be documented as deliberate
 
 ### 14. The 1x1 tracking pixel is unrecoverable, which is right

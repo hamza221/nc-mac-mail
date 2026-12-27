@@ -54,8 +54,8 @@ struct AppointmentHoursField: View {
                         hours.change(stretch.id, on: day) { $0.start = minute }
                     }
                     Text("to").foregroundStyle(.secondary).accessibilityHidden(true)
-                    time(String(localized: "End on \(name)"), stretch.end) { minute in
-                        hours.change(stretch.id, on: day) { $0.end = minute }
+                    time(String(localized: "End on \(name)"), stretch.endOfClock) { minute in
+                        hours.change(stretch.id, on: day) { $0.setEnd(minute) }
                     }
                     Button {
                         hours.remove(stretch.id, from: day)
@@ -64,7 +64,9 @@ struct AppointmentHoursField: View {
                     }
                     .buttonStyle(.borderless)
                     .help("Remove these hours")
-                    if !stretch.isForward {
+                    if stretch.end >= 24 * 60 {
+                        Text("the next day").font(.caption).foregroundStyle(.secondary)
+                    } else if hours.isWrong(stretch) {
                         Text("Ends before it starts").font(.caption).foregroundStyle(theme.colors.error.element)
                     }
                 }

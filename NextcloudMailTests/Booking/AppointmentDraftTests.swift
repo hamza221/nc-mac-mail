@@ -41,10 +41,47 @@ struct AppointmentDraftTests {
         #expect(draft.hours.stretches(.monday).map(\.start) == [16 * 60 + 13])
         #expect(draft.hours.stretches(.tuesday).isEmpty)
         #expect(draft.problem(text) == nil)
-        // In another zone they are new moments, and those the server refuses.
-        var moved = draft
-        moved.hours.zoneId = "Europe/London"
-        #expect(moved.hours.wrongDay == .monday)
+    }
+
+    @Test("recorded hours that go past midnight are no mistake, whatever else is changed")
+    func pastMidnight() throws {
+        let settings = try recorded()
+        var draft = AppointmentDraft(settings, zone: berlin)
+        let night = try #require(draft.hours.stretches(.monday).first)
+        #expect(night.end == 24 * 60 + 13 && night.endOfClock == 13 && !draft.hours.isWrong(night))
+        draft.name = "Another name"
+        draft.hours.add(to: .friday)
+        // The picker says again what it shows, and an end is changed and put back.
+        for minute in [13, 30, 13] { draft.hours.change(night.id, on: .monday) { $0.setEnd(minute) } }
+        #expect(draft.problem(text) == nil)
+        let sent = try #require(draft.settings(today: today)?.availability)
+        #expect(sent.slots[.monday] == settings.availability?.slots[.monday])
+
+        // Another zone writes new moments, in their order, that say the same.
+        draft.hours.zoneId = "America/New_York"
+        #expect(draft.problem(text) == nil)
+        let moved = try #require(draft.settings(today: today)?.availability?.slots[.monday]?.first)
+        #expect(try clock(moved.start, "America/New_York") == "16:13:00")
+        #expect(try clock(moved.end, "America/New_York") == "00:13:00")
+        #expect(moved.end - moved.start == 8 * 3_600)
+    }
+
+    @Test("hours until midnight go back as they came; a midnight the user picks is before the start")
+    func untilMidnight() throws {
+        let grid = try GridFixture()
+        let slot = AppointmentAvailability.Slot(
+            start: Int(try grid.date("2027-01-11 16:00").timeIntervalSince1970),
+            end: Int(try grid.date("2027-01-12 00:00").timeIntervalSince1970))
+        var hours = WeeklyHours(AppointmentAvailability(timezoneId: "Europe/Berlin", slots: [.monday: [slot]]))
+        #expect(hours.stretches(.monday).map(\.end) == [1_440] && hours.wrongDay == nil)
+        #expect(hours.availability(today: today).slots[.monday] == [slot])
+
+        hours.add(to: .tuesday)
+        let own = try #require(hours.stretches(.tuesday).first?.id)
+        hours.change(own, on: .tuesday) { $0.setEnd(0) }
+        #expect(hours.wrongDay == .tuesday)
+        hours.change(own, on: .tuesday) { $0.setEnd(1_439) }
+        #expect(hours.wrongDay == nil)
     }
 
     @Test("every field arrives in its own place and in no other")
@@ -132,9 +169,10 @@ struct AppointmentDraftTests {
             } == "The last day is before the first.")
         #expect(
             try problem { draft in
-                guard let id = draft.hours.stretches(.monday).first?.id else { return }
-                draft.hours.change(id, on: .monday) { $0.end = $0.start }
-            } == "On Monday, the hours end before they start.")
+                draft.hours.add(to: .friday)
+                guard let id = draft.hours.stretches(.friday).first?.id else { return }
+                draft.hours.change(id, on: .friday) { $0.setEnd($0.start) }
+            } == "On Friday, the hours end before they start.")
     }
 
     // MARK: - Hours
@@ -168,7 +206,7 @@ struct AppointmentDraftTests {
         let id = try #require(hours.stretches(.monday).first?.id)
         hours.change(id, on: .monday) {
             $0.start = 150
-            $0.end = 200
+            $0.setEnd(200)
         }
         let slot = hours.availability(today: sunday).slots[.monday]?.first
         #expect(try clock(slot?.start, "Europe/Berlin") == "02:30:00")

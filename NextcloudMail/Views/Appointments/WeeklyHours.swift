@@ -15,7 +15,8 @@ nonisolated struct WeeklyHours: Hashable, Sendable {
     struct Stretch: Hashable, Sendable, Identifiable {
         let id: UUID
         var start: Int
-        var end: Int
+        /// More than a day when it ends after the midnight that follows ``start``.
+        fileprivate(set) var end: Int
         fileprivate var slot: AppointmentAvailability.Slot?
 
         init(start: Int, end: Int) {
@@ -25,13 +26,30 @@ nonisolated struct WeeklyHours: Hashable, Sendable {
         }
 
         fileprivate init(_ slot: AppointmentAvailability.Slot, in calendar: Calendar) {
-            self.init(start: WeeklyHours.minute(slot.start, calendar), end: WeeklyHours.minute(slot.end, calendar))
+            let minutes = WeeklyHours.minutes(slot, calendar)
+            self.init(start: minutes.start, end: minutes.end)
             self.slot = slot
+            passesMidnight = end >= WeeklyHours.day
         }
 
-        /// The server finds no time in hours that are not.
+        /// Whether it came as hours into the next day. The server takes those, as it takes any two moments
+        /// in their order, so they are not for this form to refuse.
+        fileprivate var passesMidnight = false
+
+        /// What the clock says at the end.
+        var endOfClock: Int { end % WeeklyHours.day }
+
+        /// From a clock, which does not say the day. An end that is not after the start is the user's
+        /// mistake, unless these hours went into the next day all along.
+        mutating func setEnd(_ minute: Int) {
+            guard minute != endOfClock else { return }
+            end = passesMidnight && minute <= start ? minute + WeeklyHours.day : minute
+        }
+
         var isForward: Bool { start < end }
     }
+
+    private static let day = 24 * 60
 
     var zoneId: String
     private(set) var days: [Weekday: [Stretch]]
@@ -77,13 +95,14 @@ nonisolated struct WeeklyHours: Hashable, Sendable {
         days[day] = stretches
     }
 
-    /// The first day with hours that end before they start and that the server would refuse. It has some
-    /// already: hours past midnight, which it takes as moments and never offers. Those may stay.
+    /// Hours that end before they start, which the server would refuse. Never any that it has.
+    func isWrong(_ stretch: Stretch) -> Bool {
+        !stretch.isForward && Self.untouched(stretch, Self.calendar(zoneId)) == nil
+    }
+
+    /// The first day with some.
     var wrongDay: Weekday? {
-        let calendar = Self.calendar(zoneId)
-        return Weekday.allCases.first {
-            stretches($0).contains { !$0.isForward && Self.untouched($0, calendar) == nil }
-        }
+        Weekday.allCases.first { stretches($0).contains(where: isWrong) }
     }
 
     /// As the server wants it. New hours are written as a day from `today` on.
@@ -104,29 +123,41 @@ nonisolated struct WeeklyHours: Hashable, Sendable {
         for offset in 0..<3 {
             guard let day = calendar.date(byAdding: .day, value: offset, to: today) else { continue }
             slot = .init(start: moment(stretch.start, on: day, calendar), end: moment(stretch.end, on: day, calendar))
-            if minute(slot.start, calendar) == stretch.start, minute(slot.end, calendar) == stretch.end { break }
+            if minutes(slot, calendar) == (stretch.start, stretch.end) { break }
         }
         return slot
     }
 
     /// The moments it came as, where they still say the same.
     private static func untouched(_ stretch: Stretch, _ calendar: Calendar) -> AppointmentAvailability.Slot? {
-        guard let slot = stretch.slot, minute(slot.start, calendar) == stretch.start,
-            minute(slot.end, calendar) == stretch.end
-        else { return nil }
+        guard let slot = stretch.slot, minutes(slot, calendar) == (stretch.start, stretch.end) else { return nil }
         return slot
     }
 
     private static func moment(_ minute: Int, on day: Date, _ calendar: Calendar) -> Int {
+        // By days and not by hours: the day in between may have 23 or 25 of them.
+        let day = calendar.date(byAdding: .day, value: minute / Self.day, to: day) ?? day
         var parts = calendar.dateComponents([.year, .month, .day], from: day)
-        parts.hour = minute / 60
+        parts.hour = minute % Self.day / 60
         parts.minute = minute % 60
         return Int((calendar.date(from: parts) ?? day).timeIntervalSince1970)
     }
 
-    private static func minute(_ moment: Int, _ calendar: Calendar) -> Int {
-        let parts = calendar.dateComponents([.hour, .minute], from: Date(timeIntervalSince1970: TimeInterval(moment)))
-        return (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+    /// Both on the clock, the end counted from the midnight before the start.
+    private static func minutes(
+        _ slot: AppointmentAvailability.Slot, _ calendar: Calendar
+    ) -> (start: Int, end: Int) {
+        let (start, end) = (
+            Date(timeIntervalSince1970: TimeInterval(slot.start)), Date(timeIntervalSince1970: TimeInterval(slot.end))
+        )
+        func clock(_ date: Date) -> Int {
+            calendar.component(.hour, from: date) * 60 + calendar.component(.minute, from: date)
+        }
+        let days =
+            calendar.dateComponents(
+                [.day], from: calendar.startOfDay(for: start), to: calendar.startOfDay(for: end)
+            ).day ?? 0
+        return (clock(start), clock(end) + days * day)
     }
 
     private static func calendar(_ zoneId: String) -> Calendar {
