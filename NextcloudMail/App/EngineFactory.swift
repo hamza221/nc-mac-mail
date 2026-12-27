@@ -252,7 +252,9 @@ struct EngineFactory {
                 refresh: { await calendars.wake() })
             let notices = ServerNotificationPoller(store: store, client: session.client, identity: session.identity)
             return LoginEngines(
-                parts: [drainer, features, calendars, contacts, results, files, scheduling, serverState, notices, booking],
+                parts: [
+                    drainer, features, calendars, contacts, results, files, scheduling, serverState, notices, booking,
+                ],
                 queueConfiguration: configuration,
                 drainer: drainer,
                 serverState: serverState,
