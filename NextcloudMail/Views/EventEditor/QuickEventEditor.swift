@@ -67,7 +67,7 @@ struct QuickEventEditor: View {
             EventFieldRow(title: String(localized: "Repeat")) { EventRepeatField(model: model, text: text) }
             EventFieldRow(title: String(localized: "Location")) { EventLocationField(model: model) }
             EventFieldRow(title: String(localized: "Description")) { EventNotesField(model: model) }
-            if !model.draft.attendees.isEmpty {
+            if model.canEditInvitation || !model.draft.attendees.isEmpty {
                 EventFieldRow(title: String(localized: "People")) { EventPeopleSlot(model: model, text: text) }
             }
         }

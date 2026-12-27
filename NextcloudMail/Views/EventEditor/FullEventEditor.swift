@@ -74,6 +74,7 @@ struct FullEventEditor: View {
     private func trailing(_ text: EventEditorText) -> some View {
         VStack(alignment: .leading, spacing: theme.metrics.spacing.comfortable) {
             row("Calendar") { EventCalendarField(model: model) }
+            EventPeopleSections(model: model, text: text)
             row("Status") {
                 EventKeywordField(
                     title: String(localized: "Status"), choices: EventEditorText.statuses, value: $model.draft.status
@@ -96,9 +97,6 @@ struct FullEventEditor: View {
             }
             row("Categories") { EventCategoriesField(model: model) }
             row("Color") { EventColorField(model: model) }
-            if !model.draft.attendees.isEmpty {
-                row("People") { EventPeopleSlot(model: model, text: text) }
-            }
         }
         .labelsHidden()
     }

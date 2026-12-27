@@ -2082,3 +2082,12 @@ coordinator fills the menu when the cell tells it `popUpButtonCell:willShowMenu:
 A SwiftUI `Button` is no `NSButton` either and has to be clicked by place, while a `Toggle` is an `NSSwitch`
 that takes `performClick`. From the library, the page needed only `NCNoteCard`. What would have helped: a row
 that shows a value and copies it, as the web has in `NcFormBoxCopyButton`; ours is `CopyableAddress`.
+
+### The people of an event: a status is a sign and a word, and lists scroll late
+**Workstream:** WS-54 · **Component:** none (`SignedWord`, `ScrollIntoView`) · **Severity:** missing
+**Where:** NextcloudMail/Views/EventEditor/Attendees/GuestRow.swift, ScrollIntoView.swift
+"Accepted", "Busy" and "Times not known" are a coloured symbol with a grey word, five times on one screen. What
+would have helped: an `NCStatusLabel(symbol, text, role)`. The avatar colours are too few for a calendar with a
+colour for each person: two of seven guests shared one, which is why every stretch has a name on it. From
+SwiftUI: a lazy `filter` with a side effect runs twice, once to count, and crashed the suggestions; and a
+popover that sizes itself to its content has nothing to scroll until some layouts later.

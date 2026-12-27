@@ -37,8 +37,10 @@ extension EventEditorModel {
             draft.reminders = [EventAlarm(id: 0, seconds: seconds, isDefault: true)]
         }
         let own = groups.first { group in group.calendars.contains { $0.id == calendar?.id } }?.addresses ?? []
-        var seen = own
-        draft.attendees = seed.attendees.filter { seen.insert($0.email.lowercased()).inserted }.map(attendee)
+        draft.invite(
+            seed.attendees.filter { !own.contains($0.email.lowercased()) }.map {
+                EventInvitee(email: $0.email, name: $0.name)
+            }, organizer: calendar?.delegator?.email)
 
         var link: URL?
         var message: MessageRecord?
@@ -91,20 +93,6 @@ extension EventEditorModel {
         return calendar.date(
             bySettingHour: min(hour + 1, 23), minute: 0, second: 0, of: day.start(in: calendar.timeZone))
             ?? day.start(in: calendar.timeZone)
-    }
-
-    /// The web client's line for somebody who is invited.
-    private static func attendee(_ person: EventSeed.Person) -> DirectoryProperty {
-        var parameters: [DirectoryParameter] = []
-        func add(_ name: String, _ value: String) {
-            parameters.append(DirectoryParameter(name: name, values: [value]))
-        }
-        if let name = person.name, !name.isEmpty { add("CN", name) }
-        add("CUTYPE", "INDIVIDUAL")
-        add("PARTSTAT", "NEEDS-ACTION")
-        add("ROLE", "REQ-PARTICIPANT")
-        add("RSVP", "TRUE")
-        return DirectoryProperty(name: "ATTENDEE", parameters: parameters, value: "mailto:" + person.email)
     }
 
     // MARK: - A title from the thread

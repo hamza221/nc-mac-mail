@@ -139,6 +139,17 @@ enum MailSymbol: CaseIterable {
     case noAnswer
     // WS-55 calendar management
     case reminderOff
+    // WS-54 attendees
+    case answerYes
+    case answerNo
+    case answerMaybe
+    case answerNone
+    case answerDelegated
+    case unknownTime
+    case absent
+    case room
+    case resource
+    case videoCall
     // Settings tabs
     case settingsGeneral
     case settingsAccounts
@@ -290,6 +301,19 @@ enum MailSymbol: CaseIterable {
         case .noAnswer: NCSymbol(asset: "minus", systemFallback: "minus")
         // MDI `bell-off-outline` — not in the catalogue.
         case .reminderOff: NCSymbol(asset: "bell-off-outline", systemFallback: "bell.slash")
+        // MDI `check-circle-outline` and the other answers of the web client, not in the catalogue.
+        case .answerYes: NCSymbol(asset: "check-circle-outline", systemFallback: "checkmark.circle.fill")
+        case .answerNo: NCSymbol(asset: "close-circle-outline", systemFallback: "xmark.circle.fill")
+        case .answerMaybe: NCSymbol(asset: "help-circle-outline", systemFallback: "circle.lefthalf.filled")
+        case .answerNone: NCSymbol(asset: "minus-circle-outline", systemFallback: "minus.circle")
+        case .answerDelegated:
+            NCSymbol(asset: "arrow-right-drop-circle-outline", systemFallback: "arrow.forward.circle")
+        case .unknownTime: NCSymbol(asset: "help-rhombus-outline", systemFallback: "questionmark.circle.dashed")
+        case .absent: NCSymbol(asset: "account-clock-outline", systemFallback: "moon.zzz")
+        // MDI `door-open`, `cube-outline` and `video-outline` — not in the catalogue.
+        case .room: NCSymbol(asset: "door-open", systemFallback: "door.left.hand.open")
+        case .resource: NCSymbol(asset: "cube-outline", systemFallback: "shippingbox")
+        case .videoCall: NCSymbol(asset: "video-outline", systemFallback: "video")
         // Settings tabs — macOS Settings-window glyphs; no MDI asset, so the fallback renders.
         case .settingsGeneral: NCSymbol(asset: "settings-general", systemFallback: "gearshape")
         case .settingsAccounts: NCSymbol(asset: "settings-accounts", systemFallback: "at")
@@ -420,6 +444,16 @@ enum MailSymbol: CaseIterable {
         case .proposalAnswered: .text("Everybody answered")
         case .noAnswer: .text("No answer")
         case .reminderOff: .text("Reminders muted")
+        case .answerYes: .text("Yes")
+        case .answerNo: .text("No")
+        case .answerMaybe: .text("Maybe")
+        case .answerNone: .text("No answer")
+        case .answerDelegated: .text("Delegated")
+        case .unknownTime: .text("Not known")
+        case .absent: .text("Away")
+        case .room: .text("Room")
+        case .resource: .text("Resource")
+        case .videoCall: .text("Video call")
         case .settingsGeneral: .text("General")
         case .settingsAccounts: .text("Accounts")
         case .settingsAppearance: .text("Appearance")

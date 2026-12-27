@@ -31,7 +31,7 @@ with evidence, as in the parity matrix.
 | --- | --- | --- | --- | --- | --- | --- |
 | I8 | Snooze until an event | "After Board meeting, 15:00", and for an invitation "The morning of the event" | `SnoozePresets`, which already takes its clock and calendar as input | WS-61 | M19 | Planned |
 | I9 | Plan time for this message | Puts a block with a link to the message in your next free gap; the same as dropping the message on the agenda | `TriageContextMenu`, `MessageDragPayload` | WS-61 | M19 | Planned |
-| I10 | Reply with meeting, with real free times | The existing action, starting from times that suit everyone the server can check | WS-34's meeting sheet, replaced by the editor | WS-54, WS-56 | M20 | Entry done: opens the editor with people, date and the thread's title and description, `EventFromMessageTests` ([ADR-0218](../decisions/0218-an-event-from-a-message-starts-in-the-editor.md)). Free times planned (WS-54) |
+| I10 | Reply with meeting, with real free times | The existing action, starting from times that suit everyone the server can check | WS-34's meeting sheet, replaced by the editor | WS-54, WS-56 | M20 | Entry done: opens the editor with people, date and the thread's title and description, `EventFromMessageTests` ([ADR-0218](../decisions/0218-an-event-from-a-message-starts-in-the-editor.md)). Free times done: who is busy and up to three times that suit everybody are in the quick editor, one click each, `MeetingTimesTests`, `AttendeeHostedTests` ([ADR-0227](../decisions/0227-suggested-times-stay-in-the-day.md)) |
 | I11 | Keep files with the meeting | Attach a message's files to the event it is about | `MessageAttachmentsView`, WS-33's Files actions | WS-61 | M20 | Planned |
 
 ## Writing mail

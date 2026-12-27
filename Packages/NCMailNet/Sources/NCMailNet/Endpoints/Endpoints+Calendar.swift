@@ -107,6 +107,50 @@ extension Endpoint where Response == EmptyResponse {
     }
 }
 
+// MARK: - Attendees
+
+extension Endpoint where Response == [TeamAttendee] {
+    /// The members of a team who have an account here, with the addresses the Teams app does not
+    /// tell. Empty for a team the login may not see.
+    public static func teamAttendees(teamId: String) -> Endpoint<[TeamAttendee]> {
+        Endpoint(
+            name: "teamAttendees",
+            method: .get,
+            base: .server,
+            encodedPath: calendarApp + "circles/getmembers",
+            query: [URLQueryItem(name: "circleId", value: teamId)],
+            isRetryable: true
+        )
+    }
+}
+
+extension Endpoint where Response == OCSResponse<PersonAbsence> {
+    /// The absence a user has set, past, present or to come. 404 when there is none.
+    public static func absence(userId: String) -> Endpoint<OCSResponse<PersonAbsence>> {
+        Endpoint(
+            name: "absence",
+            method: .get,
+            base: .server,
+            encodedPath: "ocs/v2.php/apps/dav/api/v1/outOfOffice/\(escape(userId))",
+            isRetryable: true
+        )
+    }
+}
+
+extension Endpoint where Response == OCSResponse<ServerUserDetails> {
+    /// What the login may know about a user: everything for an administrator, and nothing, which is
+    /// an error, for most others.
+    public static func serverUser(id: String) -> Endpoint<OCSResponse<ServerUserDetails>> {
+        Endpoint(
+            name: "serverUser",
+            method: .get,
+            base: .server,
+            encodedPath: "ocs/v2.php/cloud/users/\(escape(id))",
+            isRetryable: true
+        )
+    }
+}
+
 // MARK: - Settings and publishing
 
 /// The body of ``Endpoint/saveCalendarSetting(_:)``.
@@ -294,7 +338,38 @@ extension Endpoint where Response == OCSResponse<[TalkRoom]> {
     }
 }
 
+/// The body of ``Endpoint/promoteTalkParticipant(token:)``.
+public struct PromoteTalkParticipantRequest: Encodable, Sendable {
+    public var attendeeId: Int
+
+    public init(attendeeId: Int) {
+        self.attendeeId = attendeeId
+    }
+}
+
+extension Endpoint where Response == OCSResponse<[TalkParticipant]> {
+    public static func talkParticipants(token: String) -> Endpoint<OCSResponse<[TalkParticipant]>> {
+        Endpoint(
+            name: "talkParticipants",
+            method: .get,
+            base: .server,
+            encodedPath: "ocs/v2.php/apps/spreed/api/v4/room/\(escape(token))/participants",
+            isRetryable: true
+        )
+    }
+}
+
 extension Endpoint where Response == OCSResponse<TalkRoom> {
+    public static func talkRoom(token: String) -> Endpoint<OCSResponse<TalkRoom>> {
+        Endpoint(
+            name: "talkRoom",
+            method: .get,
+            base: .server,
+            encodedPath: "ocs/v2.php/apps/spreed/api/v4/room/\(escape(token))",
+            isRetryable: true
+        )
+    }
+
     public static var createTalkRoom: Endpoint<OCSResponse<TalkRoom>> {
         Endpoint(
             name: "createTalkRoom",
@@ -307,6 +382,17 @@ extension Endpoint where Response == OCSResponse<TalkRoom> {
 }
 
 extension Endpoint where Response == EmptyResponse {
+    /// Makes a participant a moderator, named by ``TalkParticipant/attendeeId``.
+    public static func promoteTalkParticipant(token: String) -> Endpoint<EmptyResponse> {
+        Endpoint(
+            name: "promoteTalkParticipant",
+            method: .post,
+            base: .server,
+            encodedPath: "ocs/v2.php/apps/spreed/api/v4/room/\(escape(token))/moderators",
+            isRetryable: false
+        )
+    }
+
     /// Adding someone who is already in is a success. 403 unless
     /// ``TalkRoom/canAddParticipants``.
     public static func addTalkParticipant(token: String) -> Endpoint<EmptyResponse> {

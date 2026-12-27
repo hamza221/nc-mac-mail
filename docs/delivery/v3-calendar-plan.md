@@ -30,7 +30,7 @@ actually delivers.
 | Store | `calendar` rows: name, colour, components, writability, default | Calendar objects, attendees, event search, the other calendar properties |
 | Sync | Since WS-49: calendars, delegated homes and every object, by token or ETag; the server check | — |
 | Queue | Since WS-50: create, update, delete, move, "this and future", answer, and calendars themselves, sent by a drainer per login, with 412 merge and optimistic rows | — |
-| UI | iMIP, meeting, task and itinerary cards in the message view; since WS-51 and WS-52 the agenda panel and every calendar view, with drag, tasks, search and conflicts; since WS-53 the event editor | Attendees, calendar management |
+| UI | iMIP, meeting, task and itinerary cards in the message view; since WS-51 and WS-52 the agenda panel and every calendar view, with drag, tasks, search and conflicts; since WS-53 the event editor, since WS-54 with people, free times, rooms and Talk | Calendar management |
 
 ## Measured on the dev server, 2026-12-24
 
@@ -137,7 +137,7 @@ editors is not a state to ship.
 | [WS-51](briefs/WS-51-calendar-shell.md) | Shell: the Calendar button, agenda panel, full-view switch, calendar list, commands | 47, 48 | `NextcloudMail/App/**`, `Views/Agenda/**`, `Views/CalendarSidebar/**`, `Commands/**` | L |
 | [WS-52](briefs/WS-52-calendar-views.md) | Calendar views: wiring, drag, tasks, search | 48, 49, 50, 51 | `Views/CalendarBrowser/**` | XL |
 | [WS-53](briefs/WS-53-event-editor.md) | Event editor: quick popover and full editor | 45, 50, 51 | `Views/EventEditor/**` except `Attendees/**` | XL |
-| WS-54 | Attendees, free/busy, rooms, resources, Talk | 46, 53 | `Views/EventEditor/Attendees/**`, `NCMailSync/Scheduling/**` | L |
+| [WS-54](briefs/WS-54-attendees.md) | Attendees, free/busy, rooms, resources, Talk | 46, 53 | `Views/EventEditor/Attendees/**`, `NCMailSync/Scheduling/**` | L |
 | [WS-55](briefs/WS-55-calendar-management.md) | Calendar management: create, subscribe, share, publish, trash, import, export, delegate | 46, 50, 51 | `Views/CalendarManagement/**`, `NCMailSync/Calendar/Management/**` | L |
 | [WS-56](briefs/WS-56-calendar-in-mail.md) | Calendar in mail: invitation card on the mirror, panel follows the message, events from messages, composer and contacts | 49, 50, 51; its create flow also needs 53 | `Views/Calendar/**`, one entry point each in `Views/Message/**`, `Views/Composer/**` and `Views/Contacts/**` | L |
 | [WS-57](briefs/WS-57-appointments-proposals.md) | Appointments and meeting proposals | 46, 48, 53 | `Views/Appointments/**`, `Views/Proposals/**`, `NCMailSync/Booking/**` | L |

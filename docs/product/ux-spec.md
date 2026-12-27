@@ -2768,3 +2768,100 @@ offline. When there is no answer the line beside it says so and nothing changes.
 **What is missing.** A login without a calendar app, or whose server was not checked yet, is not told
 about the web's options. When no login has the app, the note says "Kept on this Mac." Without any
 calendar, only the login sections are there: switching on the birthday calendar works then as well.
+
+## People, free times, rooms and Talk (WS-54)
+
+Part of the event editor. The quick editor has the people and their times; everything else is in all
+details.
+
+### Who is invited
+
+```
+ People                                              ⋯
+ [ Add a person, team or address                      ]
+   ✕ Luke Danes is busy at this time.
+   ? Times not known: Taylor
+   Suggested  [ Thu 14 Jan, 14:00 – 15:00 ]
+              [ Fri 15 Jan, 9:00 – 10:00 ]
+   [ Find a Time… ]
+   Lorelai Gilmore
+   Organizer   ✓ Free
+   Sookie St. James                                 ⋯
+   sookie@example.com
+   ✓ Accepted   ✓ Free
+   Luke Danes                                       ⋯
+   – Will be invited   ✕ Busy
+   ▸ Kitchen (4 members)                            ✕
+```
+
+- **Finding people.** Contacts, contact groups and addresses from mail come from this Mac while typing;
+  users of the server follow. Teams are listed where the server has them. A complete address that nobody
+  has is offered as it is. Return adds the first one, the arrows choose another, Escape closes the list.
+  Whoever is invited already is not listed. A user of the server without an email address is listed and
+  cannot be chosen, with the reason: the server can only invite addresses.
+- **Groups and teams** are added with their members, as on the web, and shown folded. Removing one
+  removes the members nobody else brought.
+- **The ⋯ of a person:** chairperson, required, optional, not taking part; request a reply; remove.
+- **The ⋯ of the section:** Email Attendees, which opens our composer, and Copy Attendees, a table for a
+  spreadsheet.
+- **The answer** has a sign and words: accepted, maybe, declined, delegated, no answer yet, will be
+  invited, could not be delivered.
+- **The organiser** is shown as soon as somebody is invited. In a delegated calendar that is the person
+  who delegated it ([ADR-0225](../decisions/0225-in-a-delegated-calendar-the-user-is-its-owner.md)). In
+  a shared calendar the user can choose between themselves and the owner, and whether the other one
+  attends.
+- When the organiser has no email address, nobody can be invited, and the section says so.
+- An invitation from somebody else shows the people and offers no change.
+
+### Whether the time suits them
+
+Between the field and the people, who may be more than there is room for. For the time in the editor. Three
+states, each with its own sign and words, never by
+colour alone: **free**, **busy**, and **not known**. Not known is everybody outside this server, and
+everybody while offline. An answer from before is shown until a new one comes. Somebody who told the
+server they are away has a line: "Sookie is away, 10 to 17 January", and their replacement.
+
+Suggested times are when everybody who is known is free: up to three, within a week, between 8:00 and
+20:00 ([ADR-0227](../decisions/0227-suggested-times-stay-in-the-day.md)). A click changes the event's
+time. Nothing moves by itself.
+
+### Find a Time
+
+A sheet with the calendar's grid, day or week.
+
+```
+ [ Today ] ‹ ›   11 – 17 January 2027                    [ Day | Week ]
+ ┌───────────────────┬───────────────────────────────────────────────┐
+ │ Suggested times   │        Mon 11  Tue 12  Wed 13  Thu 14  Fri 15 │
+ │  Thu 14, 14:00    │ all-day ? Taylor: not known                   │
+ │  Fri 15, 09:00    │ 09                              Sookie        │
+ │ People            │ 10     Luke                    ┌ your time ┐  │
+ │  ✓ Sookie   Free  │ 11     Luke                    └           ┘  │
+ │  ✕ Luke     Busy  │                                               │
+ │  ? Taylor   …     │                                               │
+ └───────────────────┴───────────────────────────────────────────────┘
+ Thursday 14 January, 10:00 to 11:00              [ Cancel ] [ Use This Time ]
+```
+
+- Every busy stretch has the person's name. A maybe has a question mark, an absence says "away".
+- The event is the dashed block. It is dragged and resized like any other, or dragged out anew.
+- Whoever is not known is a bar over all the days that are shown, not an empty column.
+- People can be added here too.
+
+### Rooms and resources
+
+Only where the server has any. The rooms of the event are listed with what is known: available, already
+booked, will be booked when saved. While there is none, up to three free rooms with enough seats are
+suggested. **Choose a Room…** opens the list: search, building, floor, seats and equipment, by building,
+the free ones first, each marked free, booked or not known. The first room gives its address to an event
+without a place.
+
+### Talk
+
+**Add Talk Conversation…** only where the server has Talk. It lists the conversations the user moderates
+and offers a new one, public or private. The link goes into the place, or under the description when
+there is a place already. After saving, the attendees are added to the conversation.
+
+### Forwarding
+
+**Allow forwarding**: Anyone, or Invited people, from Nextcloud 34, for events with attendees.

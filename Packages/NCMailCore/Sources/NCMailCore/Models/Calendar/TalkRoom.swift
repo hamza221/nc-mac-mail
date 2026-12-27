@@ -18,9 +18,21 @@ public struct TalkRoom: Decodable, Sendable, Hashable {
     public let participantType: Int
     /// `event` for a conversation made for one meeting.
     public let objectType: String
+    /// Seconds since 1970, for sorting.
+    public let lastActivity: Int?
 
     /// Only an owner or moderator may add people.
     public var canAddParticipants: Bool { participantType == 1 || participantType == 2 }
+}
+
+/// Somebody in a conversation, reduced to what making them a moderator needs. As unchecked as
+/// ``TalkRoom``, read from `docs/participant.md` of `nextcloud/spreed`.
+public struct TalkParticipant: Decodable, Sendable, Hashable {
+    /// The participant's number in this conversation.
+    public let attendeeId: Int
+    /// The user id, when ``actorType`` is `users`.
+    public let actorId: String
+    public let actorType: String
 }
 
 /// Where Talk looks up someone who is being added.

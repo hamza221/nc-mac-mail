@@ -291,6 +291,11 @@ final class AccountEngine {
         logins[sessionId]?.engines.files
     }
 
+    /// The login's questions about an event's people, their times, rooms and Talk.
+    func scheduling(sessionId: String) -> SchedulingSync? {
+        logins[sessionId]?.engines.scheduling
+    }
+
     /// The login's calendar mirror, for a refresh the user asks for and for one calendar after an
     /// answer or a discarded edit.
     func calendars(sessionId: String) -> CalendarSync? {
