@@ -430,18 +430,15 @@ struct EventColorField: View {
                 .fill(Color(red: fill.red, green: fill.green, blue: fill.blue))
                 .frame(width: 20, height: 20)
                 .overlay {
-                    if isSelected {
-                        MailSymbol.checkmark.view(size: .small, label: .decorative)
-                            .foregroundStyle(NCContrast.preferredForeground(on: fill) == NCRGB.white ? .white : .black)
+                    Group {
+                        if isSelected {
+                            MailSymbol.checkmark.view(size: .small, label: .decorative)
+                        } else if name == nil {
+                            // The calendar's own one is told apart by more than its place.
+                            MailSymbol.calendar.view(size: .small, label: .decorative).scaleEffect(0.8)
+                        }
                     }
-                }
-                .overlay(alignment: .bottomTrailing) {
-                    // The calendar's own one is told apart by more than its place.
-                    if name == nil {
-                        MailSymbol.calendar.view(size: .small, label: .decorative)
-                            .scaleEffect(0.6)
-                            .offset(x: 6, y: 6)
-                    }
+                    .foregroundStyle(NCContrast.preferredForeground(on: fill) == NCRGB.white ? .white : .black)
                 }
         }
         .buttonStyle(.plain)

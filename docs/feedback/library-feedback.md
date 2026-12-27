@@ -2026,3 +2026,11 @@ extension links no package, so it cannot use `NextcloudUI`'s tokens.
 sheet for that reason. What would have helped: an `NCQuestionSheet(title:lines:choices:)`. From the library,
 `NCNoteCard` was right for the note about a conflict; a card with a border for the list of conflicts had to be
 drawn, because there is no token or container for a plain bordered group.
+
+### The event editor: a caption over a control, and a popover that outlives its click
+**Workstream:** WS-53 · **Component:** none (`EventFieldRow`, `EventPopover`) · **Severity:** worth knowing
+**Where:** NextcloudMail/Views/EventEditor/EventFields.swift, NextcloudMail/App/Calendar/EventPopover.swift
+A narrow form wants its label above the field; `Form` puts it beside, so the row is ours. A row of colour swatches
+with a chosen one is ours too. What would have helped: `NCField(title:)` and an `NCColorPicker` over a list of
+named colours. In AppKit, `popoverDidClose` comes after the fade: the click that closed one event may have opened the
+next by then, so the popover reports in `popoverWillClose`.
