@@ -55,8 +55,8 @@ final class CalendarLoginsModel {
     var failure: String?
 
     private let store: MailStore
-    private let writer: (_ sessionId: String) -> CalendarWriter?
-    private let checkServer: (_ sessionId: String) async -> Bool
+    private let writer: @MainActor (_ sessionId: String) -> CalendarWriter?
+    private let checkServer: @MainActor (_ sessionId: String) async -> Bool
     @ObservationIgnored private var watches: [Login.ID: Task<Void, Never>] = [:]
     private static let logger = Logger(subsystem: "com.nextcloud.mail.macos", category: "calendar")
 
@@ -64,8 +64,8 @@ final class CalendarLoginsModel {
     ///   - writer: the login's queue. Nil while it is not running, and then its rows wait for it.
     ///   - check: `ServerFeatureCheck.check()`: whether there was an answer.
     init(
-        store: MailStore, writer: @escaping (_ sessionId: String) -> CalendarWriter?,
-        check: @escaping (_ sessionId: String) async -> Bool
+        store: MailStore, writer: @escaping @MainActor (_ sessionId: String) -> CalendarWriter?,
+        check: @escaping @MainActor (_ sessionId: String) async -> Bool
     ) {
         self.store = store
         self.writer = writer

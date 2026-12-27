@@ -49,7 +49,7 @@ struct CalendarSettingsView: View {
                         .accessibilityLabel(Text("Show the keyboard shortcuts"))
                 }
             } header: {
-                Text("What the styles mean")
+                if shell.catalog.hasCalendars { Text("What the styles mean") }
             }
         }
         .formStyle(.grouped)

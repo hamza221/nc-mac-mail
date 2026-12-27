@@ -24,15 +24,7 @@ final class EventSearch {
         let terms: CalendarSearchTerms
         let logins: [CalendarLogin]
         let zone: TimeZone
-        let showsTasks: Bool
-
-        @MainActor
-        init(_ terms: CalendarSearchTerms, in shell: CalendarShell) {
-            self.terms = terms
-            logins = shell.catalog.logins
-            zone = shell.clock.timeZone
-            showsTasks = shell.display.events.showsTasks
-        }
+        var showsTasks = true
     }
 
     private let store: MailStore
@@ -81,6 +73,15 @@ final class EventSearch {
             ($1.element.score, $0.offset) < ($0.element.score, $1.offset)
         }
         return ranked.prefix(count).map(\.element)
+    }
+}
+
+extension EventSearch.Query {
+    @MainActor
+    init(_ terms: CalendarSearchTerms, in shell: CalendarShell) {
+        self.init(
+            terms: terms, logins: shell.catalog.logins, zone: shell.clock.timeZone,
+            showsTasks: shell.display.events.showsTasks)
     }
 }
 

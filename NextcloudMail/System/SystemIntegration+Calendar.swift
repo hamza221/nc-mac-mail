@@ -53,7 +53,8 @@ extension SystemIntegration {
                 current = Task.detached {
                     for await objects in throttled(store.observeCalendarObjects(overlapping: range)) {
                         guard let snapshot = await expander.snapshot(of: objects, for: query) else { continue }
-                        await writer.update(events: widgetEvents(snapshot, now: .now, timeZone: query.timeZone), fixedZone: zone)
+                        await writer.update(
+                            events: widgetEvents(snapshot, now: .now, timeZone: query.timeZone), fixedZone: zone)
                         try? await Task.sleep(for: throttle)
                     }
                 }

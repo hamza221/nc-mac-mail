@@ -45,7 +45,9 @@ nonisolated struct CalendarPreferences: Equatable, Sendable {
 
     /// A value that is missing, or that this version cannot read, is the default.
     init(_ values: [CalendarSetting: String]) {
-        func flag(_ setting: CalendarSetting, _ fallback: Bool) -> Bool { values[setting].map { $0 == "yes" } ?? fallback }
+        func flag(_ setting: CalendarSetting, _ fallback: Bool) -> Bool {
+            values[setting].map { $0 == "yes" } ?? fallback
+        }
         display.showsWeekends = flag(.showWeekends, display.showsWeekends)
         display.showsWeekNumbers = flag(.showWeekNumbers, display.showsWeekNumbers)
         display.limitsEvents = flag(.eventLimit, display.limitsEvents)
