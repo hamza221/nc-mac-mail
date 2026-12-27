@@ -138,7 +138,7 @@ struct BookingRenderingTests {
             new.draft.busyURIs = ["Personal", "Kitchen"]
             new.draft.hours.add(to: .monday)
             if let id = new.draft.hours.stretches(.wednesday).first?.id {
-                new.draft.hours.change(id, on: .wednesday) { $0.end = 480 }
+                new.draft.hours.change(id, on: .wednesday) { $0.setEnd(480) }
             }
             new.draft.firstDay = Int(try fixture.date("2027-02-01").timeIntervalSince1970)
             new.draft.lastDay = Int(try fixture.date("2027-03-01").timeIntervalSince1970)

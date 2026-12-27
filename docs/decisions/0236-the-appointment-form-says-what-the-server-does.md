@@ -27,8 +27,12 @@ day" again.
 - First day and last day are fields. Days are counted in the zone of the hours.
 - "Most bookings per day" can be emptied.
 - What nobody touched goes back exactly as it came, seconds of a moment included.
-- Hours that end before they start cannot be entered. Some that pass midnight exist, because the server
-  takes them as moments; it never offers them. They can stay, and are marked.
+- Hours the server has are never an error. It takes any two moments in their order, so some end at
+  midnight or on the next day. They are shown with "the next day", go back as they came, block nothing,
+  and stay in the next day when their end or their zone is changed.
+- For all other hours an end that is not after the start is refused, midnight included. The web client's
+  picker keeps the day as well, so the server answers 422 there. Going past midnight is not offered as
+  something new, because the server books nothing in such hours (server finding 58).
 
 ## Consequences
 
