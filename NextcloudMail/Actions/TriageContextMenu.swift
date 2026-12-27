@@ -19,6 +19,7 @@ struct TriageContextMenu: View {
     let targetIds: Set<Int64>
 
     var body: some View {
+        InvitationAnswerItems(context: context, messageIds: targetIds)
         item(.archive)
         item(.junk)
         item(.delete)
@@ -29,6 +30,7 @@ struct TriageContextMenu: View {
         Divider()
         MoveSubmenu(context: context, targetIds: targetIds)
         Divider()
+        PlanTimeItem(messageIds: targetIds)
         // The submenu above has already made `targetIds` the selection, so these act on them.
         TriageMoreItems(context: context)
     }

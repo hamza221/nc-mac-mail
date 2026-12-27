@@ -144,6 +144,7 @@ struct TeamDetailView: View {
                 .menuStyle(.borderlessButton)
                 .fixedSize()
             }
+            TeamMeetingButton(team: team, loginId: teams.loginId)
         }
         .padding(.vertical, theme.metrics.spacing.tight)
     }

@@ -51,6 +51,8 @@ struct QuickEventEditor: View {
                 if let shell = center.shell, shell.isInMail, let loginId = model.group?.loginId,
                     let objectId = model.opened?.record.id
                 {
+                    BirthdayContact(objectId: objectId, loginId: loginId, shell: shell)
+                    AutoresponderOffer(model: model, loginId: loginId, shell: shell)
                     EventMailSection(objectId: objectId, loginId: loginId, shell: shell)
                 }
                 EventAnswerButtons(model: model)

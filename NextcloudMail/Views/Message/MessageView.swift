@@ -29,6 +29,7 @@ struct MessageView: View {
     @State private var model: MessageViewModel
     @State private var sheet: MessageSheet?
     @State private var unsubscribeOffer: UnsubscribeOffer?
+    @State private var eventFiles = MessageEventFiles()
     @Environment(\.ncTheme) private var theme
     @Environment(\.openURL) private var openURL
     @Environment(\.openComposer) private var openComposer
@@ -60,6 +61,7 @@ struct MessageView: View {
             }
         }
         .task(id: messageId) { model.present(messageId: messageId) }
+        .modifier(MessageEventFollower(files: eventFiles, message: model))
         .onChange(of: model.printable, initial: true) { _, printable in
             printer?.show(
                 printable,
@@ -223,7 +225,10 @@ struct MessageView: View {
                         saveFile(.attachment(id: attachment.attachmentId), named: attachment.fileName)
                     },
                     saveToFiles: { ids in sheet = .saveToFiles(ids) },
-                    downloadZip: { saveFile(.attachmentsZip, named: zipName) }
+                    downloadZip: { saveFile(.attachmentsZip, named: zipName) },
+                    attachToEvent: { files, isShort in
+                        AttachToEventButton(files: files, event: eventFiles, message: model, isShort: isShort)
+                    }
                 )
             }
 

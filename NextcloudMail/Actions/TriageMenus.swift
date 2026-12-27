@@ -64,6 +64,7 @@ struct SnoozeMenu: View {
                     Task { await context.snooze(until: current.date) }
                 }
             }
+            EventSnoozeItems(context: context)
             Divider()
             Button(String(localized: "Custom\u{2026}")) {
                 Task { await context.perform(.snooze) }

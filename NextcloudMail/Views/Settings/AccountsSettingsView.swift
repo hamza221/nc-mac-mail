@@ -57,6 +57,10 @@ struct AccountsSettingsView: View {
             detail
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        // An event asked for the autoresponder (WS-61); its form takes the days from the same request.
+        .onChange(of: session.calendar.autoresponder, initial: true) { _, request in
+            if let request { selection.wrappedValue = .init(accountId: request.accountId, group: .autoresponder) }
+        }
         .confirmationDialog(
             String(localized: "Some actions have not reached the server yet."),
             isPresented: Binding(get: { queuePrompt != nil }, set: { if !$0 { queuePrompt = nil } }),

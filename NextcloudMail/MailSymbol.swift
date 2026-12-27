@@ -137,6 +137,8 @@ enum MailSymbol: CaseIterable {
     case proposal
     case proposalAnswered
     case noAnswer
+    // Calendar-aware mail (WS-61)
+    case recipientAway
     // Settings tabs
     case settingsGeneral
     case settingsAccounts
@@ -286,6 +288,8 @@ enum MailSymbol: CaseIterable {
         case .proposal: NCSymbol(asset: "progress-clock", systemFallback: "calendar.badge.clock")
         case .proposalAnswered: NCSymbol(asset: "check-circle-outline", systemFallback: "checkmark.circle")
         case .noAnswer: NCSymbol(asset: "minus", systemFallback: "minus")
+        // MDI `beach`, not in the catalogue.
+        case .recipientAway: NCSymbol(asset: "beach", systemFallback: "beach.umbrella")
         // Settings tabs — macOS Settings-window glyphs; no MDI asset, so the fallback renders.
         case .settingsGeneral: NCSymbol(asset: "settings-general", systemFallback: "gearshape")
         case .settingsAccounts: NCSymbol(asset: "settings-accounts", systemFallback: "at")
@@ -415,6 +419,7 @@ enum MailSymbol: CaseIterable {
         case .proposal: .text("Meeting proposal")
         case .proposalAnswered: .text("Everybody answered")
         case .noAnswer: .text("No answer")
+        case .recipientAway: .text("Away")
         case .settingsGeneral: .text("General")
         case .settingsAccounts: .text("Accounts")
         case .settingsAppearance: .text("Appearance")

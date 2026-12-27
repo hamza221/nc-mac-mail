@@ -63,6 +63,9 @@ final class CalendarShell {
     /// offers them.
     var booking: BookingCenter?
 
+    /// The autoresponder the user asked for from an event, until its form is open.
+    var autoresponder: AutoresponderRequest?
+
     /// Queues a login's calendar edits, by ``CalendarLogin/id``. Nil when that login is not
     /// running. Set in `AppSession.connectCalendar()`.
     @ObservationIgnored var writer: @MainActor (_ sessionId: String) -> CalendarWriter? = { _ in nil }
