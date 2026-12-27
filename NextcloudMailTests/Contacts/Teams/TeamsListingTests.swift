@@ -36,7 +36,7 @@ struct TeamsListingTests {
 
     /// The recorded team and members, with the singleIds and the login's level set apart —
     /// the recorder scrubs every id to the same token, which would make everyone "me".
-    private static func team(myLevel: Int, config: Int = 0) throws -> TeamSummary {
+    static func team(myLevel: Int, config: Int = 0) throws -> TeamSummary {
         var circle = try #require(try recorded("circles.json").first)
         var initiator = try #require(circle["initiator"] as? [String: Any])
         initiator["level"] = myLevel

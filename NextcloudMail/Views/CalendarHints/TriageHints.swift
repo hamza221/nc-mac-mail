@@ -27,9 +27,9 @@ nonisolated enum EventSnooze {
 
     /// Eight o'clock on the day of the event, the hour of the other presets. Nil when that is over, or
     /// when the event has begun by then.
-    static func morning(of event: EventDate, now: Date, calendar: Calendar) -> Option? {
-        guard let date = calendar.date(bySettingHour: 8, minute: 0, second: 0, of: event.start), date > now,
-            event.isAllDay || date < event.start
+    static func morning(of start: Date, isAllDay: Bool, now: Date, calendar: Calendar) -> Option? {
+        guard let date = calendar.date(bySettingHour: 8, minute: 0, second: 0, of: start), date > now,
+            isAllDay || date < start
         else { return nil }
         return Option(title: String(localized: "The morning of the event"), date: date)
     }
@@ -52,7 +52,8 @@ struct EventSnoozeItems: View {
             let morning =
                 selected.count == 1
                 ? selected.first.flatMap(invitations.chip).filter(\.canAnswer).flatMap {
-                    EventSnooze.morning(of: $0.date, now: now, calendar: .current)
+                    EventSnooze.morning(
+                        of: $0.date.start, isAllDay: $0.date.isAllDay, now: now, calendar: .current)
                 } : nil
             let options = EventSnooze.afterEvents(invitations.today, now: now) + [morning].compactMap(\.self)
             if !options.isEmpty { Divider() }
