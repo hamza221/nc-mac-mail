@@ -67,9 +67,15 @@ extension CalendarShell {
         return result
     }
 
+    /// Whether to offer an event for an absence. Never when mail says nothing about the calendar.
+    func missesAwayEvent(on days: AwayDays) async -> Bool {
+        guard isInMail, canCreateEvents else { return false }
+        return await !hasAwayEvent(on: days)
+    }
+
     /// Whether the user's own calendars say already that they are away on one of these days. True when
     /// that could not be read: nothing is offered on a guess.
-    func hasAwayEvent(on days: AwayDays) async -> Bool {
+    private func hasAwayEvent(on days: AwayDays) async -> Bool {
         let interval = interval(of: days)
         let query = CalendarEventsQuery(interval: interval, timeZone: clock.timeZone, logins: catalog.logins)
         let range = Int64(interval.start.timeIntervalSince1970)..<Int64(interval.end.timeIntervalSince1970)
@@ -168,6 +174,7 @@ struct AutoresponderOffer: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
+        .padding(.bottom, days == nil || accounts.isEmpty ? 0 : theme.metrics.spacing.standard)
         .task(id: Key(days: days, loginId: loginId)) {
             guard let days else { return accounts = [] }
             accounts = await shell.accountsToAnswer(for: days, loginId: loginId)
@@ -195,38 +202,26 @@ struct AutoresponderRouting: ViewModifier {
     }
 }
 
-/// "Add to Calendar…" after an autoresponder with a last day was saved, unless the calendar says it.
+/// "Add to Calendar…" after an autoresponder with a last day was saved
+/// (``CalendarShell/missesAwayEvent(on:)``).
 struct AwayEventOffer: View {
     let days: AwayDays
     let loginId: Int64?
+    let shell: CalendarShell
+    let taken: () -> Void
 
-    @Environment(AppSession.self) private var session: AppSession?
     @Environment(\.openWindow) private var openWindow
-    @State private var isMissing = false
-
-    private var shell: CalendarShell? {
-        guard let shell = session?.calendar, shell.isInMail, shell.canCreateEvents else { return nil }
-        return shell
-    }
 
     var body: some View {
-        VStack(alignment: .leading) {
-            if let shell, isMissing {
-                HStack {
-                    Text("Your calendar does not show that you are away.").foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Add to Calendar\u{2026}") {
-                        // The main window has the editor, and this is Settings.
-                        shell.editor?.edit(.new(shell.awaySeed(for: days, loginId: loginId)))
-                        MainWindow.bringForward(openWindow)
-                    }
-                }
+        HStack {
+            Text("Your calendar does not show that you are away.").foregroundStyle(.secondary)
+            Spacer()
+            Button("Add to Calendar\u{2026}") {
+                taken()
+                // The main window has the editor, and this is Settings.
+                shell.editor?.edit(.new(shell.awaySeed(for: days, loginId: loginId)))
+                MainWindow.bringForward(openWindow)
             }
-        }
-        .task(id: days) {
-            isMissing = false
-            guard let shell else { return }
-            isMissing = await !shell.hasAwayEvent(on: days)
         }
     }
 }

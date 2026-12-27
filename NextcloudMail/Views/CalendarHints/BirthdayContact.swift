@@ -39,6 +39,7 @@ struct BirthdayContact: View {
                 }
             }
         }
+        .padding(.bottom, person == nil ? 0 : theme.metrics.spacing.standard)
         .task(id: objectId) { person = await Self.find(objectId, loginId: loginId, in: shell.store) }
     }
 

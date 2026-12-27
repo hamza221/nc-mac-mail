@@ -3,6 +3,7 @@
 
 import AppKit
 import NCMailCore
+import NCMailFixtures
 import NCMailStore
 import NCMailSync
 import SwiftUI
@@ -88,8 +89,10 @@ struct HintMirror {
     let queue: MutationQueue
     var store: MailStore { mirror.store }
 
-    init(messages: Int = 80) async throws {
-        mirror = try await ShellMirror.seed(messages: messages)
+    /// - Parameter login: another name for what the app keeps by login for as long as it runs, as it does
+    ///   with teams.
+    init(messages: Int = 80, login: String = "lorelai") async throws {
+        mirror = try await ShellMirror.seed(messages: messages, names: [login])
         account = try #require(try await mirror.store.accounts().first)
         loginId = try #require(try await mirror.store.logins().first?.id)
         // The first calendar is where answers go, as the server marks it.
@@ -158,5 +161,107 @@ struct HintMirror {
         #expect(await waitUntil { ((try? host.messageTable().numberOfRows) ?? 0) >= 60 })
         #expect(await waitUntil { host.session.triage.listStore != nil })
         return host
+    }
+}
+
+extension ShellHost {
+    /// Every menu of a button in the window or its toolbar.
+    private var menus: [NSMenu] {
+        func menus(_ view: NSView) -> [NSMenu?] {
+            let own: [NSMenu?] =
+                switch view {
+                case let button as NSPopUpButton: [Self.filled(button)]
+                case let button as NSComboButton: [button.menu]
+                case let control as NSSegmentedControl: (0..<control.segmentCount).map(control.menu(forSegment:))
+                default: []
+                }
+            return own + view.subviews.flatMap(menus)
+        }
+        let items = window.toolbar?.items ?? []
+        return (items.map { ($0 as? NSMenuToolbarItem)?.menu }
+            + (items.compactMap(\.view) + [window.contentView].compactMap(\.self)).flatMap(menus)).compactMap(\.self)
+    }
+
+    /// What the cell asks before it shows its menu, which is when SwiftUI fills it.
+    private static func filled(_ button: NSPopUpButton) -> NSMenu? {
+        let willShow = NSSelectorFromString("popUpButtonCell:willShowMenu:")
+        if let menu = button.menu, let delegate = menu.delegate as? NSObject, delegate.responds(to: willShow) {
+            _ = delegate.perform(willShow, with: button.cell, with: menu)
+        }
+        return button.menu
+    }
+
+    /// SwiftUI fills other menus when they are about to open.
+    static func open(_ menu: NSMenu) {
+        menu.delegate?.menuNeedsUpdate?(menu)
+        menu.delegate?.menuWillOpen?(menu)
+        menu.update()
+    }
+
+    /// The menu with such an item, open.
+    func menu(with prefix: String) throws -> NSMenu {
+        let menus = menus
+        menus.forEach(Self.open)
+        return try #require(
+            menus.first { $0.titles.contains { $0.hasPrefix(prefix) } }, "\(prefix) is not in \(menus.map(\.titles))")
+    }
+}
+
+extension HintMirror {
+    /// Sookie and Luke as the server's own address book has them, and a server that knows absences.
+    func addUsers(isAbsenceOn: Bool = true) async throws {
+        let books = try await store.syncAddressBooks(
+            [AddressBookRecord(loginId: loginId, url: "/books/lorelai/z-server-generated--system/")], loginId: loginId)
+        for user in ["sookie", "luke"] {
+            try await store.upsert(
+                contact: ContactRecord(
+                    addressBookId: try #require(books.first?.id), href: "\(user).vcf", uid: user, vcard: "",
+                    syncedAt: 1),
+                emails: [ContactEmailRecord(contactId: 0, position: 0, email: "\(user)@example.invalid")])
+        }
+        try await store.save(
+            serverSnapshot: ServerSnapshotRecord(
+                loginId: loginId, serverVersion: "36.0.0", apps: ["dav", "calendar"],
+                capabilitiesJSON: isAbsenceOn ? #"{"dav":{"absence-supported":true}}"# : "{}", checkedAt: 0))
+    }
+
+    /// The recorded answer of the server, for one of them and until another day.
+    func setAway(_ user: String, days: Int?) async throws {
+        var payload = #"{"status":"empty"}"#
+        if let days {
+            let answer = try JSONSerialization.jsonObject(with: FixtureBytes.data("absence-now-ws61.json"))
+            let ocs = try #require((answer as? [String: Any])?["ocs"] as? [String: Any])
+            var data = try #require(ocs["data"] as? [String: Any])
+            data["userId"] = user
+            data["endDate"] = Int(Date.now.timeIntervalSince1970) + days * 86_400
+            payload = String(decoding: try JSONSerialization.data(withJSONObject: ["status": "ready", "data": data]), as: UTF8.self)
+        }
+        try await store.upsert(
+            serverResult: ServerResultRecord(
+                loginId: loginId, kind: ServerResultKind.absence.rawValue, key: user, payloadJSON: payload,
+                fetchedAt: Int64(Date.now.timeIntervalSince1970)))
+    }
+
+    /// A composer in a window of its own, as its scene shows it.
+    func composer(
+        _ request: ComposeRequest? = nil, size: CGSize = CGSize(width: 900, height: 700),
+        look: ShellHost.Look = .init(), prepare: (AppSession) -> Void = { _ in }
+    ) async throws -> (ShellHost, ComposerModel) {
+        var made: ComposerModel?
+        let account = account.id
+        let host = try ShellHost(mirror, size: size, look: look) { session in
+            let model = ComposerModel(
+                request: request ?? .new(accountId: account, mailto: nil), session: ComposerServices(session: session))
+            made = model
+            return AnyView(ComposerView(model: model))
+        }
+        prepare(host.session)
+        let model = try #require(made)
+        await model.load(restoringDraftId: nil)
+        let shell = host.session.calendar
+        #expect(await waitUntil { shell.isInMail && shell.catalog.logins.allSatisfy { !$0.addresses.isEmpty } })
+        #expect(await waitUntil { model.phase == .editing && model.document.textView != nil })
+        try await host.settle()
+        return (host, model)
     }
 }

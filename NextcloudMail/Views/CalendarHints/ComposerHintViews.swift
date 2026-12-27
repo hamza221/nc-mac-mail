@@ -95,7 +95,7 @@ struct ComposerHintLines: View {
     private static let named = 3
 
     var body: some View {
-        if let shell = hints.shell {
+        if let shell = hints.shell, !hints.clashes.isEmpty || !hints.away.isEmpty {
             VStack(alignment: .leading, spacing: theme.metrics.spacing.hairline) {
                 if let time = hints.question, !hints.clashes.isEmpty {
                     Button {

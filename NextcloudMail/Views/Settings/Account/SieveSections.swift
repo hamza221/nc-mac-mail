@@ -17,8 +17,8 @@ struct AutoresponderSection: View {
     @State private var status: SettingsStatus?
     /// The days of an event the form was opened for. They outlive a refresh of the account.
     @State private var requested: AwayDays?
-    /// What was just saved, for the calendar.
-    @State private var saved: AwayDays?
+    /// The days that were just saved, while the calendar does not have them.
+    @State private var missing: AwayDays?
     @Environment(AppSession.self) private var session: AppSession?
     @Environment(\.openURL) private var openURL
 
@@ -47,7 +47,9 @@ struct AutoresponderSection: View {
                         await save()
                     }
                     SettingsStatusLine(status: status)
-                    if let saved { AwayEventOffer(days: saved, loginId: model.login?.id) }
+                    if let missing, let shell = session?.calendar, shell.isInMail {
+                        AwayEventOffer(days: missing, loginId: model.login?.id, shell: shell) { self.missing = nil }
+                    }
                 } header: {
                     Text("Autoresponder")
                 }
@@ -111,16 +113,16 @@ struct AutoresponderSection: View {
 
     private func save() async {
         status = nil
-        saved = nil
+        missing = nil
         let days = AwayDays(draft, in: .current)
         let outcome = await model.run(draft.command(accountId: account.id))
         if let message = CommandMessage.failure(outcome) {
             status = .failure(message)
         } else {
             status = .success(String(localized: "Autoresponder saved"))
-            saved = days
             requested = nil
             load()
+            if let days, await session?.calendar.missesAwayEvent(on: days) == true { missing = days }
         }
     }
 

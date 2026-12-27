@@ -16,6 +16,8 @@ struct ComposerDay: View {
 
     @State private var source: CalendarEventsSource
     @State private var selection: CalendarGridSelection?
+    /// Whether the day on screen has a free time to insert. Not before it was read.
+    @State private var hasFreeTimes = false
     /// The event whose summary is open.
     @State private var opened: CalendarGridItem.ID?
     @Environment(\.colorScheme) private var colorScheme
@@ -44,9 +46,17 @@ struct ComposerDay: View {
             timeZone: shell.clock.timeZone, logins: shell.catalog.logins, options: shell.display.events)
     }
 
-    private var gaps: [DateInterval] {
-        FreeTime(calendar: shell.clock.calendar)
-            .gaps(on: focus.date, busy: source.snapshot.busyTimes, now: now ?? shell.clock.now)
+    /// Asked for each day by itself: the events on screen are the last day's until the new ones are read.
+    private func freeTimes() async -> [DateInterval] {
+        let day = focus.date
+        let end = shell.clock.calendar.date(byAdding: .day, value: 1, to: day) ?? day
+        guard let busy = await shell.busyTimes(in: DateInterval(start: day, end: end)) else { return [] }
+        return FreeTime(calendar: shell.clock.calendar).gaps(on: day, busy: busy, now: now ?? shell.clock.now)
+    }
+
+    private struct Shown: Equatable {
+        let day: Date
+        let events: CalendarEventsSnapshot
     }
 
     private var items: [CalendarGridItem] {
@@ -100,6 +110,11 @@ struct ComposerDay: View {
         }
         .onChange(of: query, initial: true) { _, new in source.show(new) }
         .onDisappear { source.stop() }
+        .task(id: Shown(day: focus.date, events: source.snapshot)) {
+            hasFreeTimes = false
+            let free = await freeTimes()
+            if !Task.isCancelled { hasFreeTimes = !free.isEmpty }
+        }
         .onChange(of: selection) { _, new in
             guard case .item(let id) = new, !id.hasPrefix(Self.pickPrefix) else { return opened = nil }
             opened = id
@@ -153,9 +168,9 @@ struct ComposerDay: View {
             .frame(maxHeight: Self.listHeight)
             .fixedSize(horizontal: false, vertical: true)
             HStack {
-                Button(insertTitle) { insert() }
+                Button(insertTitle) { Task { await insert() } }
                     .buttonStyle(NCButtonStyle.primary)
-                    .disabled(hints.picks.isEmpty && gaps.isEmpty)
+                    .disabled(hints.picks.isEmpty && !hasFreeTimes)
                     .help(
                         hints.picks.isEmpty
                             ? String(localized: "Writes the free times of this day between 9:00 and 17:00 into the message")
@@ -177,8 +192,9 @@ struct ComposerDay: View {
         }
     }
 
-    private func insert() {
-        let times = hints.picks.isEmpty ? gaps : hints.picks
+    private func insert() async {
+        let times = hints.picks.isEmpty ? await freeTimes() : hints.picks
+        guard !times.isEmpty else { return }
         model.insert(freeTimes: FreeTimesText(times: times, when: shell.when(locale)))
         hints.clearPicks()
     }

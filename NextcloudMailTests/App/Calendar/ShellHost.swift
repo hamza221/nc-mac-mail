@@ -160,9 +160,11 @@ struct ShellMirror {
     private(set) var messageIds: [Int64] = []
 
     @MainActor
-    static func seed(logins: Int = 1, calendars: Bool = true, messages: Int = 80) async throws -> ShellMirror {
+    static func seed(
+        logins: Int = 1, calendars: Bool = true, messages: Int = 80, names: [String] = ["lorelai", "rory"]
+    ) async throws -> ShellMirror {
         var mirror = ShellMirror(store: try MailStore.inMemory())
-        for (index, name) in ["lorelai", "rory"].prefix(logins).enumerated() {
+        for (index, name) in names.prefix(logins).enumerated() {
             let identity = ServerIdentity(serverURL: "https://cloud\(index).example.invalid", loginName: name)
             mirror.identities.append(identity)
             try await mirror.addMail(identity, index: index, messages: index == 0 ? messages : 3)

@@ -44,6 +44,7 @@ struct TeamMeetingButton: View {
                 }
             }
         }
+        .padding(.top, invited?.people.isEmpty == false && shell != nil ? theme.metrics.spacing.standard : 0)
         .task(id: Key(members: team.members, loginId: loginId, isShown: shell != nil)) {
             guard let shell, let loginId else {
                 invited = nil
