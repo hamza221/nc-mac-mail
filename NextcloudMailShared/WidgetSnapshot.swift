@@ -79,15 +79,21 @@ nonisolated struct WidgetSnapshot: Codable, Equatable, Sendable {
     var unreadCount: Int
     /// By start. Files of version 1.0 have none, and both versions can read the other's.
     var events: [Event]
+    /// The zone the user chose for the calendar. Nil: the Mac's, wherever it is by then.
+    var timeZone: String?
 
     /// Caps both lists, so no caller can write more than ADR-0071 allows.
-    init(writtenAt: Int64, important: [Item], unread: [Item], unreadCount: Int? = nil, events: [Event] = []) {
+    init(
+        writtenAt: Int64, important: [Item], unread: [Item], unreadCount: Int? = nil, events: [Event] = [],
+        timeZone: String? = nil
+    ) {
         version = Self.currentVersion
         self.writtenAt = writtenAt
         self.important = Array(important.prefix(Self.cap))
         self.unread = Array(unread.prefix(Self.cap))
         self.unreadCount = unreadCount ?? unread.count
         self.events = Array(events.prefix(Self.eventCap))
+        self.timeZone = timeZone
     }
 
     init(from decoder: any Decoder) throws {
@@ -98,6 +104,15 @@ nonisolated struct WidgetSnapshot: Codable, Equatable, Sendable {
         unread = try container.decode([Item].self, forKey: .unread)
         unreadCount = try container.decodeIfPresent(Int.self, forKey: .unreadCount) ?? unread.count
         events = try container.decodeIfPresent([Event].self, forKey: .events) ?? []
+        timeZone = try container.decodeIfPresent(String.self, forKey: .timeZone)
+    }
+
+    /// The system's calendar, in the zone the user chose.
+    func calendar(_ system: Calendar) -> Calendar {
+        guard let zone = timeZone.flatMap(TimeZone.init(identifier:)) else { return system }
+        var calendar = system
+        calendar.timeZone = zone
+        return calendar
     }
 
     static let empty = WidgetSnapshot(writtenAt: 0, important: [], unread: [])
@@ -105,7 +120,7 @@ nonisolated struct WidgetSnapshot: Codable, Equatable, Sendable {
     /// Same lists, whenever written.
     func hasSameItems(as other: WidgetSnapshot) -> Bool {
         important == other.important && unread == other.unread && unreadCount == other.unreadCount
-            && events == other.events
+            && events == other.events && timeZone == other.timeZone
     }
 
     /// `<container>/widget-snapshot.json`.

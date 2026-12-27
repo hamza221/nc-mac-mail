@@ -22,6 +22,8 @@ public enum CalendarEffect: Sendable, Equatable {
     case setCalendarRemoved(calendarId: Int64, Bool)
     /// Removes a calendar with everything in it.
     case deleteCalendar(calendarId: Int64)
+    /// Where invitations to the login go. Nil: none of its calendars.
+    case setDefaultCalendar(loginId: Int64, calendarId: Int64?)
     /// Queues another write, for one that has to follow from the outcome of this one.
     case insertOperation(PendingOperationRecord)
     /// Replaces what a waiting row will send. `unpark` also clears its wait and its error, and
@@ -56,6 +58,13 @@ extension MailStore {
             try db.execute(sql: "UPDATE calendar SET isRemoved = ? WHERE id = ?", arguments: [isRemoved, calendarId])
         case .deleteCalendar(let calendarId):
             try db.execute(sql: "DELETE FROM calendar WHERE id = ?", arguments: [calendarId])
+        case .setDefaultCalendar(let loginId, let calendarId):
+            try db.execute(
+                sql: """
+                    UPDATE calendar SET isDefaultSchedule = id IS ?
+                     WHERE loginId = ? AND isDefaultSchedule <> (id IS ?)
+                    """,
+                arguments: [calendarId, loginId, calendarId])
         case .insertOperation(let operation):
             var row = operation
             try row.insert(db)

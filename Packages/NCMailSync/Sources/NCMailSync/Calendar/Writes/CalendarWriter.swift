@@ -24,7 +24,7 @@ public import NCMailStore
 /// `store.observePendingOperations(loginId:)`, and end with ``resolve(_:loginId:keeping:)``.
 public struct CalendarWriter: Sendable {
     let queue: MutationQueue
-    private var store: MailStore { queue.store }
+    var store: MailStore { queue.store }
 
     // MARK: - Events and tasks
 
@@ -406,7 +406,7 @@ public struct CalendarWriter: Sendable {
             ])
     }
 
-    private func enqueue(
+    func enqueue(
         _ kind: OperationKind, _ payload: DAVWritePayload, _ effects: [CalendarEffect]
     ) async throws {
         try await queue.enqueueCalendar([(kind, payload, effects)])
@@ -451,7 +451,7 @@ public struct CalendarWriter: Sendable {
     }
 
     /// The login's calendar home, from a calendar in it.
-    private func home(loginId: Int64, siblings: [CalendarRecord]) async throws -> String {
+    func home(loginId: Int64, siblings: [CalendarRecord]) async throws -> String {
         if let url = siblings.first.flatMap({ URL(string: $0.url) }) {
             let home = url.deletingLastPathComponent().absoluteString
             return home.hasSuffix("/") ? home : home + "/"

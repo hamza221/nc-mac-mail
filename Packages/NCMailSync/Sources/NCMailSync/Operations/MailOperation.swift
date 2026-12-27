@@ -207,6 +207,13 @@ public enum OperationKind: String, Sendable, Codable, CaseIterable {
     /// Also how somebody a calendar was shared with leaves it.
     case calendarCollectionDelete
     case calendarSubscribe
+    /// Which calendar invitations go to.
+    case calendarDefault
+    /// Switches the birthday calendar on. Deleting it switches it off.
+    case calendarBirthdays
+    /// A setting of the Calendar app. A login's, and not DAV
+    /// ([ADR-0240](../../../../../docs/decisions/0240-calendar-choices-wait-in-the-logins-queue.md)).
+    case calendarSetting
     case contactFavorite
     case contactSocialAvatar
 
@@ -228,7 +235,8 @@ public enum OperationKind: String, Sendable, Codable, CaseIterable {
         case .setFlags, .move, .moveThread, .trustSender, .updateTag, .renameMailbox, .moveMailbox,
             .setMailboxSubscribed, .setMailboxSyncInBackground, .setPreference, .patchAccount,
             .setSignature, .updateAlias, .setAliasSignature, .updateTextBlock, .updateQuickAction,
-            .upsertActionStep, .trustDomain, .contactPut, .addressBookUpdate, .contactFavorite:
+            .upsertActionStep, .trustDomain, .contactPut, .addressBookUpdate, .contactFavorite,
+            .calendarSetting:
             true
         default:
             false
@@ -250,10 +258,11 @@ public enum OperationKind: String, Sendable, Codable, CaseIterable {
     /// Writes of events, tasks and calendars.
     public var isCalendar: Bool { isCalendarCollection || isCalendarObject }
 
-    /// A write of a calendar itself, whose path ends in a slash.
+    /// A write of a calendar itself, whose path ends in a slash, or a choice among them.
     public var isCalendarCollection: Bool {
         switch self {
-        case .calendarCollectionCreate, .calendarCollectionUpdate, .calendarCollectionDelete, .calendarSubscribe:
+        case .calendarCollectionCreate, .calendarCollectionUpdate, .calendarCollectionDelete, .calendarSubscribe,
+            .calendarDefault, .calendarBirthdays:
             true
         default:
             false

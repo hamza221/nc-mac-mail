@@ -23,6 +23,7 @@ nonisolated struct CalendarWidgetContent: Equatable, Sendable {
     let unreadCount: Int
 
     init(_ snapshot: WidgetSnapshot, now: Date, calendar: Calendar, locale: Locale) {
+        let calendar = snapshot.calendar(calendar)
         rows = snapshot.events.map { ($0, $0.interval(in: calendar)) }
             .filter { $0.1.end > now }
             .sorted { $0.1.start < $1.1.start }
@@ -38,6 +39,7 @@ nonisolated struct CalendarWidgetContent: Equatable, Sendable {
     /// Now, and every moment from now on when the content is another: an event starts or ends, or a
     /// day does.
     static func moments(_ snapshot: WidgetSnapshot, now: Date, calendar: Calendar) -> [Date] {
+        let calendar = snapshot.calendar(calendar)
         let intervals = snapshot.events.map { $0.interval(in: calendar) }
         let today = calendar.startOfDay(for: now)
         let days = (1...15).compactMap { calendar.date(byAdding: .day, value: $0, to: today) }

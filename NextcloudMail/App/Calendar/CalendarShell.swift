@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import Foundation
+import NCMailCore
 import NCMailStore
 import NCMailSync
 import OSLog
@@ -28,8 +29,13 @@ final class CalendarShell {
     let view: CalendarViewState
     let commands = CalendarCommandCenter()
     @ObservationIgnored let expander = CalendarExpander()
-    /// How every calendar is drawn. The server's defaults until WS-59 lets the user choose.
-    var display = CalendarDisplay()
+    /// What the user chose, and the web client's defaults until then. ``change(_:)`` changes it.
+    private(set) var preferences = CalendarPreferences()
+    /// How every calendar is drawn. Setting it lasts until the app quits.
+    var display: CalendarDisplay {
+        get { preferences.display }
+        set { preferences.display = newValue }
+    }
     @ObservationIgnored let features: CalendarFeatures
     @ObservationIgnored let tasks: UnscheduledTasks
     /// What dragging changed, for `⌘Z`.
@@ -65,6 +71,10 @@ final class CalendarShell {
 
     let store: MailStore
 
+    /// Choices are written in the order they were made.
+    @ObservationIgnored private var saving: Task<Void, Never>?
+    @ObservationIgnored private var isLoading = false
+
     private static let logger = Logger(subsystem: "com.nextcloud.mail.macos", category: "calendar")
 
     private enum MetaKey {
@@ -82,18 +92,71 @@ final class CalendarShell {
         tasks = UnscheduledTasks(store: store, catalog: catalog, expander: expander)
         focus = AgendaFocus(clock: clock)
         view = CalendarViewState(clock: clock)
-        view.modeDidChange = { [weak self] in self?.persist($0.rawValue, MetaKey.view) }
+        view.modeDidChange = { [weak self] in self?.keep($0) }
     }
 
     /// Reads what the last launch left. The day is not kept: a calendar that opens on last week
     /// is wrong more often than right.
     func load() async {
+        isLoading = true
+        defer { isLoading = false }
+        var values: [CalendarSetting: String] = [:]
+        for setting in preferences.values.keys { values[setting] = await value(CalendarPreferences.metaKey(setting)) }
+        preferences = CalendarPreferences(values)
+        clock.setZone(preferences.timeZone)
         isAgendaOpen = await value(MetaKey.agendaOpen) == "1"
         showsCalendarInMail = await value(MetaKey.inMail) != "0"
         if let width = await value(MetaKey.agendaWidth).flatMap(Double.init) {
             agendaWidth = AgendaPlacement.width(width)
         }
         if let mode = await value(MetaKey.view).flatMap(CalendarGridMode.init(rawValue:)) { view.show(mode) }
+    }
+
+    // MARK: - What the user chooses
+
+    /// Changes what the user chose, on every surface at once, and has the web client follow. Only what
+    /// is different is sent, so nothing here ever resets a choice made on the web.
+    func change(_ edit: (inout CalendarPreferences) -> Void) {
+        let old = preferences.values
+        edit(&preferences)
+        clock.setZone(preferences.timeZone)
+        for (setting, value) in preferences.values where old[setting] != value {
+            save(setting, value, keeping: (CalendarPreferences.metaKey(setting), value))
+        }
+    }
+
+    /// Keeps a setting on this Mac and queues it for every login whose server has the Calendar app.
+    ///
+    /// - Parameter copy: this Mac's key and value, which are not always the server's.
+    func save(_ setting: CalendarSetting, _ value: String, keeping copy: (key: String, value: String)) {
+        let logins = webLogins
+        let writer = catalog.logins.lazy.compactMap { [writer] in writer($0.id) }.first
+        saving = Task { [store, saving] in
+            await saving?.value
+            do {
+                try await (writer ?? MutationQueue(store: store).calendar)
+                    .save(setting, value, keeping: copy, loginIds: logins)
+            } catch {
+                Self.logger.error("a calendar choice was not kept: \(String(describing: error), privacy: .public)")
+            }
+        }
+    }
+
+    /// Returns when every choice made so far is in the database.
+    func settleChoices() async { await saving?.value }
+
+    /// The logins whose web client can follow.
+    var webLogins: [Int64] {
+        catalog.logins.compactMap { $0.calendars.first?.loginId }.filter { features.has(.savedSettings, loginId: $0) }
+    }
+
+    private func keep(_ mode: CalendarGridMode) {
+        guard !isLoading else { return }
+        if let name = mode.savedName {
+            save(.view, name, keeping: (MetaKey.view, mode.rawValue))
+        } else {
+            persist(mode.rawValue, MetaKey.view)
+        }
     }
 
     /// The Calendar button: opens the full view on the panel's day, or goes back to mail.

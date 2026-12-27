@@ -53,7 +53,9 @@ struct MessageCalendarCards: View {
         }
         .task(id: contextKey) {
             guard let context = currentContext else { return }
-            let calendar = self.calendar ?? MessageCalendarModel(services: model.services)
+            let calendar =
+                self.calendar.flatMap { $0.timeZone == timeZone ? $0 : nil }
+                ?? MessageCalendarModel(services: model.services, timeZone: timeZone)
             self.calendar = calendar
             await calendar.run(context)
         }
@@ -76,6 +78,9 @@ struct MessageCalendarCards: View {
         }
     }
 
+    /// The calendar's, also where a message only names a date.
+    private var timeZone: TimeZone { session?.calendar.clock.timeZone ?? .current }
+
     private var currentContext: MessageCalendarModel.Context? {
         guard let header = model.header, let loginId = model.resolvedLoginId else { return nil }
         return MessageCalendarModel.Context(
@@ -83,9 +88,10 @@ struct MessageCalendarCards: View {
             subject: header.subject, sentAt: header.sentAt)
     }
 
-    /// Restarts the observations when the expanded message changes or its login resolves.
+    /// Restarts the observations when the expanded message changes, its login resolves, or the
+    /// calendar's time zone is another.
     private var contextKey: String {
-        "\(model.header?.messageId ?? -1)|\(model.resolvedLoginId ?? -1)"
+        "\(model.header?.messageId ?? -1)|\(model.resolvedLoginId ?? -1)|\(timeZone.identifier)"
     }
 
     private var busyQuery: CalendarBusyQuery? {

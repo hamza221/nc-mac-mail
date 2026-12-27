@@ -536,6 +536,10 @@ public actor OperationDrainer: OperationDraining {
             try await sendDAV(item)
             return []
         }
+        if item.kind == .calendarSetting {
+            try await sendCalendarSetting(item)
+            return []
+        }
         switch item.kind {
         case .setFlags, .move, .delete, .moveThread, .deleteThread, .trustSender:
             try await sendV1(item)

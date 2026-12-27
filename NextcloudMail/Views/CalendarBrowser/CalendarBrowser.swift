@@ -50,7 +50,7 @@ struct CalendarBrowser: View {
                 if view.search != nil {
                     Divider()
                     EventSearchPanel(shell: shell, view: view, search: search)
-                } else if view.isShowingTasks, !shell.tasks.tasks.isEmpty {
+                } else if view.isShowingTasks, shell.hasUnscheduledTasks {
                     Divider()
                     UnscheduledTasksPanel(shell: shell) { view.isShowingTasks = false }
                 }
@@ -61,7 +61,7 @@ struct CalendarBrowser: View {
 
     private var query: EventSearch.Query? {
         view.search.map {
-            EventSearch.Query(terms: $0, logins: shell.catalog.logins, zone: shell.clock.timeZone)
+            EventSearch.Query($0, in: shell)
         }
     }
 

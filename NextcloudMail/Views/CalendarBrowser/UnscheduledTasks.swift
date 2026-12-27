@@ -86,6 +86,11 @@ final class UnscheduledTasks {
     }
 }
 
+extension CalendarShell {
+    /// Whether to offer them: there are some, and the user wants to see tasks.
+    var hasUnscheduledTasks: Bool { display.events.showsTasks && !tasks.tasks.isEmpty }
+}
+
 /// A task on its way from the panel to the grid: a local id and nothing of what it says
 /// (``MessageDragPayload``).
 nonisolated struct CalendarTaskDragPayload: Codable, Hashable, Sendable, Transferable {

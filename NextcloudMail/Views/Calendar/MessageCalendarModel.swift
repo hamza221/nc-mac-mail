@@ -374,7 +374,7 @@ final class MessageCalendarModel {
     func create(task: TaskDraft, in calendar: CalendarRecord) async -> Bool {
         guard let actions else { return false }
         return await perform(key: "task") {
-            try await actions.put(task.calendar(), into: calendar)
+            try await actions.put(task.calendar(zone: self.timeZone), into: calendar)
             self.notice = String(localized: "Task created")
         }
     }

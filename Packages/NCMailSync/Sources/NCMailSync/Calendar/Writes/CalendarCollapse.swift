@@ -32,6 +32,12 @@ enum CalendarCollapse {
         var owner: [String: Int] = [:]
 
         mutating func add(_ row: CollapsedOperation) {
+            if row.kind == .calendarDefault, let index = items.lastIndex(where: { $0?.kind == .calendarDefault }),
+                let earlier = items[index]
+            {
+                items[index] = earlier.choosingAnother(by: row)
+                return
+            }
             guard let dav = row.payload.dav, let href = dav.href else {
                 items.append(row)
                 return
@@ -87,7 +93,7 @@ enum CalendarCollapse {
                 guard let earlier, let dav = earlier.payload.dav, !dav.hrefs.isEmpty,
                     dav.hrefs.allSatisfy({ $0.hasPrefix(href) })
                 else { continue }
-                if earlier.kind == .calendarCollectionCreate || earlier.kind == .calendarSubscribe,
+                if earlier.kind.makesCalendar,
                     !earlier.progress.isCalendarSent
                 {
                     item.sendsNothing = true
@@ -129,6 +135,18 @@ extension CollapsedOperation {
         item.lastError = row.lastError ?? lastError
         item.nextAttemptAt = row.nextAttemptAt
         item.isInFlight = isInFlight || row.isInFlight
+        return item
+    }
+
+    /// Only the last choice of a default calendar counts.
+    fileprivate func choosingAnother(by row: CollapsedOperation) -> CollapsedOperation {
+        var item = absorbing(row)
+        if let before = payload.dav?.before, var later = row.payload.dav {
+            later.before = before
+            item.payload.dav = later
+        }
+        // After the creation of the calendar it names.
+        item.order = row.order
         return item
     }
 
@@ -229,6 +247,10 @@ extension CollapsedOperation {
     /// Whether this has to wait for `earlier`: they are about one object, or one of them is
     /// about the calendar the other is in. A new name for a calendar is in nobody's way.
     func mustFollow(_ earlier: CollapsedOperation) -> Bool {
+        // It names the calendar by its row, and nothing else about that one is in its way.
+        if kind == .calendarDefault {
+            return earlier.kind.makesCalendar && earlier.payload.dav?.calendarId == payload.dav?.calendarId
+        }
         if hrefs.isDisjoint(with: earlier.hrefs) {
             guard earlier.kind.changesWhatIsThere || kind.changesWhatIsThere else { return false }
             return hrefs.contains { mine in
@@ -242,7 +264,9 @@ extension CollapsedOperation {
 }
 
 extension OperationKind {
-    fileprivate var changesWhatIsThere: Bool {
-        self == .calendarCollectionCreate || self == .calendarSubscribe || self == .calendarCollectionDelete
+    var makesCalendar: Bool {
+        self == .calendarCollectionCreate || self == .calendarSubscribe || self == .calendarBirthdays
     }
+
+    fileprivate var changesWhatIsThere: Bool { makesCalendar || self == .calendarCollectionDelete }
 }

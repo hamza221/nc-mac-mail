@@ -26,7 +26,7 @@ struct CalendarToolbar: ToolbarContent {
                 .help(help(.today))
         }
         ToolbarItem(id: "calendar.next") { button(.nextPage, .next) }
-        if !shell.tasks.tasks.isEmpty {
+        if shell.hasUnscheduledTasks {
             ToolbarItem(id: "calendar.tasks") { tasksButton }
         }
         ToolbarItem(id: "calendar.legend") { CalendarLegendButton() }

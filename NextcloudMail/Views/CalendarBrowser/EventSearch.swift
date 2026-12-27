@@ -24,6 +24,15 @@ final class EventSearch {
         let terms: CalendarSearchTerms
         let logins: [CalendarLogin]
         let zone: TimeZone
+        let showsTasks: Bool
+
+        @MainActor
+        init(_ terms: CalendarSearchTerms, in shell: CalendarShell) {
+            self.terms = terms
+            logins = shell.catalog.logins
+            zone = shell.clock.timeZone
+            showsTasks = shell.display.events.showsTasks
+        }
     }
 
     private let store: MailStore
@@ -51,7 +60,8 @@ final class EventSearch {
         }
         search = Task { [weak self, store, expander] in
             do {
-                for try await objects in store.observeCalendarObjects(matching: new.terms) {
+                for try await found in store.observeCalendarObjects(matching: new.terms) {
+                    let objects = new.showsTasks ? found : found.filter { $0.component != "VTODO" }
                     let found = await expander.hits(
                         for: new.terms, in: objects, logins: new.logins, zone: new.zone, now: now())
                     guard let self, let found, !Task.isCancelled else { return }
@@ -83,7 +93,7 @@ struct EventSearchPanel: View {
     var body: some View {
         let coming = search.hits.filter { !$0.isPast }
         let past = search.hits.filter(\.isPast)
-        let undated = view.search.map(shell.tasks.matching) ?? []
+        let undated = shell.hasUnscheduledTasks ? view.search.map(shell.tasks.matching) ?? [] : []
         CalendarSidePanel(title: String(localized: "Search results"), close: { view.searchText = "" }) {
             if search.terms != nil, search.hits.isEmpty, undated.isEmpty {
                 Text("No matches").foregroundStyle(.secondary)
@@ -165,7 +175,7 @@ struct MailEventResults: View {
 
     private var query: EventSearch.Query? {
         model.eventTerms.map {
-            EventSearch.Query(terms: $0, logins: shell.catalog.logins, zone: shell.clock.timeZone)
+            EventSearch.Query($0, in: shell)
         }
     }
 

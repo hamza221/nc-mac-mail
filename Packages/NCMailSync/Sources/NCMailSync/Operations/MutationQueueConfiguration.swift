@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 public import Foundation
+public import NCMailNet
 internal import OSLog
 
 /// Every number and every clock the queue uses.
@@ -33,6 +34,8 @@ public struct MutationQueueConfiguration: Sendable {
     public var dav: (any DAVWriteHandling)?
     /// Sends the calendar kinds. Only a login's drainer needs one; queueing does not.
     public var calendar: CalendarWriteSender?
+    /// Sends the Calendar app's settings, which are not DAV.
+    public var calendarSettings: MailClient?
     /// Asks the calendar sync to read these calendars again, by local id. Empty means the list
     /// itself changed. The sync leaves alone what a waiting write covers, so when one is
     /// discarded or given up it has something to catch up on.
@@ -54,6 +57,7 @@ public struct MutationQueueConfiguration: Sendable {
         refreshAccount: (@Sendable (Int64) async -> Void)? = nil,
         dav: (any DAVWriteHandling)? = nil,
         calendar: CalendarWriteSender? = nil,
+        calendarSettings: MailClient? = nil,
         refreshCalendars: (@Sendable (Set<Int64>) async -> Void)? = nil,
         wakeLogin: (@Sendable (Int64) async -> Void)? = nil,
         sleep: (@Sendable (Duration) async throws -> Void)? = nil
@@ -65,6 +69,7 @@ public struct MutationQueueConfiguration: Sendable {
         self.refreshAccount = refreshAccount
         self.dav = dav
         self.calendar = calendar
+        self.calendarSettings = calendarSettings
         self.refreshCalendars = refreshCalendars
         self.wakeLogin = wakeLogin
         self.sleep = sleep ?? { try await Task.sleep(for: $0) }

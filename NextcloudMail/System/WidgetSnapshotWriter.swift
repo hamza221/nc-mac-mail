@@ -49,9 +49,14 @@ actor WidgetSnapshotWriter {
     }
 
     /// The other half of the file. Each half keeps what the other one wrote.
+    ///
+    /// - Parameter fixedZone: the zone the user chose for the calendar, if it is not the Mac's.
     @discardableResult
-    func update(events: [WidgetSnapshot.Event]) -> Bool {
-        write { $0.events = Array(events.prefix(WidgetSnapshot.eventCap)) }
+    func update(events: [WidgetSnapshot.Event], fixedZone: String? = nil) -> Bool {
+        write {
+            $0.events = Array(events.prefix(WidgetSnapshot.eventCap))
+            $0.timeZone = fixedZone
+        }
     }
 
     private func write(_ change: (inout WidgetSnapshot) -> Void) -> Bool {

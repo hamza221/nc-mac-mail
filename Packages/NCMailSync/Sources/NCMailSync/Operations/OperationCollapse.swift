@@ -190,6 +190,7 @@ enum OperationCollapse {
     private static func rowKey(_ kind: OperationKind, _ payload: OperationPayload, accountId: Int64?) -> String? {
         if kind.isDAV { return payload.dav?.href.map { "dav:\($0)" } }
         guard let intent = payload.intent else { return nil }
+        if kind == .calendarSetting { return intent.key.map { "calendarSetting:\($0)" } }
         let target = intent.targetRemoteId.map(String.init) ?? intent.placeholder.map(String.init)
         switch kind {
         case .updateTag, .deleteTag:

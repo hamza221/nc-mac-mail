@@ -44,7 +44,7 @@ final class CalendarReminders {
     private static let logger = Logger(subsystem: "com.nextcloud.mail.macos", category: "reminders")
 
     /// - Parameters:
-    ///   - calendar: the system's, read again for every plan.
+    ///   - calendar: the calendar's own, with the zone the user chose for it. Read again for every plan.
     ///   - pause: how the daily refresh waits.
     init(
         store: MailStore, access: SignedInCalendars, center: any ReminderCenter,
@@ -79,10 +79,11 @@ final class CalendarReminders {
             observers.append((center, token))
         }
         observe()
-        let access = access
+        let (access, calendar) = (access, calendar)
         tasks.append(
             Task { [weak self] in
-                for await _ in Observations({ access.logins }) { await self?.replan() }
+                // Another zone moves what is all day, and changes what every text says.
+                for await _ in Observations({ (access.logins, calendar()) }) { await self?.replan() }
             })
         let settings = settings
         tasks.append(
