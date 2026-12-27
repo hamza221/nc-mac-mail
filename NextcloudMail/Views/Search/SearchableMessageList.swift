@@ -23,6 +23,8 @@ struct SearchableMessageList: View {
     let navigation: NavigationState
     let isOffline: Bool
     var triage: TriageContext?
+    /// Whose events are listed above the messages while everything is searched.
+    var calendar: CalendarShell?
 
     @FocusState private var isFieldFocused: Bool
     @State private var isSearchPresented = false
@@ -49,8 +51,14 @@ struct SearchableMessageList: View {
         // Shown while the field is active, while a search runs, and for as long as a filter
         // is on, so a search made of chips alone keeps its controls after focus moves on.
         .safeAreaInset(edge: .top, spacing: 0) {
-            if isSearchPresented || model.isSearching || model.hasActiveFilters || model.isParametersSheetPresented {
-                SearchFilterBar(model: model)
+            VStack(spacing: 0) {
+                if isSearchPresented || model.isSearching || model.hasActiveFilters || model.isParametersSheetPresented
+                {
+                    SearchFilterBar(model: model)
+                }
+                if let calendar, calendar.catalog.hasCalendars, model.eventTerms != nil {
+                    MailEventResults(model: model, shell: calendar, navigation: navigation)
+                }
             }
         }
         .safeAreaInset(edge: .bottom) {

@@ -381,4 +381,6 @@ public enum DirectoryParseError: Error, Sendable, Equatable {
     case unterminated(component: String)
     /// An `END:` that does not match the open component.
     case mismatchedEnd(expected: String, found: String)
+    /// Components nested deeper than any real calendar.
+    case tooDeep
 }

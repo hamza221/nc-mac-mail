@@ -32,6 +32,8 @@ path = [
     "NextcloudMailWidgets/Info.plist",
     "NextcloudMailShare/*.entitlements",
     "NextcloudMailShare/Info.plist",
+    "NextcloudMailShareEvent/*.entitlements",
+    "NextcloudMailShareEvent/Info.plist",
 ]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "Hamza Mahjoubi"

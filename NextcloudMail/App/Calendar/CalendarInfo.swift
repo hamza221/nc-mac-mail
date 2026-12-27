@@ -28,6 +28,12 @@ nonisolated struct CalendarInfo: Identifiable, Hashable, Sendable {
     let group: Group
     /// Who owns it, when that is not the login.
     let ownerName: String?
+    let isWritable: Bool
+    /// A board of the Deck app, whose cards the server shows as tasks. The web knows it by the same
+    /// part of its address.
+    let isDeck: Bool
+    /// Whose home it is in, when somebody delegated it: a key of ``CalendarLogin/delegators``.
+    let delegatorURL: String?
 
     init?(_ record: CalendarRecord) {
         guard let id = record.id else { return nil }
@@ -49,6 +55,9 @@ nonisolated struct CalendarInfo: Identifiable, Hashable, Sendable {
                 .own
             }
         ownerName = group == .own ? nil : owner
+        isWritable = record.isWritable
+        isDeck = record.url.contains("app-generated--deck--board")
+        delegatorURL = record.delegatorURL
     }
 
     /// `#RRGGBBAA` and digits without a `#` are out there as well; the web client reads all of
@@ -75,4 +84,8 @@ nonisolated struct CalendarLogin: Identifiable, Hashable, Sendable {
     var calendars: [CalendarInfo] = []
     /// The user's addresses, lowercased: which attendee is "me".
     var addresses: Set<String> = []
+    /// Where its web pages are.
+    var server: URL?
+    /// The addresses of everybody who delegated to the login, by their principal.
+    var delegators: [String: Set<String>] = [:]
 }

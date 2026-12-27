@@ -5,7 +5,7 @@ import NCMailCore
 import NextcloudUI
 import SwiftUI
 
-/// An event to read, whatever it comes from: the mirror, a task, or the open message's invitation.
+/// What the editor shows of an event that is not being changed.
 struct EventFacts {
     var item: CalendarGridItem
     var title: String
@@ -25,22 +25,6 @@ struct EventFacts {
     var categories: [String] = []
     /// Why not every date is shown.
     var limit: String?
-
-    /// Something the editor does not open: a task, or an event that is in no calendar.
-    init(item: CalendarGridItem, entry: CalendarEventEntry?, login: String?, text: EventEditorText) {
-        let labels = CalendarGridLabels(calendar: text.calendar, locale: text.locale)
-        self.item = item
-        title = labels.title(item)
-        when = labels.spoken(item.range)
-        if entry?.event.isRecurring == true { repetition = String(localized: "Repeats") }
-        states = Self.states(item, labels)
-        location = item.location
-        calendar = item.calendarName.map { name in login.map { "\(name) · \($0)" } ?? name }
-        notes = entry?.event.details.description
-        organizer = entry?.event.details.organizer
-        people = entry?.event.details.attendees ?? []
-        limit = entry?.limit.map { CalendarSeriesNotice(id: 0, title: labels.title(item), limit: $0).text }
-    }
 
     @MainActor
     init(_ model: EventEditorModel, text: EventEditorText) {

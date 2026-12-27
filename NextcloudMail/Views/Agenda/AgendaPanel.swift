@@ -45,8 +45,8 @@ struct AgendaPanel<Invitations: View>: View {
             }
             Divider()
             CalendarSurface(
-                shell: shell, source: source, mode: .compactDay, date: date, place: .agenda, proposal: focus.proposal,
-                now: now, selection: $selection, onIntent: handle)
+                shell: shell, source: source, mode: .compactDay, date: date, proposal: focus.proposal, now: now,
+                selection: $selection, onIntent: handle)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Agenda"))
@@ -113,7 +113,7 @@ struct AgendaPanel<Invitations: View>: View {
     private func handle(_ intent: CalendarGridIntent) {
         switch intent {
         case .reveal(let date), .showDay(let date): focus.pick(shell.clock.day(of: date))
-        // Read-only until WS-52; a compact day has no weeks to show.
+        // The surface does the rest itself, and a compact day has no weeks to show.
         case .open, .create, .move, .resize, .drop, .showWeek: break
         }
     }

@@ -1861,8 +1861,9 @@ is no fixed window width: with the default columns it is 1,260 points in three c
 two ([ADR-0201](../decisions/0201-the-panel-docks-while-the-message-keeps-its-width.md)).
 
 **Clicking an event**, or Return on it, opens the [quick editor](#event-editor-ws-53), for reading
-first. Escape or a click elsewhere closes it. A task and the open message's invitation only show
-what they are.
+first. A task, a card, the open message's invitation, and an event whose change needs a decision only
+show a summary: title, when, whether it repeats, place, calendar, the people and their answers, the
+description. Escape or a click elsewhere closes either.
 
 ### Full calendar
 
@@ -1875,7 +1876,8 @@ and goes back.
 - The rest of the window is the grid. The toolbar has the view (Day, Week, Month, Year, List,
   List of a Year), previous, today and next, and the title says what is on screen: "11 – 17 January 2027".
 - The first time it opens in the month view, which is the server's default.
-- It is read-only until WS-52. Clicking a day name or a week number goes there.
+- Clicking a day name or a week number goes there. What else can be done is in
+  [Working in the calendar](#working-in-the-calendar-ws-52).
 
 **Going back changes nothing in mail.** Mail stays where it is underneath: the mailbox, the message,
 both scroll positions, the open thread and a half-typed search
@@ -2107,7 +2109,8 @@ shows next to each inbox, added up. No badge at zero.
 ## System integration (WS-42)
 
 Nothing here draws its own window: every integration ends in a composer or a selection the
-user already knows.
+user already knows. The calendar's share is in
+[a section of its own](#event-reminders-and-the-calendar-in-macos-ws-58), with two small windows.
 
 **Links the app opens.** The app registers `mailto:` and `ncmail:` (Info.plist).
 
@@ -2143,3 +2146,237 @@ link is lost, the composer opens on the next launch.
 
 **Services.** Services ▸ "New Nextcloud Mail message with selection": a new composer with the
 selected text as the body. With nothing selected macOS greys the item out.
+
+## Event reminders and the calendar in macOS (WS-58)
+
+### Reminders
+
+Every reminder of the next 48 hours is handed to macOS, so it comes on time, offline, and after the
+app has quit. At most 64 at once, the earliest first; the rest follow as those pass
+([ADR-0220](../decisions/0220-reminders-ring-for-whom-the-server-rings.md)).
+
+```
+┌──────────────────────────────────────────────┐
+│ ▦  Menu tasting                        now   │
+│    10:00 – 11:00 · Kitchen                   │
+│                                  [Options ▾] │
+└──────────────────────────────────────────────┘
+      Join · Snooze for 10 Minutes · Open · Open Thread · Running Late
+```
+
+- **Title:** the event's. **Text:** when, and where. The day is added when it is not the day the
+  reminder comes. With "Show previews" off, macOS shows "Event reminder".
+- **Join** when the event has a call link. It opens in the browser.
+- **Snooze** rings again after 10 minutes (an option: 5, 10, 15, 30 or 60).
+- **Open**, or clicking the reminder, opens the event.
+- **Open Thread** when a mirrored message carries the event's invitation, or the event was made from
+  a message.
+- **Running Late** when there are other people and the login has a mail account: a new composer to
+  everybody but the user, "Re: Menu tasting", "I am running late and will join as soon as I can."
+  Nothing is sent by itself.
+
+**What does not ring:** a declined or cancelled event, a completed or cancelled task, a muted
+calendar, an email alarm, and calendars the server does not ring for either: subscriptions, a
+delegator's, and those shared without the right to edit. A hidden calendar does ring, as on the web.
+An event in two calendars rings once. The server's own reminder notifications are not shown.
+
+**When the plan changes:** after a sync or an edit that touched an event with a reminder, on waking,
+in another time zone, and every day. An event that moved takes its snoozed reminder away. Signing
+out removes that login's reminders, also the ones already in Notification Centre.
+
+**Off** is an option. It removes what is planned.
+
+### Quiet during meetings
+
+An option, off at first. While an event is running, new mail shows no banner. When it ends there is
+one: "While you were busy", "7 new messages". Meetings back to back count as one. Mail that was read
+or moved in the meantime is not counted, and if nothing is left there is no banner. The Dock badge
+goes on counting.
+
+What makes the user busy: an event with a time, in a shown calendar of their own, or one they
+accepted. Not all-day events, not events shown as free, tentative, declined or unanswered, not
+tasks ([ADR-0221](../decisions/0221-only-a-meeting-you-are-in-holds-mail-back.md)).
+
+### Widgets
+
+Beside Important and Unread:
+
+| Widget | Shows |
+| --- | --- |
+| **Upcoming Events** | The next events of two weeks: a bar in the calendar's colour, title, when. Small 2, medium 3, large 7. "No upcoming events" |
+| **Today** | The next event with its place, then the number of unread messages and the newest ones. Small and medium; small shows the event and the number. "Nothing else today" when the next event is on another day, with that event under it |
+
+An event leaves the widget when it ends, also when the app is not running. Cancelled and declined
+events, tasks and hidden calendars are not there. Clicking an event opens it. macOS hides titles and
+senders in both the old and the new widgets where it hides private content, such as on a locked Mac.
+
+### Spotlight
+
+Events of shown calendars, a year back and a year ahead, by title, place and people. A result opens
+the event. Hiding a calendar or signing out takes its events out of Spotlight.
+
+### Opening an event from outside
+
+From a reminder, a widget, Spotlight or a link: the full calendar opens on the event's day, and the
+event opens as if it had been clicked. A link that names a series without a date opens the next one.
+
+**The web calendar's links** (`…/apps/calendar/edit/…`, `…/apps/calendar/object/…`) in a message open
+the event here when the link is to a signed-in server and the event is on this Mac. Otherwise the
+browser opens, as before.
+
+### Opening a calendar file
+
+`.ics` files can be opened with the app: Finder ▸ Open With, a drop on the Dock icon, or Share. The
+app never makes itself the default for them.
+
+```
+┌ Import Events ───────────────────────────────────────┐
+│ holidays.ics                                         │
+│ Import into  [● Personal                          ▾] │
+│ ──────────────────────────────────────────────────── │
+│ [x] New Year's Day              Fri 1 Jan 2027       │
+│ [x] Stand-up                    Mon 4 Jan, 09:30     │
+│     Repeats                                          │
+│ [ ] Menu tasting                Thu 14 Jan, 10:00    │
+│     Already in this calendar. Importing replaces it. │
+│ ──────────────────────────────────────────────────── │
+│ 2 of 3 selected              [Cancel]   [Import 2]   │
+└──────────────────────────────────────────────────────┘
+```
+
+- An event whose UID a calendar of that login already has starts unselected and says where it is.
+  In the chosen calendar it would be replaced, elsewhere there would be a second copy. The user
+  decides per event.
+- A task needs a calendar that takes tasks; in another one it cannot be selected and says so.
+- "2 of these events have guests. Your server may send them invitations." when that is so.
+- Importing shows progress, can be stopped, and works offline.
+- A file that is not a calendar, is empty, is larger than 10 MB or holds more than 5,000 events says
+  so and imports nothing.
+
+### Subscribing from a link
+
+A `webcal:` or `webcals:` link opens a window with the address, a name (the host, to change) and,
+with several logins, the account. **Subscribe** adds it; nothing happens before that. A link that is
+already subscribed to says so.
+
+### New event from any app
+
+- **Services ▸ New Nextcloud Event with Selection**, for selected text, and for files in Finder.
+- **Share ▸ Nextcloud Event**, for text, a web page or a file.
+
+Text gives the title (its first line), the notes, and the first date found in it. A web page gives
+the title and its address. A `.ics` file opens the import window; another file gives its name, and
+its text if it is a text file. All of it goes to the event editor, and nothing is created before the
+user saves ([ADR-0223](../decisions/0223-a-share-extension-of-its-own-for-events.md)).
+
+## Working in the calendar (WS-52)
+
+The same in the full calendar and in the agenda panel's day, except where it says so.
+
+### Changing events with the pointer
+
+Dragging an event moves it, dragging an end changes its length, dragging over empty time makes a new
+one. The grid's own rules are [above](#calendar-grid-ws-48); this is what happens after the drop.
+
+**Who may.** The web's rule. An event moves when its calendar can be written and the user organises it,
+or nobody does. In a calendar somebody delegated, that person's events move too. Everything else has no
+handles and the pointer does not change: an invitation, a subscription, birthdays, and a series this
+app cannot expand.
+
+**At once, or after a question.** An event nobody else is in, and that does not repeat, moves at once.
+Otherwise a question stands between the drop and the change, and the event is already drawn in its new
+place behind it:
+
+```
+        Move “Menu tasting”?
+  Thursday 14 January, 11:00 to 12:00
+  Sookie St. James and Luke will be emailed,
+  and asked to answer again.
+
+  [ This Event ] [ This and All Future Events ] [ All Events ]   [ Cancel ]
+```
+
+- The scopes are the ones `ICalendar.scopes` offers. The first date of a series offers only all of
+  them, and the question says why. A date that was changed on its own is asked nothing about scope.
+- **All Events** moves every date by the same distance, also when a later date was dragged. A weekly
+  meeting dragged from Monday to Tuesday is on Tuesdays afterwards
+  ([ADR-0205](../decisions/0205-a-dragged-series-moves-as-a-whole.md)).
+- A repetition that cannot follow, such as "the first working day", offers this event alone. On its
+  first date that is nothing, and the app says that it cannot be dragged.
+- Who is emailed: the other attendees by name, up to three, then "and 4 others". Nobody when the event
+  is over, because the server does not write then. An event that does not repeat has **Move** in place of
+  the scopes. Return is the first button, the answer that changes least.
+- Cancel and Escape put the event back.
+
+**Undo.** A line at the bottom of the grid says what happened, “Stand-up” moved to Thu 14 Jan, 10:00,
+with **Undo**, for ten seconds. `⌘Z` and `⇧⌘Z` do the same while the calendar is in front; a change
+made in the agenda panel is on mail's stack
+([ADR-0206](../decisions/0206-a-drag-asks-only-when-others-notice.md)). Undoing "this and future" joins
+the series again. What somebody else changed in between stays.
+
+**When it cannot be saved**, an alert says so and the event is where it was.
+
+**Creating** opens the event editor on the range. While there is no editor nothing opens, and the range
+stays selected.
+
+**Dropping from outside.** A message makes a new event with its subject, its people and a link to it.
+Text makes one with its first line as the title and the rest as notes. A task from the panel gets that
+time as its due time, or that day in the month, the year and the all-day area.
+
+### Tasks
+
+Tasks with a date are among the events, with a box. Completed ones are ticked and struck through.
+They move like events.
+
+**A click** opens the task in the Tasks app in the browser, where the server has it. Return does the
+same. Without it, a click shows the summary.
+
+**Unscheduled tasks.** When there are open tasks without a date, the toolbar has a button for them. It
+opens a panel at the trailing edge of the grid: each task with its calendar's colour, by calendar, then
+by title. Dragging one onto the grid gives it that time and it leaves the panel. The panel closes with
+the last one.
+
+### Deck cards
+
+A Deck board is a calendar and its cards are tasks. A click shows the card: title, due date, board,
+labels, description, and **Open in Deck** and **Show Board** where the server has Deck.
+
+### Searching the calendar
+
+A field in the toolbar, `⌘F` while the calendar is in front. While something is in it:
+
+- the grid shows only what matches, as on the web: **any** of the words, anywhere in the title, place,
+  description, organiser or attendees, whatever the case or accents;
+- a panel at the trailing edge lists every match on this Mac, whatever its date: the next ones first,
+  then the past ones, newest first. A click goes to that day and shows the event.
+
+Tasks without a date that match are between the two. Escape clears the field and gives the keyboard back
+to the grid.
+
+**From mail.** Searching **All Mail** (`⌘⇧F`) also lists up to three events above the messages, with
+their next date, and **Show All in Calendar** when there are more. A click opens the calendar there.
+
+### When two changes collide
+
+An event whose change is waiting for the user has a warning sign in the grid and says "Needs your
+decision" to VoiceOver. Its summary has **Choose…**. The footer says "1 calendar change needs your
+decision" with **Review…**, before anything else it could say, and that lists all of them.
+
+| What happened | Shown | Choices |
+| --- | --- | --- |
+| Moved here and elsewhere | Both times, "Yours" and "On the server" | Keep Mine, Use the Server’s |
+| Changed here, deleted elsewhere | Yours | Create Again, Delete |
+| Changed again while saving | Both times | Keep Mine, Use the Server’s |
+| The calendar has this event already | Both times | Update It, Discard Mine |
+| Refused | Yours | Try Again, Discard |
+
+Nothing is chosen by closing the sheet.
+
+### The keyboard
+
+The grid has the keyboard as soon as the full calendar opens, so the arrows work without a click.
+Opening the agenda panel leaves the keyboard in the message list.
+
+### What the styles mean
+
+A button in the toolbar shows the legend of the event styles.

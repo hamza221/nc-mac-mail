@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import Foundation
+import NCMailStore
 import Observation
 
 /// What one full calendar shows: the view, the day and the selection.
@@ -18,6 +19,13 @@ final class CalendarViewState {
     private(set) var mode: CalendarGridMode
     private(set) var anchor: DayAnchor
     var selection: CalendarGridSelection?
+    /// What is in the toolbar's search field.
+    var searchText = ""
+    var isShowingTasks = false
+    /// `⌘F` counts up here, and the field takes the keyboard.
+    private(set) var searchRequests = 0
+    /// The same for the grid.
+    private(set) var gridFocusRequests = 0
     /// Opens the editor on a new event. WS-53 sets it; without it New Event is disabled.
     var newEvent: (@MainActor () -> Void)?
 
@@ -32,6 +40,18 @@ final class CalendarViewState {
     }
 
     var date: Date { clock.date(of: anchor) }
+
+    /// Nil while nothing is searched.
+    var search: CalendarSearchTerms? { CalendarSearchTerms(searchText) }
+
+    func requestSearch() { searchRequests += 1 }
+    func focusGrid() { gridFocusRequests += 1 }
+
+    /// Goes to an event that was found, and opens it.
+    func reveal(_ hit: CalendarEventHit) {
+        show(clock.day(of: hit.entry.event.start))
+        selection = .item(hit.id)
+    }
 
     /// Shows a day. Today is kept as "today", so that midnight moves it on.
     func show(_ day: CivilDay) {

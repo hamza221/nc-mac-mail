@@ -6,8 +6,9 @@ import Foundation
 /// `widget-snapshot.json`: everything the widgets know (ADR-0071).
 ///
 /// The app writes it (`WidgetSnapshotWriter`); the widget extension only decodes it. It
-/// holds subjects and senders and the local id a tap opens — no address, no preview, no
-/// body — and never more than ``cap`` items per list.
+/// holds subjects and senders, titles and places of events, and the local ids a tap opens — no
+/// address, no preview, no body — and never more than ``cap`` messages per list and
+/// ``eventCap`` events.
 nonisolated struct WidgetSnapshot: Codable, Equatable, Sendable {
     nonisolated struct Item: Codable, Equatable, Sendable, Identifiable {
         /// Local `message.id`; the widget's link is `ncmail://message/<id>`.
@@ -28,9 +29,45 @@ nonisolated struct WidgetSnapshot: Codable, Equatable, Sendable {
         }
     }
 
+    /// One occurrence of an event.
+    nonisolated struct Event: Codable, Equatable, Sendable, Identifiable {
+        var objectId: Int64
+        var recurrenceID: String
+        var title: String
+        var location: String?
+        /// Unix seconds. For an all-day event the midnight of its day as if in UTC, because a day
+        /// is not a moment: the widget puts it into the zone the Mac is in then.
+        var start: Int64
+        /// Exclusive.
+        var end: Int64
+        var isAllDay: Bool
+        /// `#RRGGBB`.
+        var color: String
+        var calendar: String
+
+        var id: String { "\(objectId)/\(recurrenceID)" }
+
+        func interval(in calendar: Calendar) -> DateInterval {
+            func date(_ seconds: Int64) -> Date {
+                let date = Date(timeIntervalSince1970: TimeInterval(seconds))
+                guard isAllDay else { return date }
+                var utc = Calendar(identifier: .gregorian)
+                utc.timeZone = .gmt
+                var local = utc
+                local.timeZone = calendar.timeZone
+                let day = utc.dateComponents([.year, .month, .day], from: date)
+                return local.date(from: day).map(local.startOfDay(for:)) ?? date
+            }
+            let from = date(start)
+            return DateInterval(start: from, end: max(from, date(end)))
+        }
+    }
+
     static let fileName = "widget-snapshot.json"
     /// ADR-0071: at most seven Important and seven Unread inbox items.
     static let cap = 7
+    /// More than a widget shows, because it goes on dropping what is over while the app is closed.
+    static let eventCap = 20
     static let currentVersion = 1
 
     var version: Int
@@ -38,20 +75,37 @@ nonisolated struct WidgetSnapshot: Codable, Equatable, Sendable {
     var writtenAt: Int64
     var important: [Item]
     var unread: [Item]
+    /// Unread messages in every inbox, of which ``unread`` has the newest.
+    var unreadCount: Int
+    /// By start. Files of version 1.0 have none, and both versions can read the other's.
+    var events: [Event]
 
     /// Caps both lists, so no caller can write more than ADR-0071 allows.
-    init(writtenAt: Int64, important: [Item], unread: [Item]) {
+    init(writtenAt: Int64, important: [Item], unread: [Item], unreadCount: Int? = nil, events: [Event] = []) {
         version = Self.currentVersion
         self.writtenAt = writtenAt
         self.important = Array(important.prefix(Self.cap))
         self.unread = Array(unread.prefix(Self.cap))
+        self.unreadCount = unreadCount ?? unread.count
+        self.events = Array(events.prefix(Self.eventCap))
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decode(Int.self, forKey: .version)
+        writtenAt = try container.decode(Int64.self, forKey: .writtenAt)
+        important = try container.decode([Item].self, forKey: .important)
+        unread = try container.decode([Item].self, forKey: .unread)
+        unreadCount = try container.decodeIfPresent(Int.self, forKey: .unreadCount) ?? unread.count
+        events = try container.decodeIfPresent([Event].self, forKey: .events) ?? []
     }
 
     static let empty = WidgetSnapshot(writtenAt: 0, important: [], unread: [])
 
     /// Same lists, whenever written.
     func hasSameItems(as other: WidgetSnapshot) -> Bool {
-        important == other.important && unread == other.unread
+        important == other.important && unread == other.unread && unreadCount == other.unreadCount
+            && events == other.events
     }
 
     /// `<container>/widget-snapshot.json`.

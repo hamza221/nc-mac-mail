@@ -50,5 +50,10 @@ nonisolated struct EventSeed: Hashable, Sendable {
 /// Opens the event editor. There is one, whoever asks.
 @MainActor
 protocol EventEditing: AnyObject {
-    func edit(_ request: EventEditorRequest)
+    /// - Parameter place: nil lets the window in front decide.
+    func open(_ request: EventEditorRequest, at place: EventEditorPlace?)
+}
+
+extension EventEditing {
+    func edit(_ request: EventEditorRequest) { open(request, at: nil) }
 }

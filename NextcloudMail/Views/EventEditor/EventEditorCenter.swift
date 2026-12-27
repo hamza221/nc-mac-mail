@@ -53,6 +53,8 @@ final class EventEditorCenter: EventEditing {
     @ObservationIgnored private var next: (() -> Void)?
     /// The last request; an earlier one that is still being read is dropped.
     @ObservationIgnored private var opening: Task<Void, Never>?
+    /// An event is being read, and takes the place of the one that just closed.
+    @ObservationIgnored private(set) var isOpening = false
 
     static let skipsQuickEditorKey = "calendar.skipsQuickEditor"
     private static let logger = Logger(subsystem: "com.nextcloud.mail.macos", category: "calendar")
@@ -77,9 +79,6 @@ final class EventEditorCenter: EventEditing {
 
     // MARK: - Opening
 
-    func edit(_ request: EventEditorRequest) { open(request, at: nil) }
-
-    /// - Parameter place: nil lets the window in front decide.
     func open(_ request: EventEditorRequest, at place: EventEditorPlace?) {
         if case .existing(let objectId, let id) = request, let session, let opened = session.model.opened,
             opened.record.id == objectId, opened.id == id
@@ -91,7 +90,11 @@ final class EventEditorCenter: EventEditing {
         replace { [weak self] in
             guard let self else { return }
             opening?.cancel()
-            opening = Task { await self.read(request, at: place) }
+            isOpening = true
+            opening = Task {
+                await self.read(request, at: place)
+                if !Task.isCancelled { self.isOpening = false }
+            }
         }
     }
 

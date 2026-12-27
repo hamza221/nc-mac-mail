@@ -63,13 +63,15 @@ struct NextcloudMailApp: App {
         .handlesExternalEvents(matching: [])
         .commands {
             MailCommands(context: session.triage, shell: session.calendar)
-            SearchCommands(model: session.search, navigation: session.navigation)
+            SearchCommands(
+                model: session.search, navigation: session.navigation, commands: session.calendar.commands)
             UpdateCommands(updater: updater)
         }
         KeyboardShortcutsWindow()
         ComposerScene(session: session)
         MessageWindowScene(session: session)
         CalendarWindowScene(session: session)
+        CalendarIntakeScene(session: session)
         #if DEBUG
         CalendarGridPlaygroundScene()
         #endif

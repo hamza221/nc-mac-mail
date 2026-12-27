@@ -3,6 +3,7 @@
 
 import CoreSpotlight
 import Foundation
+import NCMailCore
 import NCMailStore
 import OSLog
 import UniformTypeIdentifiers
@@ -13,11 +14,13 @@ nonisolated struct SpotlightEntry: Equatable, Sendable {
     enum Kind: String, Sendable {
         case message
         case contact
+        case event
 
         var domain: String {
             switch self {
             case .message: "messages"
             case .contact: "contacts"
+            case .event: "events"
             }
         }
     }
@@ -29,11 +32,15 @@ nonisolated struct SpotlightEntry: Equatable, Sendable {
     var people: [String]
     var emails: [String]
     var date: Date?
+    /// Of an event that happens once. A series has no one date, and none is shown.
+    var end: Date?
+    var isAllDay = false
+    var location: String?
 
     var identifier: String { SpotlightIdentifier.make(kind, localId) }
 }
 
-/// `message:<local id>` and `contact:<local id>`, the `uniqueIdentifier` a Spotlight result
+/// `message:<local id>`, `contact:<local id>` and `event:<local id>`, the `uniqueIdentifier` a Spotlight result
 /// comes back with (`CSSearchableItemActivityIdentifier`).
 nonisolated enum SpotlightIdentifier {
     static func make(_ kind: SpotlightEntry.Kind, _ id: Int64) -> String { "\(kind.rawValue):\(id)" }
@@ -44,6 +51,7 @@ nonisolated enum SpotlightIdentifier {
         switch SpotlightEntry.Kind(rawValue: String(parts[0])) {
         case .message: return .message(id)
         case .contact: return .contact(id)
+        case .event: return .event(id: id, recurrenceID: nil)
         case nil: return nil
         }
     }
@@ -86,6 +94,13 @@ nonisolated struct CoreSpotlightIndex: SpotlightIndexing {
         case .contact:
             attributes = CSSearchableItemAttributeSet(contentType: .contact)
             attributes.emailAddresses = entry.emails
+        case .event:
+            attributes = CSSearchableItemAttributeSet(contentType: .calendarEvent)
+            attributes.startDate = entry.date
+            attributes.endDate = entry.end
+            attributes.allDay = NSNumber(value: entry.isAllDay)
+            attributes.namedLocation = entry.location
+            attributes.keywords = entry.people + entry.emails
         }
         attributes.title = entry.title
         attributes.contentDescription = entry.detail
@@ -96,7 +111,8 @@ nonisolated struct CoreSpotlightIndex: SpotlightIndexing {
 }
 
 /// Keeps Spotlight equal to a window of the mirror (ADR-0099): the newest
-/// ``messageLimit`` messages across every mailbox, and every contact card.
+/// ``messageLimit`` messages across every mailbox, every contact card, and the events of shown
+/// calendars a year around today.
 ///
 /// Fed by store observations (`SystemIntegration`), it diffs each value against what it
 /// last wrote and sends Spotlight only the difference: an item whose indexed fields changed
@@ -107,6 +123,7 @@ nonisolated struct CoreSpotlightIndex: SpotlightIndexing {
 /// launch that are no longer in the mirror do not survive.
 actor SpotlightIndexer {
     static let messageLimit = 5_000
+    static let eventLimit = 5_000
     private static let batch = 500
 
     private let index: any SpotlightIndexing
@@ -114,6 +131,9 @@ actor SpotlightIndexer {
     private var contactRecords: [Int64: [Int64: ContactRecord]] = [:]
     private var contacts: [Int64: [String: SpotlightEntry]] = [:]
     private var contactsReset = false
+    private var events: [String: SpotlightEntry]?
+    /// The version each event was read at, so that a change parses one object and not all.
+    private var eventVersions: [Int64: Int] = [:]
 
     private static let logger = Logger(subsystem: "com.nextcloud.mail.macos", category: "spotlight")
 
@@ -170,6 +190,26 @@ actor SpotlightIndexer {
         await apply(old: previous, new: [:])
     }
 
+    /// Every event that is to be found: those of a hidden calendar or a signed-out login are missing
+    /// here, and leave Spotlight.
+    func updateEvents(_ objects: [CalendarObjectRecord]) async {
+        if events == nil {
+            await run { try await index.deleteAll(domain: SpotlightEntry.Kind.event.domain) }
+        }
+        let previous = events ?? [:]
+        var next: [String: SpotlightEntry] = [:]
+        var versions: [Int64: Int] = [:]
+        for object in objects.suffix(Self.eventLimit) where object.component == "VEVENT" {
+            let identifier = SpotlightIdentifier.make(.event, object.id)
+            versions[object.id] = object.version
+            next[identifier] =
+                eventVersions[object.id] == object.version ? previous[identifier] : Self.entry(for: object)
+        }
+        await apply(old: previous, new: next)
+        events = next
+        eventVersions = versions
+    }
+
     private func apply(old: [String: SpotlightEntry], new: [String: SpotlightEntry]) async {
         let deleted = old.keys.filter { new[$0] == nil }
         let changed = new.values.filter { old[$0.identifier] != $0 }
@@ -200,6 +240,24 @@ actor SpotlightIndexer {
             emails: [row.senderEmail].compactMap { $0 },
             date: Date(timeIntervalSince1970: TimeInterval(row.sentAt))
         )
+    }
+
+    nonisolated static func entry(for object: CalendarObjectRecord) -> SpotlightEntry {
+        let calendar = try? ICalendar.parse(object.ics)
+        let main = calendar?.events.first { $0.component.property("RECURRENCE-ID") == nil } ?? calendar?.events.first
+        let people = ([main?.organizer].compactMap(\.self) + (main?.attendees ?? []))
+        let location = main?.location.flatMap { $0.isEmpty ? nil : $0 }
+        let repeats = calendar.map { $0.events.count > 1 || main?.recurrenceRule != nil } ?? false
+        // An all-day event has no moment. Spotlight shows the day in this Mac's zone.
+        func date(_ time: ICalDateTime?) -> Date? { time.flatMap { calendar?.date(of: $0, displayZone: .current) } }
+        let title = object.summary?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return SpotlightEntry(
+            kind: .event, localId: object.id, title: title.isEmpty ? String(localized: "Untitled event") : title,
+            detail: [repeats ? String(localized: "Repeats") : nil, location, main?.eventDescription]
+                .compactMap(\.self).joined(separator: " · "),
+            people: Array(Set(people.compactMap(\.commonName))).sorted(),
+            emails: Array(Set(people.compactMap(\.email))).sorted(), date: repeats ? nil : date(main?.start),
+            end: repeats ? nil : date(main?.end), isAllDay: object.isAllDay, location: location)
     }
 
     nonisolated static func entry(for record: ContactRecord, id: Int64, emails: [String]) -> SpotlightEntry {
