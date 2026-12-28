@@ -11,7 +11,7 @@ away. Same window, database, queue and search as mail. The feature rows are in
 
 **Status: built and audited** on `claude/calendar-build`, not merged. Decided: the scope is every feature of
 the web client (ADR-0140), and calendars and their edits belong to the Nextcloud login, not a mail account
-(ADR-0149). ADR-0141, ADR-0142 and ADR-0148 are built as written and still `Proposed`. What is left is in
+(ADR-0149). ADR-0141, ADR-0142 and ADR-0148 are accepted and built as written. What is left is in
 [Milestones](#milestones).
 
 ## Baseline

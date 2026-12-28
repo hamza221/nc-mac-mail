@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # ADR-0148: Calendar integrations read the mirror, suggest, and never act on their own
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-24
 **Decided by:** product owner for going beyond the web (2026-12-24); the rules are proposed by the v3 calendar plan
 

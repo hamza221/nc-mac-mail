@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # ADR-0141: Calendar lives inside mail, and a button opens the full view
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-24
 **Decided by:** product owner for the mail-first shape and the button (2026-12-24); the details are proposed by the v3 calendar plan
 
