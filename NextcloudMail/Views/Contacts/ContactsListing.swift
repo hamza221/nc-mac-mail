@@ -164,6 +164,8 @@ nonisolated enum ContactsListing {
             case .recent: return recentBookIds.contains(entry.record.addressBookId)
             // A team's members are not cards: `TeamScopeOverlay` shows the team instead.
             case .team: return false
+            // Not contacts yet: `InvitationsColumn` shows them.
+            case .invitations: return false
             }
         }
         return sorted(scoped, order: order)

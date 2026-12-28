@@ -206,6 +206,8 @@ struct RootSplitView: View {
             )
         case .outbox:
             OutboxView(session: session)
+        case .contacts(let sessionId, .invitations):
+            InvitationsColumn(sessionId: sessionId)
         case .contacts(let sessionId, let scope):
             ContactsListView(sessionId: sessionId, scope: scope)
         }
@@ -225,7 +227,9 @@ struct RootSplitView: View {
     @ViewBuilder
     private var detailColumn: some View {
         let accountId = messageList.focusedAccountId
-        if case .contacts(let sessionId, let scope) = session.navigation.selection {
+        if case .contacts(let sessionId, .invitations) = session.navigation.selection {
+            InvitationDetailColumn(sessionId: sessionId)
+        } else if case .contacts(let sessionId, let scope) = session.navigation.selection {
             ContactsDetailColumn(sessionId: sessionId, scope: scope)
         } else if showsMailbox, let services = session.messageServices(accountId: accountId) {
             MessageView(

@@ -227,7 +227,7 @@ struct InvitationsFetcherTests {
         #expect(row?.payloadJSON.contains(Self.first) == false)
     }
 
-    /// Fails as `URLSession` does, with the address in the error.
+    /// Fails as the real transport does, with the address in the error.
     private struct BrokenConnection: MailTransport {
         func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
             throw URLError(.timedOut, userInfo: [NSURLErrorFailingURLErrorKey: request.url as Any])

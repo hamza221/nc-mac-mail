@@ -120,6 +120,7 @@ struct ContactsListView: View {
         case .group(let name): name
         case .team: String(localized: "Team")
         case .recent: String(localized: "Recently contacted")
+        case .invitations: String(localized: "External invitations")
         }
     }
 

@@ -152,6 +152,7 @@ nonisolated struct LoginEngines: Sendable {
     var results: ServerResultFetcher?
     var files: FilesListingSync?
     var calendars: CalendarSync?
+    var contacts: ContactsSync?
     var features: ServerFeatureCheck?
     var booking: BookingSync?
     /// Sharing, publishing, the trash bin and delegates (ADR-0068).
@@ -270,6 +271,7 @@ struct EngineFactory {
                 results: results,
                 files: files,
                 calendars: calendars,
+                contacts: contacts,
                 features: features,
                 booking: booking,
                 management: management,
