@@ -14,6 +14,40 @@ each one carries the EdDSA signature of the exact DMG it points at.
     <language>en</language>
     <!-- items: newest first -->
     <item>
+      <title>1.0.1</title>
+      <pubDate>Mon, 28 Dec 2026 13:53:45 +0000</pubDate>
+      <sparkle:version>4.1</sparkle:version>
+      <sparkle:shortVersionString>1.0.1</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown"><![CDATA[Fixes the signature editor and signatures in the composer, and puts Reply and Forward in the toolbar.
+
+## Reported issues
+
+- Signatures load and save again. Settings says when the server has your signature, and shows why if it refuses it, with your text still in the editor (#37).
+- The `←` and `→` keys move the cursor in every text field (#36).
+- You can paste a signature, with its formatting, tables and images (#35).
+- The signature editor scrolls, and so do long messages in the composer (#34).
+- Reply, Reply all and Forward are in the toolbar, always in the same place (#32).
+
+## Also fixed
+
+- Signatures made on the web keep their tables, fonts, nested lists and images when you edit them here. Remote images show as a labelled box and are never downloaded.
+- A sync no longer overwrites a signature that has not reached the server yet.
+- Changing From replaces the signature exactly, also in restored drafts and Outbox messages.
+- An empty signature no longer adds a bare `-- ` to your messages.
+- Rich replies to and forwards of plain-text mail include the quoted message.
+- `⌘Z` undoes typing while you are in a text field.
+- `@`, `/` and `!` suggestions stay open while you type.
+
+## Good to know
+
+`←` and `→` still step through messages, but only while the message list has the focus.
+
+**Full Changelog:** https://github.com/hamza221/nc-mac-mail/compare/v1.0.0...v1.0.1]]></description>
+      <sparkle:fullReleaseNotesLink>https://github.com/hamza221/nc-mac-mail/releases/tag/v1.0.1</sparkle:fullReleaseNotesLink>
+      <enclosure url="https://github.com/hamza221/nc-mac-mail/releases/download/v1.0.1/NextcloudMail-1.0.1.dmg" type="application/octet-stream" sparkle:edSignature="N/kJMsBcsXm+lOxJbhihqvIu0fY+wnZkvEwMkGR/ZEdXmA/ka9BfKk0pw1AN349nAzDT6pWyOR62U4+k322zAw==" length="21781305"/>
+    </item>
+    <item>
       <title>1.1.0-beta</title>
       <pubDate>Sun, 27 Dec 2026 15:45:14 +0000</pubDate>
       <sparkle:version>5</sparkle:version>
