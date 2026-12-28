@@ -206,6 +206,11 @@ old one stays.*
 | [0249](0249-away-is-offered-both-ways-and-never-set.md) | An absence is offered both ways and never set | Accepted — extends 0148 |
 | [0250](0250-an-absence-is-its-days.md) | An absence is its days, from one route | Accepted — supersedes the route in 0247 |
 | [0251](0251-a-new-schedule-starts-with-the-working-hours.md) | A new appointment schedule starts with the working hours, and does not wait for them | Accepted — extends 0067 |
+| [0280](0280-an-app-without-an-entry-is-found-by-its-route.md) | An app without an entry is found by its own route | Accepted — extends 0151 |
+| [0281](0281-what-is-made-for-a-team-is-shared-or-gone.md) | What is made for a team is shared with it, or gone again | Accepted — extends 0068, 0097 |
+| [0282](0282-team-members-are-chosen-in-one-search-and-added-together.md) | Team members are chosen in one search and added together | Accepted — extends 0097 |
+| [0283](0283-a-teams-password-and-invitation-code-are-not-kept.md) | A team's password and invitation code are not kept | Accepted — extends 0018, 0067 |
+| [0284](0284-groups-and-the-chart-are-contact-scopes.md) | Groups and the organization chart are scopes of the contact list | Accepted — extends 0097 |
 
 ## Which ones matter most
 

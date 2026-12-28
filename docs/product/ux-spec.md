@@ -1670,11 +1670,12 @@ from an earlier launch shows offline.
 - its picture or initials, name, description, then "*N* members · Owned by *name*" (or "You own this
   team");
 - **Add members** (moderators and up, or anyone when the team lets members invite), **Team
-  settings** (owner and admins), **Copy link**, and a ⋯ menu: Open in browser, Leave team (anyone but
-  the owner, after a confirmation), Delete team (owner only, after a confirmation);
-- **Create**, a menu, for members (WS-67): **Folder…**, **Talk conversation…**, **Collective**,
+  settings** (owner and admins), and a ⋯ menu: Copy link, Open in browser, Leave team (anyone but the
+  owner, after a confirmation), Delete team (owner only, after a confirmation; the server refuses it
+  while the team has a collective, and the sentence it gives is shown);
+- **Create**, a menu, for members (WS-67): **Folder…**, **Talk conversation…**, **Collective…**,
   **Calendar…**. Talk needs the Talk app and the right to make conversations, Collective the
-  Collectives app and is gone once the team has one, Calendar the Calendar app. A sheet asks for the
+  Collectives app and an administrator or the owner, and is gone once the team has one, Calendar the Calendar app. A sheet asks for the
   name, which starts as the team's; a collective always has the team's name, so the sheet only
   explains. It closes when the thing is there and shared with the team. When sharing fails, what was
   made is taken away again and the sheet says why
@@ -1695,7 +1696,7 @@ from an earlier launch shows offline.
 - "Your request to join this team is pending approval", with **Cancel request**;
 - "You are invited to join *team*", with **Join team**.
 
-**Add members** sheet (WS-67, [ADR-0282](../decisions/0282-members-are-chosen-in-one-search-and-added-together.md)):
+**Add members** sheet (WS-67, [ADR-0282](../decisions/0282-team-members-are-chosen-in-one-search-and-added-together.md)):
 one search field over users, groups, teams, contacts and email addresses, and federated users when the
 team allows them and their server is trusted. Before anything is typed it lists the people the server
 recommends. A click chooses or drops somebody; the chosen ones are chips above the list, whose own
@@ -1728,7 +1729,7 @@ opens the file in the web Files app. "No shared items with this contact" when th
 On a server with the `related_resources` app (WS-67) up to five **Talk conversations**, **Calendar
 events** and **Deck cards** each follow under their own heading, and open in the browser. Without the
 app there are no headings and nothing is said
-([ADR-0280](../decisions/0280-an-app-without-an-entry-is-found-by-its-own-route.md)).
+([ADR-0280](../decisions/0280-an-app-without-an-entry-is-found-by-its-route.md)).
 
 **Organization** (contact card, after Recent mail), for a card that has a manager or reports:
 "Reports to" (the chain of managers, nearest first) and "Direct reports", each name a link
