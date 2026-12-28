@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Server features
 
-*What the calendar asks of a server, and since when a server has it. The rule is
+*What calendar and contacts ask of a server, and since when a server has it. The rule is
 [ADR-0151](../decisions/0151-server-features-come-from-the-version-and-the-app-list.md). The
 mail flags are in [server-flags.md](server-flags.md).*
 
@@ -55,6 +55,25 @@ Read the two rows for 36 again when 36.0.0 is published.
 | Talk conversations | Capability `spreed`, and its `conversations.can-create` for a new one | No Talk button |
 | Teams as attendees and sharees | Capability `circles` | Teams are not suggested |
 | "Open in Tasks" and "Open in Deck" | `tasks`, `deck` in the app list | Tasks still show, without the link |
+
+## Contacts
+
+Read on 2026-12-24 from the same server tags (25.0.0, 28.0.0, 31.0.0 to 35.0.4), the tags of
+[nextcloud/circles](https://github.com/nextcloud/circles/releases) from 33.0.0 and of
+[nextcloud/contacts](https://github.com/nextcloud/contacts/releases). Contacts themselves are
+plain CardDAV and need no app.
+
+| Feature | Since or check | Read in | Without it |
+| --- | --- | --- | --- |
+| Moving a contact between address books | In 28.0.0, not in 25.0.0; older than any server we support | `AddressBook::moveInto` | — |
+| Excluding a contact from the birthday calendar | In 28.0.0, not in 25.0.0; same | `BirthdayService` | — |
+| Listing and ending address book shares | Measured on 36 only. WS-65 reads the tags | `oc:invite`, `oc:remove` | — |
+| Team resources | 29.0.0, and capability `circles` | `TeamsApiController` | No resources section |
+| Team picture | 34.0.0, and capability `circles` | Circles `uploadAvatar` | The team icon, as today |
+| Social picture setting | `contacts` in the app list | `social_api#get_user_config`, in every tag read from 5.0.0 | No switch |
+| External invitations | `contacts` in the app list, from 8.9.0 (not in 8.8.0), and switched on: the list answers 403 `ocm_invites_disabled` otherwise | `FederatedInvitesController` | Nothing shows |
+| Talk, calendar and Deck items shared with a user | The `related_resources` app | Web Contacts' panels | Files only, as today |
+| Server-side import | 33.0.12 and 34.0.5, not in 34.0.4. **Not used** ([ADR-0156](../decisions/0156-every-import-format-becomes-vcards-on-this-mac.md)) | `ContactsImportController` | — |
 
 ## Adding a row
 
