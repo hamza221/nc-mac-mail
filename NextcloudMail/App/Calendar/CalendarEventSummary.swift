@@ -114,7 +114,7 @@ struct CalendarEventSummary: View {
     @ViewBuilder
     private func people(_ details: CalendarEvent.Details) -> some View {
         if let organizer = details.organizer, !details.attendees.isEmpty {
-            row(String(localized: "Organized by"), organizer.displayName)
+            row(String(localized: "Organizer"), organizer.displayName)
         }
         if !details.attendees.isEmpty {
             VStack(alignment: .leading, spacing: theme.metrics.spacing.hairline) {

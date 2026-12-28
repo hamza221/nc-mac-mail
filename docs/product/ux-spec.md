@@ -918,11 +918,11 @@ and description; buttons sit beside the card, not in it.
 
 | Method / situation | Card title | Below the card |
 | --- | --- | --- |
-| REQUEST, the user is an attendee, no answer, ahead | You have been invited to an event | **Accept** · Decline · Tentatively accept · More options |
-| REQUEST, answered on the event in the calendar or in the attached copy | You accepted / tentatively accepted / declined this invitation (else "You already reacted to this invitation") | Change answer |
+| REQUEST, the user is an attendee, no answer, ahead | You have been invited to an event | **Accept** · Maybe · Decline · More options |
+| REQUEST, answered on the event in the calendar or in the attached copy | You accepted / answered “Maybe” to / declined this invitation (else "You already reacted to this invitation") | Change answer |
 | REQUEST, dates behind us (a series: its `UNTIL`) | You have been invited to an event | "This message has an attached invitation but the invitation dates are in the past" |
 | REQUEST, no ORGANIZER/ATTENDEE matches an account or alias address | Calendar event | "…does not contain a participant that matches any configured mail account address" |
-| REPLY from one attendee | {name} accepted / tentatively accepted / declined / reacted to your invitation | — |
+| REPLY from one attendee | {name} accepted / answered “Maybe” to / declined / reacted to your invitation | — |
 | REPLY with zero or several attendees | This event was updated | — |
 | CANCEL | This event was cancelled (error card) | — |
 
@@ -1701,7 +1701,7 @@ reporting loop is cut at its alphabetically first member, which says so.
 ## Calendar grid (WS-48)
 
 One component, `CalendarGridView`, draws every calendar surface: the full calendar, the agenda
-panel's day, and later free/busy and proposal times. It takes values and answers with intents
+panel's day, and the times of a meeting proposal. It takes values and answers with intents
 ([ADR-0145](../decisions/0145-the-calendar-grid-is-ours.md)): it never reads the store, moves an
 event itself or asks a question. What an event drop means (scope of a series, who is told) is
 the caller's.
@@ -1826,7 +1826,7 @@ remembered.
 ```
 ┌────────────────────────────┐
 │ Agenda                 [×] │
-│ (waiting invitations)      │  empty until WS-56
+│ (waiting invitations)      │
 │ ‹  January 2027         ›  │
 │ M  T  W  T  F  S  S        │
 │ 11 12 13 14 15 16 17  …    │
@@ -2047,7 +2047,10 @@ question. An editor without changes just closes.
 event as `.ics`), **Duplicate**, and **Delete** with the same choice as saving. An event made from a
 message has **Show Message**.
 
-**People** are listed with their answers and are not edited here before WS-54.
+**Files** open from the event as it is read and from the editor. One on another server asks first.
+
+**People** are listed with their answers, and are edited [as described below](#people-free-times-rooms-and-talk-ws-54). The
+menu of a person has **Email…** and **Copy Address**.
 
 ### Keys
 
@@ -2080,17 +2083,17 @@ calendars by its UID ([ADR-0215](../decisions/0215-the-card-shows-the-event-the-
 │   Thu, 14 Jan 2027, 10:00 – 11:00            │
 │   Kitchen                                    │
 │   Organizer: Sookie St. James                │
-│   3 guests: 1 accepted, 2 have not answered  │
+│   3 attendees: 1 accepted, 2 have not answered│
 └──────────────────────────────────────────────┘
  ⚠ Overlaps “Supplier meeting”
  Answer for [All dates ▾]
- [Accept]  Decline  Tentatively accept  More options
+ [Accept]  Maybe  Decline  More options
 ```
 
 | Situation | What the card says |
 | --- | --- |
 | Not answered, ahead | "You have been invited to an event", the buttons, and "You are free then" or "Overlaps …" |
-| Answered, here, on the web or on a phone | "You accepted / tentatively accepted / declined this invitation". **Change answer** brings the buttons back |
+| Answered, here, on the web or on a phone | "You accepted / answered “Maybe” to / declined this invitation". **Change answer** brings the buttons back |
 | This message has a newer version than the last one | "An event you are invited to has changed". The old time or place is struck through beside the new one |
 | The calendar has a newer version than this message | The event as it is now, with this message's time struck through, and "This message is out of date. The event has changed since." An answer is for the event as it is now |
 | Cancelled, by this message or a later one | "This event was cancelled", no buttons |
@@ -2254,7 +2257,8 @@ One line each under the subject. None of them stops a message from being sent.
 - **Somebody is away.** "Sookie is away until 12 January. Luke takes over." for each recipient with an account on the same
   server who has set an absence that is on now. Three are named, the others counted. The server is asked at
   most once an hour about somebody who is away, and every quarter of an hour about somebody who is not
-  ([ADR-0247](../decisions/0247-a-recipients-absence-is-asked-by-their-account.md)).
+  ([ADR-0247](../decisions/0247-a-recipients-absence-is-asked-by-their-account.md)). The last day is the one they
+  chose, in every time zone ([ADR-0250](../decisions/0250-an-absence-is-its-days.md)).
 
 In the composer's … menu:
 
@@ -2469,7 +2473,7 @@ app never makes itself the default for them.
   In the chosen calendar it would be replaced, elsewhere there would be a second copy. The user
   decides per event.
 - A task needs a calendar that takes tasks; in another one it cannot be selected and says so.
-- "2 of these events have guests. Your server may send them invitations." when that is so.
+- "2 of these events have attendees. Your server may send them invitations." when that is so.
 - Importing shows progress, can be stopped, and works offline.
 - A file that is not a calendar, is empty, is larger than 10 MB or holds more than 5,000 events says
   so and imports nothing.
@@ -2637,7 +2641,7 @@ A sheet with one column of fields, in the web's order.
 | Booking calendar | Writable ones for events. If the chosen one is gone, the first one |
 | Also busy when | Other calendars whose events block a time. The booking calendar always does |
 | Who can find it | "Private – only with the link", or "Public – on your profile page" |
-| Weekly hours | Any number of stretches a day, in the time zone shown under them |
+| Weekly hours | Any number of stretches a day, in the time zone shown under them. A new schedule starts with the working hours from the personal settings, or Monday to Friday, 9 to 17 ([ADR-0251](../decisions/0251-a-new-schedule-starts-with-the-working-hours.md)) |
 | Time before and after | Off, or 5 minutes to an hour |
 | Shortest notice | None to a week |
 | Most bookings per day | Empty is no limit |

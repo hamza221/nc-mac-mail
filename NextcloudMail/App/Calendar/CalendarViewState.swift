@@ -26,7 +26,7 @@ final class CalendarViewState {
     private(set) var searchRequests = 0
     /// The same for the grid.
     private(set) var gridFocusRequests = 0
-    /// Opens the editor on a new event. WS-53 sets it; without it New Event is disabled.
+    /// Opens the editor on a new event. Set by whoever has the window; without it New Event is disabled.
     var newEvent: (@MainActor () -> Void)?
 
     let clock: CalendarClock

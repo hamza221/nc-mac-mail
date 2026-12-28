@@ -187,9 +187,10 @@ struct CalendarImportView: View {
             Label {
                 Text(
                     count == 1
-                        ? String(localized: "1 of these events has guests. Your server may send them invitations.")
+                        ? String(localized: "1 of these events has attendees. Your server may send them invitations.")
                         : String(
-                            localized: "\(count) of these events have guests. Your server may send them invitations."))
+                            localized: "\(count) of these events have attendees. Your server may send them invitations."
+                        ))
             } icon: {
                 MailSymbol.eventAttendees.view(size: .small, label: .decorative)
             }

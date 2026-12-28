@@ -6,8 +6,8 @@ import Observation
 
 /// Which day the agenda panel shows, and the invitation it draws there.
 ///
-/// The shell calls ``messageOpened(_:)`` when another message is opened. Whoever reads the message
-/// (WS-56) then answers, as late as it likes, with ``suggest(day:for:)`` and
+/// The shell calls ``messageOpened(_:)`` when another message is opened. `MessageCalendarModel`
+/// then answers, as late as it likes, with ``suggest(day:for:)`` and
 /// ``propose(_:for:)``. The rules are in one place because three parties write here and the order
 /// they arrive in is not known:
 ///

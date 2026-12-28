@@ -148,7 +148,9 @@ final class ComposerHints {
                         Self.absence(in: row).map { (row.key, $0) }
                     }, uniquingKeysWith: { first, _ in first })
                 away = people.compactMap { person in
-                    absences[person.userId].flatMap { Away(person.userId, name: person.name, $0, now: now, calendar: calendar) }
+                    absences[person.userId].flatMap {
+                        Away(person.userId, name: person.name, $0, now: now, calendar: calendar)
+                    }
                 }
             }
         } catch {

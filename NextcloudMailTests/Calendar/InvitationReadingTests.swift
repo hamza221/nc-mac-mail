@@ -221,6 +221,6 @@ struct InvitationReadingTests {
         #expect(try read(Fixture.ics()).guests == nil)
         #expect(
             InvitationSummary.text(.init(accepted: 2, declined: 1, waiting: 1))
-                == "4 guests: 2 accepted, 1 declined, 1 has not answered")
+                == "4 attendees: 2 accepted, 1 declined, 1 has not answered")
     }
 }

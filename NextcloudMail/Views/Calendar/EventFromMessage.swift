@@ -114,7 +114,7 @@ extension CalendarShell {
         if let seed { editor.edit(.new(seed)) }
     }
 
-    /// "Schedule meeting" with people, from a contact and from a message being written.
+    /// "Schedule Meeting" with people, from a contact and from a message being written.
     ///
     /// - Parameter accountId: the mail account it is about, which decides whose calendars come first.
     func scheduleMeeting(with people: [EventSeed.Person], title: String = "", accountId: Int64?) {
@@ -129,7 +129,7 @@ extension CalendarShell {
     }
 }
 
-/// "Schedule meeting" in the composer's … menu.
+/// "Schedule Meeting" in the composer's … menu.
 struct ComposerMeetingButton: View {
     let model: ComposerModel
 
@@ -138,7 +138,7 @@ struct ComposerMeetingButton: View {
 
     var body: some View {
         if session.calendar.canCreateEvents {
-            Button("Schedule meeting") {
+            Button("Schedule Meeting") {
                 let people = (model.to + model.cc).map { address in
                     EventSeed.Person(email: address.email, name: address.label)
                 }

@@ -106,7 +106,9 @@ struct BookingCenterTests {
     @Test("a new schedule has the working hours of the personal settings, unless its hours were changed")
     func workingHours() async throws {
         let fixture = try await BookingFixture()
-        func berlin(_ day: AppointmentAvailability.Weekday, _ from: String, _ to: String) throws
+        func berlin(
+            _ day: AppointmentAvailability.Weekday, _ from: String, _ to: String
+        ) throws
             -> AppointmentAvailability
         {
             func seconds(_ clock: String) throws -> Int {
