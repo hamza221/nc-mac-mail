@@ -84,6 +84,9 @@ Every brief has the same shape:
 | [WS-59](WS-59-calendar-settings.md) | Calendar settings | v3, 4 |
 | [WS-61](WS-61-calendar-aware-mail.md) | Calendar-aware mail | v3, 4 |
 | [WS-60](WS-60-parity-audit.md) | Calendar parity audit | v3, end |
+| [WS-62](WS-62-contact-format-and-store.md) | Contact format and store | v3 contacts, 1 |
+| [WS-63](WS-63-contact-card-and-editor.md) | Contact card and editor | v3 contacts, 1 |
+| [WS-64](WS-64-contact-groups-and-list.md) | Contact groups and list | v3 contacts, 1 |
 
 ## Rules that apply to every brief
 
