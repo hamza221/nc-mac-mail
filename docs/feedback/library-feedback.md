@@ -2130,3 +2130,8 @@ from `NCDynamicColor` with a dynamic provider, which follows the view's own appe
 - `NCListItem` cuts its subtitle at one line, which can hide the part that tells two people
   apart, and merges its children, so a button in a row has to become a row action.
 - `NCKeyboardShortcutGlyphs.accessibilityDescription` ends in the raw glyph (⌫, ←, ↩).
+### Reply buttons in the toolbar: nothing new
+`NCButtonStyle.icon` and the existing symbols covered it.
+
+### Composer text in dark mode: nothing new
+The default colour is AppKit's own `NSColor.textColor`; no component was involved.

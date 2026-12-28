@@ -144,6 +144,7 @@ old one stays.*
 | [0160](0160-typed-text-is-never-dropped.md) | A send, search or save takes in the text still in a field, or stops and says why; Undo ends with the sender's deadline | Accepted — refines 0066 |
 | [0161](0161-one-zoom-and-one-undo-target.md) | One zoom for every message body; Edit ▸ Undo acts on the focused text or the list, and is grey when there is nothing to undo | Accepted — refines 0051 |
 | [0162](0162-blocked-images-show-their-alt-text.md) | A blocked image shows its alt text, which counts as link text | Accepted — extends 0106 |
+| [0163](0163-the-toolbar-replies-to-the-open-message.md) | The toolbar's Reply, Reply all and Forward act on the open message, not the selection | Accepted |
 
 ## Which ones matter most
 

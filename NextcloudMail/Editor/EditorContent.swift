@@ -163,6 +163,22 @@ struct EditorFontMetrics {
     }
 }
 
+/// Gives text without a colour the system text colour, which follows light and dark mode.
+///
+/// AppKit draws a run with no `.foregroundColor` in black whatever the appearance. Filling
+/// it in as the storage processes an edit covers typing, imports, pastes and a removed
+/// colour alike. `NSColor.textColor` is a catalog colour, so it never serialises.
+final class DefaultTextColor: NSObject, NSTextStorageDelegate {
+    func textStorage(
+        _ textStorage: NSTextStorage, willProcessEditing editedMask: NSTextStorageEditActions,
+        range editedRange: NSRange, changeInLength delta: Int
+    ) {
+        textStorage.enumerateAttribute(.foregroundColor, in: editedRange) { color, range, _ in
+            if color == nil { textStorage.addAttribute(.foregroundColor, value: NSColor.textColor, range: range) }
+        }
+    }
+}
+
 /// Colour ↔ canonical `#rrggbb`, in sRGB.
 ///
 /// Only colours the user set serialise. System colours are catalog colours — they are the
@@ -174,6 +190,12 @@ nonisolated enum EditorColor {
         let g = Int((srgb.greenComponent * 255).rounded())
         let b = Int((srgb.blueComponent * 255).rounded())
         return String(format: "#%02x%02x%02x", r, g, b)
+    }
+
+    /// The text colour the content sets, nil for the default from ``DefaultTextColor``.
+    static func chosenTextColor(in attributes: [NSAttributedString.Key: Any]) -> NSColor? {
+        guard let color = attributes[.foregroundColor] as? NSColor, css(from: color) != nil else { return nil }
+        return color
     }
 
     /// Hex, `rgb()`, `hsl()` and a few names: the shapes mail HTML actually contains. Opaque

@@ -21,6 +21,13 @@ import Observation
 @MainActor
 @Observable
 final class TriageContext {
+    /// What the toolbar needs to know about the message the pane has open.
+    struct OpenMessage: Equatable {
+        let messageId: Int64
+        let hasSeveralRecipients: Bool
+        let isFollowUp: Bool
+    }
+
     let actions: MessageActions
 
     /// The middle column, for the selection and for the rows that give it an order.
@@ -51,6 +58,11 @@ final class TriageContext {
     /// The sheet the main window is showing for a triage action, if any. Set by the menu
     /// bar, the toolbar and the context menu alike; presented by `.triagePresentations`.
     var presentation: TriagePresentation?
+
+    /// The message open in the main window's pane, for the toolbar's Reply, Reply all and
+    /// Forward. Not the selection: in a conversation the pane can have another message expanded.
+    private(set) var openMessage: OpenMessage?
+    @ObservationIgnored private weak var openMessageOwner: AnyObject?
 
     /// The window that shows the message list. Set by `RootSplitView`.
     weak var listWindow: NSWindow?
@@ -195,6 +207,19 @@ final class TriageContext {
     /// Opens a reply to one row without selecting it, as the other hover actions do.
     func reply(to messageId: Int64, mode: ReplyMode) {
         openComposer?(.reply(messageId: messageId, mode: mode))
+    }
+
+    /// The pane says what it has open. `owner` is the pane's model: a layout or account change
+    /// builds the new pane before the old one goes, and only the latest may clear the value.
+    func show(_ message: OpenMessage?, from owner: AnyObject) {
+        openMessage = message
+        openMessageOwner = owner
+    }
+
+    func withdraw(from owner: AnyObject) {
+        guard openMessageOwner === owner else { return }
+        openMessage = nil
+        openMessageOwner = nil
     }
 
     private func perform(_ action: TriageAction, selection: Selection) async {
