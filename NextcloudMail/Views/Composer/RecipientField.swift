@@ -11,19 +11,14 @@ import SwiftUI
 /// field takes free-typed addresses, pasted lists and suggestions that arrive while the
 /// user types (filed in library-feedback.md). The chips are `NCChip`.
 struct RecipientField: View {
-    let label: String
-    let addresses: [ComposerAddress]
-    let provider: RecipientSuggestionProvider?
-    /// Addresses outside the organisation are drawn red when this is non-nil (§6.4,
-    /// `internal-addresses`).
-    let isInternal: ((ComposerAddress) -> Bool)?
-    let onAdd: ([ComposerAddress]) -> Void
-    let onRemove: (ComposerAddress) -> Void
+    let model: ComposerModel
+    let kind: RecipientKind
+    let focus: FocusState<ComposerField?>.Binding
     var trailing: AnyView?
 
-    @State private var text = ""
-    @State private var suggestions: [RecipientSuggestion] = []
-    @State private var highlighted = 0
+    @State private var selection = RecipientSuggestionSelection()
+    /// The highlight last spoken, so a list that only grew under it stays silent.
+    @State private var announcedID: String?
     @State private var expanded = false
     @FocusState private var focused: Bool
     @Environment(\.ncTheme) private var theme
@@ -32,57 +27,85 @@ struct RecipientField: View {
     private static let collapsedCount = 3
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: theme.metrics.spacing.standard) {
-            Text(label)
-                .foregroundStyle(.secondary)
-                .frame(minWidth: 44, alignment: .trailing)
-            FlowLayout(spacing: theme.metrics.spacing.tight) {
-                ForEach(visibleAddresses, id: \.key) { address in
-                    chip(address)
+        // Addresses outside the organisation are marked only when there is an internal list
+        // (§6.4, `internal-addresses`).
+        let isInternal = model.isInternal
+        let ambiguousNames = RecipientChip.ambiguousNames(in: model.to + model.cc + model.bcc)
+        let error = model.recipientErrors[kind]
+        VStack(alignment: .leading, spacing: theme.metrics.spacing.tight) {
+            HStack(alignment: .firstTextBaseline, spacing: theme.metrics.spacing.standard) {
+                Text(verbatim: kind.label)
+                    .foregroundStyle(.secondary)
+                    .frame(minWidth: 44, alignment: .trailing)
+                FlowLayout(spacing: theme.metrics.spacing.tight) {
+                    ForEach(visibleAddresses, id: \.key) { address in
+                        chip(
+                            address,
+                            RecipientChip(
+                                address, isExternal: isInternal.map { !$0(address) } ?? false,
+                                ambiguousNames: ambiguousNames))
+                    }
+                    if hiddenCount > 0 {
+                        Button("+\(hiddenCount)") { expanded = true }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel(Text("Show \(hiddenCount) more recipients"))
+                    }
+                    textField
+                        .accessibilityHint(Text(verbatim: error ?? ""))
                 }
-                if hiddenCount > 0 {
-                    Button("+\(hiddenCount)") { expanded = true }
-                        .buttonStyle(.borderless)
-                        .accessibilityLabel(Text("Show \(hiddenCount) more recipients"))
-                }
-                TextField("", text: $text)
-                    .textFieldStyle(.plain)
-                    .focused($focused)
-                    .frame(minWidth: 160)
-                    .accessibilityLabel(Text(label))
-                    .onSubmit { acceptHighlightedOrCommit() }
-                    .onKeyPress(.downArrow) { move(1) }
-                    .onKeyPress(.upArrow) { move(-1) }
-                    .onKeyPress(.escape) {
-                        suggestions = []
-                        return .handled
-                    }
-                    .onKeyPress(.delete) {
-                        guard text.isEmpty, let last = addresses.last else { return .ignored }
-                        onRemove(last)
-                        return .handled
-                    }
-                    .onChange(of: text) { _, newValue in
-                        // A pasted list, or a typed separator, becomes chips straight away.
-                        if newValue.contains(",") || newValue.contains(";") || newValue.contains("\n") {
-                            commit()
-                        }
-                    }
-                    .onChange(of: focused) { _, isFocused in
-                        if isFocused {
-                            expanded = true
-                        } else {
-                            commit()
-                            suggestions = []
-                            expanded = false
-                        }
-                    }
-                    .popover(isPresented: showsSuggestions, arrowEdge: .bottom) { suggestionList }
+                if let trailing { trailing }
             }
-            if let trailing { trailing }
+            if let error {
+                Text(verbatim: error)
+                    .font(.caption)
+                    .foregroundStyle(theme.colors.error.element)
+                    .padding(.leading, theme.metrics.spacing.loose * 3)
+            }
         }
         .task(id: text) { await loadSuggestions() }
     }
+
+    private var textField: some View {
+        TextField("", text: Binding(get: { text }, set: { model.setPendingRecipient($0, in: kind) }))
+            .textFieldStyle(.plain)
+            .focused($focused)
+            .focused(focus, equals: .recipient(kind))
+            .frame(minWidth: 160)
+            .accessibilityLabel(Text(verbatim: kind.label))
+            .onSubmit { acceptHighlightedOrCommit() }
+            .onKeyPress(.downArrow) { move(1) }
+            .onKeyPress(.upArrow) { move(-1) }
+            .onKeyPress(.escape) {
+                closeSuggestions()
+                return .handled
+            }
+            .onKeyPress(.delete) {
+                guard text.isEmpty, let last = addresses.last else { return .ignored }
+                model.remove(last, from: kind.field)
+                return .handled
+            }
+            .onChange(of: text) { _, newValue in
+                selection.termChanged()
+                // A pasted list, or a typed separator, becomes chips straight away.
+                if newValue.contains(",") || newValue.contains(";") || newValue.contains("\n") {
+                    model.commitPendingRecipients(in: kind, reportsInvalid: false)
+                }
+            }
+            .onChange(of: focused) { _, isFocused in
+                if isFocused {
+                    expanded = true
+                } else {
+                    model.finishRecipientEntry(in: kind)
+                    closeSuggestions()
+                    expanded = false
+                }
+            }
+            .popover(isPresented: showsSuggestions, arrowEdge: .bottom) { suggestionList }
+    }
+
+    private var text: String { model.pendingRecipients[kind, default: ""] }
+
+    private var addresses: [ComposerAddress] { model.addresses(in: kind) }
 
     private var visibleAddresses: [ComposerAddress] {
         expanded || focused ? addresses : Array(addresses.prefix(Self.collapsedCount))
@@ -92,24 +115,31 @@ struct RecipientField: View {
 
     private var showsSuggestions: Binding<Bool> {
         Binding(
-            get: { focused && !suggestions.isEmpty && !text.trimmingCharacters(in: .whitespaces).isEmpty },
-            set: { if !$0 { suggestions = [] } }
+            get: { focused && !selection.items.isEmpty && !text.trimmingCharacters(in: .whitespaces).isEmpty },
+            set: { if !$0 { closeSuggestions() } }
         )
     }
 
-    private func chip(_ address: ComposerAddress) -> some View {
-        let external = isInternal.map { !$0(address) } ?? false
-        return NCChip(
-            address.displayName,
-            role: !address.isValid || external ? .error : .neutral,
-            onRemove: { onRemove(address) }
+    private func chip(_ address: ComposerAddress, _ chip: RecipientChip) -> some View {
+        NCChip(
+            chip.text,
+            role: chip.flag == nil ? .neutral : .error,
+            onRemove: { model.remove(address, from: kind.field) },
+            leading: {
+                // The palette alone does not reach everyone who can see the chip.
+                if chip.flag != nil { MailSymbol.warning.view(size: .small, label: .decorative) }
+            }
         )
-        .help(address.email)
+        .help(chip.help)
+        .chipAccessibility(chip.spoken, removeLabel: chip.removeLabel) {
+            model.remove(address, from: kind.field)
+        }
     }
 
     private var suggestionList: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(suggestions.prefix(8).enumerated()), id: \.element.id) { index, suggestion in
+            ForEach(selection.items) { suggestion in
+                let isHighlighted = suggestion.id == selection.highlightedID
                 Button {
                     accept(suggestion)
                 } label: {
@@ -126,11 +156,13 @@ struct RecipientField: View {
                     .padding(.horizontal, theme.metrics.spacing.standard)
                     .padding(.vertical, theme.metrics.spacing.tight)
                     .background(
-                        index == highlighted ? AnyShapeStyle(theme.colors.primarySurface) : AnyShapeStyle(.clear)
+                        isHighlighted ? AnyShapeStyle(theme.colors.primarySurface) : AnyShapeStyle(.clear)
                     )
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(Text(verbatim: suggestion.spokenName))
+                .accessibilityAddTraits(isHighlighted ? .isSelected : [])
             }
         }
         .frame(minWidth: 280)
@@ -138,49 +170,44 @@ struct RecipientField: View {
     }
 
     private func move(_ delta: Int) -> KeyPress.Result {
-        guard !suggestions.isEmpty else { return .ignored }
-        let count = min(suggestions.count, 8)
-        highlighted = (highlighted + delta + count) % count
+        guard !selection.items.isEmpty else { return .ignored }
+        selection.move(delta)
+        announceHighlight()
         return .handled
     }
 
+    /// The focus stays in the text field while the highlight moves, so nothing else says who
+    /// Return would add.
+    private func announceHighlight() {
+        guard announcedID != selection.highlightedID else { return }
+        announcedID = selection.highlightedID
+        Announcer.announce(selection.highlighted?.spokenName ?? String(localized: "No suggestion selected"))
+    }
+
+    private func closeSuggestions() {
+        selection.close()
+        announcedID = nil
+    }
+
     private func acceptHighlightedOrCommit() {
-        if showsSuggestions.wrappedValue, suggestions.indices.contains(highlighted) {
-            accept(suggestions[highlighted])
+        if showsSuggestions.wrappedValue, let suggestion = selection.highlighted {
+            accept(suggestion)
         } else {
-            commit()
+            model.finishRecipientEntry(in: kind)
         }
     }
 
     private func accept(_ suggestion: RecipientSuggestion) {
-        let expandedAddresses = suggestion.expandedAddresses.map { ComposerAddress(email: $0.email, label: $0.label) }
-        if !expandedAddresses.isEmpty {
-            onAdd(expandedAddresses)
-        } else if let email = suggestion.email {
-            onAdd([ComposerAddress(email: email, label: suggestion.label)])
-        }
-        text = ""
-        suggestions = []
-    }
-
-    /// Valid addresses become chips; anything invalid stays in the field to be fixed (§6.4).
-    private func commit() {
-        let parsed = AddressParser.parseList(text)
-        guard !parsed.isEmpty else {
-            if text.trimmingCharacters(in: CharacterSet(charactersIn: " ,;\n")).isEmpty { text = "" }
-            return
-        }
-        let valid = parsed.filter(\.isValid)
-        let invalid = parsed.filter { !$0.isValid }
-        if !valid.isEmpty { onAdd(valid) }
-        text = invalid.map(\.formatted).joined(separator: ", ")
+        model.add(
+            suggestion.expandedAddresses.map { ComposerAddress(email: $0.email, label: $0.label) }, to: kind.field)
+        model.setPendingRecipient("", in: kind)
+        closeSuggestions()
     }
 
     private func loadSuggestions() async {
-        highlighted = 0
         let term = text.trimmingCharacters(in: .whitespaces)
-        guard focused, !term.isEmpty, let provider else {
-            suggestions = []
+        guard focused, !term.isEmpty, let provider = model.suggestions else {
+            closeSuggestions()
             return
         }
         // The web client waits 500 ms before asking the server; local results come at once
@@ -188,10 +215,16 @@ struct RecipientField: View {
         do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
         let present = Set(addresses.map(\.key))
         for await list in provider.suggestions(matching: term) {
-            suggestions = list.filter { suggestion in
-                guard let email = suggestion.email?.lowercased() else { return !suggestion.expandedAddresses.isEmpty }
-                return !present.contains(email)
-            }
+            // A list already on its way when the text changed answers the previous term.
+            guard !Task.isCancelled else { return }
+            selection.replace(
+                with: list.filter { suggestion in
+                    guard let email = suggestion.email?.lowercased() else {
+                        return !suggestion.expandedAddresses.isEmpty
+                    }
+                    return !present.contains(email)
+                })
+            announceHighlight()
         }
     }
 }

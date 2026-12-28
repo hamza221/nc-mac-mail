@@ -76,70 +76,98 @@ enum ContactPhotoTools {
     }
 }
 
+/// Where the crop square sits on the picture. The drag, the sliders and the arrow keys all move
+/// it through here, so none can take it past the picture's edge.
+struct ContactPhotoCrop: Equatable {
+    enum Direction {
+        case left, right, up, down
+    }
+
+    static let zoomRange = 1.0...4.0
+    /// An arrow key press, as a share of the square's side: finer the closer the zoom.
+    static let step = 0.05
+
+    let imageSize: CGSize
+    var zoom = Self.zoomRange.lowerBound
+    private var center: CGPoint
+
+    init(imageSize: CGSize) {
+        self.imageSize = imageSize
+        center = CGPoint(x: imageSize.width / 2, y: imageSize.height / 2)
+    }
+
+    var rect: CGRect { ContactPhotoTools.cropRect(imageSize: imageSize, zoom: zoom, center: center) }
+
+    /// How far the square can move each way; nothing when it already spans the picture.
+    var travel: CGSize {
+        let rect = rect
+        return CGSize(width: imageSize.width - rect.width, height: imageSize.height - rect.height)
+    }
+
+    /// 0 at the left edge, 1 at the right.
+    var horizontal: Double {
+        get { travel.width > 0 ? rect.minX / travel.width : 0.5 }
+        set { move(to: CGPoint(x: newValue * travel.width + rect.width / 2, y: rect.midY)) }
+    }
+
+    /// 0 at the top edge, 1 at the bottom.
+    var vertical: Double {
+        get { travel.height > 0 ? rect.minY / travel.height : 0.5 }
+        set { move(to: CGPoint(x: rect.midX, y: newValue * travel.height + rect.height / 2)) }
+    }
+
+    var isReset: Bool { self == Self(imageSize: imageSize) }
+
+    mutating func move(to newCenter: CGPoint) {
+        center = newCenter
+        let clamped = rect
+        center = CGPoint(x: clamped.midX, y: clamped.midY)
+    }
+
+    mutating func nudge(_ direction: Direction) {
+        let rect = rect
+        let distance = rect.width * Self.step
+        switch direction {
+        case .left: move(to: CGPoint(x: rect.midX - distance, y: rect.midY))
+        case .right: move(to: CGPoint(x: rect.midX + distance, y: rect.midY))
+        case .up: move(to: CGPoint(x: rect.midX, y: rect.midY - distance))
+        case .down: move(to: CGPoint(x: rect.midX, y: rect.midY + distance))
+        }
+    }
+
+    mutating func reset() { self = Self(imageSize: imageSize) }
+}
+
 /// Square crop of a chosen picture: drag to move, slider to zoom, as web Contacts' cropper
-/// (`aspectRatio: 1`, `dragMode: "move"`).
+/// (`aspectRatio: 1`, `dragMode: "move"`), and the same movement by slider and arrow key.
 struct ContactPhotoCropSheet: View {
     let image: CGImage
     let onDone: (Data?) -> Void
 
     @Environment(\.ncTheme) private var theme
-    @State private var zoom = 1.0
-    @State private var center: CGPoint
+    @State private var crop: ContactPhotoCrop
     @State private var dragStart: CGPoint?
 
     init(image: CGImage, onDone: @escaping (Data?) -> Void) {
         self.image = image
         self.onDone = onDone
-        _center = State(initialValue: CGPoint(x: Double(image.width) / 2, y: Double(image.height) / 2))
+        _crop = State(initialValue: ContactPhotoCrop(imageSize: CGSize(width: image.width, height: image.height)))
     }
-
-    private var imageSize: CGSize { CGSize(width: image.width, height: image.height) }
 
     var body: some View {
         VStack(spacing: theme.metrics.spacing.standard) {
             Text("Crop picture").font(.headline)
-            GeometryReader { geometry in
-                let scale = min(geometry.size.width / imageSize.width, geometry.size.height / imageSize.height)
-                let shown = CGSize(width: imageSize.width * scale, height: imageSize.height * scale)
-                let origin = CGPoint(
-                    x: (geometry.size.width - shown.width) / 2, y: (geometry.size.height - shown.height) / 2)
-                let rect = ContactPhotoTools.cropRect(imageSize: imageSize, zoom: zoom, center: center)
-                ZStack(alignment: .topLeading) {
-                    Image(decorative: image, scale: 1)
-                        .resizable()
-                        .frame(width: shown.width, height: shown.height)
-                        .offset(x: origin.x, y: origin.y)
-                    Rectangle()
-                        .strokeBorder(.tint, lineWidth: 2)
-                        .frame(width: rect.width * scale, height: rect.height * scale)
-                        .offset(x: origin.x + rect.minX * scale, y: origin.y + rect.minY * scale)
-                }
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture()
-                        .onChanged { value in
-                            let start = dragStart ?? CGPoint(x: rect.midX, y: rect.midY)
-                            dragStart = start
-                            center = CGPoint(
-                                x: start.x + value.translation.width / scale,
-                                y: start.y + value.translation.height / scale)
-                        }
-                        .onEnded { _ in
-                            let clamped = ContactPhotoTools.cropRect(imageSize: imageSize, zoom: zoom, center: center)
-                            center = CGPoint(x: clamped.midX, y: clamped.midY)
-                            dragStart = nil
-                        }
-                )
-            }
-            .frame(width: Self.canvas, height: Self.canvas)
-            Slider(value: $zoom, in: 1...4) { Text("Zoom") }
+            picture
+                .frame(width: Self.canvas, height: Self.canvas)
+            adjustments
             HStack {
                 Button("Cancel", role: .cancel) { onDone(nil) }
                     .keyboardShortcut(.cancelAction)
+                Button("Reset") { crop.reset() }
+                    .disabled(crop.isReset)
                 Spacer()
                 Button("Use picture") {
-                    let rect = ContactPhotoTools.cropRect(imageSize: imageSize, zoom: zoom, center: center)
-                    onDone(ContactPhotoTools.croppedJPEG(image, rect: rect))
+                    onDone(ContactPhotoTools.croppedJPEG(image, rect: crop.rect))
                 }
                 .keyboardShortcut(.defaultAction)
                 .buttonStyle(.primary)
@@ -149,6 +177,82 @@ struct ContactPhotoCropSheet: View {
         .frame(width: Self.canvas + 2 * theme.metrics.spacing.loose)
     }
 
+    private var picture: some View {
+        GeometryReader { geometry in
+            let imageSize = crop.imageSize
+            let scale = min(geometry.size.width / imageSize.width, geometry.size.height / imageSize.height)
+            let shown = CGSize(width: imageSize.width * scale, height: imageSize.height * scale)
+            let origin = CGPoint(
+                x: (geometry.size.width - shown.width) / 2, y: (geometry.size.height - shown.height) / 2)
+            let rect = crop.rect
+            ZStack(alignment: .topLeading) {
+                Image(decorative: image, scale: 1)
+                    .resizable()
+                    .frame(width: shown.width, height: shown.height)
+                    .offset(x: origin.x, y: origin.y)
+                Rectangle()
+                    .strokeBorder(.tint, lineWidth: 2)
+                    .frame(width: rect.width * scale, height: rect.height * scale)
+                    .offset(x: origin.x + rect.minX * scale, y: origin.y + rect.minY * scale)
+            }
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture()
+                    .onChanged { value in
+                        let start = dragStart ?? CGPoint(x: rect.midX, y: rect.midY)
+                        dragStart = start
+                        crop.move(
+                            to: CGPoint(
+                                x: start.x + value.translation.width / scale,
+                                y: start.y + value.translation.height / scale))
+                    }
+                    .onEnded { _ in dragStart = nil }
+            )
+        }
+        // `.edit` is what puts it in the Tab order whether or not Keyboard Navigation is on.
+        .focusable(interactions: .edit)
+        .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow], phases: [.down, .repeat]) { press in
+            switch press.key {
+            case .leftArrow: crop.nudge(.left)
+            case .rightArrow: crop.nudge(.right)
+            case .upArrow: crop.nudge(.up)
+            default: crop.nudge(.down)
+            }
+            return .handled
+        }
+        .accessibilityElement()
+        .accessibilityLabel(Text("Crop area"))
+        .accessibilityValue(
+            Text(
+                "Horizontal position \(crop.horizontal.formatted(Self.percent)), vertical position \(crop.vertical.formatted(Self.percent))"
+            )
+        )
+        .accessibilityHint(Text("Use the arrow keys to move it."))
+    }
+
+    private var adjustments: some View {
+        Grid(alignment: .leading) {
+            adjustment("Zoom", value: $crop.zoom, in: ContactPhotoCrop.zoomRange)
+            // Disabled where the square already spans the picture and there is nowhere to go.
+            adjustment("Horizontal position", value: $crop.horizontal, in: 0...1)
+                .disabled(crop.travel.width <= 0)
+            adjustment("Vertical position", value: $crop.vertical, in: 0...1)
+                .disabled(crop.travel.height <= 0)
+        }
+    }
+
+    private func adjustment(
+        _ title: LocalizedStringKey, value: Binding<Double>, in range: ClosedRange<Double>
+    ) -> some View {
+        GridRow {
+            // The slider carries the same words as its accessible name.
+            Text(title).accessibilityHidden(true)
+            Slider(value: value, in: range) { Text(title) }
+                .labelsHidden()
+        }
+    }
+
+    private static let percent = FloatingPointFormatStyle<Double>.Percent().precision(.fractionLength(0))
     /// Sheet chrome rather than a spacing token, like the contact card popover's width.
     private static let canvas = 360.0
 }

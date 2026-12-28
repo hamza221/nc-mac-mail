@@ -46,7 +46,7 @@ struct MailServerSection: View {
                     Picker(String(localized: "IMAP Security"), selection: draft.imapSecurity) {
                         ForEach(ConnectionSecurity.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
-                    TextField(String(localized: "IMAP Port"), value: draft.imapPort, format: .number.grouping(.never))
+                    ServerPortField(String(localized: "IMAP Port"), port: draft.imapPort)
                     TextField(String(localized: "IMAP User"), text: draft.imapUser)
                     if !draft.wrappedValue.usesOAuth {
                         SecureField(String(localized: "IMAP Password"), text: draft.imapPassword)
@@ -59,7 +59,7 @@ struct MailServerSection: View {
                     Picker(String(localized: "SMTP Security"), selection: draft.smtpSecurity) {
                         ForEach(ConnectionSecurity.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
-                    TextField(String(localized: "SMTP Port"), value: draft.smtpPort, format: .number.grouping(.never))
+                    ServerPortField(String(localized: "SMTP Port"), port: draft.smtpPort)
                     TextField(String(localized: "SMTP User"), text: draft.smtpUser)
                     if !draft.wrappedValue.usesOAuth {
                         SecureField(String(localized: "SMTP Password"), text: draft.smtpPassword)
@@ -103,6 +103,7 @@ struct MailServerSection: View {
 
     private func actions(_ draft: MailServerDraft) -> some View {
         Section {
+            FormProblemLine(problem: draft.problem)
             HStack {
                 BusyButton(title: String(localized: "Save"), isDisabled: !draft.isValid) {
                     await save()

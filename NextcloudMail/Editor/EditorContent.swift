@@ -41,8 +41,17 @@ nonisolated struct EditorImage: Hashable, Sendable {
     /// Set only on an image that stands alone in its paragraph does it reach the HTML, as a
     /// `<figure>`; next to text the image is inline and, as on the web, unaligned.
     var alignment: EditorImageAlignment?
-    /// `alt`, `title`, `height` and inert `style`, in the web dialect only.
+    /// `alt`, and in the web dialect `title`, `height` and inert `style`, by name.
     var attributes: [EditorAttribute] = []
+
+    /// The description: nil when there is none, empty when the image is decorative.
+    var alt: String? {
+        get { attributes.first { $0.name == "alt" }?.value }
+        set {
+            attributes.removeAll { $0.name == "alt" }
+            if let newValue { attributes.insert(EditorAttribute(name: "alt", value: newValue), at: 0) }
+        }
+    }
 }
 
 /// The three image styles the web composer offers (nextcloud/mail#13509). The raw value is

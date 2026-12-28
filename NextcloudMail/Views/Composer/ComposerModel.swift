@@ -70,6 +70,13 @@ final class ComposerModel {
     var bcc: [ComposerAddress] = [] { didSet { if bcc != oldValue { fieldsChanged() } } }
     var subject = "" { didSet { if subject != oldValue { fieldsChanged() } } }
     var showsCcBcc = false
+    /// Text in To, Cc or Bcc that is not a chip yet. Kept here rather than in the field so
+    /// that a send, which a key or the toolbar can start mid-word, takes it into account.
+    private(set) var pendingRecipients: [RecipientKind: String] = [:]
+    /// Why a field's pending text cannot become a chip, until it is edited.
+    private(set) var recipientErrors: [RecipientKind: String] = [:]
+    /// Set when a send stopped at a field; the window moves the focus there and clears it.
+    var recipientNeedingFocus: RecipientKind?
     private(set) var identities: [Identity] = []
     private(set) var identity: Identity?
     private(set) var accountId: Int64?
@@ -174,8 +181,13 @@ final class ComposerModel {
 
     var hasRecipients: Bool { !(to.isEmpty && cc.isEmpty && bcc.isEmpty) }
 
-    /// Send is disabled with no recipients, or while a send is under way (§6.9).
-    var canSend: Bool { phase == .editing && hasRecipients && accountId != nil }
+    private var hasPendingRecipients: Bool {
+        pendingRecipients.values.contains { !AddressParser.parseList($0).isEmpty }
+    }
+
+    /// Send is disabled with no recipients, or while a send is under way (§6.9). An address
+    /// still being typed counts: the send commits it, or says what is wrong with it.
+    var canSend: Bool { phase == .editing && accountId != nil && (hasRecipients || hasPendingRecipients) }
 
     var warnings: Set<ComposerWarning> {
         ComposerWarning.evaluate(
@@ -691,6 +703,55 @@ final class ComposerModel {
         self[keyPath: field].removeAll { $0.key == address.key }
     }
 
+    func addresses(in kind: RecipientKind) -> [ComposerAddress] { self[keyPath: kind.field] }
+
+    func setPendingRecipient(_ text: String, in kind: RecipientKind) {
+        guard text != pendingRecipients[kind, default: ""] else { return }
+        pendingRecipients[kind] = text.isEmpty ? nil : text
+        recipientErrors[kind] = nil
+        // Chips alone can be holding Cc/Bcc open; removing the last one must not hide text.
+        if kind != .to, !text.isEmpty, !showsCcBcc { showsCcBcc = true }
+    }
+
+    /// Valid addresses become chips; anything invalid stays in the field to be fixed (§6.4).
+    ///
+    /// - Parameter reportsInvalid: false while the user is still typing the list.
+    /// - Returns: false when something invalid is left.
+    @discardableResult
+    func commitPendingRecipients(in kind: RecipientKind, reportsInvalid: Bool = true) -> Bool {
+        let parsed = AddressParser.parseList(pendingRecipients[kind, default: ""])
+        let valid = parsed.filter(\.isValid)
+        let invalid = parsed.filter { !$0.isValid }
+        if !valid.isEmpty { add(valid, to: kind.field) }
+        setPendingRecipient(invalid.map(\.formatted).joined(separator: ", "), in: kind)
+        if reportsInvalid, !invalid.isEmpty { recipientErrors[kind] = kind.invalidMessage(invalid) }
+        return invalid.isEmpty
+    }
+
+    /// Return, or leaving the field.
+    func finishRecipientEntry(in kind: RecipientKind) {
+        let known = recipientErrors[kind]
+        guard !commitPendingRecipients(in: kind), let error = recipientErrors[kind], error != known else { return }
+        Announcer.announce(error)
+    }
+
+    /// Commits what is typed in every field given, or points the user at the first that
+    /// cannot be.
+    private func resolvePendingRecipients(in kinds: [RecipientKind] = RecipientKind.allCases) -> Bool {
+        let unresolved = kinds.filter { !commitPendingRecipients(in: $0) }
+        guard let first = unresolved.first else { return true }
+        recipientNeedingFocus = first
+        Announcer.announce(unresolved.compactMap { recipientErrors[$0] }.joined(separator: " "), urgent: true)
+        return false
+    }
+
+    /// Shows Cc and Bcc, or hides them. Text no send could use keeps them open: a hidden field
+    /// cannot be corrected.
+    func toggleCcBcc() {
+        guard !showsCcBcc || resolvePendingRecipients(in: [.cc, .bcc]) else { return }
+        showsCcBcc.toggle()
+    }
+
     /// `@` in the editor adds the person to To (§6.5).
     func mentioned(_ candidate: MentionCandidate) {
         add([ComposerAddress(email: candidate.email, label: candidate.displayName)], to: \.to)
@@ -802,8 +863,11 @@ final class ComposerModel {
 
     /// Send, unless a pre-send warning (no subject, forgotten attachment) needs answering
     /// first; "Send anyway" then calls ``confirmSend()``, which skips both.
+    ///
+    /// Every way to send comes through here, so this is where a recipient still being typed is
+    /// committed, or stops the send.
     func requestSend(at date: Date? = nil) {
-        guard canSend else { return }
+        guard canSend, resolvePendingRecipients() else { return }
         let current = warnings
         let blocking = [ComposerWarning.noSubject, .forgottenAttachment].filter(current.contains)
         if !blocking.isEmpty {
@@ -812,6 +876,15 @@ final class ComposerModel {
             return
         }
         Task { await send(at: date) }
+    }
+
+    /// Send Now, from the toolbar or the menu: forgets a scheduled time, which ``requestSend(at:)``
+    /// keeps.
+    func requestSendNow() {
+        // Resolved first: a send that stops at a field must not have lost the schedule.
+        guard canSend, resolvePendingRecipients() else { return }
+        sendAt = nil
+        requestSend()
     }
 
     func confirmSend() {
@@ -828,7 +901,7 @@ final class ComposerModel {
         hasChanges = true
         await writeNow()
         guard let draftId, let outbox else {
-            sendError = String(localized: "Could not send message")
+            sendDidNotStart()
             return
         }
         do {
@@ -838,8 +911,20 @@ final class ComposerModel {
             hide()
         } catch {
             Self.logger.error("send did not start: \(String(describing: error), privacy: .public)")
-            sendError = String(localized: "Could not send message")
+            sendDidNotStart()
         }
+    }
+
+    private func sendDidNotStart() {
+        let message = String(localized: "Could not send message")
+        sendError = message
+        Announcer.announce(message, urgent: true)
+    }
+
+    func dismissBanner() {
+        notice = nil
+        failure = nil
+        sendError = nil
     }
 
     /// Follows the row: gone means sent (or filed), a cleared state means undone, `failed`
@@ -1008,6 +1093,16 @@ final class ComposerModel {
 
     func hide() {
         window?.orderOut(nil)
+    }
+}
+
+extension RecipientKind {
+    @MainActor var field: ReferenceWritableKeyPath<ComposerModel, [ComposerAddress]> {
+        switch self {
+        case .to: \.to
+        case .cc: \.cc
+        case .bcc: \.bcc
+        }
     }
 }
 

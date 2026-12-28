@@ -103,6 +103,8 @@ enum MailSymbol: CaseIterable {
     case remove
     case add
     case certificate
+    /// The checkmark of a chosen filter chip.
+    case selected
     // WS-35 contacts
     case contacts
     case allContacts
@@ -237,6 +239,7 @@ enum MailSymbol: CaseIterable {
         case .remove: .close
         case .closeMessage: .close
         case .add: .plus
+        case .selected: .check
         case .certificate: NCSymbol(asset: "certificate-outline", systemFallback: "checkmark.seal")
         case .contacts: .contacts
         case .allContacts: .accountMultipleOutline
@@ -352,6 +355,7 @@ enum MailSymbol: CaseIterable {
         case .remove: .text("Remove")
         case .closeMessage: .text("Close message")
         case .add: .text("Add")
+        case .selected: .text("Selected")
         case .certificate: .text("Certificate")
         case .contacts: .text("Address book")
         case .allContacts: .text("All contacts")

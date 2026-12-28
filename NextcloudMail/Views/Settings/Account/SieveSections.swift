@@ -145,7 +145,7 @@ struct SieveServerSection: View {
                     Picker(String(localized: "Sieve security"), selection: draft.security) {
                         ForEach(ConnectionSecurity.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
-                    TextField(String(localized: "Sieve Port"), value: draft.port, format: .number.grouping(.never))
+                    ServerPortField(String(localized: "Sieve Port"), port: draft.port)
                     Picker(String(localized: "Sieve credentials"), selection: draft.customCredentials) {
                         Text("IMAP credentials").tag(false)
                         Text("Custom").tag(true)
@@ -155,6 +155,7 @@ struct SieveServerSection: View {
                         SecureField(String(localized: "Sieve Password"), text: draft.password)
                     }
                 }
+                FormProblemLine(problem: draft.wrappedValue.problem)
                 BusyButton(title: String(localized: "Save sieve settings"), isDisabled: !draft.wrappedValue.isValid) {
                     await save()
                 }

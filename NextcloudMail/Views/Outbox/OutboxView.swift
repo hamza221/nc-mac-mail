@@ -21,8 +21,8 @@ final class OutboxListModel {
 
     private(set) var items: [OutboxItem] = []
     private(set) var phase: Phase = .loading
-    /// The one-line outcome of the last action ("Message sent", "Could not delete message").
-    var notice: String?
+    /// What became of the actions taken here ("Message sent", "Could not delete message …").
+    var feedback = OutboxFeedback()
 
     @ObservationIgnored private var rows: [OutboxMessageRecord] = []
     /// Accounts whose "Save a copy of sent messages" is off: their sent-copy failures offer
@@ -76,43 +76,29 @@ final class OutboxListModel {
         rows.map { OutboxItem($0, savesSentCopy: !accountsWithoutSentCopy.contains($0.accountId)) }
     }
 
-    func sendNow(_ item: OutboxItem) async {
-        await run(item, success: "Message sent", failure: "Could not send message") {
-            try await $0.sendNow(outboxId: item.id)
-        }
-    }
-
-    func copyToSent(_ item: OutboxItem) async {
-        await run(
-            item, success: "Message copied to \"Sent\" folder", failure: "Could not copy message to \"Sent\" folder"
-        ) {
-            try await $0.copyToSent(outboxId: item.id)
-        }
-    }
-
-    func delete(_ item: OutboxItem) async {
-        await run(item, success: "Message deleted", failure: "Could not delete message") {
-            try await $0.deleteOutbox(outboxId: item.id)
-        }
-    }
-
-    private func run(
-        _ item: OutboxItem,
-        success: String,
-        failure: String,
-        _ action: (OutboxSender) async throws -> Void
-    ) async {
+    /// Announced here, once per outcome: the strip that shows it is not where the focus is.
+    func perform(_ action: OutboxFeedback.Action, on item: OutboxItem) async {
+        feedback.started(action, on: item)
         guard let outbox = session.engine.outbox(accountId: item.accountId) else {
-            notice = failure
+            announce(feedback.failed(action, on: item))
             return
         }
         do {
-            try await action(outbox)
-            notice = success
+            switch action {
+            case .sendNow: try await outbox.sendNow(outboxId: item.id)
+            case .copyToSent: try await outbox.copyToSent(outboxId: item.id)
+            case .delete: try await outbox.deleteOutbox(outboxId: item.id)
+            }
+            feedback.succeeded(action, on: item)
+            Announcer.announce(action.success)
         } catch {
             Self.logger.error("outbox action failed: \(String(describing: error), privacy: .public)")
-            notice = failure
+            announce(feedback.failed(action, on: item))
         }
+    }
+
+    private func announce(_ failure: OutboxFeedback.Failure) {
+        Announcer.announce(failure.message, urgent: true)
     }
 }
 
@@ -132,20 +118,55 @@ struct OutboxView: View {
     var body: some View {
         content
             .task { await model.start() }
-            .safeAreaInset(edge: .bottom) {
-                if let notice = model.notice {
-                    Text(notice)
-                        .font(.callout)
-                        .padding(theme.metrics.spacing.standard)
+            .safeAreaInset(edge: .bottom) { feedback }
+            .navigationTitle("Outbox")
+    }
+
+    @ViewBuilder
+    private var feedback: some View {
+        if model.feedback.success != nil || !model.feedback.failures.isEmpty {
+            VStack(alignment: .leading, spacing: theme.metrics.spacing.standard) {
+                ForEach(model.feedback.failures) { failure in row(failure) }
+                if let success = model.feedback.success {
+                    Text(verbatim: success.message)
                         .frame(maxWidth: .infinity)
-                        .background(.bar)
-                        .task(id: notice) {
-                            try? await Task.sleep(for: .seconds(4))
-                            model.notice = nil
+                        .task(id: success.id) {
+                            do { try await Task.sleep(for: .seconds(4)) } catch { return }
+                            model.feedback.clearSuccess()
                         }
                 }
             }
-            .navigationTitle("Outbox")
+            .font(.callout)
+            .padding(theme.metrics.spacing.standard)
+            .frame(maxWidth: .infinity)
+            .background(.bar)
+        }
+    }
+
+    private func row(_ failure: OutboxFeedback.Failure) -> some View {
+        HStack(spacing: theme.metrics.spacing.standard) {
+            MailSymbol.warning.view(size: .small, label: .decorative)
+                .foregroundStyle(theme.colors.error.element)
+            Text(verbatim: failure.message)
+                .foregroundStyle(theme.colors.error.element)
+            Spacer()
+            switch OutboxFeedback.recovery(for: failure, in: model.items) {
+            case .retry(let item):
+                Button("Try again") { Task { await model.perform(failure.id.action, on: item) } }
+                    .accessibilityLabel(Text("Try again: \(failure.message)"))
+            case .edit(let item):
+                Button("Edit message") {
+                    model.feedback.dismiss(failure.id)
+                    openComposer(.outbox(outboxId: item.id))
+                }
+                .accessibilityLabel(Text("Edit message “\(failure.subject)”"))
+            case nil:
+                EmptyView()
+            }
+            Button("Dismiss") { model.feedback.dismiss(failure.id) }
+                .accessibilityLabel(Text("Dismiss: \(failure.message)"))
+        }
+        .buttonStyle(.borderless)
     }
 
     @ViewBuilder
@@ -196,13 +217,13 @@ struct OutboxView: View {
             Button("Edit message") { openComposer(.outbox(outboxId: item.id)) }
         }
         if item.canSendNow {
-            Button("Send now") { Task { await model.sendNow(item) } }
+            Button("Send now") { Task { await model.perform(.sendNow, on: item) } }
         }
         if item.canCopyToSent {
-            Button("Copy to \"Sent\" Folder") { Task { await model.copyToSent(item) } }
+            Button("Copy to \"Sent\" Folder") { Task { await model.perform(.copyToSent, on: item) } }
         }
         Divider()
-        Button("Delete", role: .destructive) { Task { await model.delete(item) } }
+        Button("Delete", role: .destructive) { Task { await model.perform(.delete, on: item) } }
     }
 }
 

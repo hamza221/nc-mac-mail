@@ -229,6 +229,13 @@ compiles — `MailContentRuleListTests` asserts that WebKit accepts it, includin
 `^ncmail://asset/` exception — but whether it intercepts a custom-scheme load, and what it
 does to `⌘P`, needs a window.
 
+## The words of a blocked image
+
+A blocked image with a meaningful `alt` is followed by that text, escaped, in a `<span>` with
+no URL (`BlockedImageText`). Images without a description, hidden by their author or under
+5 px say nothing. The text goes when the image loads, and it counts as link text for the
+mismatch check ([ADR-0162](../decisions/0162-blocked-images-show-their-alt-text.md)).
+
 ## The blocked-content bar
 
 `NCNoteCard(.warning, …)` above the body: "This message contains remote content that was

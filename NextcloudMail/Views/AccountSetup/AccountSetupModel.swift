@@ -55,7 +55,12 @@ final class AccountSetupModel {
         }
     }
     private(set) var step: Step?
-    private(set) var feedback: AccountSetupFeedback?
+    private(set) var feedback: AccountSetupFeedback? {
+        didSet {
+            // Not for a flow that unwinds after Cancel: its sheet is gone.
+            if let feedback, feedback != oldValue, !Task.isCancelled { announce(feedback) }
+        }
+    }
     /// Every step the current run passed through, in order — what the button showed.
     private(set) var steps: [Step] = []
     /// The account that was created and finished loading; the sheet closes on it.
@@ -80,6 +85,7 @@ final class AccountSetupModel {
     private let run: @MainActor (SettingsCommand) async -> CommandOutcome
     private let consent: any OAuthConsenting
     private let timing: Timing
+    private let announce: @MainActor (AccountSetupFeedback) -> Void
     private var task: Task<Void, Never>?
     private var loginObservation: Task<Void, Never>?
     private var choiceContinuation: CheckedContinuation<DiscoveryCandidate?, Never>?
@@ -94,13 +100,17 @@ final class AccountSetupModel {
         run: @escaping @MainActor (SettingsCommand) async -> CommandOutcome,
         consent: any OAuthConsenting,
         timing: Timing = Timing(),
-        form: AccountSetupForm = AccountSetupForm()
+        form: AccountSetupForm = AccountSetupForm(),
+        announce: @escaping @MainActor (AccountSetupFeedback) -> Void = {
+            Announcer.announce($0.text, urgent: $0.isError)
+        }
     ) {
         self.store = store
         self.identity = identity
         self.run = run
         self.consent = consent
         self.timing = timing
+        self.announce = announce
         self.form = form
     }
 

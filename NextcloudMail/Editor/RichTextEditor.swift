@@ -13,6 +13,8 @@ import SwiftUI
 /// the storage and the storage is filled by ``HTMLImporter`` or by typing.
 struct RichTextEditor: NSViewRepresentable {
     let document: EditorDocument
+    /// What VoiceOver calls the text area.
+    let label: String
     var onFileDrop: ((EditorDroppedFile) -> Void)?
 
     @Environment(\.ncTheme) private var theme
@@ -36,6 +38,7 @@ struct RichTextEditor: NSViewRepresentable {
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         guard let textView = scrollView.documentView as? ComposerTextView else { return }
         textView.onFileDrop = onFileDrop
+        textView.setAccessibilityLabel(label)
         let scheme = context.environment.colorScheme
         let contrast = context.environment.colorSchemeContrast
         textView.imageHandleStyle = ImageHandleStyle(
@@ -60,6 +63,20 @@ struct RichTextEditor: NSViewRepresentable {
 
         init(document: EditorDocument) {
             self.document = document
+            super.init()
+            // Undo from the Edit menu never passes through the document. While a step is being
+            // undone the manager still answers for the state before it, so typing alone is not
+            // enough to follow it.
+            for name: Notification.Name in [
+                .NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange, .NSUndoManagerDidCloseUndoGroup,
+            ] {
+                NotificationCenter.default.addObserver(
+                    self, selector: #selector(undoHistoryDidChange(_:)), name: name, object: document.undoManager)
+            }
+        }
+
+        @objc private func undoHistoryDidChange(_ notification: Notification) {
+            document?.refreshUndoState()
         }
 
         /// A replacement view for the same document may already have attached itself.

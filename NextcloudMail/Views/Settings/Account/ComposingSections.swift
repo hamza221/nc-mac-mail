@@ -75,7 +75,8 @@ struct SignatureSection: View {
             Section {
                 ComposerEditor(
                     document: editor.document, providers: providers, onFileDrop: editor.insert, scrollsToolbar: true,
-                    placeholder: String(localized: "Signature …"), onInsertImageFromFiles: { picksImage = true }
+                    placeholder: String(localized: "Signature …"), editorLabel: String(localized: "Signature"),
+                    onInsertImageFromFiles: { picksImage = true }
                 )
                 .frame(maxWidth: 520, minHeight: 180, idealHeight: 220, maxHeight: 220)
                 .frame(maxWidth: .infinity)
