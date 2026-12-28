@@ -6,7 +6,7 @@ import Testing
 
 @testable import NCMailStore
 
-/// What a search sends to the server, and what its hits may write (ADR-0160).
+/// What a search sends to the server, and what its hits may write (ADR-0164).
 @Suite("Server search")
 struct ServerSearchTests {
     typealias Flags = SearchQuery.FlagFilter

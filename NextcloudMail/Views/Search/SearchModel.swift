@@ -16,7 +16,7 @@ import Observation
 /// ([ADR-0011](../../../docs/decisions/0011-fts5-standalone-index.md)). While the selected
 /// mailbox is not fully mirrored, ``runServerSearch(_:)`` also has the engine fetch the
 /// server's hits into it; nothing comes back to this object
-/// ([ADR-0160](../../../docs/decisions/0160-search-asks-the-server-while-a-mailbox-is-incomplete.md)).
+/// ([ADR-0164](../../../docs/decisions/0164-search-asks-the-server-while-a-mailbox-is-incomplete.md)).
 @MainActor
 @Observable
 final class SearchModel {

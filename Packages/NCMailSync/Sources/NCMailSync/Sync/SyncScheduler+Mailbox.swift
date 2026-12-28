@@ -301,7 +301,7 @@ extension SyncScheduler {
     /// The dates stage 1 has enumerated without a gap, or nil when it has not started.
     ///
     /// Only these may be claimed in a sync request. A server search stores hits from anywhere
-    /// in the mailbox (ADR-0160), and `MessageMapper::findNewIds` answers with everything
+    /// in the mailbox (ADR-0164), and `MessageMapper::findNewIds` answers with everything
     /// newer than the oldest id it is sent: one hit from years ago, claimed before stage 1
     /// gets there, brings the whole mailbox back in one unpaginated response.
     static func walkedDates(

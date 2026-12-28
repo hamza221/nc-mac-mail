@@ -94,7 +94,7 @@ alone. `{"ids": []}` is answered from `findAllIds` — the whole mailbox, unpagi
 measured — so the bounded, paged request is the one to make. While the backfill is under way
 the window holds only rows on the enumerated side of `envelopeCursor`. A server search stores
 older hits beyond it, and `findNewIds` answers with everything newer than the oldest id sent
-([ADR-0160](../decisions/0160-search-asks-the-server-while-a-mailbox-is-incomplete.md)).
+([ADR-0164](../decisions/0164-search-asks-the-server-while-a-mailbox-is-incomplete.md)).
 
 \* `vanishedMessages` is scoped to the mailbox, measured: sending the inbox's sync an id
 that lives in Sent Items reports it vanished. So a message moved in the web client is

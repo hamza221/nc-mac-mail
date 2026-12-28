@@ -17,7 +17,7 @@ extension SearchQuery {
     ///   and To are therefore left to the local query.
     ///
     /// Nil for a Body search, which the server answers with a live IMAP search
-    /// ([ADR-0160](../../../../../docs/decisions/0160-search-asks-the-server-while-a-mailbox-is-incomplete.md)),
+    /// ([ADR-0164](../../../../../docs/decisions/0164-search-asks-the-server-while-a-mailbox-is-incomplete.md)),
     /// and when only "To me" or tags are on, which have no equivalent here.
     public var serverFilter: String? {
         guard FTS5MatchExpression.build(from: parameters.body) == nil else { return nil }

@@ -389,7 +389,7 @@ struct SearchModelTests {
         // Once every body is indexed the footer takes itself off screen.
         #expect(await waitUntil { search.coverageSummary == nil })
     }
-    // MARK: - Server search (ADR-0160)
+    // MARK: - Server search (ADR-0164)
 
     /// Inbox is seeded complete and Archive is not. A hit the engine writes to the mirror
     /// reaches the list through the live query.

@@ -3,7 +3,7 @@ SPDX-FileCopyrightText: Hamza Mahjoubi
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-# ADR-0160: Search asks the server while the current mailbox is incomplete
+# ADR-0164: Search asks the server while the current mailbox is incomplete
 
 **Status:** Accepted
 **Date:** 2026-12-24

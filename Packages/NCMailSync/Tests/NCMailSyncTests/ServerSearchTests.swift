@@ -9,7 +9,7 @@ import Testing
 
 @testable import NCMailSync
 
-/// The server's hits for a mailbox stage 1 has not finished (ADR-0160).
+/// The server's hits for a mailbox stage 1 has not finished (ADR-0164).
 @Suite("Server search")
 struct ServerSearchTests {
     private struct Setup {

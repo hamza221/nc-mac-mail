@@ -360,7 +360,7 @@ always mirrored. The app never shows an empty screen where a message should be.
   asks the server for matches on subject, sender, recipients and filters. They join the
   results as they reach the mirror, and the footer says "Searching older mail on the server…"
   meanwhile. Body, tags and "To me" are matched locally only, and **All mail** never asks
-  ([ADR-0160](../decisions/0160-search-asks-the-server-while-a-mailbox-is-incomplete.md)).
+  ([ADR-0164](../decisions/0164-search-asks-the-server-while-a-mailbox-is-incomplete.md)).
 - Escape clears and returns to the mailbox.
 
 ## Search filters (WS-32)
