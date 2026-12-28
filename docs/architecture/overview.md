@@ -152,13 +152,12 @@ MirrorCoordinator
    ├── per account: GET /api/accounts, GET /api/mailboxes  ──▶ upsert
    │
    ├── per subscribed mailbox, stage 1:
-   │       POST /api/mailboxes/{id}/sync {init:true}   (prime the server cache)
+   │       POST /api/mailboxes/{id}/sync {ids:[0], init:true}   (prime the server cache)
    │       GET  /api/messages?mailboxId=&view=singleton&limit=100&cursor=…
    │       …until a short page, writing envelopeCursor after every page
    │
-   └── stage 2, newest first, bounded concurrency:
+   └── stage 2, once the inbox is enumerated, newest first, bounded concurrency:
            GET /api/messages/{id}/body
-           GET /api/messages/{id}/html?plain=true
            ──▶ messageBody + attachment + messageSearch rows
 ```
 

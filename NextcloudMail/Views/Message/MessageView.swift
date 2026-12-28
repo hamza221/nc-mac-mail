@@ -25,10 +25,21 @@ struct MessageView: View {
     /// Where `⌘P` finds what this pane is showing. Nil in previews and tests, which print
     /// nothing.
     let printer: MessagePrintController?
+    /// Where the toolbar's Reply, Reply all and Forward find the message this pane has open. Nil
+    /// in a message window, which has no toolbar.
+    let triage: TriageContext?
+    /// Close message, beside the subject. Nil — the list layout and a message window — draws
+    /// no button: the first has Back, the second closes as a window.
+    let close: (() -> Void)?
 
     @State private var model: MessageViewModel
     @State private var sheet: MessageSheet?
     @State private var unsubscribeOffer: UnsubscribeOffer?
+    @FocusState private var focusedDisclosure: ThreadDisclosure?
+    @AccessibilityFocusState private var voiceOverDisclosure: ThreadDisclosure?
+    @State private var pendingDisclosureFocus: PendingDisclosureFocus?
+    /// Where `thread-order` comes from; absent in previews and tests, which draw oldest first.
+    @Environment(MessageListPreferenceStore.self) private var listPreferences: MessageListPreferenceStore?
     @Environment(\.ncTheme) private var theme
     @Environment(\.openURL) private var openURL
     @Environment(\.openComposer) private var openComposer
@@ -37,11 +48,15 @@ struct MessageView: View {
         services: MessageViewServices,
         messageId: Int64?,
         isOffline: Bool = false,
-        printer: MessagePrintController? = nil
+        printer: MessagePrintController? = nil,
+        triage: TriageContext? = nil,
+        close: (() -> Void)? = nil
     ) {
         self.messageId = messageId
         self.isOffline = isOffline
         self.printer = printer
+        self.triage = triage
+        self.close = close
         _model = State(initialValue: MessageViewModel(services: services))
     }
 
@@ -59,7 +74,13 @@ struct MessageView: View {
                 conversation
             }
         }
-        .task(id: messageId) { model.present(messageId: messageId) }
+        .task(id: messageId) {
+            pendingDisclosureFocus = nil
+            model.present(messageId: messageId)
+        }
+        .onChange(of: listPreferences?.preferences.threadOrder ?? .oldest, initial: true) { _, order in
+            model.set(threadOrder: order)
+        }
         .onChange(of: model.printable, initial: true) { _, printable in
             printer?.show(
                 printable,
@@ -68,9 +89,11 @@ struct MessageView: View {
                 from: model
             )
         }
+        .onChange(of: openMessage, initial: true) { _, message in triage?.show(message, from: model) }
         .onDisappear {
             model.present(messageId: nil)
             printer?.withdraw(from: model)
+            triage?.withdraw(from: model)
         }
         .quickLookPreview($model.previewURL)
         .sheet(item: $sheet) { sheet in
@@ -125,13 +148,24 @@ struct MessageView: View {
         let split = ThreadSplit(thread: model.thread, expandedId: model.expandedId)
         return VStack(alignment: .leading, spacing: 0) {
             ThreadSummaryCard(state: model.threadSummary)
-            Text(threadSubject)
-                .font(.title2.weight(theme.typography.heading))
-                .lineLimit(2)
-                .help(threadSubject)
-                .textSelection(.enabled)
-                .padding(.horizontal, theme.metrics.spacing.loose)
-                .padding(.vertical, theme.metrics.spacing.standard)
+            HStack(alignment: .firstTextBaseline, spacing: theme.metrics.spacing.standard) {
+                Text(threadSubject)
+                    .font(.title2.weight(theme.typography.heading))
+                    .lineLimit(2)
+                    .help(threadSubject)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let close {
+                    Button(action: close) {
+                        MailSymbol.closeMessage.view(label: .text("Close message"))
+                    }
+                    .buttonStyle(.borderless)
+                    .labelStyle(.iconOnly)
+                    .help(Text("Close message"))
+                }
+            }
+            .padding(.horizontal, theme.metrics.spacing.loose)
+            .padding(.vertical, theme.metrics.spacing.standard)
             envelopes(split.before)
             if model.expandedId != nil {
                 expandedMessage
@@ -144,7 +178,7 @@ struct MessageView: View {
     }
 
     private var threadSubject: String {
-        let subject = model.thread.first?.subject ?? model.header?.subject
+        let subject = model.threadSubject ?? model.header?.subject
         guard let subject, !subject.isEmpty else { return String(localized: "No subject") }
         return subject
     }
@@ -156,8 +190,15 @@ struct MessageView: View {
             if rows.count <= EnvelopeBand.unscrolledRows {
                 envelopeList(rows)
             } else {
-                ScrollView { envelopeList(rows) }
-                    .frame(maxHeight: EnvelopeBand.maximumHeight)
+                ScrollViewReader { proxy in
+                    ScrollView { envelopeList(rows) }
+                        .frame(maxHeight: EnvelopeBand.maximumHeight)
+                        // The rows are lazy: one below the fold does not exist to take focus.
+                        .task(id: pendingDisclosureFocus) {
+                            guard case .expand(let id) = pendingDisclosureFocus?.control else { return }
+                            proxy.scrollTo(id)
+                        }
+                }
             }
         }
     }
@@ -167,11 +208,30 @@ struct MessageView: View {
             ForEach(rows) { row in
                 ThreadEnvelopeRow(
                     row: row,
-                    threadSubject: model.thread.first?.subject,
-                    toggle: { model.toggle(row.id) }
+                    threadSubject: model.threadSubject,
+                    mailbox: model.mailboxBadge,
+                    toggle: { toggle(.expand(row.id), of: row.id) }
                 )
+                .modifier(disclosureFocus(.expand(row.id)))
                 Divider()
             }
+        }
+    }
+
+    /// Folds or unfolds a message, keeping the focus on the control that replaces the pressed
+    /// one: the press removes the view that had it.
+    private func toggle(_ pressed: ThreadDisclosure, of id: Int64) {
+        pendingDisclosureFocus = PendingDisclosureFocus(
+            pressed: pressed, keyboardFocus: focusedDisclosure, voiceOverFocus: voiceOverDisclosure)
+        model.toggle(id)
+    }
+
+    private func disclosureFocus(_ control: ThreadDisclosure) -> ThreadDisclosureFocus {
+        ThreadDisclosureFocus(control: control, keyboard: $focusedDisclosure, voiceOver: $voiceOverDisclosure) {
+            guard let pending = pendingDisclosureFocus, pending.control == $0 else { return }
+            pendingDisclosureFocus = nil
+            if pending.keyboard { focusedDisclosure = $0 }
+            if pending.voiceOver { voiceOverDisclosure = $0 }
         }
     }
 
@@ -183,8 +243,11 @@ struct MessageView: View {
                     MessageHeaderView(
                         header: header,
                         security: model.security,
-                        canCollapse: model.thread.count > 1,
-                        collapse: { model.toggle(header.messageId) },
+                        mailbox: model.mailboxBadge,
+                        collapse: model.canCollapse
+                            ? { toggle(.collapse(header.messageId), of: header.messageId) } : nil,
+                        collapseFocus: disclosureFocus(.collapse(header.messageId)),
+                        primaryReplyMode: model.primaryReplyMode,
                         reply: reply,
                         forward: { openComposer(.forward(messageIds: [header.messageId], asAttachment: false)) }
                     ) {
@@ -302,11 +365,17 @@ struct MessageView: View {
 
     // MARK: - Actions
 
+    private var openMessage: TriageContext.OpenMessage? {
+        model.header.map {
+            TriageContext.OpenMessage(
+                messageId: $0.messageId, hasSeveralRecipients: $0.hasSeveralRecipients, isFollowUp: model.isFollowUp)
+        }
+    }
+
     /// Reply all when there is more than one person to answer, "Follow up" on a follow-up.
     private func reply(_ mode: ReplyMode?) {
         guard let header = model.header else { return }
-        let resolved = mode ?? (model.isFollowUp ? .followUp : header.hasSeveralRecipients ? .all : .sender)
-        openComposer(.reply(messageId: header.messageId, mode: resolved))
+        openComposer(.reply(messageId: header.messageId, mode: mode ?? model.primaryReplyMode))
     }
 
     private var unsubscribeTitle: String {

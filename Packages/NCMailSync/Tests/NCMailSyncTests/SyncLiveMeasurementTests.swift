@@ -61,7 +61,8 @@ struct SyncLiveMeasurementTests {
         let mirrored = try await store.mirrorProgress(accountId: account.id)
         #expect(mirrored.mailboxesRemaining == 0)
 
-        let clock = TestClock()
+        // From today, or nothing is ever due: the backfill stamps `lastSyncAt` with the real time.
+        let clock = TestClock(startingAt: Int64(Date().timeIntervalSince1970))
         let scheduler = SyncScheduler(
             store: store,
             client: client,

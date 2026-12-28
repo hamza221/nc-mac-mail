@@ -22,17 +22,23 @@ enum MessageListLayout: String, CaseIterable, Identifiable, Sendable {
         case .list: String(localized: "List")
         }
     }
+
+    /// Whether the message pane offers Close message (nextcloud/mail#13912). Only the splits:
+    /// in the list layout the message replaces the list and already has Back.
+    var offersCloseMessage: Bool { self != .list }
 }
 
-/// The server preferences that shape the message list, parsed from the mirrored
-/// `preference` rows with the web client's defaults for a key never set (`null`).
+/// The server preferences that shape the message list and the conversation beside it,
+/// parsed from the mirrored `preference` rows with the web client's defaults for a key never
+/// set (`null`).
 struct MessageListPreferences: Equatable, Sendable {
     static let layoutKey = "layout-mode"
     static let compactKey = "compact-mode"
     static let sortOrderKey = "sort-order"
     static let favoritesKey = "sort-favorites"
     static let followUpKey = "follow-up-reminders"
-    static let keys = [layoutKey, compactKey, sortOrderKey, favoritesKey, followUpKey]
+    static let threadOrderKey = "thread-order"
+    static let keys = [layoutKey, compactKey, sortOrderKey, favoritesKey, followUpKey, threadOrderKey]
 
     var layout: MessageListLayout = .verticalSplit
     var isCompact = false
@@ -41,6 +47,9 @@ struct MessageListPreferences: Equatable, Sendable {
     var favoritesOnTop = false
     /// `follow-up-reminders`, on unless set to `false`, as the web reads it.
     var followUpReminders = true
+    /// `thread-order`: which end of a conversation the reader draws at the top. The web's
+    /// default is `oldest`, the opposite of the list's (ADR-0115).
+    var threadOrder: MessageSortOrder = .oldest
 
     init() {}
 
@@ -52,10 +61,11 @@ struct MessageListPreferences: Equatable, Sendable {
         sortOrder = values[Self.sortOrderKey].flatMap(MessageSortOrder.init(rawValue:)) ?? .newest
         favoritesOnTop = values[Self.favoritesKey] == "true"
         followUpReminders = values[Self.followUpKey] != "false"
+        threadOrder = values[Self.threadOrderKey].flatMap(MessageSortOrder.init(rawValue:)) ?? .oldest
     }
 
-    /// The part of the preferences that changes which rows are queried. Layout and compact
-    /// mode only change how they are drawn.
+    /// The part of the preferences that changes which rows are queried. Layout, compact
+    /// mode and the thread order only change how they are drawn.
     var querying: Querying {
         Querying(sortOrder: sortOrder, favoritesOnTop: favoritesOnTop, followUpReminders: followUpReminders)
     }

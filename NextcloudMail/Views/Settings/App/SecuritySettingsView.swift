@@ -67,6 +67,7 @@ private struct InternalAddressSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.ncTheme) private var theme
     @State private var text = ""
+    @State private var saving = SettingsSheetSave()
 
     var body: some View {
         VStack(alignment: .leading, spacing: theme.metrics.spacing.standard) {
@@ -75,13 +76,14 @@ private struct InternalAddressSheet: View {
                 .foregroundStyle(.secondary)
             TextField(String(localized: "Address or domain"), text: $text)
                 .onSubmit { Task { await add() } }
+            SettingsStatusLine(status: saving.status)
             HStack {
                 Spacer()
                 Button(String(localized: "Cancel"), role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Button(String(localized: "Add")) { Task { await add() } }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(InternalAddressInput.parse(text) == nil)
+                    .disabled(InternalAddressInput.parse(text) == nil || saving.isRunning)
             }
         }
         .padding(theme.metrics.spacing.comfortable)
@@ -89,7 +91,7 @@ private struct InternalAddressSheet: View {
     }
 
     private func add() async {
-        if await model.addInternalAddress(text) { dismiss() }
+        if await saving.run({ await model.addInternalAddress(text) }) { dismiss() }
     }
 }
 
@@ -145,13 +147,31 @@ private struct SmimeCertificatesSheet: View {
                 TableColumn("") { row in
                     SettingsIconButton(
                         symbol: .trash, label: String(format: String(localized: "Delete %@"), row.name)
-                    ) {
-                        Task {
-                            if let message = await model.deleteCertificate(row) { status = .failure(message) }
-                        }
-                    }
+                    ) { model.pendingCertificateDeletion = row }
                 }
                 .width(28)
+            }
+            .alert(
+                String(localized: "Delete certificate"),
+                isPresented: Binding(
+                    get: { model.pendingCertificateDeletion != nil },
+                    set: { if !$0 { model.pendingCertificateDeletion = nil } }),
+                presenting: model.pendingCertificateDeletion
+            ) { row in
+                Button(String(localized: "Cancel"), role: .cancel) {}
+                Button(String(localized: "Delete"), role: .destructive) {
+                    Task {
+                        if let message = await model.deleteCertificate(row) { status = .failure(message) }
+                    }
+                }
+            } message: { row in
+                // The web's wording (nextcloud/mail#13983).
+                Text(
+                    String(
+                        format: String(
+                            localized:
+                                "The certificate %1$@ (%2$@) will be deleted. Messages that require it can no longer be signed or decrypted."
+                        ), row.name, row.emailAddress))
             }
         }
     }

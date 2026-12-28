@@ -320,6 +320,93 @@ struct StoreWriteTests {
         #expect(addresses.map(\.position) == [0])
     }
 
+    /// The server answers a sync with every message it was asked about, changed or not.
+    @Test func anUnchangedEnvelopeChangesNoRow() async throws {
+        let store = try MailStore.inMemory()
+        try await Seed.base(store)
+        var envelope = Seed.envelope(
+            remoteId: 1, sentAt: 100,
+            addresses: [
+                EnvelopeAddress(kind: .from, email: "one@example.invalid", label: "One"),
+                EnvelopeAddress(kind: .to, email: "two@example.invalid"),
+            ])
+        envelope.tags = [
+            TagWrite(remoteId: 7, imapLabel: "$b", displayName: "B"),
+            TagWrite(remoteId: 3, imapLabel: "$a", displayName: "A", color: "#f00"),
+        ]
+        let first = try await store.upsert(envelopes: [envelope])
+        let before = try await store.read { $0.totalChangesCount }
+
+        // Taken later, and otherwise the same.
+        envelope.syncedAt += 60
+        #expect(try await store.upsert(envelopes: [envelope]) == first)
+        #expect(try await store.read { $0.totalChangesCount } == before)
+
+        envelope.subject = "Edited"
+        try await store.upsert(envelopes: [envelope])
+        #expect(try await store.message(id: first[0])?.subject == "Edited")
+    }
+
+    /// A change made here and turned down by the server leaves `rawJSON` equal on both sides,
+    /// so comparing that column alone would keep the refused change for ever.
+    @Test func theServersCopyWinsOverALocalChangeEvenWhenItsJSONIsTheSame() async throws {
+        let store = try MailStore.inMemory()
+        try await Seed.base(store)
+        var envelope = Seed.envelope(remoteId: 1, sentAt: 100)
+        envelope.tags = [TagWrite(remoteId: 3, imapLabel: "$a", displayName: "A")]
+        let id = try #require(try await store.upsert(envelopes: [envelope]).first)
+
+        try await store.write { db in
+            try db.execute(sql: "UPDATE message SET isSeen = 1 WHERE id = ?", arguments: [id])
+        }
+        try await store.upsert(envelopes: [envelope])
+        #expect(try await store.message(id: id)?.isSeen == false)
+
+        try await store.write { db in
+            try db.execute(sql: "DELETE FROM messageTag WHERE messageId = ?", arguments: [id])
+        }
+        try await store.upsert(envelopes: [envelope])
+        #expect(try await store.tags(messageId: id).map(\.imapLabel) == ["$a"])
+    }
+
+    @Test func aBatchOfBodiesIsStoredWholeOrNotAtAll() async throws {
+        let store = try MailStore.inMemory()
+        try await Seed.base(store)
+        let ids = try await store.upsert(envelopes: (1...2).map { Seed.envelope(remoteId: $0, sentAt: 100 + $0) })
+        let body = MessageBodyWrite(fetchedAt: 1, plainBody: "text")
+
+        await #expect(throws: (any Error).self) {
+            try await store.upsert(bodies: [(messageId: ids[0], body: body), (messageId: 999, body: body)])
+        }
+        #expect(try await store.body(messageId: ids[0]) == nil)
+        #expect(try await store.message(id: ids[0])?.bodyState == .missing)
+
+        try await store.upsert(bodies: ids.map { (messageId: $0, body: body) })
+        for id in ids {
+            #expect(try await store.body(messageId: id) != nil)
+            #expect(try await store.message(id: id)?.bodyState == .present)
+        }
+    }
+
+    @Test func aSuccessfulSyncLeavesTheEnumerationAloneAndKeepsCountsItWasNotGiven() async throws {
+        let store = try MailStore.inMemory()
+        try await Seed.base(store)
+        try await store.setEnvelopeCursor(42, complete: false, mailboxId: 10, lastSyncAt: 1)
+        try await store.recordSyncFailure(mailboxId: 10, message: "500")
+
+        try await store.recordSyncSuccess(mailboxId: 10, lastSyncAt: 5, totalCount: 9, unreadCount: 4)
+        try await store.recordSyncSuccess(mailboxId: 10, lastSyncAt: 6)
+
+        let mailbox = try #require(try await store.mailbox(id: 10))
+        #expect(mailbox.envelopeCursor == 42)
+        #expect(mailbox.envelopesComplete == false)
+        #expect(mailbox.lastSyncAt == 6)
+        #expect(mailbox.totalCount == 9)
+        #expect(mailbox.unreadCount == 4)
+        #expect(mailbox.syncFailureCount == 0)
+        #expect(mailbox.lastSyncError == nil)
+    }
+
     @Test func aBodyIsStoredWithItsAttachmentsAndAMeasuredSize() async throws {
         let store = try MailStore.inMemory()
         try await Seed.base(store)

@@ -11,13 +11,15 @@ import SwiftUI
 /// one of its siblings — the single entry point v1 established.
 struct TriageMoreItems: View {
     let context: TriageContext
+    /// True in the menu bar only, the one place a key is bound (ADR-0049).
+    var bindsKeys = false
 
     var body: some View {
         item(.editTags)
         if context.actions.selectionIsSnoozed {
             item(.unsnooze)
         } else {
-            SnoozeMenu(context: context)
+            SnoozeMenu(context: context, bindsKeys: bindsKeys)
         }
         QuickActionsMenu(context: context)
         Divider()
@@ -26,22 +28,22 @@ struct TriageMoreItems: View {
     }
 
     private func item(_ action: TriageAction) -> some View {
-        TriageMenuItem(context: context, action: action)
+        TriageMenuItem(context: context, action: action, bindsKeys: bindsKeys)
     }
 }
 
-/// One menu item for an action. No key binding: keys live in `MailCommands` only, and none
-/// of the actions this list shows has one.
+/// One menu item for an action.
 struct TriageMenuItem: View {
     let context: TriageContext
     let action: TriageAction
-    var title: String?
+    var bindsKeys = false
 
     var body: some View {
         let availability = context.availability(of: action)
-        Button(title ?? action.title) {
+        Button(action.title) {
             Task { await context.perform(action) }
         }
+        .commandShortcut(bindsKeys ? .triage(action) : nil)
         .disabled(!context.isEnabled(action))
         .help(action.help(reason: availability.reason))
     }
@@ -54,6 +56,7 @@ struct TriageMenuItem: View {
 /// offer.
 struct SnoozeMenu: View {
     let context: TriageContext
+    var bindsKeys = false
 
     var body: some View {
         Menu(String(localized: "Snooze")) {
@@ -68,6 +71,7 @@ struct SnoozeMenu: View {
             Button(String(localized: "Custom\u{2026}")) {
                 Task { await context.perform(.snooze) }
             }
+            .commandShortcut(bindsKeys ? .triage(.snooze) : nil)
         }
         .disabled(!context.isEnabled(.snooze))
     }

@@ -185,7 +185,7 @@ struct RowEffectTests {
 
     // MARK: Snooze and account
 
-    @Test("snooze sets and clears; account upserts")
+    @Test("snooze sets and clears; account columns are written alone")
     func snoozeAndAccount() async throws {
         let (store, _) = try await Self.seeded()
         try await Self.enqueue(store, [.setSnooze(messageIds: [1, 2], until: 500)])
@@ -197,10 +197,13 @@ struct RowEffectTests {
         let left = try await store.read { db in try Int64.fetchAll(db, sql: "SELECT messageId FROM snooze") }
         #expect(left == [2])
 
-        var account = Seed.account()
-        account.name = "Renamed"
-        try await Self.enqueue(store, [.upsertAccount(account)])
-        #expect(try await store.account(id: 1)?.name == "Renamed")
+        let before = try #require(try await store.account(id: 1))
+        try await Self.enqueue(
+            store, [.setAccountColumns(accountId: 1, [.signature: .text("Regards"), .searchBody: .flag(true)])])
+        var expected = before
+        expected.signature = "Regards"
+        expected.searchBody = true
+        #expect(try await store.account(id: 1) == expected)
     }
 
     // MARK: Settings

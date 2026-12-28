@@ -131,7 +131,7 @@ struct ServerResultFetcherTests {
         let body = try JSONDecoder().decode(
             RawBacked<MessageBody>.self, from: try FixtureBytes.data("message-body.json"))
         try await f.seeded.store.upsert(
-            body: try MirrorMapping.bodyWrite(body, html: nil, fetchedAt: 1),
+            body: try MirrorMapping.bodyWrite(body, fetchedAt: 1),
             for: f.messageId
         )
         await f.transport.stub(
@@ -406,7 +406,7 @@ struct ServerResultFetcherTests {
         let body = try JSONDecoder().decode(
             RawBacked<MessageBody>.self, from: try FixtureBytes.data("message-body.json"))
         try await f.seeded.store.upsert(
-            body: try MirrorMapping.bodyWrite(body, html: nil, fetchedAt: 1),
+            body: try MirrorMapping.bodyWrite(body, fetchedAt: 1),
             for: f.messageId
         )
         let ok = #"{"ocs":{"meta":{"status":"ok","statuscode":200,"message":"OK"},"data":"#

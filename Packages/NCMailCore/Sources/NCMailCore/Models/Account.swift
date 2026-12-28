@@ -29,6 +29,9 @@ public struct Account: Decodable, Sendable, Hashable, Identifiable {
     /// True when this account belongs to another user and is shared with us
     /// through `DelegationService`. Absent before Mail 5.x.
     public let isDelegated: Bool
+    /// `protocol`: IMAP or JMAP. Absent before Mail 5.11, which only knew IMAP. From 5.11 an
+    /// admin can add a JMAP account with `occ`; from 6.0 a user can.
+    public let mailProtocol: MailProtocol
 
     private enum CodingKeys: String, CodingKey {
         case id
@@ -44,6 +47,7 @@ public struct Account: Decodable, Sendable, Hashable, Identifiable {
         case showSubscribedOnly
         case quotaPercentage
         case isDelegated
+        case mailProtocol = "protocol"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -61,5 +65,6 @@ public struct Account: Decodable, Sendable, Hashable, Identifiable {
         showSubscribedOnly = try container.decodeLenientBool(forKey: .showSubscribedOnly)
         quotaPercentage = try container.decodeIfPresent(Int.self, forKey: .quotaPercentage)
         isDelegated = try container.decodeLenientBool(forKey: .isDelegated)
+        mailProtocol = MailProtocol(payloadValue: try container.decodeIfPresent(String.self, forKey: .mailProtocol))
     }
 }

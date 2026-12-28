@@ -4,13 +4,14 @@
 import NextcloudUI
 import SwiftUI
 
-/// Every keystroke the app answers to, in one table.
+/// The triage actions and their default keys, in one table.
 ///
 /// The toolbar, the context menu, the menu bar and the shortcut list all read this, so the
 /// key printed in a tooltip cannot drift from the key that is bound. `NCKeyboardShortcut`
 /// carries both halves — it renders as `⌘P` and it hands `.keyboardShortcut` a
 /// `KeyEquivalent` — which is why the shortcut is stored as one value rather than as a
-/// character beside a piece of display text.
+/// character beside a piece of display text. The user can change each key
+/// (``ShortcutStore``), so everything reads ``shortcut`` and not ``defaultShortcut``.
 ///
 /// The table is [ux-spec.md](../../docs/product/ux-spec.md#keyboard)'s, and two rows of it
 /// are deliberately absent. `↑` and `↓` are not here because `List(selection:)` already moves
@@ -46,9 +47,9 @@ enum TriageAction: String, CaseIterable, Identifiable, Sendable {
 
     var id: String { rawValue }
 
-    /// The menu item's title. A toggle names the state it is about rather than the state it
-    /// would produce, because the produced state depends on the selection and a title that
-    /// changes under the pointer is harder to hit than one that does not.
+    /// The action's name where there is no selection to speak of: the shortcut list and the
+    /// settings. A control that acts on messages shows ``TriageContext/title(of:on:)``, which
+    /// says which way a toggle is about to go.
     var label: LocalizedStringResource {
         switch self {
         case .archive: "Archive"
@@ -63,8 +64,8 @@ enum TriageAction: String, CaseIterable, Identifiable, Sendable {
         case .printMessage: "Print Message\u{2026}"
         case .previousMessage: "Previous Message"
         case .nextMessage: "Next Message"
-        case .search: "Find"
-        case .searchAllMail: "Find in All Mail"
+        case .search: "Search Mail"
+        case .searchAllMail: "Search All Mail"
         case .compose: "New Message"
         case .editTags: "Edit Tags\u{2026}"
         case .snooze: "Snooze Until\u{2026}"
@@ -97,7 +98,10 @@ enum TriageAction: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    var shortcut: NCKeyboardShortcut? {
+    /// The key the action has now: the user's, or else the default.
+    var shortcut: NCKeyboardShortcut? { ShortcutStore.shared.shortcut(for: .triage(self)) }
+
+    var defaultShortcut: NCKeyboardShortcut? {
         switch self {
         case .archive: NCKeyboardShortcut("a", modifiers: [])
         case .star: NCKeyboardShortcut("s", modifiers: [])
@@ -132,21 +136,6 @@ enum TriageAction: String, CaseIterable, Identifiable, Sendable {
     var undoName: String { title }
 }
 
-extension View {
-    /// Binds an action's shortcut, when it has one.
-    ///
-    /// One place, so a button in the toolbar and an item in the menu bar cannot end up bound
-    /// to different keys.
-    @ViewBuilder
-    func triageShortcut(_ action: TriageAction) -> some View {
-        if let shortcut = action.shortcut {
-            keyboardShortcut(shortcut.keyEquivalent, modifiers: shortcut.modifiers)
-        } else {
-            self
-        }
-    }
-}
-
 extension TriageAction {
     /// The tooltip: the action, then its key, then — when it cannot run — why not.
     ///
@@ -154,8 +143,10 @@ extension TriageAction {
     /// toolbar button never appears. That is why the reason is repeated as the title of the
     /// disabled context-menu item, which does render, and why this string is also fed to
     /// `accessibilityHint`.
-    func help(reason: String?) -> String {
-        let name = title
+    ///
+    /// - Parameter title: what a toggle does to the selection; nil is the action's own name.
+    func help(title: String? = nil, reason: String?) -> String {
+        let name = title ?? self.title
         let keyed = shortcut.map { "\(name) (\(NCKeyboardShortcutGlyphs.string(for: $0)))" } ?? name
         guard let reason else { return keyed }
         return "\(keyed) — \(reason)"

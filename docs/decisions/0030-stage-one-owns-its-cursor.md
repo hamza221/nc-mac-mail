@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # ADR-0030: Stage 1 owns its cursor — envelopes commit first, and priming never moves it
 
-**Status:** Accepted
+**Status:** Accepted — priming no longer stores envelopes ([ADR-0220](0220-the-first-mirror-asks-for-everything-once.md))
 **Date:** 2026-09-22
 **Decided by:** WS-04, against what `local-mirror.md` asked for, after finding the store's
 API cannot express it and that it does not need to

@@ -31,6 +31,7 @@ struct SidebarMenuTests {
         now: @escaping @MainActor () -> Date = { Date(timeIntervalSince1970: 1_000_000) }
     ) -> SidebarStore {
         let model = SidebarStore(store: store, now: now)
+        model.isDragging = { true }
         model.attach(
             SidebarServices(
                 queue: { _ in MutationQueue(store: store) },
@@ -143,6 +144,50 @@ struct SidebarMenuTests {
         #expect(await settled { model.layout.accounts.first?.items.isEmpty == true })
         #expect(model.isDisabled(provisioned))
         #expect(!model.hasConnectionError(provisioned))
+    }
+
+    @Test("an OAuth account is reconnected, not given a new password; a flagged one asks even while it connects")
+    func oauthAccountsAreReconnected() async throws {
+        let store = try MailStore.inMemory()
+        let login = try await store.ensureLogin(identity)
+        let records = try await store.upsert(accounts: [
+            AccountWrite(
+                identity: identity, remoteId: 1, name: "Password", emailAddress: "lorelai@example.com",
+                rawJSON: #"{"authMethod":"password","oauthNeedsReauth":false}"#),
+            AccountWrite(
+                identity: identity, remoteId: 2, name: "OIDC", emailAddress: "lorelai@corp.example",
+                rawJSON: #"{"authMethod":"xoauth2","oauthNeedsReauth":false}"#),
+            AccountWrite(
+                identity: identity, remoteId: 3, name: "Expired", emailAddress: "rory@corp.example",
+                rawJSON: #"{"authMethod":"xoauth2","oauthNeedsReauth":true}"#),
+        ])
+        let byName = Dictionary(uniqueKeysWithValues: records.map { ($0.name, $0) })
+        let password = try #require(byName["Password"])
+        let oidc = try #require(byName["OIDC"])
+        let expired = try #require(byName["Expired"])
+        let model = makeModel(store)
+
+        #expect(model.connectionAlert(for: password) == nil)
+        #expect(model.connectionAlert(for: oidc) == nil)
+        #expect(model.connectionAlert(for: expired) == .reauthenticate(email: "rory@corp.example"))
+        #expect(
+            model.connectionAlert(for: expired)?.message
+                == "The sign-in for rory@corp.example expired and could not be renewed automatically. Reconnect to keep this account in sync."
+        )
+        #expect(model.connectionAlert(for: expired)?.actionTitle == "Reconnect to Mailbox")
+
+        for account in [password, oidc] {
+            try await store.upsert(
+                serverResult: ServerResultRecord(
+                    loginId: try #require(login.id), kind: SettingsCommands.connectionTestKind,
+                    key: String(account.id), payloadJSON: #"{"status":"ready","data":{"ok":false}}"#, fetchedAt: 1))
+        }
+        #expect(await settled { model.hasConnectionError(password) && model.hasConnectionError(oidc) })
+        #expect(model.connectionAlert(for: password)?.actionTitle == "Change password")
+        #expect(model.connectionAlert(for: oidc)?.actionTitle == "Reconnect to Mailbox")
+        #expect(
+            model.connectionAlert(for: oidc)?.message
+                == "Connection failed. Please verify your information and try again")
     }
 
     // MARK: - Folder menu → queue
@@ -285,6 +330,179 @@ struct SidebarMenuTests {
         let row = try #require(model.mailboxRows[account.id]?.first)
         await model.repairFolder(row, accountId: account.id)
         #expect(model.alert?.title == "Please wait 10 minutes before repairing again")
+    }
+
+    // MARK: - Account fold (nextcloud/mail#13736)
+
+    /// The login's mirrored `account-settings` row, as `ServerStateMirror` writes it: the
+    /// preference's JSON text. Shape from the web client's `setAccountSetting` (no fixture:
+    /// no recorded fixture carries the preference).
+    @discardableResult
+    private func seedAccountSettings(_ store: MailStore, _ json: String?) async throws -> Int64 {
+        let loginId = try #require(try await store.ensureLogin(identity).id)
+        try await store.setPreference(key: AccountSettingsPreference.key, value: json, loginId: loginId, fetchedAt: 1)
+        return loginId
+    }
+
+    private func accountSettings(_ store: MailStore, loginId: Int64) async throws -> String? {
+        try await store.preferenceValue(key: AccountSettingsPreference.key, loginId: loginId)
+    }
+
+    @Test("folding queues the whole account-settings array with the account folded; the sidebar folds to the header")
+    func foldQueuesAccountSettings() async throws {
+        let store = try MailStore.inMemory()
+        let account = try await makeAccount(store, remoteId: 7)
+        try await makeMailbox(store, accountId: account.id, remoteId: 1, name: "INBOX", specialRole: "inbox")
+        let loginId = try await seedAccountSettings(
+            store, #"[{"accountId":7,"collapsed":false},{"accountId":8,"folded":true}]"#)
+        let model = makeModel(store)
+        #expect(await settled { model.layout.accounts.first?.items.count == 2 })
+
+        await model.setFolded(true, account: account)
+        #expect(try await pendingKinds(store, accountId: account.id) == ["setPreference"])
+        #expect(
+            try await accountSettings(store, loginId: loginId)
+                == #"[{"accountId":7,"collapsed":false,"folded":true},{"accountId":8,"folded":true}]"#)
+        #expect(await settled { model.layout.accounts.first?.isFolded == true })
+        #expect(model.layout.accounts.first?.items.isEmpty == true)
+        #expect(model.alert == nil)
+
+        await model.setFolded(false, account: account)
+        #expect(await settled { model.layout.accounts.first?.items.count == 2 })
+        #expect(!model.isFolded(account))
+    }
+
+    @Test("an account the web client folded arrives folded with the mirrored preference")
+    func mirroredFoldFolds() async throws {
+        let store = try MailStore.inMemory()
+        let account = try await makeAccount(store, remoteId: 7)
+        try await makeMailbox(store, accountId: account.id, remoteId: 1, name: "INBOX", specialRole: "inbox")
+        try await seedAccountSettings(store, nil)
+        let model = makeModel(store)
+        #expect(await settled { model.layout.accounts.first?.items.count == 2 })
+        #expect(!model.isFolded(account))
+
+        try await seedAccountSettings(store, #"[{"accountId":7,"folded":true}]"#)
+        #expect(await settled { model.layout.accounts.first?.isFolded == true })
+    }
+
+    @Test("two folds at once both land: each write starts from the array the previous one left")
+    func concurrentFoldsKeepEachOther() async throws {
+        let store = try MailStore.inMemory()
+        let first = try await makeAccount(store, remoteId: 7)
+        let second = try await makeAccount(store, remoteId: 8, sortOrder: 1)
+        let loginId = try await seedAccountSettings(store, nil)
+        let model = makeModel(store)
+        #expect(await settled { model.accounts.count == 2 })
+
+        async let foldFirst: Void = model.setFolded(true, account: first)
+        async let foldSecond: Void = model.setFolded(true, account: second)
+        _ = await (foldFirst, foldSecond)
+        let preference = AccountSettingsPreference(json: try await accountSettings(store, loginId: loginId))
+        #expect(preference.isFolded(remoteAccountId: 7))
+        #expect(preference.isFolded(remoteAccountId: 8))
+        // One queue for the login, so the server gets the arrays in the order they were made.
+        #expect(try await !pendingKinds(store, accountId: first.id).isEmpty)
+        #expect(try await pendingKinds(store, accountId: second.id).isEmpty)
+    }
+
+    @Test("a fold that cannot be queued says so in the web's words and changes nothing")
+    func foldWithoutLoginAlerts() async throws {
+        let store = try MailStore.inMemory()
+        let account = try await makeAccount(store, remoteId: 7)
+        let model = makeModel(store)
+        #expect(await settled { model.accounts.count == 1 })
+
+        await model.setFolded(true, account: account)
+        #expect(model.alert == .foldNotSaved)
+        #expect(try await pendingKinds(store, accountId: account.id).isEmpty)
+        #expect(!model.isFolded(account))
+    }
+
+    @Test("the header's name opens the Inbox; only a folded account with its Inbox open is highlighted")
+    func headerOpensInboxAndHighlights() async throws {
+        let store = try MailStore.inMemory()
+        let account = try await makeAccount(store, remoteId: 7)
+        let inbox = try await makeMailbox(
+            store, accountId: account.id, remoteId: 1, name: "INBOX", specialRole: "inbox")
+        let work = try await makeMailbox(store, accountId: account.id, remoteId: 2, name: "Work")
+        try await seedAccountSettings(store, #"[{"accountId":7,"folded":true}]"#)
+        let model = makeModel(store)
+        #expect(
+            await settled { model.layout.accounts.first?.isFolded == true && model.mailboxRows[account.id]?.count == 2 }
+        )
+
+        #expect(model.inboxSelection(accountId: account.id) == .mailbox(inbox.id))
+        #expect(model.isHeaderHighlighted(accountId: account.id, selection: .mailbox(inbox.id)))
+        #expect(!model.isHeaderHighlighted(accountId: account.id, selection: .favorites(inboxId: inbox.id)))
+        #expect(!model.isHeaderHighlighted(accountId: account.id, selection: .mailbox(work.id)))
+        #expect(!model.isHeaderHighlighted(accountId: account.id, selection: nil))
+
+        await model.setFolded(false, account: account)
+        #expect(await settled { model.layout.accounts.first?.isFolded == false })
+        #expect(!model.isHeaderHighlighted(accountId: account.id, selection: .mailbox(inbox.id)))
+        #expect(model.inboxSelection(accountId: account.id) == .mailbox(inbox.id))
+    }
+
+    @Test("a drag over a folded header opens the account for the drag only; the drag's end folds it again")
+    func dragSpringUnfolds() async throws {
+        let store = try MailStore.inMemory()
+        let account = try await makeAccount(store, remoteId: 7)
+        try await makeMailbox(store, accountId: account.id, remoteId: 1, name: "INBOX", specialRole: "inbox")
+        try await makeMailbox(store, accountId: account.id, remoteId: 2, name: "Work")
+        try await seedAccountSettings(store, #"[{"accountId":7,"folded":true}]"#)
+        let model = makeModel(store)
+        #expect(
+            await settled { model.layout.accounts.first?.isFolded == true && model.mailboxRows[account.id]?.count == 2 }
+        )
+
+        model.unfoldForDrag(accountId: account.id)
+        #expect(model.layout.accounts.first?.isFolded == false)
+        #expect(model.layout.accounts.first?.items.isEmpty == false)
+        #expect(model.isFolded(account))
+        #expect(try await pendingKinds(store, accountId: account.id).isEmpty)
+
+        let nodes = try #require(model.mailboxNodes[account.id])
+        let inbox = try #require(nodes.first { $0.displayName == "INBOX" })
+        let work = try #require(nodes.first { $0.displayName == "Work" })
+        let payload = MessageDragPayload(
+            messageIds: [1], sourceMailboxId: try #require(inbox.row?.id), accountId: account.id)
+        #expect(await model.drop([payload], on: work, accountId: account.id))
+        #expect(model.layout.accounts.first?.isFolded == true)
+    }
+
+    @Test("a drag cancelled or dropped elsewhere folds the account again")
+    func cancelledDragFolds() async throws {
+        let store = try MailStore.inMemory()
+        let account = try await makeAccount(store, remoteId: 7)
+        try await makeMailbox(store, accountId: account.id, remoteId: 1, name: "INBOX", specialRole: "inbox")
+        try await seedAccountSettings(store, #"[{"accountId":7,"folded":true}]"#)
+        let model = makeModel(store)
+        #expect(await settled { model.layout.accounts.first?.isFolded == true })
+
+        model.unfoldForDrag(accountId: account.id)
+        #expect(model.layout.accounts.first?.isFolded == false)
+        model.isDragging = { false }
+        // The store waits a second after the button comes up, so a late drop still lands.
+        for _ in 0..<50 where model.layout.accounts.first?.isFolded == false {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        #expect(model.layout.accounts.first?.isFolded == true)
+    }
+
+    @Test("adding a folder to a folded account unfolds it, so the new folder is in sight")
+    func addFolderUnfolds() async throws {
+        let store = try MailStore.inMemory()
+        let account = try await makeAccount(store, remoteId: 7)
+        try await makeMailbox(store, accountId: account.id, remoteId: 1, name: "INBOX", specialRole: "inbox")
+        let loginId = try await seedAccountSettings(store, #"[{"accountId":7,"folded":true}]"#)
+        let model = makeModel(store)
+        #expect(await settled { model.layout.accounts.first?.isFolded == true })
+
+        await model.createFolder(named: "Projects", accountId: account.id)
+        #expect(try await pendingKinds(store, accountId: account.id) == ["createMailbox", "setPreference"])
+        #expect(try await accountSettings(store, loginId: loginId) == #"[{"accountId":7,"folded":false}]"#)
+        #expect(await settled { model.layout.accounts.first?.isFolded == false })
     }
 
     // MARK: - Drops

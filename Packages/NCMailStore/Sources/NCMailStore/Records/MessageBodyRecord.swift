@@ -6,7 +6,7 @@ public import GRDB
 
 /// A row of `messageBody`.
 ///
-/// `html` is the server's sanitised fragment from `?plain=true`, never raw MIME and never the
+/// `html` is the server's sanitised fragment, never raw MIME and never the
 /// server's iframe-resizer document ([ADR-0009](../../../../docs/decisions/0009-sanitised-html-not-raw-mime.md)).
 public struct MessageBodyRecord: Codable, FetchableRecord, PersistableRecord, Sendable, Equatable {
     public static let databaseTableName = "messageBody"

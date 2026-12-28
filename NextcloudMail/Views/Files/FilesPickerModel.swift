@@ -41,6 +41,41 @@ enum FilesTypeFilter: String, CaseIterable, Identifiable, Hashable, Sendable {
     }
 }
 
+/// What a row allows. Selecting and choosing are separate questions: in file mode a folder can
+/// be selected, so the keyboard can open it, but never chosen.
+extension FilesPicker.Mode {
+    /// Whether the primary button may return this entry.
+    func isChoosable(_ entry: FilesEntry, filter: FilesTypeFilter) -> Bool {
+        switch self {
+        case .folder: entry.isFolder
+        case .files: !entry.isFolder && filter.matches(entry)
+        }
+    }
+
+    func isSelectable(_ entry: FilesEntry, filter: FilesTypeFilter) -> Bool {
+        entry.isFolder || isChoosable(entry, filter: filter)
+    }
+
+    /// The selected entries the primary button returns.
+    func choice(from entries: [FilesEntry], selection: Set<String>, filter: FilesTypeFilter) -> [FilesEntry] {
+        entries.filter { selection.contains($0.path) && isChoosable($0, filter: filter) }
+    }
+
+    /// Whether files would be returned while a selected folder is not, which the sheet says.
+    func leavesOutFolders(_ entries: [FilesEntry], selection: Set<String>, filter: FilesTypeFilter) -> Bool {
+        guard case .files = self, !choice(from: entries, selection: selection, filter: filter).isEmpty else {
+            return false
+        }
+        return entries.contains { $0.isFolder && selection.contains($0.path) }
+    }
+
+    /// The folder "Open Folder" opens: the selection, when it is exactly one folder.
+    static func openableFolder(in entries: [FilesEntry], selection: Set<String>) -> FilesEntry? {
+        guard selection.count == 1 else { return nil }
+        return entries.first { $0.isFolder && selection.contains($0.path) }
+    }
+}
+
 /// What the person picked: files, or one folder in "Choose a folder" mode.
 enum FilesPickerChoice: Hashable, Sendable {
     case files([FilesEntry])

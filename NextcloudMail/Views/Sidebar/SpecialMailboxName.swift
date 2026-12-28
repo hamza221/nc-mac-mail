@@ -33,3 +33,36 @@ nonisolated extension MailboxRecord {
         return special
     }
 }
+
+extension MailSymbol {
+    /// The one table from a mailbox to its glyph, shared by the sidebar row and the thread
+    /// view's per-message mailbox icon, as the web's `MailboxIcon` serves both.
+    static func mailbox(role: String?, isShared: Bool, isSnooze: Bool) -> MailSymbol {
+        if isSnooze { return .snooze }
+        switch role?.lowercased() {
+        case "inbox": return .inbox
+        case "drafts": return .drafts
+        case "sent": return .sent
+        case "archive": return .archive
+        case "junk": return .junk
+        case "trash": return .trash
+        default: return isShared ? .sharedFolder : .folder
+        }
+    }
+}
+
+/// The mailbox a message of the thread lives in, as the thread view shows it beside the
+/// sender: the sidebar's glyph, and the sidebar's name as the tooltip and VoiceOver label.
+struct ThreadMailboxBadge: Equatable {
+    let symbol: MailSymbol
+    let name: String
+
+    init(mailbox: MailboxRecord, snoozeMailboxId: Int64?) {
+        symbol = .mailbox(
+            role: mailbox.specialRole,
+            isShared: mailbox.treeRow.isShared,
+            isSnooze: snoozeMailboxId != nil && mailbox.remoteId == snoozeMailboxId
+        )
+        name = mailbox.localizedDisplayName
+    }
+}
