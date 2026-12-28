@@ -382,7 +382,8 @@ public actor ContactsSync {
                     continue
                 }
                 let written = try await store.upsert(
-                    contact: row.record, emails: row.emails, phones: row.phones, memberUids: row.memberUids)
+                    contact: row.record, emails: row.emails, phones: row.phones, memberUids: row.memberUids,
+                    search: row.search)
                 local[resource.href] = written
                 report.cardsWritten += 1
                 if book.isEnabled {

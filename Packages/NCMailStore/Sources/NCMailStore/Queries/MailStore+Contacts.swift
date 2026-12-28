@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 internal import GRDB
+public import NCMailCore
 
 // MARK: - Address books
 
@@ -102,7 +103,10 @@ extension MailStore {
 
 extension MailStore {
     /// Writes one card and everything derived from it — the emails, the phones, the group
-    /// members, the search row — in one transaction, and answers with the row.
+    /// members, the categories, the search row — in one transaction, and answers with the row.
+    ///
+    /// `search` is what the card's own text adds to the search. A caller that has the card parsed
+    /// passes it; without it the text in `contact` is read, so no caller can leave it out.
     ///
     /// `(addressBookId, href)` finds an existing row, so a card updated on the server keeps
     /// its local id and every observation of it fires. The children are rewritten rather than
@@ -117,9 +121,11 @@ extension MailStore {
         contact: ContactRecord,
         emails: [ContactEmailRecord] = [],
         phones: [ContactPhoneRecord] = [],
-        memberUids: [String] = []
+        memberUids: [String] = [],
+        search: ContactSearchText? = nil
     ) async throws -> ContactRecord {
-        try await dbQueue.write { db in
+        let text = search ?? ContactSearchText(vcard: contact.vcard)
+        return try await dbQueue.write { db in
             var row = contact
             row.id = nil
             try row.upsert(db)
@@ -154,15 +160,14 @@ extension MailStore {
                 try child.insert(db)
             }
 
-            let name = [row.displayName, row.givenName, row.familyName, row.nickname]
-                .compactMap { $0 }
-                .filter { !$0.isEmpty }
-                .joined(separator: " ")
+            try db.execute(sql: "DELETE FROM contactCategory WHERE contactId = ?", arguments: [contactId])
             try db.execute(sql: "DELETE FROM contactSearch WHERE rowid = ?", arguments: [contactId])
-            try db.execute(
-                sql: "INSERT INTO contactSearch(rowid, name, emails, organization) VALUES (?, ?, ?, ?)",
-                arguments: [contactId, name, emails.map(\.email).joined(separator: " "), row.organization ?? ""]
-            )
+            try ContactSearchRow(
+                name: ContactSearchRow.name([row.displayName, row.givenName, row.familyName, row.nickname]),
+                emails: emails.map(\.email).joined(separator: " "),
+                organization: row.organization ?? "",
+                text: text
+            ).insert(db, contactId: contactId)
             return row
         }
     }

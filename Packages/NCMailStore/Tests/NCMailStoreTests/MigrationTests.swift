@@ -25,7 +25,7 @@ struct MigrationTests {
     /// to the empty string would pass the test above without noticing.
     @Test func referenceSchemaIsNotEmpty() throws {
         let reference = SchemaDump.ofSQL(try ReferenceSchema.load())
-        #expect(reference.count == 75)
+        #expect(reference.count == 76)
         #expect(reference["message"]?.contains("bodyState TEXT NOT NULL DEFAULT 'missing'") == true)
         #expect(reference["login"]?.contains("UNIQUE (serverURL, loginName)") == true)
         #expect(reference["draft"]?.contains("sendRequestedAt INTEGER") == true)
@@ -102,7 +102,7 @@ struct MigrationTests {
 
         let applied = try await queue.read { db in try MailStoreMigrations.migrator.appliedMigrations(db) }
         #expect(applied == ["v1", "v2", "v3", "v4"])
-        #expect(MailStoreMigrations.currentVersion == "calendarRemoval")
+        #expect(MailStoreMigrations.currentVersion == "contactsParity")
         let book = try await queue.read { db in try AddressBookRecord.fetchOne(db) }
         #expect(book?.displayName == "Book")
         #expect(book?.isEnabled == false)
