@@ -81,6 +81,9 @@ struct QueueV2Tests {
             .addressBookDelete(QueueV2Test.davPayload(loginId, href: "/remote.php/dav/addressbooks/users/alice/old/")),
             .addressBookShare(
                 QueueV2Test.davPayload(loginId, href: "/remote.php/dav/addressbooks/users/alice/shared/")),
+            .addressBookUnshare(
+                QueueV2Test.davPayload(loginId, href: "/remote.php/dav/addressbooks/users/alice/unshared/")),
+            .contactSocialSetting(DAVWritePayload(loginId: loginId, enabled: true)),
             .contactFavorite(
                 QueueV2Test.davPayload(loginId, href: "/remote.php/dav/addressbooks/users/alice/contacts/c.vcf")),
             .contactSocialAvatar(
@@ -150,9 +153,11 @@ struct QueueV2Tests {
             .setFlags, .move, .delete, .moveThread, .deleteThread, .trustSender,
             // A login's, queued through its `CalendarWriter` (`CalendarChoicesTests`).
             .calendarSetting,
+            // Queued through its `ContactWriter` (`ContactMoveTests`).
+            .contactMove,
         ])
         #expect(queuedKinds == v2Kinds, "missing: \(v2Kinds.subtracting(queuedKinds))")
-        #expect(await dav.applied.count == 8)
+        #expect(await dav.applied.count == 10)
 
         // Offline: the network is gone, nothing is lost and nothing is counted twice.
         await fixture.transport.fail(.any, times: 10_000, then: .status(200))
@@ -181,7 +186,7 @@ struct QueueV2Tests {
                 "\(kind.rawValue): no \(method) request matched"
             )
         }
-        #expect(await Set(dav.sent.map(\.kind)) == Set(OperationKind.allCases.filter { $0.isDAV && !$0.isCalendar }))
+        #expect(await Set(dav.sent.map(\.kind)) == Set(v2Kinds.filter(\.isDAV)))
 
         // Creates wrote the server's ids over their placeholders.
         #expect(

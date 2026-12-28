@@ -558,15 +558,16 @@ extension MutationQueue {
             }
 
         // MARK: Contacts
-        case .contactPut(let payload): return [davUnit(.contactPut, payload)]
-        case .contactDelete(let payload): return [davUnit(.contactDelete, payload)]
-        case .addressBookCreate(let payload): return [davUnit(.addressBookCreate, payload)]
-        case .addressBookUpdate(let payload): return [davUnit(.addressBookUpdate, payload)]
-        case .addressBookDelete(let payload): return [davUnit(.addressBookDelete, payload)]
-        case .addressBookShare(let payload): return [davUnit(.addressBookShare, payload)]
-        case .contactFavorite(let payload): return [davUnit(.contactFavorite, payload)]
-        case .contactSocialAvatar(let payload):
-            return [davUnit(.contactSocialAvatar, payload)]
+        case .contactPut(let payload): return [try await davUnit(.contactPut, payload)]
+        case .contactDelete(let payload): return [try await davUnit(.contactDelete, payload)]
+        case .addressBookCreate(let payload): return [try await davUnit(.addressBookCreate, payload)]
+        case .addressBookUpdate(let payload): return [try await davUnit(.addressBookUpdate, payload)]
+        case .addressBookDelete(let payload): return [try await davUnit(.addressBookDelete, payload)]
+        case .addressBookShare(let payload): return [try await davUnit(.addressBookShare, payload)]
+        case .addressBookUnshare(let payload): return [try await davUnit(.addressBookUnshare, payload)]
+        case .contactFavorite(let payload): return [try await davUnit(.contactFavorite, payload)]
+        case .contactSocialAvatar(let payload): return [try await davUnit(.contactSocialAvatar, payload)]
+        case .contactSocialSetting(let payload): return [try await davUnit(.contactSocialSetting, payload)]
 
         case .setFlags, .move, .delete, .junk, .moveThread, .deleteThread, .trustSender:
             // v1 kinds are built by `units(for:accountId:)` and never reach here.
@@ -666,7 +667,8 @@ extension MutationQueue {
     }
 
     /// Owned by the login and not by the account it was asked through (ADR-0149).
-    private func davUnit(_ kind: OperationKind, _ dav: DAVWritePayload) -> Unit {
+    private func davUnit(_ kind: OperationKind, _ payload: DAVWritePayload) async throws -> Unit {
+        let dav = try await prepared(payload, for: kind)
         let now = configuration.now()
         return Unit(
             record: PendingOperationRecord(

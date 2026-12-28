@@ -111,7 +111,7 @@ extension CollapsedOperation {
     /// Every row that is done when this is.
     var finishedIds: [Int64] { absorbedIds + supersededIds }
 
-    var isParked: Bool { lastError == DAVWrite.conflictMarker || lastError == CalendarStop.refusedMarker }
+    var isParked: Bool { lastError.map(DAVWrite.parkedMarkers.contains) ?? false }
 
     var progress: CalendarProgress { payload.dav?.progress ?? CalendarProgress() }
 
@@ -127,7 +127,7 @@ extension CollapsedOperation {
         payload.dav = dav
     }
 
-    fileprivate func absorbing(_ row: CollapsedOperation) -> CollapsedOperation {
+    func absorbing(_ row: CollapsedOperation) -> CollapsedOperation {
         var item = self
         item.absorbedIds += row.absorbedIds
         item.hrefs.formUnion(row.hrefs)

@@ -210,13 +210,14 @@ struct EngineFactory {
         },
         login: { store, session, loginId, hooks in
             let pendingWrites = MutationQueue(store: store)
+            let features = ServerFeatureCheck(store: store, client: session.client, loginId: loginId)
             let contacts = ContactsSync(
                 store: store,
                 client: session.dav,
                 loginId: loginId,
-                pendingWrites: { try await pendingWrites.pendingDAVWrites(loginId: loginId) }
+                pendingWrites: { try await pendingWrites.pendingDAVWrites(loginId: loginId) },
+                snapshot: { await features.snapshot() }
             )
-            let features = ServerFeatureCheck(store: store, client: session.client, loginId: loginId)
             let calendars = CalendarSync(
                 store: store,
                 client: session.dav,

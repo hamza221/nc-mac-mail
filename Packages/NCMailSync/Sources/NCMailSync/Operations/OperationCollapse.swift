@@ -57,7 +57,7 @@ struct CollapsedOperation: Sendable, Equatable {
 }
 
 /// The collapsing rules from `offline-queue.md`, as a pure function over rows. Calendar rows have
-/// their own, in ``CalendarCollapse``.
+/// their own, in ``CalendarCollapse``, and so have contacts, in ``ContactCollapse``.
 ///
 /// Pure on purpose. The rules are the part of this workstream most likely to be argued about
 /// later, and a function with no store and no clock in it can be tested by listing rows and
@@ -84,12 +84,17 @@ enum OperationCollapse {
     static func collapse(_ rows: [PendingOperationRecord]) -> [CollapsedOperation] {
         var stacks: [Subject: [CollapsedOperation]] = [:]
         var calendar: [CollapsedOperation] = []
+        var contacts: [CollapsedOperation] = []
 
         for row in rows.sorted(by: { ($0.id ?? 0) < ($1.id ?? 0) }) {
             guard let item = CollapsedOperation(row) else { continue }
             let kind = item.kind
             if kind.isCalendar {
                 calendar.append(item)
+                continue
+            }
+            if kind.isContactCard {
+                contacts.append(item)
                 continue
             }
             guard let subject = subject(of: row, kind: kind) else { continue }
@@ -117,18 +122,22 @@ enum OperationCollapse {
                 stack = [folded]
             } else if var last = stack.last, last.kind == kind, merge(item, into: &last) {
                 stack[stack.count - 1] = last
+            } else if kind.isShare, var last = stack.last, merge(item, into: &last) {
+                // Shared and taken back, or the other way round: only the last one counts.
+                last.kind = kind
+                stack[stack.count - 1] = last
             } else {
                 stack.append(item)
             }
             stacks[subject] = stack
         }
 
-        return (stacks.values.flatMap { $0 } + CalendarCollapse.collapse(calendar))
+        return (stacks.values.flatMap { $0 } + CalendarCollapse.collapse(calendar) + ContactCollapse.collapse(contacts))
             .sorted { ($0.order, $0.id) < ($1.order, $1.id) }
     }
 
     /// Folds `item` into `last` when the rules allow, answering whether it did.
-    private static func merge(_ item: CollapsedOperation, into last: inout CollapsedOperation) -> Bool {
+    static func merge(_ item: CollapsedOperation, into last: inout CollapsedOperation) -> Bool {
         switch item.kind {
         case .setFlags:
             // "Consecutive setFlags on the same message merge, later keys win."
@@ -176,7 +185,7 @@ enum OperationCollapse {
         case .trustSender:
             return OperationPayload.decode(row.payloadJSON).senderEmail.map { Subject.sender($0.lowercased()) }
         case .createTag, .createMailbox, .createAlias, .createTextBlock, .createQuickAction, .clearMailbox,
-            .markMailboxRead, .sendMDN, .unsubscribe, .saveToFiles, .addressBookShare, .contactSocialAvatar:
+            .markMailboxRead, .sendMDN, .unsubscribe, .saveToFiles:
             return unique
         default:
             let payload = OperationPayload.decode(row.payloadJSON)
@@ -188,6 +197,8 @@ enum OperationCollapse {
     /// What a v2 row is about. Kinds that share a key are about the same thing, so a delete
     /// absorbs the updates before it and two setters of one kind merge.
     private static func rowKey(_ kind: OperationKind, _ payload: OperationPayload, accountId: Int64?) -> String? {
+        if kind.isShare { return payload.dav.flatMap { dav in dav.sharee.map { "share:\(dav.href ?? ""):\($0)" } } }
+        if kind == .contactSocialSetting { return "contactSocialSetting" }
         if kind.isDAV { return payload.dav?.href.map { "dav:\($0)" } }
         guard let intent = payload.intent else { return nil }
         if kind == .calendarSetting { return intent.key.map { "calendarSetting:\($0)" } }

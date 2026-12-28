@@ -65,9 +65,9 @@ public actor MutationQueue {
         try await enqueue(try await units(for: operation, accountId: accountId))
     }
 
-    private func enqueue(_ units: [Unit]) async throws {
+    func enqueue(_ units: [Unit]) async throws {
         guard !units.isEmpty else { throw OperationError.noSuchMessages }
-        if units.contains(where: { $0.dav != nil }), configuration.dav == nil {
+        if units.contains(where: { OperationKind(rawValue: $0.record.kind)?.isDAV == true }), configuration.dav == nil {
             throw OperationError.noDAVHandler
         }
 
@@ -80,7 +80,7 @@ public actor MutationQueue {
         )
         await applyDAV(units, ids: ids)
         if units.contains(where: { $0.record.accountId != nil }) { await drainer?.wake() }
-        if units.contains(where: { $0.record.loginId != nil }) { await loginDrainer?.wake() }
+        await wake(logins: Set(units.compactMap(\.record.loginId)))
     }
 
     /// The drainers of these logins have something to send. Usually that is this queue's own; a
@@ -174,7 +174,8 @@ public actor MutationQueue {
     struct Unit {
         var record: PendingOperationRecord
         var effect: LocalEffect
-        /// A DAV kind's payload, handed to ``DAVWriteHandling/apply(_:)`` once queued.
+        /// A DAV kind's payload, handed to ``DAVWriteHandling/apply(_:)`` once queued. Nil when
+        /// `effect` already is the whole local change.
         var dav: DAVWritePayload?
     }
 

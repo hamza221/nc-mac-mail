@@ -106,8 +106,8 @@ public enum MailOperation: Sendable, Equatable {
     /// The whole message as `.eml` when `attachmentId` is nil.
     case saveToFiles(messageId: Int64, attachmentId: String?, targetPath: String)
 
-    // MARK: v2 — contacts, executed by `DAVWriteHandling`. Calendar edits have methods of their
-    // own on `MutationQueue` (`create(_:in:)`, `save(_:to:)`…).
+    // MARK: v2 — contacts, executed by `DAVWriteHandling`. Calendar edits, and moving contacts, have
+    // methods of their own (`MutationQueue.calendar`, `MutationQueue.contacts`).
 
     case contactPut(DAVWritePayload)
     case contactDelete(DAVWritePayload)
@@ -115,10 +115,13 @@ public enum MailOperation: Sendable, Equatable {
     case addressBookUpdate(DAVWritePayload)
     case addressBookDelete(DAVWritePayload)
     case addressBookShare(DAVWritePayload)
+    case addressBookUnshare(DAVWritePayload)
     /// Web Contacts' favourite marker: PROPPATCH `nc:favorite` on the card (ADR-0092).
     case contactFavorite(DAVWritePayload)
     /// The Contacts app's server-side social-avatar fetch for one card (WS-35).
     case contactSocialAvatar(DAVWritePayload)
+    /// The Contacts app's weekly job that updates pictures from social networks (ADR-0158).
+    case contactSocialSetting(DAVWritePayload)
 }
 
 extension MailOperation {
@@ -126,7 +129,7 @@ extension MailOperation {
     var isDAV: Bool {
         switch self {
         case .contactPut, .contactDelete, .addressBookCreate, .addressBookUpdate, .addressBookDelete,
-            .addressBookShare, .contactFavorite, .contactSocialAvatar:
+            .addressBookShare, .addressBookUnshare, .contactFavorite, .contactSocialAvatar, .contactSocialSetting:
             true
         default:
             false
@@ -188,10 +191,14 @@ public enum OperationKind: String, Sendable, Codable, CaseIterable {
     case saveToFiles
     case contactPut
     case contactDelete
+    /// To another address book of the same login.
+    case contactMove
     case addressBookCreate
     case addressBookUpdate
+    /// Also how somebody an address book was shared with leaves it.
     case addressBookDelete
     case addressBookShare
+    case addressBookUnshare
     /// The answer to an invitation. Every calendar write was this kind before 1.1, and rows of
     /// that name may still be waiting in a user's mirror; sending them this way is right.
     case calendarAnswer = "calendarPut"
@@ -216,6 +223,7 @@ public enum OperationKind: String, Sendable, Codable, CaseIterable {
     case calendarSetting
     case contactFavorite
     case contactSocialAvatar
+    case contactSocialSetting
 
     /// Whether this kind ends its subject's life, which is what makes it absorb everything
     /// queued before it for the same subject.
@@ -236,7 +244,7 @@ public enum OperationKind: String, Sendable, Codable, CaseIterable {
             .setMailboxSubscribed, .setMailboxSyncInBackground, .setPreference, .patchAccount,
             .setSignature, .updateAlias, .setAliasSignature, .updateTextBlock, .updateQuickAction,
             .upsertActionStep, .trustDomain, .contactPut, .addressBookUpdate, .contactFavorite,
-            .calendarSetting:
+            .addressBookShare, .addressBookUnshare, .contactSocialSetting, .calendarSetting:
             true
         default:
             false
@@ -247,11 +255,22 @@ public enum OperationKind: String, Sendable, Codable, CaseIterable {
     /// ``CalendarWriteSender`` when it ``isCalendar``.
     public var isDAV: Bool {
         switch self {
-        case .contactPut, .contactDelete, .addressBookCreate, .addressBookUpdate, .addressBookDelete,
-            .addressBookShare, .contactFavorite, .contactSocialAvatar:
+        case .contactPut, .contactDelete, .contactMove, .addressBookCreate, .addressBookUpdate, .addressBookDelete,
+            .addressBookShare, .addressBookUnshare, .contactFavorite, .contactSocialAvatar, .contactSocialSetting:
             true
         default:
             isCalendar
+        }
+    }
+
+    /// Who an address book is shared with.
+    var isShare: Bool { self == .addressBookShare || self == .addressBookUnshare }
+
+    /// Writes of one contact, which ``ContactCollapse`` folds.
+    var isContactCard: Bool {
+        switch self {
+        case .contactPut, .contactDelete, .contactMove, .contactFavorite, .contactSocialAvatar: true
+        default: false
         }
     }
 

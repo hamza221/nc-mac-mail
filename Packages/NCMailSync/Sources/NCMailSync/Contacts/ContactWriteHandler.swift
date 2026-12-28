@@ -20,8 +20,9 @@ public struct ContactWriteHandler: DAVWriteHandling {
     private let afterSend: @Sendable (DAVWrite) async -> Void
     private let now: @Sendable () -> Date
 
-    /// - Parameter afterSend: called after a collection-level write reached the server
-    ///   (create, rename, enable, delete, share) — the app wakes ``ContactsSync`` so the server's spelling of the result lands.
+    /// - Parameter afterSend: called when the server has something to read back: after a write of an
+    ///   address book, its shares or a picture, and after any write was discarded, because a sync leaves
+    ///   alone what a queued write covers. The app wakes ``ContactsSync``.
     public init(
         store: MailStore,
         client: DAVClient,
@@ -96,6 +97,20 @@ public struct ContactWriteHandler: DAVWriteHandling {
         )
     }
 
+    /// The payload for a copy of `contact` in `book`, which may be the one it is in: the same card with
+    /// a UID of its own. `COPY` would leave two cards that claim to be one contact (ADR-0153).
+    public static func clonePayload(
+        of contact: ContactRecord, into book: AddressBookRecord, uid: String = UUID().uuidString, now: Date = Date()
+    ) throws -> DAVWritePayload {
+        guard var card = try? VCardParser.parse(contact.vcard).first else { throw ContactWriteError.unreadable }
+        guard let bookId = book.id else { throw ContactWriteError.noSuchAddressBook }
+        card.setProperty("UID", to: uid)
+        card.setProperty("REV", to: now.formatted(.iso8601.dateSeparator(.omitted).timeSeparator(.omitted)))
+        return putPayload(
+            loginId: book.loginId, addressBookId: bookId, existing: nil, card: card,
+            newHref: try ContactWriter.path(of: book) + uid + ".vcf")
+    }
+
     // MARK: - DAVWriteHandling
 
     public func apply(_ write: DAVWrite) async throws {
@@ -103,7 +118,7 @@ public struct ContactWriteHandler: DAVWriteHandling {
         switch write.kind {
         case .contactPut:
             guard let bookId = payload.addressBookId, let href = payload.href, let body = payload.body else { return }
-            let existing = try await existingContact(payload)
+            let existing = try await liveContact(payload)
             try await writeLocal(
                 body: body, href: href, etag: existing?.etag ?? payload.etag, bookId: bookId, previous: existing)
         case .contactDelete:
@@ -128,13 +143,29 @@ public struct ContactWriteHandler: DAVWriteHandling {
             let books = try await store.addressBooks(loginId: payload.loginId)
             try await store.syncAddressBooks(books.filter { $0.url != url }, loginId: payload.loginId)
         case .contactFavorite:
-            guard let favorite = payload.enabled, let contact = try await existingContact(payload),
+            guard let favorite = payload.enabled, let contact = try await liveContact(payload),
                 let id = contact.id
             else { return }
             try await store.setContactFavorite(favorite, contactId: id)
+        case .addressBookShare:
+            guard let bookId = payload.addressBookId, let sharee = payload.sharee else { return }
+            try await store.setAddressBookShare(
+                AddressBookShareRecord(
+                    addressBookId: bookId, principal: sharee,
+                    displayName: payload.displayName ?? payload.before.share?.displayName,
+                    canWrite: payload.shareReadOnly == false, pendingChange: .saving),
+                principal: sharee, addressBookId: bookId)
+        case .addressBookUnshare:
+            guard let bookId = payload.addressBookId, let sharee = payload.sharee, var share = payload.before.share
+            else { return }
+            share.pendingChange = .removing
+            try await store.setAddressBookShare(share, principal: sharee, addressBookId: bookId)
+        case .contactSocialSetting:
+            guard let isOn = payload.enabled else { return }
+            try await setSocialPictures(isOn, loginId: payload.loginId)
         default:
-            // Shares and social-avatar requests have no optimistic row
-            // change; the next pass shows what the server made of them.
+            // A move is applied in the queue's own transaction. For a picture from a social network
+            // there is nothing to show until the server has it.
             return
         }
     }
@@ -145,6 +176,8 @@ public struct ContactWriteHandler: DAVWriteHandling {
             try await sendPut(write)
         case .contactDelete:
             try await sendDelete(write)
+        case .contactMove:
+            try await sendMove(write)
         case .contactFavorite:
             guard let href = write.payload.href, let favorite = write.payload.enabled else { throw DAVError.notFound }
             do {
@@ -161,6 +194,20 @@ public struct ContactWriteHandler: DAVWriteHandling {
             else { throw DAVError.notFound }
             try await client.fetchSocialAvatar(network: network, addressBookURI: bookURI, contactUID: uid)
             // The server rewrote PHOTO: a pass now brings the new card in.
+            await afterSend(write)
+        case .contactSocialSetting:
+            guard let isOn = write.payload.enabled else { throw DAVError.notFound }
+            try await client.setUpdatesPicturesFromSocialNetworks(isOn)
+        case .addressBookCreate:
+            do {
+                try await sender.send(write)
+            } catch DAVError.collectionConflict(405, _) {
+                // It exists: an earlier attempt arrived and only its answer was lost.
+            }
+            await afterSend(write)
+        case .addressBookShare, .addressBookUnshare:
+            try await sender.send(write)
+            try await settleShare(write)
             await afterSend(write)
         default:
             try await sender.send(write)
@@ -181,10 +228,12 @@ public struct ContactWriteHandler: DAVWriteHandling {
             switch write.kind {
             case .contactPut:
                 guard let bookId = payload.addressBookId, let href = payload.href else { return }
-                let current = try await existingContact(payload)
+                let current = try await liveContact(payload)
                 if payload.before.existed, let body = payload.before.body {
+                    // Where it is now: a move of it may still be waiting.
                     try await writeLocal(
-                        body: body, href: href, etag: payload.before.etag, bookId: bookId, previous: current)
+                        body: body, href: current?.href ?? href, etag: payload.before.etag,
+                        bookId: current?.addressBookId ?? bookId, previous: current)
                 } else {
                     try await store.deleteContact(addressBookId: bookId, href: href)
                     try await ContactAvatars.update(store: store, now: now(), new: nil, previousVCard: current?.vcard)
@@ -193,7 +242,11 @@ public struct ContactWriteHandler: DAVWriteHandling {
                 guard let bookId = payload.addressBookId, let href = payload.href, let body = payload.before.body else {
                     return
                 }
-                try await writeLocal(body: body, href: href, etag: payload.before.etag, bookId: bookId, previous: nil)
+                // There is a row when a move to another login is taken back, and it stays the same one.
+                let current = try await store.contact(addressBookId: bookId, href: href)
+                try await writeLocal(
+                    body: body, href: href, etag: payload.before.etag, bookId: bookId, previous: current,
+                    isFavorite: payload.before.isFavorite)
             case .addressBookCreate:
                 guard let href = payload.href else { return }
                 let url = collectionURLString(client.resolve(href: href))
@@ -209,18 +262,31 @@ public struct ContactWriteHandler: DAVWriteHandling {
                 guard let href = payload.href else { return }
                 var books = try await store.addressBooks(loginId: payload.loginId)
                 books.append(
-                    AddressBookRecord(
-                        loginId: payload.loginId, url: collectionURLString(client.resolve(href: href)),
-                        displayName: payload.before.displayName, position: books.count))
+                    payload.before.addressBook
+                        ?? AddressBookRecord(
+                            loginId: payload.loginId, url: collectionURLString(client.resolve(href: href)),
+                            displayName: payload.before.displayName, position: books.count))
                 try await store.syncAddressBooks(books, loginId: payload.loginId)
             case .contactFavorite:
-                guard let favorite = payload.before.isFavorite, let contact = try await existingContact(payload),
+                guard let favorite = payload.before.isFavorite, let contact = try await liveContact(payload),
                     let id = contact.id
                 else { return }
                 try await store.setContactFavorite(favorite, contactId: id)
+            case .addressBookShare, .addressBookUnshare:
+                guard let bookId = payload.addressBookId, let sharee = payload.sharee else { return }
+                try await store.setAddressBookShare(
+                    payload.before.share, principal: sharee, addressBookId: bookId)
+            case .contactSocialSetting:
+                try await setSocialPictures(payload.before.isEnabled, loginId: payload.loginId)
             default:
-                return
+                break
             }
+            if write.kind.isContactCard {
+                // The server may have changed the card meanwhile, and the sync left it alone.
+                let books = [payload.addressBookId, payload.destinationAddressBookId]
+                try await store.forgetAddressBookSyncTokens(Set(books.compactMap(\.self)))
+            }
+            await afterSend(write)
         } catch {
             ContactsLog.contacts.error(
                 "revert of \(write.operationId, privacy: .public) failed: \(String(describing: type(of: error)), privacy: .public)"
@@ -285,43 +351,172 @@ public struct ContactWriteHandler: DAVWriteHandling {
 
     /// After a successful PUT: the local row takes the stored text and the new ETag — but
     /// only if the user has not edited it again meanwhile, in which case that newer write
-    /// is queued with the old ETag and will run its own reapply.
+    /// is queued with the old ETag and will run its own reapply. A card that was moved
+    /// meanwhile stays where it is.
     private func recordSent(_ payload: DAVWritePayload, sent: String, stored: String, etag: String?) async throws {
         guard let bookId = payload.addressBookId, let href = payload.href else { return }
-        let current = try await existingContact(payload)
-        if let current, current.vcard != sent { return }
+        guard let current = try await liveContact(payload), let id = current.id else {
+            // Deleted meanwhile, and the deletion is waiting; anything else is for the next sync.
+            return
+        }
         // No ETag means the server may have rewritten the card (sabre does for 4.0); nil
         // makes the next sync refetch it.
-        try await writeLocal(body: stored, href: href, etag: etag, bookId: bookId, previous: current)
+        let row = try localRow(body: stored, href: href, etag: etag, bookId: bookId, isFavorite: current.isFavorite)
+        if try await store.settle(
+            contactId: id, holding: sent, with: row.record, emails: row.emails, phones: row.phones,
+            memberUids: row.memberUids)
+        {
+            try await ContactAvatars.update(store: store, now: now(), new: row, previousVCard: current.vcard)
+        }
     }
 
     // MARK: - contactDelete
 
-    /// DELETE with the base ETag. A 412 means the server's copy is newer: the user's
-    /// delete still wins, against the fresh ETag, and that is logged.
+    /// DELETE with the base ETag, wherever an earlier move may have left the card. A 412 means the
+    /// server's copy is newer: the user's delete still wins, against the fresh ETag, and that is
+    /// logged. It does not win when the delete is the end of a move to another login, because
+    /// the copy there does not have what is new here.
     private func sendDelete(_ write: DAVWrite) async throws {
         let payload = write.payload
         guard let href = payload.href else { throw DAVError.notFound }
+        for place in [href] + (payload.via ?? []) where try await delete(place, for: write) { return }
+    }
+
+    /// - Returns: false when there is nothing at `href`.
+    private func delete(_ href: String, for write: DAVWrite) async throws -> Bool {
+        let payload = write.payload
         let url = client.resolve(href: href)
         do {
             try await client.delete(url, ifMatch: payload.etag)
+            return true
+        } catch DAVError.notFound {
+            return false
         } catch DAVError.preconditionFailed {
-            guard let server = try await fetchServerCopy(url) else { return }
-            await conflicts.record(
-                .init(
-                    operationId: write.operationId, addressBookId: payload.addressBookId, contactId: payload.contactId,
-                    outcome: .deletedNewer, at: now()))
-            do {
-                try await client.delete(url, ifMatch: server.etag)
-            } catch DAVError.preconditionFailed {
+            // Also the answer for a card that is gone (measured).
+            guard let server = try await fetchServerCopy(url) else { return false }
+            if let transfer = payload.transfer, transfer.isCopied, let copied = payload.body,
+                !ContactMerge.isSameContent(copied, server.text)
+            {
+                throw ContactStop(reason: .changedSinceCopied)
+            }
+            func log(_ outcome: ContactConflictLog.Entry.Outcome) async {
                 await conflicts.record(
                     .init(
                         operationId: write.operationId, addressBookId: payload.addressBookId,
-                        contactId: payload.contactId,
-                        outcome: .gaveUp, at: now()))
+                        contactId: payload.contactId, outcome: outcome, at: now()))
+            }
+            await log(.deletedNewer)
+            do {
+                try await client.delete(url, ifMatch: server.etag)
+            } catch DAVError.preconditionFailed {
+                await log(.gaveUp)
                 throw DAVError.preconditionFailed
             }
+            return true
         }
+    }
+
+    // MARK: - contactMove
+
+    /// MOVE with the ETag of what the user sees. Where a card is and what it says do not conflict, so
+    /// a 412 is answered with the server's newer card moved instead, once.
+    ///
+    /// Every step can be repeated: an answer may have been lost after the server acted, and a fold of
+    /// several moves may find the card at a stop in between.
+    private func sendMove(_ write: DAVWrite) async throws {
+        let payload = write.payload
+        guard let href = payload.href, let destinationHref = payload.destinationHref else { throw DAVError.notFound }
+        let source = client.resolve(href: href)
+        let destination = client.resolve(href: destinationHref)
+
+        if href != destinationHref {
+            // An edit sent before the move has changed the ETag, and the row has the new one.
+            let etag = try await liveContact(payload)?.etag ?? payload.etag
+            do {
+                return try await client.move(source, to: destination, ifMatch: etag)
+            } catch DAVError.preconditionFailed {
+                // Changed, gone, or arrived earlier (measured).
+            } catch DAVError.notFound {
+                // Gone or arrived earlier, when there was no ETag to send.
+            }
+            if let server = try await copyIfAny(source) {
+                do {
+                    try await client.move(source, to: destination, ifMatch: server.etag)
+                    return try await adopt(server, for: payload)
+                } catch DAVError.preconditionFailed {
+                    // A server that moves by copying was stopped in between: the card is in both places,
+                    // and a card too many is better than one too few.
+                    if try await copyIfAny(destination) != nil { return }
+                    await conflicts.record(
+                        .init(
+                            operationId: write.operationId, addressBookId: payload.addressBookId,
+                            contactId: payload.contactId, outcome: .gaveUp, at: now()))
+                    throw DAVError.preconditionFailed
+                }
+            }
+        }
+        if try await copyIfAny(destination) != nil { return }
+        for stop in (payload.via ?? []).reversed() {
+            let url = client.resolve(href: stop)
+            guard let server = try await copyIfAny(url) else { continue }
+            try await client.move(url, to: destination, ifMatch: server.etag)
+            return try await adopt(server, for: payload)
+        }
+        // Deleted on the server. An edit made since the move creates it again when it is sent.
+        ContactsLog.contacts.notice("move \(write.operationId, privacy: .public): the card is gone, dropped")
+        if let id = payload.contactId, let body = payload.before.body {
+            try await store.deleteContact(id: id, holding: body)
+        }
+    }
+
+    /// The server's newer card into the row, unless the user has edited it since. A sync has left it
+    /// alone while the move was waiting, and does not ask for it again.
+    private func adopt(_ server: (text: String, etag: String?), for payload: DAVWritePayload) async throws {
+        guard let current = try await liveContact(payload), let id = current.id, let before = payload.before.body,
+            let row = try? localRow(
+                body: server.text, href: current.href, etag: server.etag, bookId: current.addressBookId,
+                isFavorite: current.isFavorite)
+        else { return }
+        if try await store.settle(
+            contactId: id, holding: before, with: row.record, emails: row.emails, phones: row.phones,
+            memberUids: row.memberUids)
+        {
+            try await ContactAvatars.update(store: store, now: now(), new: row, previousVCard: before)
+        }
+    }
+
+    private func copyIfAny(_ url: URL) async throws -> (text: String, etag: String?)? {
+        do {
+            return try await fetchServerCopy(url)
+        } catch DAVError.notFound {
+            // Its address book is gone.
+            return nil
+        }
+    }
+
+    // MARK: - Shares and the social setting
+
+    /// The server skips a share it does not allow and answers 200 all the same (measured), so it is
+    /// asked what it has now.
+    private func settleShare(_ write: DAVWrite) async throws {
+        let payload = write.payload
+        guard let href = payload.href, let sharee = payload.sharee, let bookId = payload.addressBookId else { return }
+        guard write.kind == .addressBookShare else {
+            return try await store.settleAddressBookShare(principal: sharee, addressBookId: bookId, .removing)
+        }
+        let canWrite = payload.shareReadOnly == false
+        let shares = try await client.shares(of: client.resolve(href: href))
+        guard shares.contains(where: { $0.isWith(sharee) && $0.canWrite == canWrite }) else {
+            throw ContactStop(reason: .refused)
+        }
+        try await store.settleAddressBookShare(
+            principal: sharee, addressBookId: bookId, .saving, canWrite: canWrite)
+    }
+
+    private func setSocialPictures(_ isOn: Bool?, loginId: Int64) async throws {
+        try await store.setPreference(
+            key: ContactWriter.socialPicturesKey, value: isOn.map { $0 ? "yes" : "no" }, loginId: loginId,
+            fetchedAt: Int64(now().timeIntervalSince1970))
     }
 
     // MARK: - Helpers
@@ -340,20 +535,37 @@ public struct ContactWriteHandler: DAVWriteHandling {
         return (text, resource.etag)
     }
 
-    private func existingContact(_ payload: DAVWritePayload) async throws -> ContactRecord? {
+    /// The card's row, wherever it is by now.
+    private func liveContact(_ payload: DAVWritePayload) async throws -> ContactRecord? {
         if let id = payload.contactId, let row = try await store.contact(id: id) { return row }
         guard let bookId = payload.addressBookId, let href = payload.href else { return nil }
-        return try await store.contacts(addressBookId: bookId).first { $0.href == href }
+        if let row = try await store.contact(addressBookId: bookId, href: href) { return row }
+        // A write that creates a card cannot name its row. One queued after it does.
+        guard !payload.before.existed, let name = href.split(separator: "/").last else { return nil }
+        for row in try await store.pendingOperations(loginId: payload.loginId, mentioning: [String(name)]) {
+            let later = OperationPayload.decode(row.payloadJSON).dav
+            if later?.href == href, let id = later?.contactId, let row = try await store.contact(id: id) { return row }
+        }
+        return nil
     }
 
-    private func writeLocal(
-        body: String, href: String, etag: String?, bookId: Int64, previous: ContactRecord?
-    ) async throws {
+    private func localRow(
+        body: String, href: String, etag: String?, bookId: Int64, isFavorite: Bool
+    ) throws -> ContactRow {
         guard
             let row = ContactMapping.row(
                 vcard: body, href: href, etag: etag, addressBookId: bookId,
-                syncedAt: Int64(now().timeIntervalSince1970), isFavorite: previous?.isFavorite ?? false)
+                syncedAt: Int64(now().timeIntervalSince1970), isFavorite: isFavorite)
         else { throw DAVError.invalidResponse("vCard does not parse") }
+        return row
+    }
+
+    private func writeLocal(
+        body: String, href: String, etag: String?, bookId: Int64, previous: ContactRecord?, isFavorite: Bool? = nil
+    ) async throws {
+        let row = try localRow(
+            body: body, href: href, etag: etag, bookId: bookId,
+            isFavorite: isFavorite ?? previous?.isFavorite ?? false)
         try await store.upsert(contact: row.record, emails: row.emails, phones: row.phones, memberUids: row.memberUids)
         try await ContactAvatars.update(store: store, now: now(), new: row, previousVCard: previous?.vcard)
     }
