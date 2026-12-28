@@ -4,6 +4,7 @@
 import Foundation
 import NCMailCore
 import NCMailStore
+import NCMailSync
 import Testing
 
 @testable import NextcloudMail
@@ -20,8 +21,11 @@ struct OrgChartTests {
             managerName: managerName)
     }
 
+    /// Every chart, one after the other.
+    private static func rows(_ chart: OrgChart) -> [OrgChart.Row] { chart.roots.flatMap(chart.rows(containing:)) }
+
     private func layout(_ chart: OrgChart) -> [String] {
-        chart.rows.map { String(repeating: "  ", count: $0.depth) + $0.person.name }
+        Self.rows(chart).map { String(repeating: "  ", count: $0.depth) + $0.person.name }
     }
 
     @Test func levelsIndentUnderTheirManagerInNameOrder() {
@@ -36,7 +40,7 @@ struct OrgChartTests {
         #expect(chart.chain(of: 4).map(\.name) == ["Amy", "Ceo"])
         #expect(chart.directReports(of: 1).map(\.name) == ["Amy", "Zed"])
         // Someone with no manager and no reports is on no chart, as on the web.
-        #expect(chart.people[5] != nil && !chart.rows.contains { $0.person.id == 5 })
+        #expect(chart.people[5] != nil && !Self.rows(chart).contains { $0.person.id == 5 })
     }
 
     @Test func aMissingManagerMakesItsReportATopNotAGap() {
@@ -79,7 +83,7 @@ struct OrgChartTests {
         #expect(chart.brokenCycles == [1])
         #expect(layout(chart) == ["Dan", "  Eve", "    Fay", "    Gus"])
         // Every person appears exactly once: the walk cannot loop.
-        #expect(chart.rows.count == 4)
+        #expect(Self.rows(chart).count == 4)
     }
 
     @Test func aSelfManagerIsAMissingManager() {
@@ -123,6 +127,62 @@ struct OrgChartTests {
         #expect(chart.rows(containing: 3).map(\.person.name) == ["Other Top", "Zoe"])
     }
 
+    @Test func aManagerSaysHowManyReportAndHowManyAreBelow() {
+        let chart = OrgChart([
+            Self.person(1, "Ceo"),
+            Self.person(2, "Amy", manager: "ceo"),
+            Self.person(3, "Bob", manager: "amy"),
+            Self.person(4, "Cat", manager: "bob"),
+            Self.person(5, "Dan", manager: "ceo"),
+        ])
+        #expect(OrgChartRows.counts(1, in: chart) == "Manages 2 · Oversees 4")
+        #expect(OrgChartRows.counts(2, in: chart) == "Manages 1 · Oversees 2")
+        #expect(OrgChartRows.counts(4, in: chart) == nil)
+    }
+
+    @Test func thePickerNamesEveryChartByItsTop() {
+        let chart = OrgChart([
+            OrgPerson(id: 1, bookId: 1, uid: "l", name: "Lorelai", organization: "Dragonfly Inn"),
+            Self.person(2, "Michel", manager: "l"),
+            Self.person(3, "Al", uid: "al"),
+            Self.person(4, "Kirk", manager: "al"),
+            Self.person(5, "Loner"),
+        ])
+        #expect(chart.charts.map(\.title) == ["Al", "Dragonfly Inn (Lorelai)"])
+        #expect(chart.charts.map(\.id) == [3, 1])
+        #expect(!chart.contains(5) && chart.contains(4))
+    }
+
+    /// The sidebar row, the chart and the card ask the same model, which follows the cards.
+    @MainActor
+    @Test func theSharedChartFollowsTheCards() async throws {
+        let store = try MailStore.inMemory()
+        let identity = ServerIdentity(serverURL: "https://cloud.example.com", loginName: "chart")
+        let login = try #require(try await store.ensureLogin(identity).id)
+        let book = try #require(
+            try await store.syncAddressBooks([AddressBookRecord(loginId: login, url: "/books/chart/")], loginId: login)
+                .first?.id)
+        func add(_ uid: String, manager: String? = nil) async throws {
+            let line = manager.map { "X-MANAGERSNAME;UID=\($0):\($0)\r\n" } ?? ""
+            try await store.upsert(
+                contact: ContactRecord(
+                    addressBookId: book, href: "/\(uid).vcf", uid: uid,
+                    vcard: "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:\(uid)\r\nFN:\(uid)\r\n\(line)END:VCARD\r\n", syncedAt: 1),
+                emails: [])
+        }
+        try await add("boss")
+        let contacts = ContactsLoginModel(
+            sessionId: AccountSession.identifier(server: identity.serverURL, loginName: "chart"), store: store)
+        contacts.start()
+        #expect(await waitUntil { contacts.entries.count == 1 })
+        let model = OrgChartModel.model(contacts)
+        #expect(OrgChartModel.model(contacts) === model)
+        #expect(model.chart.isEmpty)
+
+        try await add("amy", manager: "boss")
+        #expect(await waitUntil { model.chart.charts.map(\.title) == ["boss"] })
+    }
+
     @Test func theManagerIsReadFromTheCardsXManagersName() throws {
         let vcard =
             [
@@ -154,7 +214,7 @@ struct OrgChartTests {
         let chart = OrgChart(entries.compactMap(OrgPerson.init(entry:)))
         let elapsed = clock.now - start
         FileHandle.standardError.write(Data("org chart: 2000 cards parsed and built in \(elapsed)\n".utf8))
-        #expect(chart.rows.count == 2000)
+        #expect(Self.rows(chart).count == 2000)
         #expect(elapsed < .seconds(2))
     }
 }
