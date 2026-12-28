@@ -109,6 +109,11 @@ struct LoginCascadeTests {
             [SmimeCertificateRecord(loginId: loginId, remoteId: 1, emailAddress: "ada@one.example.invalid")],
             loginId: loginId
         )
+        try await store.insert(
+            writingTask: WritingTaskRecord(
+                loginId: loginId, draftId: draftId, action: "rewrite", typeId: "t", inputJSON: "{}",
+                sourceText: "Hello",
+                customId: "c", createdAt: 1))
         try await store.upsert(
             serverResult: ServerResultRecord(loginId: loginId, kind: "quota", key: "1", payloadJSON: "{}", fetchedAt: 1)
         )
@@ -161,7 +166,7 @@ struct LoginCascadeTests {
             "trustedSender", "internalAddress", "delegation", "smimeCertificate", "sieveState",
             "serverResult", "recipientSuggestion", "filesListing", "smartPickerResult",
             "addressBook", "contact", "contactEmail", "contactPhone", "contactGroupMember",
-            "contactSearch", "calendar", "team", "teamMember", "snooze",
+            "contactSearch", "calendar", "team", "teamMember", "snooze", "writingTask",
         ]
 
         // The seeding above has to have actually reached every table, or the zeros below

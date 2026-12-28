@@ -62,6 +62,23 @@ message never reaches our disk at all.
 - The backfill never unblocks anything, so mirroring 40,000 messages fires zero tracking
   pixels. Mirroring is *more* private than reading in a browser, not less.
 
+### Unsent text sent to an AI provider
+
+The composer's writing tools send text to the server's TaskProcessing API, which may hand it
+to an outside provider the admin chose
+([ADR-0255](../decisions/0255-the-composer-uses-task-processing-directly.md)).
+
+- Nothing is sent until the user picks an action. Then only the selection, or what the user
+  wrote, or the prompt. Never the signature, the recipients or the quoted message, unless the
+  user moved the quote into the editor.
+- Never from a message set to be encrypted.
+- The server's copy is cancelled and deleted once the result is stored or the user is done.
+  The local row is emptied at the same moment.
+- A result is untrusted text. It is inserted as characters, after the user has seen it, and is
+  never read as markup, a link or a command.
+- Not defended against: what the provider keeps, and an admin who turned AI off for Mail only.
+  The app cannot read that setting.
+
 ### Network attackers
 
 - HTTPS with system trust evaluation. A bad certificate fails visibly; there is no "trust
@@ -139,7 +156,7 @@ added it is opt-in, self-hosted, and says so on the checkbox.
 ## Logging
 
 - **Never logged:** passwords, tokens, `Authorization` headers, message bodies, subjects,
-  addresses.
+  addresses, AI prompts and results.
 - **Logged at debug:** endpoint paths with ids, status codes, timings, queue depths.
 - `OSLog` with `privacy: .private` on anything that could carry user data, which is the
   default for interpolated strings and must not be overridden to `.public` for

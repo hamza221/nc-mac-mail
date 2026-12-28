@@ -291,6 +291,11 @@ final class AccountEngine {
         logins[sessionId]?.engines.files
     }
 
+    /// The composer's AI writing tasks for one login (ADR-0255).
+    func writingTasks(sessionId: String) -> WritingTaskRunner? {
+        logins[sessionId]?.engines.writingTasks
+    }
+
     /// The login's server-state mirror, for Priority inbox's follow-up check.
     func serverState(sessionId: String) -> ServerStateMirror? {
         logins[sessionId]?.engines.serverState

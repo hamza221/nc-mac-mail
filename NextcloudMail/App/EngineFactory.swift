@@ -75,6 +75,13 @@ extension ServerResultFetcher: EnginePart {
     nonisolated func engineWake() async {}
 }
 
+extension WritingTaskRunner: EnginePart {
+    nonisolated func engineStart() async { await start() }
+    nonisolated func engineStop() async { await stop() }
+    nonisolated func engineApply(_ conditions: MirrorConditions) async { await apply(conditions: conditions) }
+    nonisolated func engineWake() async {}
+}
+
 /// Starting it is the `.launch` refresh, on its own task so a stop is not held up behind a
 /// pass of 25 requests; the deep-reconcile trigger is `SyncScheduler`'s. Offline cancels the
 /// outbox poll and turns every later trigger into a no-op, which is the only stop it has.
@@ -100,6 +107,7 @@ nonisolated struct LoginEngines: Sendable {
     var serverState: ServerStateMirror?
     var results: ServerResultFetcher?
     var files: FilesListingSync?
+    var writingTasks: WritingTaskRunner?
 }
 
 /// Everything running for one mail account row.
@@ -170,16 +178,18 @@ struct EngineFactory {
                 identity: session.identity,
                 onFollowedUp: followedUp
             )
+            let writingTasks = WritingTaskRunner(store: store, client: session.client, loginId: loginId)
             let notices = ServerNotificationPoller(store: store, client: session.client, identity: session.identity)
             return LoginEngines(
-                parts: [calendars, contacts, results, files, serverState, notices],
+                parts: [calendars, contacts, results, files, writingTasks, serverState, notices],
                 queueConfiguration: MutationQueueConfiguration(
                     refreshAccount: { _ in await serverState.refreshAccounts() },
                     dav: handler
                 ),
                 serverState: serverState,
                 results: results,
-                files: files
+                files: files,
+                writingTasks: writingTasks
             )
         },
         account: { store, row, session, login in

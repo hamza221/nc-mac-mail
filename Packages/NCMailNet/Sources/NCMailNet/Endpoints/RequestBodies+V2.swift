@@ -558,6 +558,29 @@ public struct TextBlockShareRequest: Encodable, Sendable {
 
 // MARK: - Non-Mail OCS
 
+/// `POST /ocs/v2.php/taskprocessing/schedule` for the text task types, whose inputs are all
+/// strings.
+public struct ScheduleTaskRequest: Encodable, Sendable {
+    public var type: String
+    public var input: [String: String]
+    public var appId: String
+    public var customId: String
+
+    public init(type: String, input: [String: String], appId: String, customId: String) {
+        self.type = type
+        self.input = input
+        self.appId = appId
+        self.customId = customId
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+        case input
+        case appId
+        case customId
+    }
+}
+
 /// `POST /ocs/v2.php/translation/translate`. A nil `fromLanguage` asks the
 /// server to detect, and is sent as an explicit null.
 public struct TranslateRequest: Encodable, Sendable {

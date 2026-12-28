@@ -2142,3 +2142,11 @@ Database and network code only; no component was touched.
 
 ### Composer text in dark mode: nothing new
 The default colour is AppKit's own `NSColor.textColor`; no component was involved.
+
+### A result panel for AI output is built by hand
+**Workstream:** AI writing tools (issue #55) · **Component:** none · **Severity:** polish
+**Where:** NextcloudMail/Views/Composer/WritingAssistantViews.swift
+The panel that shows a prompt, a wait, a generated text and Retry / Replace is app code on
+`primarySurface` with a `sparkles` glyph, like the smart replies and the AI badge. What would
+have helped: the assistant role asked for above, and a container that says "generated using AI"
+in the library's words, so that every Nextcloud app marks such text the same way.

@@ -159,6 +159,7 @@ old one stays.*
 | [0164](0164-search-asks-the-server-while-a-mailbox-is-incomplete.md) | Search asks the server while the current mailbox is incomplete, without body search; the hits are written to the mirror | Accepted — narrows 0003 |
 | [0220](0220-the-first-mirror-asks-for-everything-once.md) | The first mirror asks for everything once, and stores bodies together | Accepted |
 | [0221](0221-a-sync-pass-does-only-what-changed.md) | A sync pass does only what changed | Accepted |
+| [0255](0255-the-composer-uses-task-processing-directly.md) | The composer's AI writing tools call TaskProcessing directly; the server's copy of the text is deleted, results are plain text; the admin's Mail AI setting cannot be read | Accepted — extends 0067 |
 
 ## Which ones matter most
 

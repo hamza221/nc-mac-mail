@@ -107,7 +107,15 @@ final class ComposerModel {
     var requestMdn = false { didSet { fieldsChanged() } }
     var isAiGenerated = false { didSet { fieldsChanged() } }
     var smimeSign = false { didSet { fieldsChanged() } }
-    var smimeEncrypt = false { didSet { fieldsChanged() } }
+    var smimeEncrypt = false {
+        didSet {
+            fieldsChanged()
+            // Text that will be encrypted must not stay with an AI provider (ADR-0255).
+            guard smimeEncrypt, assistant.isOpen else { return }
+            notice = String(localized: "The writing tool was closed: this message will be encrypted.")
+            Task { await assistant.stop() }
+        }
+    }
     private(set) var smimeCertificates: [SmimeCertificateRecord] = []
 
     private(set) var saveStatus: SaveStatus = .idle
@@ -122,10 +130,14 @@ final class ComposerModel {
 
     private(set) var draftId: Int64?
     private(set) var hasChanges = false
+    /// The draft row exists only because a writing tool needed one: closing the window without
+    /// another change throws it away, as a composer that was never touched leaves nothing.
+    @ObservationIgnored private var changedOnlyForWritingTask = false
     /// The window came back with a draft row from an earlier run.
     private(set) var isRestored = false
 
     @ObservationIgnored let session: ComposerServices
+    @ObservationIgnored private(set) lazy var assistant = WritingAssistant(composer: self)
     @ObservationIgnored private(set) var textBlocks: StoreTextBlockProvider?
     @ObservationIgnored private(set) var smartPicker: StoreSmartPickerProvider?
     @ObservationIgnored private(set) var suggestions: RecipientSuggestionProvider?
@@ -342,6 +354,7 @@ final class ComposerModel {
         phase = .editing
         observeEdits()
         await reloadAttachments()
+        if let draftId { await assistant.restore(draftId: draftId) }
         observeRow()
         if let state = row.sendState.flatMap(DraftSendState.init(rawValue:)), state != .failed, state != .closing {
             phase = .sending
@@ -427,6 +440,9 @@ final class ComposerModel {
         let provider = RecipientSuggestionProvider(
             store: session.store, loginId: loginId, fetcher: { engine.serverResults(sessionId: sessionId) })
         suggestions = provider
+        assistant.connect(
+            loginId: loginId, store: session.store, fetcher: { engine.serverResults(sessionId: sessionId) },
+            runner: { engine.writingTasks(sessionId: sessionId) })
         await provider.prepare()
     }
 
@@ -474,6 +490,8 @@ final class ComposerModel {
         }
         if changedAccount {
             Task {
+                // Its row belongs to the old draft, and its server may be another one.
+                await assistant.stop()
                 await loadLoginScoped()
                 await moveDraftToAccount()
             }
@@ -525,6 +543,7 @@ final class ComposerModel {
 
     private func markChanged() {
         hasChanges = true
+        changedOnlyForWritingTask = false
         scheduleWrite()
     }
 
@@ -627,6 +646,14 @@ final class ComposerModel {
     private func ensureDraftForWrite() async -> Int64? {
         if let draftId { return draftId }
         return await ensureDraft()
+    }
+
+    /// Writes the draft row a writing task belongs to, so that a relaunch finds both.
+    func prepareForWritingTask() async -> Int64? {
+        if draftId == nil { changedOnlyForWritingTask = !hasChanges }
+        hasChanges = true
+        await writeNow()
+        return draftId
     }
 
     private func recipientRows(draftId: Int64) -> [DraftRecipientRecord] {
@@ -1016,7 +1043,17 @@ final class ComposerModel {
         let outbox = outbox
         let restoreAt = kind == .outbox ? sendAt.flatMap { $0 > Date() ? $0 : nil } : nil
         phase = .finished
+        if changedOnlyForWritingTask {
+            stopObserving()
+            Task {
+                await assistant.close()
+                if let draftId { await outbox?.discardDraft(draftId) }
+                ComposerWindows.shared.unregister(self)
+            }
+            return
+        }
         Task {
+            await assistant.close()
             await writeNowForClose()
             guard let draftId, let outbox else {
                 ComposerWindows.shared.unregister(self)
@@ -1046,6 +1083,7 @@ final class ComposerModel {
         phase = .finished
         stopObserving()
         Task {
+            await assistant.close()
             if let draftId, let outbox {
                 for row in (try? await session.store.attachments(draftId: draftId)) ?? [] {
                     if let path = row.localPath { AttachmentStaging.discard(path: path) }
@@ -1060,6 +1098,7 @@ final class ComposerModel {
 
     /// Quit: save to Drafts or discard, then the app terminates.
     func closeForQuit(discard: Bool) async {
+        await assistant.close()
         guard let draftId, let outbox else { return }
         if discard {
             await outbox.discardDraft(draftId)
@@ -1073,6 +1112,7 @@ final class ComposerModel {
     private func finish() {
         phase = .finished
         stopObserving()
+        Task { await assistant.close() }
         ComposerWindows.shared.unregister(self)
         dismiss?()
     }

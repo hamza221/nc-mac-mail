@@ -537,6 +537,25 @@ struct OCSEndpointReplayTests {
         #expect(!types.data.isAvailable(TaskTypes.Known.summary) || types.data.types.count > 0)
     }
 
+    @Test("a writing task: scheduled, finished, found by its custom id, cancelled, deleted")
+    func writingTask() async throws {
+        let request = ScheduleTaskRequest(type: "core:text2text", input: ["input": "x"], appId: "mail", customId: "c")
+        let scheduled = try await replaying("taskprocessing-scheduled.json").post(.scheduleTask, body: request)
+        #expect(scheduled.data.task.id > 0)
+        #expect(scheduled.data.task.output == nil)
+        let finished = try await replaying("taskprocessing-successful.json").get(.task(id: 1)).data.task
+        #expect(finished.status == .successful)
+        #expect(finished.output?.isEmpty == false)
+        let found = try await replaying("taskprocessing-by-custom-id.json").get(.tasks(appId: "mail", customId: "c"))
+        #expect(found.data.tasks.first?.customId == "fixture-writing")
+        let cancelled = try await replaying("taskprocessing-cancelled.json").post(.cancelTask(id: 1))
+        #expect(cancelled.data.task.status == .cancelled)
+        _ = try await replaying("taskprocessing-deleted.json").delete(.deleteTask(id: 1))
+        await #expect(throws: MailError.self) {
+            _ = try await replaying("taskprocessing-missing.json", status: 404).get(.task(id: 1))
+        }
+    }
+
     @Test("Smart Picker providers and a provider search")
     func smartPicker() async throws {
         let providers = try await replaying("references-providers.json").get(.referenceProviders)

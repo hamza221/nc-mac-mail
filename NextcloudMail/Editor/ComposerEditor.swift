@@ -68,6 +68,7 @@ struct ComposerEditor: View {
         .onChange(of: showingSource) { _, showing in
             // Entering source mode serialises; leaving it re-imports, which also makes
             // whatever was typed canonical (ADR-0073).
+            document.isShowingSource = showing
             if showing {
                 document.cancelTrigger()
                 sourceText = document.html()

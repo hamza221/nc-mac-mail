@@ -40,6 +40,7 @@ struct ComposerView: View {
                 header
                 Divider()
                 banners
+                WritingAssistantPanel(assistant: model.assistant)
                 // "Reply position: Bottom": the user writes under the quote, as it is sent.
                 if model.blockOrder.first == .quote { QuotePreview(model: model) }
                 ComposerEditor(
@@ -239,6 +240,9 @@ struct ComposerView: View {
                 MailSymbol.attachment.view(label: .text("Add attachment"))
             }
             .help("Add attachment")
+        }
+        if !model.assistant.actions.isEmpty {
+            ToolbarItem(placement: .primaryAction) { WritingToolsMenu(assistant: model.assistant) }
         }
         ToolbarItem(placement: .primaryAction) { moreMenu }
         ToolbarItemGroup(placement: .primaryAction) {

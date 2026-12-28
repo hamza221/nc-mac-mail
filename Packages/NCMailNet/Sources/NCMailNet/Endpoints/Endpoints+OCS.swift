@@ -58,6 +58,73 @@ extension Endpoint where Response == OCSResponse<TaskTypes> {
     }
 }
 
+extension Endpoint where Response == OCSResponse<ServerTaskEnvelope> {
+    /// `POST /ocs/v2.php/taskprocessing/schedule`. 412 when no provider handles the type,
+    /// 400 when the input does not fit it, 429 after 20 calls in two minutes. Never retried:
+    /// a replay is a second task on a paid provider.
+    public static var scheduleTask: Endpoint<OCSResponse<ServerTaskEnvelope>> {
+        Endpoint(
+            name: "scheduleTask",
+            method: .post,
+            base: .server,
+            encodedPath: "ocs/v2.php/taskprocessing/schedule",
+            isRetryable: false
+        )
+    }
+
+    /// `GET /ocs/v2.php/taskprocessing/task/{id}`: the user's own task, 404 once deleted.
+    public static func task(id: Int) -> Endpoint<OCSResponse<ServerTaskEnvelope>> {
+        Endpoint(
+            name: "task",
+            method: .get,
+            base: .server,
+            encodedPath: "ocs/v2.php/taskprocessing/task/\(id)",
+            isRetryable: true
+        )
+    }
+
+    /// `POST /ocs/v2.php/taskprocessing/tasks/{id}/cancel`. A finished task is left as it is
+    /// and still answers 200.
+    public static func cancelTask(id: Int) -> Endpoint<OCSResponse<ServerTaskEnvelope>> {
+        Endpoint(
+            name: "cancelTask",
+            method: .post,
+            base: .server,
+            encodedPath: "ocs/v2.php/taskprocessing/tasks/\(id)/cancel",
+            isRetryable: true
+        )
+    }
+}
+
+extension Endpoint where Response == OCSResponse<ServerTaskList> {
+    /// `GET /ocs/v2.php/taskprocessing/tasks/app/{appId}?customId=`: finds a task whose
+    /// schedule answer never arrived.
+    public static func tasks(appId: String, customId: String) -> Endpoint<OCSResponse<ServerTaskList>> {
+        Endpoint(
+            name: "tasks",
+            method: .get,
+            base: .server,
+            encodedPath: "ocs/v2.php/taskprocessing/tasks/app/\(escape(appId))",
+            query: [URLQueryItem(name: "customId", value: customId)],
+            isRetryable: true
+        )
+    }
+}
+
+extension Endpoint where Response == EmptyResponse {
+    /// `DELETE /ocs/v2.php/taskprocessing/task/{id}`, which removes the input and the result
+    /// from the server. An unknown id also answers 200.
+    public static func deleteTask(id: Int) -> Endpoint<EmptyResponse> {
+        Endpoint(
+            name: "deleteTask",
+            method: .delete,
+            base: .server,
+            encodedPath: "ocs/v2.php/taskprocessing/task/\(id)",
+            isRetryable: true
+        )
+    }
+}
+
 // MARK: - Smart Picker
 
 extension Endpoint where Response == OCSResponse<[ReferenceProvider]> {

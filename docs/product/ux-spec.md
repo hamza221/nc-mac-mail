@@ -1206,6 +1206,17 @@ read receipt, Mark as AI generated, Sign / Encrypt with S/MIME (enabled
 only when the identity's certificate can), Save draft, Discard & close draft. Mailvelope is
 excluded (ADR-0064).
 
+**Writing tools (ADR-0255).** A toolbar menu before "…", there only when the server has an AI
+provider for at least one action: Proofread, Rewrite, Change tone ▸ (the server's tones),
+Simplify, and Compose from a prompt …. The first four work on the selection, or on everything
+written when nothing is selected, and are disabled on an empty message. For an encrypted message
+and in the HTML source every item is disabled and the menu says why. A panel opens above the
+editor, which stays editable: the prompt field with Write; then "Waiting for the server …"; then
+the result as plain text with Cancel, Retry and Replace (Insert for a prompt, at the caret).
+Replace is disabled once the text it would replace was edited. A server that only lists
+corrections gets Retry and Close, no Replace. A failure says what happened and offers Retry. One
+tool at a time. A relaunch reopens the panel with its draft.
+
 **Sending (§6.8, §6.9).** Next to Send, the Send options menu has Send now,
 Tomorrow morning 09:00, Tomorrow afternoon 14:00, Monday morning 09:00 (next week's on a
 Monday) and Custom (graphical picker, default now + 1 h on a 5-minute step, nothing before

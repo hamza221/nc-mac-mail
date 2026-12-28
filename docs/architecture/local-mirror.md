@@ -464,7 +464,9 @@ is the opposite — a plain mirror of `GET /api/outbox`, recipients as JSON, rep
 every poll. Server-computed answers (summaries, translations, quota, autocomplete
 supplements, Files listings, Smart Picker results) are cached rows per
 [ADR-0067](../decisions/0067-server-results-are-rows.md), keyed by kind and a kind-specific
-key, each with `fetchedAt` so the owning feature can expire them. `snooze` is one row per
+key, each with `fetchedAt` so the owning feature can expire them. `writingTask` is not a cache:
+one row per AI writing tool in use, emptied when the user is done with it
+([ADR-0255](../decisions/0255-the-composer-uses-task-processing-directly.md)). `snooze` is one row per
 hidden message; the list excludes snoozed rows by anti-join and a sweep wakes the due ones
 through the `until` index.
 

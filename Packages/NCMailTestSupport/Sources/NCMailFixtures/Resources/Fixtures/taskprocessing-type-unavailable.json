@@ -1,0 +1,12 @@
+{
+  "ocs": {
+    "meta": {
+      "status": "failure",
+      "statuscode": 412,
+      "message": ""
+    },
+    "data": {
+      "message": "No task processing provider is installed that can handle this task type: mail:no-such-type"
+    }
+  }
+}

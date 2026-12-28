@@ -310,6 +310,7 @@ and shows pending until it exists. Kinds, keys and expiry:
 | `itinerary` | local message id | `GET /api/messages/{id}/itineraries` | 30 days |
 | `eventData` | local message id | `GET /api/thread/{id}/eventdata` | 7 days |
 | `autoComplete` | the term | `GET /api/autoComplete?term=` → `recipientSuggestion` | 1 hour |
+| `taskTypes` | `all` | `GET /ocs/v2.php/taskprocessing/tasktypes`, reduced to what the composer uses | 5 minutes |
 
 A `serverResult` payload is always an object with a `status`: `ready` with the answer in
 `data`; `empty` when the server answered and had nothing (the 204 of an instance with no LLM
@@ -320,6 +321,13 @@ row is younger than its expiry sends nothing. The table's expiry is a `ready` ro
 (`ServerResultKind.emptyRetryAfter`), so an admin turning LLM processing on reaches the next
 open of a message, and a `failed` row after five. The same `(kind, key)` already in flight
 joins the request in flight. Offline, nothing is sent and no row is touched.
+
+### On demand: writing tasks — `WritingTaskRunner` (ADR-0255)
+
+One actor per login. The composer submits a text; the runner schedules the task, polls it
+(every second at first, every 15 s after about 35 s), writes the result to `writingTask` and
+deletes the server's copy. Going offline stops the polling and keeps the row; starting and
+reconnecting follow pending rows again and repeat deletions that failed.
 
 ### Alongside: contacts and the calendar list — `ContactsSync`, `CalendarListSync` (ADR-0069)
 

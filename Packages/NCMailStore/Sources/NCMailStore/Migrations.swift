@@ -48,6 +48,9 @@ enum MailStoreMigrations {
         migrator.registerMigration("draftSignatureAndQuote") { db in
             try db.execute(sql: draftSignatureAndQuote)
         }
+        migrator.registerMigration("writingTask") { db in
+            try db.execute(sql: writingTask)
+        }
         return migrator
     }
 
@@ -773,5 +776,30 @@ enum MailStoreMigrations {
         UPDATE pendingOperation
            SET payloadJSON = json_set(payloadJSON, '$.before.rows.account.mailProtocol', 'imap')
          WHERE json_type(payloadJSON, '$.before.rows.account') = 'object';
+        """
+
+    /// The composer's AI writing tasks (ADR-0255).
+    private static let writingTask = """
+        CREATE TABLE writingTask (
+            id             INTEGER PRIMARY KEY AUTOINCREMENT,
+            loginId        INTEGER NOT NULL REFERENCES login(id) ON DELETE CASCADE,
+            draftId        INTEGER REFERENCES draft(id) ON DELETE SET NULL,
+            action         TEXT    NOT NULL,
+            typeId         TEXT    NOT NULL,
+            inputJSON      TEXT    NOT NULL,
+            sourceText     TEXT    NOT NULL,
+            sourceLocation INTEGER,
+            sourceLength   INTEGER,
+            customId       TEXT    NOT NULL,
+            state          TEXT    NOT NULL,
+            remoteState    TEXT    NOT NULL,
+            remoteId       INTEGER,
+            output         TEXT,
+            error          TEXT,
+            errorMessage   TEXT,
+            createdAt      INTEGER NOT NULL
+        );
+
+        CREATE INDEX idxWritingTaskDraft ON writingTask(draftId);
         """
 }
