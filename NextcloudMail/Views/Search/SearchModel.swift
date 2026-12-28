@@ -12,9 +12,11 @@ import Observation
 /// the same field the view draws: ⌘F focuses it and ⌘⇧F widens the scope, and a `Commands`
 /// struct is built outside the window's view tree with no `@FocusState` to reach into.
 ///
-/// Nothing here touches the network. The scope control and the coverage counter are both
-/// reads of the mirror, which is the whole of what search is
-/// ([ADR-0011](../../../docs/decisions/0011-fts5-standalone-index.md)).
+/// Every result is a read of the mirror
+/// ([ADR-0011](../../../docs/decisions/0011-fts5-standalone-index.md)). While the selected
+/// mailbox is not fully mirrored, ``runServerSearch(_:)`` also has the engine fetch the
+/// server's hits into it; nothing comes back to this object
+/// ([ADR-0164](../../../docs/decisions/0164-search-asks-the-server-while-a-mailbox-is-incomplete.md)).
 @MainActor
 @Observable
 final class SearchModel {
@@ -55,13 +57,22 @@ final class SearchModel {
     /// `Commands` struct can reach a `@FocusState` inside a window.
     private(set) var focusRequests = 0
 
+    /// Whether the server is being asked for older mail, which the footer says.
+    private(set) var isSearchingServer = false
+
+    /// `AccountEngine.searchServer(_:mailboxId:)`, set by `AppSession`.
+    @ObservationIgnored var searchServer: @MainActor (SearchQuery, Int64) async -> Void = { _, _ in }
+
     private let store: MailStore
+    private let serverSearchDelay: Duration
     private var coverageObservation: Task<Void, Never>?
 
     private static let logger = Logger(subsystem: "com.nextcloud.mail.macos", category: "search")
 
-    init(store: MailStore) {
+    /// - Parameter serverSearchDelay: how long typing has to pause before the server is asked.
+    init(store: MailStore, serverSearchDelay: Duration = .milliseconds(500)) {
         self.store = store
+        self.serverSearchDelay = serverSearchDelay
     }
 
     // MARK: - What the list shows
@@ -154,6 +165,38 @@ final class SearchModel {
         { [self] range in store.observeSearchRows(query, range: range) }
     }
 
+    // MARK: - Server search
+
+    /// What to ask the server for right now. The view runs ``runServerSearch(_:)`` for each
+    /// new value and cancels the previous one.
+    struct ServerSearch: Equatable {
+        let query: SearchQuery
+        let mailboxId: Int64
+    }
+
+    /// Nil when there is nothing to ask: no search, offline, or "All Mail", which would take
+    /// one request per mailbox.
+    func serverSearch(isOffline: Bool) -> ServerSearch? {
+        guard !isOffline, scope == .mailbox, let mailboxId, isSearching else { return nil }
+        return ServerSearch(query: query, mailboxId: mailboxId)
+    }
+
+    func runServerSearch(_ search: ServerSearch?) async {
+        // Whatever this run replaces was cancelled and leaves the flag to it.
+        isSearchingServer = false
+        guard let search, search.query.serverFilter != nil else { return }
+        do {
+            try await Task.sleep(for: serverSearchDelay)
+            guard try await store.mailbox(id: search.mailboxId)?.envelopesComplete == false else { return }
+        } catch {
+            return
+        }
+        guard !Task.isCancelled else { return }
+        isSearchingServer = true
+        await searchServer(search.query, search.mailboxId)
+        if !Task.isCancelled { isSearchingServer = false }
+    }
+
     // MARK: - Scope
 
     private var storeScope: SearchQuery.Scope {
@@ -203,6 +246,12 @@ final class SearchModel {
     }
 
     // MARK: - What the footer says
+
+    /// Shown while the server is asked, so an empty list does not read as a final answer.
+    var serverSearchSummary: String? {
+        guard isSearching, isSearchingServer else { return nil }
+        return String(localized: "Searching older mail on the server…")
+    }
 
     /// "Searching 31,204 of 48,902 downloaded messages.", or nil when there is nothing to
     /// admit to.

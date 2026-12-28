@@ -13,9 +13,8 @@ import Testing
 /// scrubbed strings the recorder produces — every subject "Subject redacted", every sender
 /// "Name redacted". That is the right fixture for a list test and useless for this one.
 ///
-/// Nothing is mocked below `MailStore`. "Search never asks the server" is a fact about the
-/// link line rather than a claim: `NCMailStore` cannot see `NCMailNet`, and this file names
-/// neither a transport nor a client.
+/// Nothing is mocked below `MailStore`. The engine that asks the server is a closure here; what it
+/// sends and writes is tested in `NCMailSync`.
 @Suite("Search")
 @MainActor
 struct SearchModelTests {
@@ -389,5 +388,71 @@ struct SearchModelTests {
         }
         // Once every body is indexed the footer takes itself off screen.
         #expect(await waitUntil { search.coverageSummary == nil })
+    }
+    // MARK: - Server search (ADR-0164)
+
+    /// Inbox is seeded complete and Archive is not. A hit the engine writes to the mirror
+    /// reaches the list through the live query.
+    @Test func anIncompleteMailboxAsksTheServer() async throws {
+        let mirror = try await Self.seed()
+        let search = SearchModel(store: mirror.store, serverSearchDelay: .zero)
+        let list = MessageListStore(store: mirror.store)
+        list.filteredSource = search.rowSource()
+        search.mailboxId = mirror.archiveId
+        search.text = "hedgehog"
+        Self.show(search, list, in: mirror.archiveId)
+        #expect(await waitUntil { list.rows.count == 1 })
+
+        var asked: [Int64] = []
+        var footer: String?
+        search.searchServer = { [unowned search] _, mailboxId in
+            asked.append(mailboxId)
+            footer = search.serverSearchSummary
+            _ = try? await mirror.store.insertMissing(envelopes: [
+                EnvelopeWrite(
+                    remoteId: 101, mailboxId: mirror.archiveId, accountId: mirror.accountId,
+                    sentAt: 1_600_000_000, syncedAt: 1_700_000_100, subject: "Hedgehog from years ago")
+            ])
+        }
+        await search.runServerSearch(search.serverSearch(isOffline: false))
+
+        #expect(asked == [mirror.archiveId])
+        #expect(footer == "Searching older mail on the server…")
+        #expect(search.serverSearchSummary == nil)
+        #expect(await waitUntil { list.rows.count == 2 })
+    }
+
+    @Test func theServerIsNotAskedWhenTheMirrorIsTheAnswer() async throws {
+        let mirror = try await Self.seed()
+        let search = SearchModel(store: mirror.store, serverSearchDelay: .zero)
+        var asked = 0
+        search.searchServer = { _, _ in asked += 1 }
+        search.mailboxId = mirror.archiveId
+        #expect(search.serverSearch(isOffline: false) == nil)
+
+        search.text = "hedgehog"
+        #expect(search.serverSearch(isOffline: true) == nil)
+        search.scope = .allMail
+        #expect(search.serverSearch(isOffline: false) == nil)
+
+        search.scope = .mailbox
+        search.mailboxId = mirror.inboxId
+        await search.runServerSearch(search.serverSearch(isOffline: false))
+        #expect(asked == 0)
+    }
+
+    /// The next keystroke cancels the run before its pause is over.
+    @Test func aKeystrokeReplacesThePendingServerSearch() async throws {
+        let mirror = try await Self.seed()
+        let search = SearchModel(store: mirror.store, serverSearchDelay: .seconds(60))
+        var asked = 0
+        search.searchServer = { _, _ in asked += 1 }
+        search.mailboxId = mirror.archiveId
+        search.text = "hedgehog"
+        let run = Task { await search.runServerSearch(search.serverSearch(isOffline: false)) }
+        run.cancel()
+        await run.value
+        #expect(asked == 0)
+        #expect(search.isSearchingServer == false)
     }
 }

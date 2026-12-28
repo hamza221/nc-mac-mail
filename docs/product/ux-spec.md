@@ -356,13 +356,18 @@ always mirrored. The app never shows an empty screen where a message should be.
 - Result rows carry the mailbox name, since "all mail" spans folders.
 - Footer states the coverage while the backfill is incomplete: "Searching 31,204 of 48,902
   downloaded messages." Honest, and it disappears when the mirror completes.
+- While **This mailbox** is not fully mirrored and the app is online, a pause in typing also
+  asks the server for matches on subject, sender, recipients and filters. They join the
+  results as they reach the mirror, and the footer says "Searching older mail on the server…"
+  meanwhile. Body, tags and "To me" are matched locally only, and **All mail** never asks
+  ([ADR-0164](../decisions/0164-search-asks-the-server-while-a-mailbox-is-incomplete.md)).
 - Escape clears and returns to the mailbox.
 
 ## Search filters (WS-32)
 
-v1's instant search stays exactly as it is; the filters refine it. Everything runs on the
-local index (`messageSearch` FTS5 + `message` columns) — no server search call, online or
-off.
+v1's instant search stays exactly as it is; the filters refine it. Every result comes from the
+local index (`messageSearch` FTS5 + `message` columns), including what the server search above
+adds to it.
 
 **Filter bar.** A row under the toolbar, shown while the search field is active or any filter
 is on:

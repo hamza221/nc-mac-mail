@@ -128,6 +128,7 @@ final class AppSession {
             await self?.engine.saveStartMailbox(selection)
         }
         connectTriage()
+        search.searchServer = { [engine] in await engine.searchServer($0, mailboxId: $1) }
         notifier.start(navigation: navigation, queue: { [engine] in engine.mutationQueue(accountId: $0) })
         networkMonitor.start { [weak self] conditions in
             guard let self else { return }

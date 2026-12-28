@@ -54,7 +54,8 @@ struct SearchableMessageList: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            SearchCoverageFooter(summary: model.coverageSummary, note: model.unmirroredSummary)
+            SearchCoverageFooter(
+                summary: model.coverageSummary, note: model.unmirroredSummary, server: model.serverSearchSummary)
         }
         .sheet(isPresented: $model.isParametersSheetPresented) {
             SearchParametersSheet(model: model)
@@ -66,6 +67,10 @@ struct SearchableMessageList: View {
         .task {
             list.filteredSource = model.rowSource()
             model.observeCoverage()
+        }
+        // Restarted by every keystroke, so the pause before the request is the debounce.
+        .task(id: model.serverSearch(isOffline: isOffline)) {
+            await model.runServerSearch(model.serverSearch(isOffline: isOffline))
         }
         .onChange(of: navigation.selectedMailboxID, initial: true) { _, newValue in
             model.mailboxId = newValue
@@ -83,23 +88,25 @@ struct SearchableMessageList: View {
     }
 }
 
-/// The two sentences ``SearchModel/coverageSummary`` and ``SearchModel/unmirroredSummary``
-/// produce, or nothing at all.
+/// The sentences ``SearchModel/coverageSummary``, ``SearchModel/unmirroredSummary`` and
+/// ``SearchModel/serverSearchSummary`` produce, or nothing at all.
 ///
-/// Both strings are decided in the model rather than here, so what the footer says can be
+/// The strings are decided in the model rather than here, so what the footer says can be
 /// asserted without a view test — and so that "when does this appear" is one rule in one
 /// place instead of a condition spread across a `body`.
 struct SearchCoverageFooter: View {
     let summary: String?
     let note: String?
+    let server: String?
 
     @Environment(\.ncTheme) private var theme
 
     var body: some View {
-        if summary != nil || note != nil {
+        if summary != nil || note != nil || server != nil {
             VStack(alignment: .leading, spacing: theme.metrics.spacing.hairline) {
                 if let summary { Text(summary) }
                 if let note { Text(note) }
+                if let server { Text(server) }
             }
             .font(.caption)
             .foregroundStyle(.secondary)

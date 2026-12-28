@@ -47,7 +47,8 @@ enum SyncTest {
 
     /// A store holding one account, every recorded mailbox, and `messages` of the recorded
     /// inbox page written into the inbox — through the real write path, so the addresses
-    /// table and the search index are populated exactly as a live sync leaves them.
+    /// table and the search index are populated exactly as a live sync leaves them. An inbox
+    /// with messages is marked enumerated, as the backfill would have left it.
     struct Seeded {
         var store: MailStore
         var accountId: Int64
@@ -79,6 +80,7 @@ enum SyncTest {
                 try MirrorMapping.envelopeWrite($0, accountId: accountId, mailboxId: inbox.id, syncedAt: 1)
             }
             let ids = try await store.upsert(envelopes: writes)
+            try await store.setEnvelopeCursor(nil, complete: true, mailboxId: inbox.id, lastSyncAt: 1)
             localByRemote = Dictionary(
                 zip(writes.map(\.remoteId), ids),
                 uniquingKeysWith: { first, _ in first }

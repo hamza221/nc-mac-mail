@@ -268,7 +268,7 @@ Every read goes to the database. The rules the store enforces:
 | Thread siblings | `message` grouped by `threadRootId` | Same as the list |
 | Attachment payload | Network on demand | Normal download progress; inline images are stored after the first fetch |
 | Avatar | `avatar`, keyed by SQLite `lower()` of the address ([ADR-0104](../decisions/0104-one-fold-for-the-avatar-key.md)) | Fetch once, store, including a `missing` marker so a 404 is not re-asked every launch |
-| Search | `messageSearch` | Reports how much of the account is indexed |
+| Search | `messageSearch` | Reports how much of the account is indexed; for one incomplete mailbox, server hits are written to `message` outside the enumeration ([ADR-0164](../decisions/0164-search-asks-the-server-while-a-mailbox-is-incomplete.md)) |
 
 The one place the app deliberately blocks on the network is an attachment download the
 user explicitly asked for. Everything else is a database read.
