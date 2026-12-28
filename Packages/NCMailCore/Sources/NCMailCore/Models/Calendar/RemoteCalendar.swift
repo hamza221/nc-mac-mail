@@ -84,6 +84,7 @@ public struct RemoteCalendar: Sendable, Hashable {
     }
 }
 
+/// Somebody a calendar is shared with, or an address book: the server treats both alike.
 public struct CalendarShare: Codable, Sendable, Hashable {
     public enum Kind: Sendable, Hashable {
         case user, group, team, remoteUser

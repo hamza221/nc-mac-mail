@@ -19,8 +19,8 @@ public enum DAVError: Error, Sendable {
     case preconditionFailed
     /// 405/409 on MKCOL: the collection exists already or the parent is missing.
     case collectionConflict(status: Int, message: String?)
-    /// 409 on a PUT: the calendar already holds an object with this UID, at `href` (the
-    /// CalDAV `no-uid-conflict` precondition). Nextcloud's scheduling delivers an
+    /// 409 on a PUT or MOVE: the calendar or address book already holds an object with this
+    /// UID, at `href` (the `no-uid-conflict` precondition). Nextcloud's scheduling delivers an
     /// invitation into the attendee's default calendar under a name of its own, so an
     /// answer written under ours lands here (ADR-0093).
     case uidConflict(href: String)

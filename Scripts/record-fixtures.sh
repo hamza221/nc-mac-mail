@@ -754,6 +754,57 @@ if [ "${NCMAIL_FIXTURES_ONLY:-}" = attendees ]; then
     exit 0
 fi
 
+# --- Contact writes (WS-65) --------------------------------------------------
+# Moving a card between two scratch books, onto a UID the target has, and who a book is shared
+# with; and the Contacts app's social picture setting, which is put back. Only occ can take a
+# setting away again that was never set, hence the container.
+#
+#   NCMAIL_FIXTURES_ONLY=contact-writes NCMAIL_FIXTURE_CONTAINER=master-nextcloud-1 \
+#   Scripts/record-fixtures.sh http://… user password
+
+record_contact_writes() {
+    local dav="$SERVER/remote.php/dav" vcf='text/vcard; charset=utf-8'
+    local home="$dav/addressbooks/users/$LOGIN" a b second card
+    local setting="$SERVER/index.php/apps/contacts/api/v1/social/config/user/enableSocialSync"
+    a="$home/ncmail-ws65-a"; b="$home/ncmail-ws65-b"
+    contact_writes_cleanup() { rawdav DELETE "$a/" >/dev/null; rawdav DELETE "$b/" >/dev/null; }
+    trap contact_writes_cleanup EXIT
+    echo "-- Contact writes"
+    for book in "$a" "$b"; do
+        rawdav MKCOL "$book/" '' '<?xml version="1.0"?><d:mkcol xmlns:d="DAV:" xmlns:card="urn:ietf:params:xml:ns:carddav"><d:set><d:prop><d:resourcetype><d:collection/><card:addressbook/></d:resourcetype><d:displayname>WS65 scratch</d:displayname></d:prop></d:set></d:mkcol>' >/dev/null
+    done
+    card="$(printf 'BEGIN:VCARD\r\nVERSION:3.0\r\nUID:ws65-card\r\nFN:WS65 Card\r\nEND:VCARD\r\n')"
+    rawdav PUT "$a/ws65-card.vcf" '' "$card" "$vcf" >/dev/null
+    rawdav PUT "$b/ws65-taken.vcf" '' "$card" "$vcf" >/dev/null
+    cal_dav body dav-contact-uid-conflict-ws65.xml MOVE "$a/ws65-card.vcf" '' '' "Destination: $b/ws65-moved.vcf" 'Overwrite: F'
+    rawdav DELETE "$b/ws65-taken.vcf" >/dev/null
+    cal_dav headers dav-contact-move-ws65.txt MOVE "$a/ws65-card.vcf" '' '' "Destination: $b/ws65-moved.vcf" 'Overwrite: F'
+
+    second="$(curl -s -u "$LOGIN:$PASSWORD" -H 'OCS-APIRequest: true' -H 'Accept: application/json' "$SERVER/ocs/v2.php/cloud/users" | jq -r --arg me "$LOGIN" '[.ocs.data.users[]? | select(. != $me)][0] // empty')"
+    rawdav POST "$a/" '' '<?xml version="1.0"?><o:share xmlns:d="DAV:" xmlns:o="http://owncloud.org/ns"><o:set><d:href>principal:principals/users/'"$second"'</d:href><o:read-write/></o:set><o:set><d:href>principal:principals/groups/admin</d:href><o:read/></o:set></o:share>' >/dev/null
+    dav dav-addressbook-shares-ws65.xml PROPFIND "$a/" 0 \
+        '<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:o="http://owncloud.org/ns"><d:prop><o:invite/></d:prop></d:propfind>'
+    dav dav-addressbooks-ws65.xml PROPFIND "$home/" 1 \
+        '<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:o="http://owncloud.org/ns"><d:prop><d:resourcetype/><d:displayname/><d:sync-token/><d:current-user-privilege-set/><o:enabled/><o:read-only/><o:owner-principal/><o:invite/></d:prop></d:propfind>'
+    contact_writes_cleanup
+    trap - EXIT
+
+    if [ "$(rawget "$setting")" = '"null"' ] && [ -n "${NCMAIL_FIXTURE_CONTAINER:-}" ]; then
+        fetch contacts-social-setting-unset-ws65.json "$setting"
+        quiet PUT "$setting" '{"allow":"yes"}'
+        fetch contacts-social-setting-ws65.json "$setting"
+        docker exec -u www-data "$NCMAIL_FIXTURE_CONTAINER" php occ user:setting "$LOGIN" contacts enableSocialSync --delete
+    else
+        echo "  (social picture setting skipped: it is set, or NCMAIL_FIXTURE_CONTAINER is not)"
+    fi
+}
+
+if [ "${NCMAIL_FIXTURES_ONLY:-}" = contact-writes ]; then
+    record_contact_writes
+    echo "done"
+    exit 0
+fi
+
 # --- Personal settings (WS-60) -----------------------------------------------
 # The days somebody is away, and the hours they work, both from the personal settings page. Needs an
 # administrator: the person is made for it and deleted again. The hours are the text that page writes.
@@ -1674,6 +1725,7 @@ record_calendar
 record_calendar_mirror
 record_calendar_management
 record_calendar_sharees
+record_contact_writes
 
 # WS-61: somebody who is away and somebody who is not. Needs an administrator, because the person who
 # is away is made for it and deleted again. Their id in the fixture is "fixture-away".

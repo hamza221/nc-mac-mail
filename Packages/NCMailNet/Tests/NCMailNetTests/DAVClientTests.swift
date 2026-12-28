@@ -296,6 +296,51 @@ struct DAVClientTests {
         }
     }
 
+    @Test("a contact whose UID the address book already holds, moved there (recorded 409)")
+    func aMoveOntoATakenUIDNamesTheExistingCard() async throws {
+        await transport.stub(.method("MOVE"), with: try .fixture("dav-contact-uid-conflict-ws65.xml", status: 409))
+        let destination = try url("/remote.php/dav/addressbooks/users/user/ncmail-ws65-b/ws65-moved.vcf")
+        do {
+            try await client.move(
+                try url("/remote.php/dav/addressbooks/users/user/ncmail-ws65-a/ws65-card.vcf"), to: destination,
+                ifMatch: "\"1\"")
+            Issue.record("expected a uidConflict")
+        } catch DAVError.uidConflict(let href) {
+            #expect(href == "/remote.php/dav/addressbooks/users/user/ncmail-ws65-b/ws65-taken.vcf")
+        }
+        let request = try #require(await transport.requests.last)
+        #expect(request.value(forHTTPHeaderField: "If-Match") == "\"1\"")
+        #expect(request.value(forHTTPHeaderField: "Destination") == destination.absoluteString)
+    }
+
+    @Test("who an address book is shared with (recorded)")
+    func sharesOfAnAddressBook() async throws {
+        await transport.stub(.propfind, with: try .fixture("dav-addressbook-shares-ws65.xml", status: 207))
+        let shares = try await client.shares(of: try url("/remote.php/dav/addressbooks/users/user/ncmail-ws65-a/"))
+        #expect(shares.map(\.kind) == [.group, .user])
+        #expect(shares.map(\.canWrite) == [false, true])
+        #expect(shares.map(\.displayName) == ["admin", "alice"])
+    }
+
+    @Test("the social picture setting, never set and set (recorded)")
+    func socialPictureSetting() async throws {
+        await transport.stubSequence(
+            .method("GET"),
+            [
+                try .fixture("contacts-social-setting-unset-ws65.json"),
+                try .fixture("contacts-social-setting-ws65.json"),
+            ])
+        await transport.stub(.method("PUT"), with: try .fixture("contacts-social-avatar.json"))
+        #expect(try await client.updatesPicturesFromSocialNetworks() == false)
+        #expect(try await client.updatesPicturesFromSocialNetworks() == true)
+        try await client.setUpdatesPicturesFromSocialNetworks(false)
+        let request = try #require(await transport.requests.last)
+        #expect(
+            request.url?.path() == "/index.php/apps/contacts/api/v1/social/config/user/enableSocialSync")
+        #expect(request.value(forHTTPHeaderField: "OCS-APIRequest") == "true")
+        #expect(request.httpBody.map { String(decoding: $0, as: UTF8.self) } == #"{"allow":"no"}"#)
+    }
+
     @Test("a 409 without the CalDAV precondition stays a collection conflict")
     func plainConflictStaysACollectionConflict() async throws {
         await transport.stub(.method("PUT"), with: .status(409))
