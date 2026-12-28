@@ -62,6 +62,14 @@ struct ContactsSyncTests {
         let emails = try await harness.store.contactEmails(contactId: try #require(alice.id))
         #expect(!emails.isEmpty)
 
+        // What only her card says finds her in the list, and her groups are counted.
+        for text in ["encrypted", "vip", "5551234", "ah-lees", "principal"] {
+            let found = try await harness.store.contactIds(matching: text, loginId: harness.loginId)
+            #expect(found == [try #require(alice.id)], "\(text)")
+        }
+        var groups = harness.store.observeContactCategoryCounts(loginId: harness.loginId).makeAsyncIterator()
+        #expect(try await groups.next()?.map(\.name) == ["Friends", "VIP", "Work"])
+
         // Alice's inline PNG is her avatar for every address, ahead of any server answer.
         let avatar = try #require(try await harness.store.avatar(for: emails[0].email))
         #expect(avatar.data != nil && !avatar.isExternal && !avatar.missing)

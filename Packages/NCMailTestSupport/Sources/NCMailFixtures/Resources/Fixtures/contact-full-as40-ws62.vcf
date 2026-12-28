@@ -1,0 +1,40 @@
+BEGIN:VCARD
+VERSION:4.0
+UID:ws62-full
+FN:Ada Forty
+N:Forty;Ada;Mary,Jane;Dr.;
+X-PHONETIC-FIRST-NAME:Eida
+X-PHONETIC-LAST-NAME:Fohti
+BDAY:--0214
+ANNIVERSARY:20100621
+DEATHDATE:--0301
+BIRTHPLACE:Berlin\, Mitte
+DEATHPLACE:Potsdam
+GENDER:F;Lady
+PRONOUNS:she/her
+PRONOUNS;LANGUAGE=de:sie
+GEO:geo:52.52,13.405
+CLOUD;TYPE=HOME:ada@cloud.example.org
+TZ:Europe/Berlin
+LANG;PREF=1:en
+LANG:de
+RELATIONSHIP:FRIEND
+X-MANAGERSNAME;UID=ws62-boss:Grace Boss
+X-NC-EXCLUDE-FROM-BIRTHDAY-CALENDAR:true
+TEL;TYPE=work,cell;PREF=1:+49 30 123-456
+TEL;TYPE="voice,home";VALUE=uri:tel:+1-555-0100
+nextcloud1.EMAIL;TYPE=WORK:boat@example.org
+nextcloud1.X-ABLABEL:Boat house
+EMAIL:ada@example.org
+ADR;TYPE=HOME:;;Hauptstr. 5;Potsdam;;14467;Germany
+ORG:Globex\, Inc.;Research
+TITLE:Navigator
+NICKNAME:Addie,Countess
+URL:https://example.org/a?b=c,d;e
+RELATED;TYPE=friend:urn:uuid:ws62-friend
+RELATED;TYPE=ASSISTANT;VALUE=text:Kirk Gleason
+CATEGORIES:Sailing,Book club
+NOTE:Likes the regatta\, and tea.\nSecond line
+X-CUSTOM;X-PARAM=kept:some\;thing
+PHOTO:data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7
+END:VCARD

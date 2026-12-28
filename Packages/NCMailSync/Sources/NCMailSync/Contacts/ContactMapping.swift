@@ -11,6 +11,8 @@ public struct ContactRow: Sendable, Equatable {
     public var emails: [ContactEmailRecord]
     public var phones: [ContactPhoneRecord]
     public var memberUids: [String]
+    /// What the list finds the contact by, besides its name, addresses and organisation.
+    public var search: ContactSearchText
     /// The inline photo, for the `avatar` table. A URI photo is not here: ADR-0061 forbids
     /// fetching a host the server did not vouch for.
     public var photo: ContactPhoto?
@@ -97,6 +99,7 @@ public enum ContactMapping {
             emails: emails,
             phones: phones,
             memberUids: isGroup ? memberUids(card) : [],
+            search: ContactSearchText(card: card),
             photo: photo
         )
     }

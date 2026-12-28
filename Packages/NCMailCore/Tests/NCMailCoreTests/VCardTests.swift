@@ -119,8 +119,8 @@ struct VCardTests {
         #expect(address.locality == "Springfield")
         #expect(address.label == "1 Globex Plaza\nSpringfield")
 
-        // A quoted parameter value keeps its comma.
-        #expect(bob.phones.first?.types == ["voice,cell"])
+        // sabre quotes a whole TYPE list; it is still two types.
+        #expect(bob.phones.first?.types == ["voice", "cell"])
 
         // Escaped separators in an X- property decode…
         let flag = try #require(bob.property("X-CUSTOM-FLAG"))
@@ -129,6 +129,7 @@ struct VCardTests {
         #expect(flag.parameter("X-PARAM")?.values == ["weird value"])
 
         // BDAY as sabre rewrote it: X-APPLE-OMIT-YEAR plus a placeholder year.
+        #expect(bob.birthday?.year == nil)
         #expect(bob.birthday?.month == 2)
         #expect(bob.birthday?.day == 14)
     }

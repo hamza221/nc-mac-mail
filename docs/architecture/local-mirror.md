@@ -447,10 +447,12 @@ keeps its token too and is [merged by URL](#calendars-are-mirrored-whole-ws-47),
 Contacts sync incrementally (RFC 6578), so `contact` rows are upserted by
 `(addressBookId, href)` and keep their local ids across updates — observations of one card
 keep firing. The raw vCard is the authoritative column (ADR-0069); display columns, the
-`contactEmail`/`contactPhone` rows and the group-member rows are derived from it and
+`contactEmail`/`contactPhone`/`contactCategory` rows and the group-member rows are derived from it and
 rewritten on every write, the same argument as v1's address rewrite. `contactSearch` is a
 standalone FTS5 table keyed by `rowid = contact.id`, written in the same transaction as the
-card and deleted by trigger ([ADR-0024](../decisions/0024-fts-deletes-in-a-trigger.md)).
+card and deleted by trigger ([ADR-0024](../decisions/0024-fts-deletes-in-a-trigger.md)). It has
+two readers: the contact list searches all nine columns, the composer's autocomplete the first
+three ([ADR-0262](../decisions/0262-one-contact-search-table.md)).
 Group membership is stored by member UID, not foreign key, because the member's card may
 arrive after the group's.
 

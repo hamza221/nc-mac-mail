@@ -139,7 +139,7 @@ old one stays.*
 | [0153](0153-a-contact-moves-with-move-and-is-cloned-as-a-new-card.md) | A contact moves with WebDAV `MOVE`; a clone is a new card with its own UID | Proposed |
 | [0154](0154-a-contact-group-lives-on-its-cards.md) | A contact group exists only on its cards, so a group action is one write per card; "Not grouped" becomes a scope | Proposed — would supersede 0102 |
 | [0155](0155-address-book-shares-are-mirrored-and-can-be-ended.md) | Address book shares are mirrored, and can be changed and ended | Proposed |
-| [0156](0156-every-import-format-becomes-vcards-on-this-mac.md) | Every import format becomes vCards on this Mac, not on the server | Proposed |
+| [0156](0156-every-import-format-becomes-vcards-on-this-mac.md) | Every import format becomes vCards on this Mac, not on the server | Proposed — the readers are built (WS-62) |
 | [0157](0157-external-invitations-are-online-commands.md) | External invitations are a cached list with online commands | Proposed |
 | [0158](0158-the-social-picture-switch-is-the-servers.md) | "Update avatars from social media" is the server's setting, not this Mac's | Proposed — would replace point 6 of 0096 |
 | [0170](0170-the-rfc-wins-where-the-server-drops-part-of-a-series.md) | Recurrence follows the server where the RFC is silent, and the RFC where the server drops part of a series | Accepted, refines 0143 |
@@ -206,6 +206,9 @@ old one stays.*
 | [0249](0249-away-is-offered-both-ways-and-never-set.md) | An absence is offered both ways and never set | Accepted — extends 0148 |
 | [0250](0250-an-absence-is-its-days.md) | An absence is its days, from one route | Accepted — supersedes the route in 0247 |
 | [0251](0251-a-new-schedule-starts-with-the-working-hours.md) | A new appointment schedule starts with the working hours, and does not wait for them | Accepted — extends 0067 |
+| [0260](0260-a-date-without-a-year-in-every-spelling.md) | A date without a year is read in every spelling and written in the card's own; an anniversary is one fact on up to three lines | Accepted |
+| [0261](0261-a-contact-is-edited-line-by-line.md) | A contact is edited line by line; a line has types or a custom label, and unchanged lines are not written | Accepted — extends 0075 |
+| [0262](0262-one-contact-search-table.md) | One contact search table with nine columns, of which autocomplete reads three; groups are rows | Accepted — extends 0072 |
 
 ## Which ones matter most
 

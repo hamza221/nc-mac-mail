@@ -277,7 +277,8 @@ enum ContentLine {
             case "\\": result.append("\\\\")
             case ",": result.append("\\,")
             case ";": result.append("\\;")
-            case "\n": result.append("\\n")
+            // A pasted CRLF is one Character, and neither of its halves.
+            case "\n", "\r\n": result.append("\\n")
             case "\r": continue
             default: result.append(character)
             }
@@ -308,11 +309,27 @@ enum ContentLine {
         return components
     }
 
+    /// A value that takes no text escapes, such as a URI. It still cannot hold a
+    /// line break: what follows one would be a property of its own.
+    static func oneLine(_ text: String) -> String {
+        text.contains(where: \.isNewline) ? String(text.filter { !$0.isNewline }) : text
+    }
+
+    /// Whether a value starts like a URI: `tel:+1`, not `Note: call back`.
+    static func hasScheme(_ text: String) -> Bool {
+        guard let colon = text.firstIndex(of: ":"), text.first?.isLetter == true else { return false }
+        let rest = text[text.index(after: colon)...]
+        return text[..<colon].allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "+-.".contains($0)) }
+            && rest.first.map { !$0.isWhitespace } ?? false
+    }
+
     /// A parameter value that needs quoting gets it; a DQUOTE inside one cannot
     /// be represented in this grammar and is dropped (RFC 6868 caret encoding
-    /// is deliberately out of scope — see the WS-17 report).
+    /// is deliberately out of scope — see the WS-17 report). A line break is
+    /// written as `\n`, the way LABEL is read.
     static func quoteParameterValue(_ value: String) -> String {
         let cleaned = value.replacingOccurrences(of: "\"", with: "")
+            .split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).joined(separator: "\\n")
         if cleaned.contains(where: { $0 == ";" || $0 == "," || $0 == ":" }) {
             return "\"\(cleaned)\""
         }

@@ -354,7 +354,8 @@ public struct ContactWriteHandler: DAVWriteHandling {
                 vcard: body, href: href, etag: etag, addressBookId: bookId,
                 syncedAt: Int64(now().timeIntervalSince1970), isFavorite: previous?.isFavorite ?? false)
         else { throw DAVError.invalidResponse("vCard does not parse") }
-        try await store.upsert(contact: row.record, emails: row.emails, phones: row.phones, memberUids: row.memberUids)
+        try await store.upsert(
+            contact: row.record, emails: row.emails, phones: row.phones, memberUids: row.memberUids, search: row.search)
         try await ContactAvatars.update(store: store, now: now(), new: row, previousVCard: previous?.vcard)
     }
 

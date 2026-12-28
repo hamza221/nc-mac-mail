@@ -1,7 +1,7 @@
 -- SPDX-FileCopyrightText: Hamza Mahjoubi
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 --
--- Canonical schema for the local mirror, after migration `calendarObjects`. Migrations
+-- Canonical schema for the local mirror, after migration `contactsParity`. Migrations
 -- are named by what they do after `v4`, because branches that are open at the same time
 -- cannot share a number. `purgeRemovedSearchPostings` changes no object here; it rebuilds
 -- `messageSearch` and `contactSearch` once (ADR-0105).
@@ -798,13 +798,30 @@ CREATE TABLE contactGroupMember (
 
 CREATE INDEX idxContactGroupMemberUid ON contactGroupMember(memberUid);
 
+-- The contact groups of web Contacts, which are words on a card (CATEGORIES), not
+-- cards (ADR-0154). Derived from `vcard` like the addresses, for the sidebar's
+-- counts and "Not grouped".
+CREATE TABLE contactCategory (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    contactId INTEGER NOT NULL REFERENCES contact(id) ON DELETE CASCADE,
+    name      TEXT    NOT NULL,
+    UNIQUE (contactId, name)
+);
+
 -- Contact search, same construction as messageSearch: a plain FTS5 table keyed
 -- by rowid = contact.id, written by the contact DAO in the same transaction as
 -- the row, deleted by trigger because cascades are invisible to Swift (ADR-0024).
+-- The composer's autocomplete reads the first three columns only (ADR-0262).
 CREATE VIRTUAL TABLE contactSearch USING fts5(
     name,                       -- display, given, family, nickname, space joined
     emails,                     -- every address, space joined
     organization,
+    phones,                     -- each number's digits, once from every digit on
+    categories,
+    title,
+    notes,
+    related,                    -- names of related people and of the line manager
+    phonetic,
     tokenize = 'unicode61 remove_diacritics 2'
 );
 

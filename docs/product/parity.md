@@ -99,26 +99,26 @@ compared with this app at `0d66998`. Scope:
 
 | § | Area | Owner | Native mapping / note | Status |
 | --- | --- | --- | --- | --- |
-| C14 | Fields with no editor: phonetic first and last name, location, Federated Cloud ID, place of birth, date and place of death, gender, pronouns, time zone, languages, relationship to you, line manager | WS-62, WS-63 | Today they are raw lines under "Other properties". Line manager stores a name and a UID from the same address book | Planned |
-| C15 | Types and labels: the web's full lists (15 messengers, 15 networks, 16 relations, combined phone types such as "Work mobile"), and custom labels | WS-62, WS-63 | We offer 6, 8 and 7. A custom label is the `X-ABLABEL` of the line's group and is not shown today | Planned |
-| C16 | Date picker, and dates without a year | WS-62, WS-63 | **Wrong today:** `X-APPLE-OMIT-YEAR=1604` is ignored, so such a birthday shows the year 1604 | Planned |
+| C14 | Fields with no editor: phonetic first and last name, location, Federated Cloud ID, place of birth, date and place of death, gender, pronouns, time zone, languages, relationship to you, line manager | WS-62, WS-63 | Today they are raw lines under "Other properties". Line manager stores a name and a UID from the same address book | Format done (WS-62, `VCardPropertyTests`); no editor yet |
+| C15 | Types and labels: the web's full lists (15 messengers, 15 networks, 16 relations, combined phone types such as "Work mobile"), and custom labels | WS-62, WS-63 | We offer 6, 8 and 7. A custom label is the `X-ABLABEL` of the line's group and is not shown today | Format done (WS-62: `VCardField.typeChoices`, `VCardRow.label`); not shown yet |
+| C16 | Date picker, and dates without a year | WS-62, WS-63 | Both spellings of "no year" ([ADR-0260](../decisions/0260-a-date-without-a-year-in-every-spelling.md)) | Shown without the year since WS-62; no date picker yet |
 | C17 | "Add more info" with common fields first; email and website checked before saving | WS-63 | Values the user did not touch never block saving | Planned |
 | C18 | Header: every address and number, View profile, Talk, "Edit profile" on your own card; last modified | WS-63 | We offer one address. Talk hidden without `spreed` | Planned |
 | C19 | Move a contact to another address book | WS-65, WS-63 | `MOVE`, queued (ADR-0153) | Planned |
 | C20 | Clone a contact; "Add to address book" for Recently contacted | WS-65, WS-63 | A clone gets its own UID (ADR-0153) | Planned |
 | C21 | QR code of a contact | WS-63 | Core Image; without the picture, as on the web | Planned |
-| C22 | Exclude a contact from the birthday calendar, and add it back | WS-62, WS-63 | `X-NC-EXCLUDE-FROM-BIRTHDAY-CALENDAR`; not for the system address book | Planned |
+| C22 | Exclude a contact from the birthday calendar, and add it back | WS-62, WS-63 | `X-NC-EXCLUDE-FROM-BIRTHDAY-CALENDAR`; not for the system address book | Format done (WS-62); no menu yet |
 | C23 | Download one contact | WS-63 | Export exists for a selection of two or more, and for a book | Planned |
 | C24 | Contact picture from Nextcloud Files | WS-63 | WS-33's picker, then the existing crop | Planned |
-| C25 | Repair a broken card: no name, repeated types, misplaced gender | WS-62, WS-63 | Offered, not saved by itself | Planned |
+| C25 | Repair a broken card: no name, repeated types, misplaced gender | WS-62, WS-63 | Offered, not saved by itself | Repairs done (WS-62, `VCardRepairTests`); not offered yet |
 | C26 | Contact groups: create, add contacts, rename, export, email, email as BCC, delete, drop a contact on a group | WS-64 | One queued write per card (ADR-0154) | Planned |
 | C27 | "Not grouped" | WS-64 | Reopens ADR-0102 (ADR-0154) | Planned |
 | C28 | Bulk: add to groups, move to an address book; read-only contacts are skipped and counted | WS-64, WS-65 | Today one read-only contact disables Delete for the whole selection | Planned |
-| C29 | Search also in phone numbers, groups, title, notes, related people, manager and phonetic names; second line shows organisation, address or phone | WS-62, WS-64 | Numbers match without spaces or dashes. Autocomplete stays on names and addresses | Planned |
+| C29 | Search also in phone numbers, groups, title, notes, related people, manager and phonetic names; second line shows organisation, address or phone | WS-62, WS-64 | Numbers match without spaces or dashes. Autocomplete stays on names and addresses | Index and query done (WS-62, `ContactSearchStoreTests`); the list does not use it yet |
 | C30 | Address book shares: list, change to read or edit, remove | WS-65, WS-66 | `oc:invite`, `oc:remove` (ADR-0155) | Planned |
 | C31 | Leave a book someone shared with you | WS-65, WS-66 | "Unshare from me" (ADR-0155) | Planned |
 | C32 | Address book description and number of groups; CardDAV addresses for other apps and for Apple devices; a "Contacts" book created when no book is writable | WS-66 | — | Planned |
-| C33 | Import: several files, jCard, xCard, skip or overwrite, into a new address book, from Nextcloud Files | WS-62, WS-66 | Also opens `.vcf` files from Finder (ADR-0156) | Planned |
+| C33 | Import: several files, jCard, xCard, skip or overwrite, into a new address book, from Nextcloud Files | WS-62, WS-66 | Also opens `.vcf` files from Finder (ADR-0156) | jCard and xCard readers done (WS-62, `VCardFileReaderTests`); no import yet |
 | C34 | Merge every field, and choose the address book the result stays in | WS-66 | Today the other card's unlisted fields are dropped. The favourite is kept too, which the web does not do | Planned |
 | C35 | "Update avatars from social media" as the server's weekly job | WS-65, WS-66 | ADR-0158 | Planned |
 | C36 | Organisation chart from the sidebar, all charts with a picker, "Manages" and "Oversees" counts | WS-67 | The chart exists, reachable only from a card | Planned |
