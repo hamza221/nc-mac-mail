@@ -60,13 +60,13 @@ struct AppointmentFormView: View {
             }
             row("Name") {
                 TextField("Name", text: $model.draft.name, prompt: Text("What others can book"))
-                    .labelsHidden()
+                    .labelsHidden().accessibilityLabel(Text("Name"))
                     .focused($isNameFocused)
             }
             VStack(alignment: .leading, spacing: theme.metrics.spacing.tight) {
                 row("Location") {
                     TextField("Location", text: $model.draft.location, prompt: Text("Add a location"))
-                        .labelsHidden()
+                        .labelsHidden().accessibilityLabel(Text("Location"))
                         .disabled(model.draft.makesConversation)
                 }
                 if model.hasConversations {
@@ -121,7 +121,7 @@ struct AppointmentFormView: View {
             } _: {
                 row("Most bookings per day") {
                     TextField("Most bookings per day", text: $model.draft.dailyMaximum, prompt: Text("No limit"))
-                        .labelsHidden()
+                        .labelsHidden().accessibilityLabel(Text("Most bookings per day"))
                         .frame(width: 100)
                 }
             }

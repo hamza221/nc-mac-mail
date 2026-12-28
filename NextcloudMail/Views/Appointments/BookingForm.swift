@@ -21,7 +21,7 @@ protocol BookingForm: AnyObject {
     var question: BookingQuestion? { get set }
 }
 
-/// A question with its buttons, at the foot of a sheet.
+/// A ``QuestionBar`` with a yes and a no.
 struct BookingQuestionBar: View {
     let title: String
     var details: String?
@@ -33,25 +33,14 @@ struct BookingQuestionBar: View {
     @Environment(\.ncTheme) private var theme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: theme.metrics.spacing.standard) {
-            Text(verbatim: title).fontWeight(.semibold)
-            if let details { Text(verbatim: details).font(.callout) }
-            HStack {
-                if isDestructive {
-                    Button(confirm, role: .destructive, action: action).tint(theme.colors.error.element)
-                } else {
-                    Button(confirm, action: action)
-                }
-                Button("Cancel", role: .cancel, action: cancel).keyboardShortcut(.cancelAction)
+        QuestionBar(title: title, details: details) {
+            if isDestructive {
+                Button(confirm, role: .destructive, action: action).tint(theme.colors.error.element)
+            } else {
+                Button(confirm, action: action)
             }
+            Button("Cancel", role: .cancel, action: cancel).keyboardShortcut(.cancelAction)
         }
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(theme.metrics.spacing.standard)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quinary, in: .rect(cornerRadius: theme.metrics.radius.element))
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text(verbatim: title))
-        .onAppear { AccessibilityNotification.Announcement(title).post() }
     }
 }
 

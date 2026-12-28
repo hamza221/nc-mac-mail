@@ -9,16 +9,15 @@ import SwiftUI
 struct EventAttachmentFields: View {
     let model: EventEditorModel
 
-    /// A link to another server, to be agreed to.
-    @State private var foreign: URL?
     @State private var isChoosingFiles = false
     @State private var isChoosingLocalFiles = false
     @Environment(\.ncTheme) private var theme
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(alignment: .leading, spacing: theme.metrics.spacing.tight) {
-            ForEach(Array(model.draft.attachments.enumerated()), id: \.offset) { _, file in row(file) }
+            EventAttachmentList(
+                files: model.draft.attachments, server: model.group?.server,
+                remove: model.canEdit ? { file in model.draft.attachments.removeAll { $0 == file } } : nil)
             if model.canEdit {
                 Menu("Add Attachment") {
                     Button("From Files…") { isChoosingFiles = true }
@@ -30,6 +29,37 @@ struct EventAttachmentFields: View {
                     Text("Attaching files needs a connection.").font(.caption).foregroundStyle(.secondary)
                 }
             }
+        }
+        .sheet(isPresented: $isChoosingFiles) {
+            if let sessionId = model.group?.sessionId {
+                FilesPicker(sessionId: sessionId, mode: .files(multiple: true)) { choice in
+                    if case .files(let entries) = choice { model.attach(entries) }
+                }
+            }
+        }
+        .fileImporter(isPresented: $isChoosingLocalFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) {
+            result in
+            if case .success(let urls) = result { model.run { await $0.upload(urls) } }
+        }
+    }
+}
+
+/// The files of an event, to open.
+struct EventAttachmentList: View {
+    let files: [ICalAttachment]
+    /// The one the event is on. The web client writes links from its root.
+    let server: URL?
+    /// Nil where they are only read.
+    var remove: ((ICalAttachment) -> Void)?
+
+    /// A link to another server, to be agreed to.
+    @State private var foreign: URL?
+    @Environment(\.ncTheme) private var theme
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: theme.metrics.spacing.tight) {
+            ForEach(Array(files.enumerated()), id: \.offset) { _, file in row(file) }
             if let foreign {
                 VStack(alignment: .leading, spacing: theme.metrics.spacing.tight) {
                     Text("This opens \(foreign.host() ?? ""), which is not your Nextcloud.")
@@ -45,17 +75,6 @@ struct EventAttachmentFields: View {
                 .font(.caption)
             }
         }
-        .sheet(isPresented: $isChoosingFiles) {
-            if let sessionId = model.group?.sessionId {
-                FilesPicker(sessionId: sessionId, mode: .files(multiple: true)) { choice in
-                    if case .files(let entries) = choice { model.attach(entries) }
-                }
-            }
-        }
-        .fileImporter(isPresented: $isChoosingLocalFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) {
-            result in
-            if case .success(let urls) = result { model.run { await $0.upload(urls) } }
-        }
     }
 
     private func row(_ file: ICalAttachment) -> some View {
@@ -70,9 +89,9 @@ struct EventAttachmentFields: View {
                 Text(verbatim: name).lineLimit(1).truncationMode(.middle)
             }
             Spacer(minLength: 0)
-            if model.canEdit {
+            if let remove {
                 Button {
-                    model.draft.attachments.removeAll { $0 == file }
+                    remove(file)
                 } label: {
                     MailSymbol.remove.view(size: .small, label: .text("Remove \(name)"))
                 }
@@ -81,15 +100,14 @@ struct EventAttachmentFields: View {
         }
     }
 
-    /// The web client writes links from the root of its server.
     private func url(of file: ICalAttachment) -> URL? {
-        guard let link = file.link, let url = URL(string: link, relativeTo: model.group?.server)?.absoluteURL,
+        guard let link = file.link, let url = URL(string: link, relativeTo: server)?.absoluteURL,
             EventEditorText.mayOpen(url)
         else { return nil }
         return url
     }
 
     private func open(_ url: URL) {
-        if url.host() == model.group?.server?.host() { openURL(url) } else { foreign = url }
+        if url.host() == server?.host() { openURL(url) } else { foreign = url }
     }
 }

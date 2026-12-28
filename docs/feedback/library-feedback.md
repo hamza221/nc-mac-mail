@@ -2103,3 +2103,11 @@ that keeps a `.task` alive needs a container, and an empty container still takes
 around it: put several into one, or give the space to what is shown. In a test, a SwiftUI `Menu` is filled by
 `popUpButtonCell:willShowMenu:` of the button's delegate, and in a toolbar by `menuNeedsUpdate`; both work
 without showing the menu to anybody.
+
+### The parity audit: a field with a prompt has no name, and one question bar for all forms
+**Workstream:** WS-60 · **Component:** none (`QuestionBar`, `ColorSwatchButton`); SwiftUI `TextField` · **Severity:** missing
+**Where:** NextcloudMail/Views/EventEditor/QuestionBar.swift, ColorSwatchButton.swift, EventFields.swift
+Two workstreams wrote the same two things: a question with its buttons at the foot of a form, and a round colour
+to choose with a tick in it. What would have helped: `NCQuestionBar(title:details:buttons:)` and
+`NCColorSwatch(color:isSelected:)`. From SwiftUI: outside a `Form`, a `TextField` with a `prompt` gives its title
+to nobody. VoiceOver has only the placeholder, so each needs an `accessibilityLabel` as well.

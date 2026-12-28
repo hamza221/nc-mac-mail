@@ -135,7 +135,7 @@ final class BookingCenter {
         for list in unanswered.removeValue(forKey: sessionId) ?? [] { refresh(list, sessionId) }
     }
 
-    // MARK: - For mail (WS-61)
+    // MARK: - For mail
 
     /// The booking pages of a login, by name. ``opened(_:)`` with `.appointments` brings them up to
     /// date.

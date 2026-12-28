@@ -80,7 +80,7 @@ struct CalendarPeopleField<Actions: View>: View {
         VStack(alignment: .leading, spacing: theme.metrics.spacing.tight) {
             HStack {
                 TextField(prompt, text: $search.term, prompt: Text(prompt)).textFieldStyle(.roundedBorder)
-                    .labelsHidden()
+                    .labelsHidden().accessibilityLabel(Text(verbatim: prompt))
                 if search.phase == .asking { ProgressView().controlSize(.small) }
             }
             if !results.isEmpty {

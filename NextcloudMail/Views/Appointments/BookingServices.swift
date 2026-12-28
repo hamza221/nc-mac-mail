@@ -25,10 +25,7 @@ struct BookingServices {
     var scheduling: (_ sessionId: String) -> SchedulingSync? = { _ in nil }
     var isOffline: () -> Bool = { false }
     var open: (URL) -> Void = { NSWorkspace.shared.open($0) }
-    var copy: (URL) -> Void = {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString($0.absoluteString, forType: .string)
-    }
+    var copy: (URL) -> Void = { NSPasteboard.general.copy($0.absoluteString) }
 }
 
 extension BookingServices {

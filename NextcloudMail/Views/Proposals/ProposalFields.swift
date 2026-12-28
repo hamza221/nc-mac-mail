@@ -41,7 +41,7 @@ struct ProposalFields: View {
             }
             row("Title") {
                 TextField("Title", text: $model.draft.title, prompt: Text("What it is about"))
-                    .labelsHidden()
+                    .labelsHidden().accessibilityLabel(Text("Title"))
                     .focused($isTitleFocused)
             }
             row("Description") { BookingNotesField(text: optional(\.description)) }

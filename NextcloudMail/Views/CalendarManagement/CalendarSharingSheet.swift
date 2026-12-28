@@ -153,8 +153,10 @@ struct CalendarSharingSheet: View {
 
     private var emailField: some View {
         HStack {
-            TextField("Email address", text: $address, prompt: Text("Email address")).labelsHidden()
-                .textFieldStyle(.roundedBorder).onSubmit(sendEmail)
+            TextField("Email address", text: $address, prompt: Text("Email address")).labelsHidden().accessibilityLabel(
+                Text("Email address")
+            )
+            .textFieldStyle(.roundedBorder).onSubmit(sendEmail)
             Button("Send", action: sendEmail).disabled(address.isEmpty)
         }
         .accessibilityElement(children: .contain)

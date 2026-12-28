@@ -156,6 +156,10 @@ struct GuestRow: View {
 
     private var menu: some View {
         Menu {
+            if let email = guest.email {
+                PersonMenuItems(email: email, title: model.draft.title)
+                Divider()
+            }
             Picker("Role", selection: Binding(get: { guest.role }, set: { if let role = $0 { set(role) } })) {
                 ForEach(EventGuest.Role.allCases, id: \.self) { Text(verbatim: text.role($0)).tag(Optional($0)) }
             }
@@ -171,7 +175,7 @@ struct GuestRow: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("Role, reply, remove")
+        .help("Email, role, reply, remove")
     }
 
     private func set(_ role: EventGuest.Role) { model.draft.setRole(role, of: guest) }

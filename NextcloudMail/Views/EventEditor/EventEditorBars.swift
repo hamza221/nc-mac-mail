@@ -62,8 +62,7 @@ struct EventMoreMenu: View {
             if !model.isNew {
                 if let link = model.link {
                     Button("Copy Link") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(link.absoluteString, forType: .string)
+                        NSPasteboard.general.copy(link.absoluteString)
                         model.say(String(localized: "Link copied"))
                     }
                 }
@@ -208,23 +207,7 @@ struct EventQuestionBar: View {
     @Environment(\.ncTheme) private var theme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: theme.metrics.spacing.standard) {
-            Text(verbatim: title).fontWeight(.semibold).fixedSize(horizontal: false, vertical: true)
-            if let details {
-                Text(verbatim: details).font(.callout).fixedSize(horizontal: false, vertical: true)
-            }
-            // Side by side where they fit, which three buttons in a panel do not.
-            ViewThatFits(in: .horizontal) {
-                HStack { buttons }
-                VStack(alignment: .leading) { buttons }
-            }
-        }
-        .padding(theme.metrics.spacing.standard)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quinary, in: .rect(cornerRadius: theme.metrics.radius.element))
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text(verbatim: title))
-        .onAppear { AccessibilityNotification.Announcement(title).post() }
+        QuestionBar(title: title, details: details) { buttons }
     }
 
     private var title: String {

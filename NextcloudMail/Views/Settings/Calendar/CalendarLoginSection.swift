@@ -104,8 +104,7 @@ struct CopyableAddress: View {
     var body: some View {
         LabeledContent {
             Button(isCopied ? "Copied" : "Copy") {
-                pasteboard.clearContents()
-                pasteboard.setString(address.absoluteString, forType: .string)
+                pasteboard.copy(address.absoluteString)
                 copies += 1
             }
         } label: {

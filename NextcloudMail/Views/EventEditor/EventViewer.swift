@@ -21,7 +21,9 @@ struct EventFacts {
     var organizer: CalendarEvent.Person?
     var people: [CalendarEvent.Person] = []
     var reminders: [String] = []
-    var attachments: [String] = []
+    var attachments: [ICalAttachment] = []
+    /// Where the links of the files start.
+    var server: URL?
     var categories: [String] = []
     /// Why not every date is shown.
     var limit: String?
@@ -52,7 +54,8 @@ struct EventFacts {
         organizer = draft.organizerPerson
         people = draft.people
         reminders = draft.reminders.map { text.reminder.when($0, isAllDay: draft.times.isAllDay) }
-        attachments = draft.attachments.map { $0.name ?? String(localized: "Attachment") }
+        attachments = draft.attachments
+        server = model.group?.server
         categories = draft.categories
         if draft.repetition.options.frequency == .other {
             limit = CalendarSeriesNotice(id: 0, title: title, limit: .unsupportedRule).text
@@ -118,12 +121,16 @@ struct EventViewer: View {
             if let calendar = facts.calendar { row(String(localized: "Calendar"), Text(verbatim: calendar)) }
             if !facts.people.isEmpty {
                 EventFieldRow(title: String(localized: "People")) {
-                    EventPeopleList(organizer: facts.organizer, people: facts.people, text: text)
+                    EventPeopleList(organizer: facts.organizer, people: facts.people, title: facts.title, text: text)
                 }
             }
             if let notes = facts.notes { linked(notes).lineLimit(Self.noteLines).textSelection(.enabled) }
             list(String(localized: "Reminders"), facts.reminders)
-            list(String(localized: "Attachments"), facts.attachments)
+            if !facts.attachments.isEmpty {
+                EventFieldRow(title: String(localized: "Attachments")) {
+                    EventAttachmentList(files: facts.attachments, server: facts.server)
+                }
+            }
             list(String(localized: "Categories"), facts.categories)
             if let limit = facts.limit {
                 Text(verbatim: limit).font(.caption).foregroundStyle(.secondary)

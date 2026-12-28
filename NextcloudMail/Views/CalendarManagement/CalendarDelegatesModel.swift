@@ -7,7 +7,7 @@ import NCMailStore
 import NCMailSync
 import Observation
 
-/// Who may act for a login. WS-59 can put its view into Settings as it is.
+/// Who may act for a login.
 @MainActor
 @Observable
 final class CalendarDelegatesModel {
