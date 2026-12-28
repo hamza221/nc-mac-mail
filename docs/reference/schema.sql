@@ -4,7 +4,7 @@
 -- Canonical schema for the local mirror, version 6. Migration
 -- `purgeRemovedSearchPostings` changes no object here; it rebuilds `messageSearch` and
 -- `contactSearch` once (ADR-0105). Migration `draftSignatureAndQuote` adds the last six
--- columns of `draft` (ADR-0131).
+-- columns of `draft` (ADR-0131). Migration `writingTask` adds that table (ADR-0255).
 --
 -- This file is the contract. `Packages/NCMailStore/Sources/NCMailStore/Migrations.swift`
 -- must produce exactly this schema, and `MigrationTests.testSchemaMatchesReference`
@@ -871,3 +871,32 @@ CREATE TABLE snooze (
 );
 
 CREATE INDEX idxSnoozeUntil ON snooze(until);
+
+-- ---------------------------------------------------------------------------
+-- AI writing tasks (ADR-0255)
+-- ---------------------------------------------------------------------------
+-- One row per writing tool the user started in a composer. The runner writes the
+-- state and the result; the composer observes the row. A row outlives its draft
+-- until the server's copy of the text is deleted.
+
+CREATE TABLE writingTask (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    loginId        INTEGER NOT NULL REFERENCES login(id) ON DELETE CASCADE,
+    draftId        INTEGER REFERENCES draft(id) ON DELETE SET NULL, -- NULL once the draft is gone
+    action         TEXT    NOT NULL,                                -- proofread|rewrite|changeTone|simplify|compose
+    typeId         TEXT    NOT NULL,                                -- TaskProcessing task type
+    inputJSON      TEXT    NOT NULL,                                -- what is sent: {"input": …}
+    sourceText     TEXT    NOT NULL,                                -- the draft text, or the prompt
+    sourceLocation INTEGER,                                         -- UTF-16 range in the editor; NULL = compose
+    sourceLength   INTEGER,
+    customId       TEXT    NOT NULL,                                -- UUID, finds a task whose answer was lost
+    state          TEXT    NOT NULL,                                -- pending|ready|failed|dismissed
+    remoteState    TEXT    NOT NULL,                                -- none|unconfirmed|scheduled
+    remoteId       INTEGER,                                         -- server task id
+    output         TEXT,
+    error          TEXT,                                            -- short name
+    errorMessage   TEXT,                                            -- the provider's text for the user
+    createdAt      INTEGER NOT NULL
+);
+
+CREATE INDEX idxWritingTaskDraft ON writingTask(draftId);

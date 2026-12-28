@@ -800,6 +800,33 @@ JSON array, and the share `id` is a string where every other id is an integer. R
 decoded leniently, and **not** proposed as an issue: it is long-standing and every Nextcloud
 client already knows it.
 
+### 60. A client cannot tell that the admin turned Mail's AI off
+
+**Where:** `mail.llm_processing` (`ConfigLexicon::LLM_PROCESSING`);
+`PageController::index`; `core/Controller/TaskProcessingApiController.php`
+**Kind:** missing API · **Impact:** medium
+**Found by:** issue #55 (ADR-0255), Nextcloud 36, 2026-12-28
+
+The admin setting "LLM processing" decides whether the web client shows Mail's AI features. Its
+value is rendered into the web page and is readable over the API by admins only. A native client
+that calls TaskProcessing for text the user is writing cannot respect it, and TaskProcessing has
+no notion of the app's setting.
+
+**Suggestion:** a `mail` section in the capabilities with the `llm_*` flags the page gets.
+
+### 61. `core:text2text:proofread` cannot be told from the tasks that answer a text
+
+**Where:** `lib/public/TaskProcessing/TaskTypes/TextToTextProofread.php`
+**Kind:** API shape · **Impact:** low
+**Found by:** issue #55 (ADR-0255), live 2026-12-28
+
+Its output slot has the same name and type (`output`, `Text`) as the slots of `reformulation`
+and `changetone`, but holds a list of corrections. A client that offers "Replace" for every text
+task would overwrite the user's text with that list. Only the translated description says so.
+Nextcloud 35's `core:text2text:improve` with an instruction gives the corrected text.
+
+**Suggestion:** a task type that answers the corrected text, or a `ListOfTexts` output here.
+
 ---
 
 ## Deliberate behaviour that looks like a bug, and should be documented as deliberate

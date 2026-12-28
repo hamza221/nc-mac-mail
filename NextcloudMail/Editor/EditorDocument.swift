@@ -37,6 +37,8 @@ final class EditorDocument {
     @ObservationIgnored private var sourceDraft: String?
     /// "The selected image is too large to embed", for the view to alert on.
     var imageError: String?
+    /// The HTML source is on screen instead of the text, so there is no text to select or replace.
+    var isShowingSource = false
     /// Where the description editor points while it is open, in the scroll view's space.
     var imageDescriptionAnchor: CGRect?
 

@@ -1030,6 +1030,38 @@ post translation-translate.json "$OCSAPI/translation/translate" '{"text":"Hello"
 fetch taskprocessing-tasktypes.json "$OCSAPI/taskprocessing/tasktypes"
 fetch circles.json "$OCSAPI/apps/circles/circles"
 
+# The composer's writing tools (ADR-0255) against a scratch text. The populated files need a
+# text provider and a running TaskProcessing worker; without a provider they are skipped, so a
+# recording from a server without one does not replace them.
+echo "-- TaskProcessing: writing tools"
+TASKS="$OCSAPI/taskprocessing"
+if rawget "$TASKS/tasktypes" | jq -e '.ocs.data.types | type == "object" and has("core:text2text")' >/dev/null; then
+    fetch taskprocessing-tasktypes-populated.json "$TASKS/tasktypes"
+    task_body() {
+        # $1 custom id
+        printf '{"type":"core:text2text","appId":"mail","customId":"%s","input":{"input":"Reply with exactly: Hello from the fixture recorder."}}' "$1"
+    }
+    post taskprocessing-scheduled.json "$TASKS/schedule" "$(task_body fixture-writing)"
+    TASK_ID="$(jq -r '.ocs.data.task.id // empty' < "$LAST_RAW")"
+    for _ in $(seq 60); do
+        case "$(rawget "$TASKS/task/$TASK_ID" | jq -r '.ocs.data.task.status')" in
+            STATUS_SCHEDULED | STATUS_RUNNING) sleep 2 ;;
+            *) break ;;
+        esac
+    done
+    fetch taskprocessing-successful.json "$TASKS/task/$TASK_ID"
+    fetch taskprocessing-by-custom-id.json "$TASKS/tasks/app/mail?customId=fixture-writing"
+    req DELETE taskprocessing-deleted.json "$TASKS/task/$TASK_ID"
+    fetch taskprocessing-missing.json "$TASKS/task/$TASK_ID"
+    post taskprocessing-type-unavailable.json "$TASKS/schedule" '{"type":"mail:no-such-type","appId":"mail","input":{"input":"x"}}'
+    quiet POST "$TASKS/schedule" "$(task_body fixture-cancel)"
+    TASK_ID="$(rawget "$TASKS/tasks/app/mail?customId=fixture-cancel" | jq -r '.ocs.data.tasks[0].id // empty')"
+    req POST taskprocessing-cancelled.json "$TASKS/tasks/$TASK_ID/cancel"
+    quiet DELETE "$TASKS/task/$TASK_ID"
+else
+    echo "  (skipped — no text provider)"
+fi
+
 echo "-- OCS: share link (first file in the account's root, unshared afterwards)"
 FILE_HREF="$(rawdav PROPFIND "$DAVROOT/files/$LOGIN/" 1 '<d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>' | grep -o '<d:href>[^<]*</d:href>' | sed -E 's#</?d:href>##g' | grep -v '/$' | head -1 || true)"
 if [ -n "$FILE_HREF" ]; then

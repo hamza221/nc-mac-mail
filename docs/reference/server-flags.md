@@ -95,6 +95,10 @@ check is a precondition and the route itself is the final word.
   (`ServerResultKind.emptyRetryAfter`), so the admin turning processing on reaches a reader
   the next time a message is opened, without a relaunch.
 
+The composer's writing tools read the same list, one task type per action. They have no route
+that decides: TaskProcessing itself never looks at `mail.llm_processing`
+([ADR-0255](../decisions/0255-the-composer-uses-task-processing-directly.md)).
+
 ### `llm_translation_enabled`
 
 - **Server:** `mail.llm_processing` ∧ task type `core:text2text:translate`.

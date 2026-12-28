@@ -180,6 +180,10 @@ public actor ServerResultFetcher {
 
         case .sharedItems:
             return try await sharedItems(with: key)
+
+        case .taskTypes:
+            let toolset = WritingToolset(try await client.get(.taskTypes).data)
+            return toolset.typeIds.isEmpty ? .empty : .ready(toolset.json)
         }
     }
 

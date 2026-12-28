@@ -45,6 +45,10 @@ public enum ServerResultKind: String, Sendable, CaseIterable {
     /// system card's UID); data `[{"id", "name", "path", "itemType", "mimeType",
     /// "fileId", "time", "direction": "incoming"|"outgoing"}]`, newest first.
     case sharedItems
+    /// The text tasks the server has a provider for: `GET /ocs/v2.php/taskprocessing/tasktypes`.
+    /// Key: ``taskTypesKey``; data is what ``WritingToolset`` reads. `empty` means none, and the
+    /// composer shows no writing tools (ADR-0255).
+    case taskTypes
 
     /// How long a `ready` row answers a request without asking again, in seconds. Each
     /// kind's owner set it from how often the answer can change. An `empty` row is capped
@@ -59,6 +63,8 @@ public enum ServerResultKind: String, Sendable, CaseIterable {
         // A team or a share changed in the web client should show up the next time the
         // section is opened, not an hour later.
         case .teams, .sharedItems: 300
+        // An admin adding or removing a provider reaches the next composer opened.
+        case .taskTypes: 300
         // Asked only while the follow-up section is on screen, and the whole point is to
         // notice a reply as soon as it lands.
         case .followUp: 0
@@ -93,6 +99,9 @@ public enum ServerResultKind: String, Sendable, CaseIterable {
 
     /// The one `teams` row of a login.
     public static let teamsKey = "all"
+
+    /// The one `taskTypes` row of a login.
+    public static let taskTypesKey = "all"
 
     /// `<local message id>:<target language>`, plus the source language in the middle when
     /// the user picked one rather than letting the server detect it.

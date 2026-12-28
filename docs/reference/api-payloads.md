@@ -706,6 +706,25 @@ OCS envelope `{"ocs": {"meta": {status, statuscode, message}, "data": …}}`.*
   The client calls the dedicated translation API for translating and reads TaskProcessing
   for flags only ([server-flags.md](server-flags.md)).
 
+### TaskProcessing: the composer's writing tools
+
+*Recorded 2026-12-28 on Nextcloud 36 with `integration_openai` 6.0 (`taskprocessing-*.json`).*
+
+- `POST /ocs/v2.php/taskprocessing/schedule`, body `{"type", "input": {…}, "appId",
+  "customId"}` → 200, `data.task` with `status: "STATUS_SCHEDULED"` and `output: null`. No
+  provider for the type: OCS **412**. Input that does not fit the type: 400. More than 20 calls
+  in two minutes, refused ones included: **429 with an empty body**.
+- `GET …/task/{id}` → the same `data.task`; finished, `status` is `STATUS_SUCCESSFUL` and
+  `output` is `{"output": "<text>", "reasoning": ""}`. Unknown or deleted: 404.
+- `GET …/tasks/app/{appId}?customId=` → `data.tasks`, an array.
+- `POST …/tasks/{id}/cancel` → 200 with the task, `STATUS_CANCELLED`; a finished task is
+  returned as it is.
+- `DELETE …/task/{id}` → 200, `data: null`, for an unknown id as well.
+- `core:text2text:proofread` answers a Markdown list of corrections.
+  `core:text2text:improve` with an instruction answers the corrected text.
+- `core:text2text:changetone` lists its tones in `inputShapeEnumValues.tone` as
+  `{"name", "value"}`, the name translated.
+
 ### Smart Picker
 
 - `GET /ocs/v2.php/references/providers` → 200, array of

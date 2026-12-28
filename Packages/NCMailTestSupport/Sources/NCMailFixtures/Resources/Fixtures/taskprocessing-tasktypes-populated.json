@@ -1,0 +1,1687 @@
+{
+  "ocs": {
+    "meta": {
+      "status": "ok",
+      "statuscode": 200,
+      "message": "OK"
+    },
+    "data": {
+      "types": {
+        "core:text2text": {
+          "name": "Free text to text prompt",
+          "description": "Runs an arbitrary prompt through a language model that returns a reply",
+          "optionalInputShape": {
+            "max_tokens": {
+              "name": "Maximum output words",
+              "description": "The maximum number of words/tokens that can be generated in the completion.",
+              "type": "Number"
+            }
+          },
+          "inputShapeEnumValues": {},
+          "inputShapeDefaults": {},
+          "inputShape": {
+            "input": {
+              "name": "Prompt",
+              "description": "Describe a task that you want the assistant to do or ask a question",
+              "type": "Text"
+            }
+          },
+          "optionalInputShapeEnumValues": {},
+          "optionalInputShapeDefaults": {
+            "max_tokens": 1000
+          },
+          "outputShape": {
+            "output": {
+              "name": "Generated reply",
+              "description": "The generated text from the assistant",
+              "type": "Text"
+            }
+          },
+          "outputShapeEnumValues": {},
+          "optionalOutputShape": {
+            "reasoning": {
+              "name": "Reasoning content",
+              "description": "The model reasoning behind the output",
+              "type": "Text"
+            }
+          },
+          "optionalOutputShapeEnumValues": {},
+          "isInternal": false
+        },
+        "core:text2text:topics": {
+          "name": "Extract topics",
+          "description": "Extracts topics from a text and outputs them separated by commas",
+          "optionalInputShape": {
+            "max_tokens": {
+              "name": "Maximum output words",
+              "description": "The maximum number of words/tokens that can be generated in the completion.",
+              "type": "Number"
+            }
+          },
+          "inputShapeEnumValues": {},
+          "inputShapeDefaults": {},
+          "inputShape": {
+            "input": {
+              "name": "Original text",
+              "description": "The original text to extract topics from",
+              "type": "Text"
+            }
+          },
+          "optionalInputShapeEnumValues": {},
+          "optionalInputShapeDefaults": {
+            "max_tokens": 1000
+          },
+          "outputShape": {
+            "output": {
+              "name": "Topics",
+              "description": "The list of extracted topics",
+              "type": "Text"
+            }
+          },
+          "outputShapeEnumValues": {},
+          "optionalOutputShape": {},
+          "optionalOutputShapeEnumValues": {},
+          "isInternal": true
+        },
+        "core:text2text:headline": {
+          "name": "Generate a headline",
+          "description": "Generates a possible headline for a text.",
+          "optionalInputShape": {
+            "max_tokens": {
+              "name": "Maximum output words",
+              "description": "The maximum number of words/tokens that can be generated in the completion.",
+              "type": "Number"
+            }
+          },
+          "inputShapeEnumValues": {},
+          "inputShapeDefaults": {},
+          "inputShape": {
+            "input": {
+              "name": "Original text",
+              "description": "The original text to generate a headline for",
+              "type": "Text"
+            }
+          },
+          "optionalInputShapeEnumValues": {},
+          "optionalInputShapeDefaults": {
+            "max_tokens": 1000
+          },
+          "outputShape": {
+            "output": {
+              "name": "Headline",
+              "description": "The generated headline",
+              "type": "Text"
+            }
+          },
+          "outputShapeEnumValues": {},
+          "optionalOutputShape": {},
+          "optionalOutputShapeEnumValues": {},
+          "isInternal": true
+        },
+        "core:text2text:summary": {
+          "name": "Summarize",
+          "description": "Summarizes a text",
+          "optionalInputShape": {
+            "format": {
+              "name": "Format",
+              "description": "The format of the summary",
+              "type": "Enum"
+            },
+            "complexity": {
+              "name": "Complexity",
+              "description": "The complexity of the summary",
+              "type": "Enum"
+            },
+            "max_tokens": {
+              "name": "Maximum output words",
+              "description": "The maximum number of words/tokens that can be generated in the completion.",
+              "type": "Number"
+            }
+          },
+          "inputShapeEnumValues": {},
+          "inputShapeDefaults": {},
+          "inputShape": {
+            "input": {
+              "name": "Original text",
+              "description": "The original text to summarize",
+              "type": "Text"
+            }
+          },
+          "optionalInputShapeEnumValues": {
+            "format": [
+              {
+                "name": "Auto",
+                "value": "auto"
+              },
+              {
+                "name": "One Sentence",
+                "value": "sentence"
+              },
+              {
+                "name": "One Paragraph",
+                "value": "paragraph"
+              },
+              {
+                "name": "Bullet Points",
+                "value": "bullet_points"
+              }
+            ],
+            "complexity": [
+              {
+                "name": "Simple",
+                "value": "simple"
+              },
+              {
+                "name": "Medium",
+                "value": "medium"
+              },
+              {
+                "name": "Complex",
+                "value": "complex"
+              }
+            ]
+          },
+          "optionalInputShapeDefaults": {
+            "max_tokens": 1000,
+            "format": "auto",
+            "complexity": "medium"
+          },
+          "outputShape": {
+            "output": {
+              "name": "Summary",
+              "description": "The generated summary",
+              "type": "Text"
+            }
+          },
+          "outputShapeEnumValues": {},
+          "optionalOutputShape": {},
+          "optionalOutputShapeEnumValues": {},
+          "isInternal": false
+        },
+        "core:text2text:chat": {
+          "name": "Chat",
+          "description": "Chat with the assistant",
+          "optionalInputShape": {
+            "max_tokens": {
+              "name": "Maximum output words",
+              "description": "The maximum number of words/tokens that can be generated in the completion.",
+              "type": "Number"
+            },
+            "memories": {
+              "name": "Memories",
+              "description": "The memories to be injected into the chat session.",
+              "type": "ListOfTexts"
+            }
+          },
+          "inputShapeEnumValues": {},
+          "inputShapeDefaults": {},
+          "inputShape": {
+            "system_prompt": {
+              "name": "System prompt",
+              "description": "Define rules and assumptions that the assistant should follow during the conversation.",
+              "type": "Text"
+            },
+            "input": {
+              "name": "Chat message",
+              "description": "Describe a task that you want the assistant to do or ask a question",
+              "type": "Text"
+            },
+            "history": {
+              "name": "Chat history",
+              "description": "The history of chat messages before the current message, starting with a message by the user",
+              "type": "ListOfTexts"
+            }
+          },
+          "optionalInputShapeEnumValues": {},
+          "optionalInputShapeDefaults": {},
+          "outputShape": {
+            "output": {
+              "name": "Response message",
+              "description": "The generated response as part of the conversation",
+              "type": "Text"
+            }
+          },
+          "outputShapeEnumValues": {},
+          "optionalOutputShape": {
+            "reasoning": {
+              "name": "Reasoning content",
+              "description": "The model reasoning behind the output",
+              "type": "Text"
+            }
+          },
+          "optionalOutputShapeEnumValues": {},
+          "isInternal": false
+        },
+        "core:text2text:translate": {
+          "name": "Translate",
+          "description": "Translate text from one language to another",
+          "optionalInputShape": {
+            "max_tokens": {
+              "name": "Maximum output words",
+              "description": "The maximum number of words/tokens that can be generated in the completion.",
+              "type": "Number"
+            }
+          },
+          "inputShapeEnumValues": {
+            "origin_language": [
+              {
+                "name": "Detect language",
+                "value": "detect_language"
+              },
+              {
+                "name": "English",
+                "value": "en"
+              },
+              {
+                "name": "中文",
+                "value": "zh"
+              },
+              {
+                "name": "Deutsch",
+                "value": "de"
+              },
+              {
+                "name": "Español",
+                "value": "es"
+              },
+              {
+                "name": "Русский",
+                "value": "ru"
+              },
+              {
+                "name": "한국어",
+                "value": "ko"
+              },
+              {
+                "name": "Français",
+                "value": "fr"
+              },
+              {
+                "name": "日本語",
+                "value": "ja"
+              },
+              {
+                "name": "Português",
+                "value": "pt"
+              },
+              {
+                "name": "Türkçe",
+                "value": "tr"
+              },
+              {
+                "name": "Polski",
+                "value": "pl"
+              },
+              {
+                "name": "Català",
+                "value": "ca"
+              },
+              {
+                "name": "Nederlands",
+                "value": "nl"
+              },
+              {
+                "name": "العربية",
+                "value": "ar"
+              },
+              {
+                "name": "Svenska",
+                "value": "sv"
+              },
+              {
+                "name": "Italiano",
+                "value": "it"
+              },
+              {
+                "name": "Bahasa Indonesia",
+                "value": "id"
+              },
+              {
+                "name": "हिन्दी",
+                "value": "hi"
+              },
+              {
+                "name": "Suomi",
+                "value": "fi"
+              },
+              {
+                "name": "Tiếng Việt",
+                "value": "vi"
+              },
+              {
+                "name": "עברית",
+                "value": "he"
+              },
+              {
+                "name": "Українська",
+                "value": "uk"
+              },
+              {
+                "name": "Ελληνικά",
+                "value": "el"
+              },
+              {
+                "name": "Bahasa Melayu",
+                "value": "ms"
+              },
+              {
+                "name": "Česky",
+                "value": "cs"
+              },
+              {
+                "name": "Română",
+                "value": "ro"
+              },
+              {
+                "name": "Dansk",
+                "value": "da"
+              },
+              {
+                "name": "Magyar",
+                "value": "hu"
+              },
+              {
+                "name": "தமிழ்",
+                "value": "ta"
+              },
+              {
+                "name": "Norsk (bokmål / riksmål)",
+                "value": "no"
+              },
+              {
+                "name": "ไทย / Phasa Thai",
+                "value": "th"
+              },
+              {
+                "name": "اردو",
+                "value": "ur"
+              },
+              {
+                "name": "Hrvatski",
+                "value": "hr"
+              },
+              {
+                "name": "Български",
+                "value": "bg"
+              },
+              {
+                "name": "Lietuvių",
+                "value": "lt"
+              },
+              {
+                "name": "Latina",
+                "value": "la"
+              },
+              {
+                "name": "Māori",
+                "value": "mi"
+              },
+              {
+                "name": "മലയാളം",
+                "value": "ml"
+              },
+              {
+                "name": "Cymraeg",
+                "value": "cy"
+              },
+              {
+                "name": "Slovenčina",
+                "value": "sk"
+              },
+              {
+                "name": "తెలుగు",
+                "value": "te"
+              },
+              {
+                "name": "فارسی",
+                "value": "fa"
+              },
+              {
+                "name": "Latviešu",
+                "value": "lv"
+              },
+              {
+                "name": "বাংলা",
+                "value": "bn"
+              },
+              {
+                "name": "Српски",
+                "value": "sr"
+              },
+              {
+                "name": "Azərbaycanca / آذربايجان",
+                "value": "az"
+              },
+              {
+                "name": "Slovenščina",
+                "value": "sl"
+              },
+              {
+                "name": "ಕನ್ನಡ",
+                "value": "kn"
+              },
+              {
+                "name": "Eesti",
+                "value": "et"
+              },
+              {
+                "name": "Македонски",
+                "value": "mk"
+              },
+              {
+                "name": "Brezhoneg",
+                "value": "br"
+              },
+              {
+                "name": "Euskara",
+                "value": "eu"
+              },
+              {
+                "name": "Íslenska",
+                "value": "is"
+              },
+              {
+                "name": "Հայերեն",
+                "value": "hy"
+              },
+              {
+                "name": "नेपाली",
+                "value": "ne"
+              },
+              {
+                "name": "Монгол",
+                "value": "mn"
+              },
+              {
+                "name": "Bosanski",
+                "value": "bs"
+              },
+              {
+                "name": "Қазақша",
+                "value": "kk"
+              },
+              {
+                "name": "Shqip",
+                "value": "sq"
+              },
+              {
+                "name": "Kiswahili",
+                "value": "sw"
+              },
+              {
+                "name": "Galego",
+                "value": "gl"
+              },
+              {
+                "name": "मराठी",
+                "value": "mr"
+              },
+              {
+                "name": "ਪੰਜਾਬੀ / पंजाबी / پنجابي",
+                "value": "pa"
+              },
+              {
+                "name": "සිංහල",
+                "value": "si"
+              },
+              {
+                "name": "ភាសាខ្មែរ",
+                "value": "km"
+              },
+              {
+                "name": "chiShona",
+                "value": "sn"
+              },
+              {
+                "name": "Yorùbá",
+                "value": "yo"
+              },
+              {
+                "name": "Soomaaliga",
+                "value": "so"
+              },
+              {
+                "name": "Afrikaans",
+                "value": "af"
+              },
+              {
+                "name": "Occitan",
+                "value": "oc"
+              },
+              {
+                "name": "ქართული",
+                "value": "ka"
+              },
+              {
+                "name": "Беларуская",
+                "value": "be"
+              },
+              {
+                "name": "Тоҷикӣ",
+                "value": "tg"
+              },
+              {
+                "name": "सिनधि",
+                "value": "sd"
+              },
+              {
+                "name": "ગુજરાતી",
+                "value": "gu"
+              },
+              {
+                "name": "አማርኛ",
+                "value": "am"
+              },
+              {
+                "name": "ייִדיש",
+                "value": "yi"
+              },
+              {
+                "name": "ລາວ / Pha xa lao",
+                "value": "lo"
+              },
+              {
+                "name": "Ўзбек",
+                "value": "uz"
+              },
+              {
+                "name": "Føroyskt",
+                "value": "fo"
+              },
+              {
+                "name": "Krèyol ayisyen",
+                "value": "ht"
+              },
+              {
+                "name": "پښتو",
+                "value": "ps"
+              },
+              {
+                "name": "Туркмен / تركمن",
+                "value": "tk"
+              },
+              {
+                "name": "Norsk (nynorsk)",
+                "value": "nn"
+              },
+              {
+                "name": "bil-Malti",
+                "value": "mt"
+              },
+              {
+                "name": "संस्कृतम्",
+                "value": "sa"
+              },
+              {
+                "name": "Lëtzebuergesch",
+                "value": "lb"
+              },
+              {
+                "name": "Myanmasa",
+                "value": "my"
+              },
+              {
+                "name": "བོད་ཡིག / Bod skad",
+                "value": "bo"
+              },
+              {
+                "name": "Tagalog",
+                "value": "tl"
+              },
+              {
+                "name": "Malagasy",
+                "value": "mg"
+              },
+              {
+                "name": "অসমীয়া",
+                "value": "as"
+              },
+              {
+                "name": "Tatarça",
+                "value": "tt"
+              },
+              {
+                "name": "ʻŌlelo Hawaiʻi",
+                "value": "haw"
+              },
+              {
+                "name": "Lingála",
+                "value": "ln"
+              },
+              {
+                "name": "هَوُسَ",
+                "value": "ha"
+              },
+              {
+                "name": "Башҡорт",
+                "value": "ba"
+              },
+              {
+                "name": "ꦧꦱꦗꦮ",
+                "value": "jw"
+              },
+              {
+                "name": "Basa Sunda",
+                "value": "su"
+              },
+              {
+                "name": "粤语",
+                "value": "yue"
+              }
+            ],
+            "target_language": [
+              {
+                "name": "English",
+                "value": "en"
+              },
+              {
+                "name": "中文",
+                "value": "zh"
+              },
+              {
+                "name": "Deutsch",
+                "value": "de"
+              },
+              {
+                "name": "Español",
+                "value": "es"
+              },
+              {
+                "name": "Русский",
+                "value": "ru"
+              },
+              {
+                "name": "한국어",
+                "value": "ko"
+              },
+              {
+                "name": "Français",
+                "value": "fr"
+              },
+              {
+                "name": "日本語",
+                "value": "ja"
+              },
+              {
+                "name": "Português",
+                "value": "pt"
+              },
+              {
+                "name": "Türkçe",
+                "value": "tr"
+              },
+              {
+                "name": "Polski",
+                "value": "pl"
+              },
+              {
+                "name": "Català",
+                "value": "ca"
+              },
+              {
+                "name": "Nederlands",
+                "value": "nl"
+              },
+              {
+                "name": "العربية",
+                "value": "ar"
+              },
+              {
+                "name": "Svenska",
+                "value": "sv"
+              },
+              {
+                "name": "Italiano",
+                "value": "it"
+              },
+              {
+                "name": "Bahasa Indonesia",
+                "value": "id"
+              },
+              {
+                "name": "हिन्दी",
+                "value": "hi"
+              },
+              {
+                "name": "Suomi",
+                "value": "fi"
+              },
+              {
+                "name": "Tiếng Việt",
+                "value": "vi"
+              },
+              {
+                "name": "עברית",
+                "value": "he"
+              },
+              {
+                "name": "Українська",
+                "value": "uk"
+              },
+              {
+                "name": "Ελληνικά",
+                "value": "el"
+              },
+              {
+                "name": "Bahasa Melayu",
+                "value": "ms"
+              },
+              {
+                "name": "Česky",
+                "value": "cs"
+              },
+              {
+                "name": "Română",
+                "value": "ro"
+              },
+              {
+                "name": "Dansk",
+                "value": "da"
+              },
+              {
+                "name": "Magyar",
+                "value": "hu"
+              },
+              {
+                "name": "தமிழ்",
+                "value": "ta"
+              },
+              {
+                "name": "Norsk (bokmål / riksmål)",
+                "value": "no"
+              },
+              {
+                "name": "ไทย / Phasa Thai",
+                "value": "th"
+              },
+              {
+                "name": "اردو",
+                "value": "ur"
+              },
+              {
+                "name": "Hrvatski",
+                "value": "hr"
+              },
+              {
+                "name": "Български",
+                "value": "bg"
+              },
+              {
+                "name": "Lietuvių",
+                "value": "lt"
+              },
+              {
+                "name": "Latina",
+                "value": "la"
+              },
+              {
+                "name": "Māori",
+                "value": "mi"
+              },
+              {
+                "name": "മലയാളം",
+                "value": "ml"
+              },
+              {
+                "name": "Cymraeg",
+                "value": "cy"
+              },
+              {
+                "name": "Slovenčina",
+                "value": "sk"
+              },
+              {
+                "name": "తెలుగు",
+                "value": "te"
+              },
+              {
+                "name": "فارسی",
+                "value": "fa"
+              },
+              {
+                "name": "Latviešu",
+                "value": "lv"
+              },
+              {
+                "name": "বাংলা",
+                "value": "bn"
+              },
+              {
+                "name": "Српски",
+                "value": "sr"
+              },
+              {
+                "name": "Azərbaycanca / آذربايجان",
+                "value": "az"
+              },
+              {
+                "name": "Slovenščina",
+                "value": "sl"
+              },
+              {
+                "name": "ಕನ್ನಡ",
+                "value": "kn"
+              },
+              {
+                "name": "Eesti",
+                "value": "et"
+              },
+              {
+                "name": "Македонски",
+                "value": "mk"
+              },
+              {
+                "name": "Brezhoneg",
+                "value": "br"
+              },
+              {
+                "name": "Euskara",
+                "value": "eu"
+              },
+              {
+                "name": "Íslenska",
+                "value": "is"
+              },
+              {
+                "name": "Հայերեն",
+                "value": "hy"
+              },
+              {
+                "name": "नेपाली",
+                "value": "ne"
+              },
+              {
+                "name": "Монгол",
+                "value": "mn"
+              },
+              {
+                "name": "Bosanski",
+                "value": "bs"
+              },
+              {
+                "name": "Қазақша",
+                "value": "kk"
+              },
+              {
+                "name": "Shqip",
+                "value": "sq"
+              },
+              {
+                "name": "Kiswahili",
+                "value": "sw"
+              },
+              {
+                "name": "Galego",
+                "value": "gl"
+              },
+              {
+                "name": "मराठी",
+                "value": "mr"
+              },
+              {
+                "name": "ਪੰਜਾਬੀ / पंजाबी / پنجابي",
+                "value": "pa"
+              },
+              {
+                "name": "සිංහල",
+                "value": "si"
+              },
+              {
+                "name": "ភាសាខ្មែរ",
+                "value": "km"
+              },
+              {
+                "name": "chiShona",
+                "value": "sn"
+              },
+              {
+                "name": "Yorùbá",
+                "value": "yo"
+              },
+              {
+                "name": "Soomaaliga",
+                "value": "so"
+              },
+              {
+                "name": "Afrikaans",
+                "value": "af"
+              },
+              {
+                "name": "Occitan",
+                "value": "oc"
+              },
+              {
+                "name": "ქართული",
+                "value": "ka"
+              },
+              {
+                "name": "Беларуская",
+                "value": "be"
+              },
+              {
+                "name": "Тоҷикӣ",
+                "value": "tg"
+              },
+              {
+                "name": "सिनधि",
+                "value": "sd"
+              },
+              {
+                "name": "ગુજરાતી",
+                "value": "gu"
+              },
+              {
+                "name": "አማርኛ",
+                "value": "am"
+              },
+              {
+                "name": "ייִדיש",
+                "value": "yi"
+              },
+              {
+                "name": "ລາວ / Pha xa lao",
+                "value": "lo"
+              },
+              {
+                "name": "Ўзбек",
+                "value": "uz"
+              },
+              {
+                "name": "Føroyskt",
+                "value": "fo"
+              },
+              {
+                "name": "Krèyol ayisyen",
+                "value": "ht"
+              },
+              {
+                "name": "پښتو",
+                "value": "ps"
+              },
+              {
+                "name": "Туркмен / تركمن",
+                "value": "tk"
+              },
+              {
+                "name": "Norsk (nynorsk)",
+                "value": "nn"
+              },
+              {
+                "name": "bil-Malti",
+                "value": "mt"
+              },
+              {
+                "name": "संस्कृतम्",
+                "value": "sa"
+              },
+              {
+                "name": "Lëtzebuergesch",
+                "value": "lb"
+              },
+              {
+                "name": "Myanmasa",
+                "value": "my"
+              },
+              {
+                "name": "བོད་ཡིག / Bod skad",
+                "value": "bo"
+              },
+              {
+                "name": "Tagalog",
+                "value": "tl"
+              },
+              {
+                "name": "Malagasy",
+                "value": "mg"
+              },
+              {
+                "name": "অসমীয়া",
+                "value": "as"
+              },
+              {
+                "name": "Tatarça",
+                "value": "tt"
+              },
+              {
+                "name": "ʻŌlelo Hawaiʻi",
+                "value": "haw"
+              },
+              {
+                "name": "Lingála",
+                "value": "ln"
+              },
+              {
+                "name": "هَوُسَ",
+                "value": "ha"
+              },
+              {
+                "name": "Башҡорт",
+                "value": "ba"
+              },
+              {
+                "name": "ꦧꦱꦗꦮ",
+                "value": "jw"
+              },
+              {
+                "name": "Basa Sunda",
+                "value": "su"
+              },
+              {
+                "name": "粤语",
+                "value": "yue"
+              }
+            ]
+          },
+          "inputShapeDefaults": {
+            "origin_language": "detect_language"
+          },
+          "inputShape": {
+            "input": {
+              "name": "Origin text",
+              "description": "The text to translate",
+              "type": "Text"
+            },
+            "origin_language": {
+              "name": "Origin language",
+              "description": "The language of the origin text",
+              "type": "Enum"
+            },
+            "target_language": {
+              "name": "Target language",
+              "description": "The desired language to translate the origin text in",
+              "type": "Enum"
+            }
+          },
+          "optionalInputShapeEnumValues": {},
+          "optionalInputShapeDefaults": {
+            "max_tokens": 1000
+          },
+          "outputShape": {
+            "output": {
+              "name": "Result",
+              "description": "The translated text",
+              "type": "Text"
+            }
+          },
+          "outputShapeEnumValues": {},
+          "optionalOutputShape": {},
+          "optionalOutputShapeEnumValues": {},
+          "isInternal": false
+        },
+        "core:text2text:reformulation": {
+          "name": "Reformulate text",
+          "description": "Takes a text and reformulates it",
+          "optionalInputShape": {
+            "max_tokens": {
+              "name": "Maximum output words",
+              "description": "The maximum number of words/tokens that can be generated in the completion.",
+              "type": "Number"
+            }
+          },
+          "inputShapeEnumValues": {},
+          "inputShapeDefaults": {},
+          "inputShape": {
+            "input": {
+              "name": "Input text",
+              "description": "Write a text that you want the assistant to reformulate",
+              "type": "Text"
+            }
+          },
+          "optionalInputShapeEnumValues": {},
+          "optionalInputShapeDefaults": {
+            "max_tokens": 1000
+          },
+          "outputShape": {
+            "output": {
+              "name": "Reformulated text",
+              "description": "The reformulated text, written by the assistant",
+              "type": "Text"
+            }
+          },
+          "outputShapeEnumValues": {},
+          "optionalOutputShape": {
+            "reasoning": {
+              "name": "Reasoning content",
+              "description": "The model reasoning behind the output",
+              "type": "Text"
+            }
+          },
+          "optionalOutputShapeEnumValues": {},
+          "isInternal": true
+        },
+        "core:text2text:improve": {
+          "name": "Improve text",
+          "description": "Takes a text and improves it based on instructions",
+          "optionalInputShape": {
+            "max_tokens": {
+              "name": "Maximum output words",
+              "description": "The maximum number of words/tokens that can be generated in the completion.",
+              "type": "Number"
+            }
+          },
+          "inputShapeEnumValues": {},
+          "inputShapeDefaults": {},
+          "inputShape": {
+            "input": {
+              "name": "Input text",
+              "description": "Write a text that you want the assistant to improve",
+              "type": "Text"
+            },
+            "instructions": {
+              "name": "Instructions",
+              "description": "Describe how the assistant should improve the text",
+              "type": "Text"
+            }
+          },
+          "optionalInputShapeEnumValues": {},
+          "optionalInputShapeDefaults": {
+            "max_tokens": 1000
+          },
+          "outputShape": {
+            "output": {
+              "name": "Improved text",
+              "description": "The improved text",
+              "type": "Text"
+            }
+          },
+          "outputShapeEnumValues": {},
+          "optionalOutputShape": {
+            "reasoning": {
+              "name": "Reasoning content",
+              "description": "The model reasoning behind the output",
+              "type": "Text"
+            }
+          },
+          "optionalOutputShapeEnumValues": {},
+          "isInternal": false
+        },
+        "core:contextwrite": {
+          "name": "Context write",
+          "description": "Writes text in a given style based on the provided source material.",
+          "optionalInputShape": {
+            "max_tokens": {
+              "name": "Maximum output words",
+              "description": "The maximum number of words/tokens that can be generated in the completion.",
+              "type": "Number"
+            }
+          },
+          "inputShapeEnumValues": {},
+          "inputShapeDefaults": {},
+          "inputShape": {
+            "style_input": {
+              "name": "Writing style",
+              "description": "Demonstrate a writing style that you would like to imitate",
+              "type": "Text"
+            },
+            "source_input": {
+              "name": "Source material",
+              "description": "The content that would like to be rewritten in the new writing style",
+              "type": "Text"
+            }
+          },
+          "optionalInputShapeEnumValues": {},
+          "optionalInputShapeDefaults": {
+            "max_tokens": 1000
+          },
+          "outputShape": {
+            "output": {
+              "name": "Generated text",
+              "description": "The generated text with content from the source material in the given style",
+              "type": "Text"
+            }
+          },
+          "outputShapeEnumValues": {},
+          "optionalOutputShape": {
+            "reasoning": {
+              "name": "Reasoning content",
+              "description": "The model reasoning behind the output",
+              "type": "Text"
+            }
+          },
+          "optionalOutputShapeEnumValues": {},
+          "isInternal": false
+        },
+        "core:generateemoji": {
+          "name": "Emoji generator",
+          "description": "Takes text and generates a representative emoji for it.",
+          "optionalInputShape": {
+            "max_tokens": {
+              "name": "Maximum output words",
+              "description": "The maximum number of words/tokens that can be generated in the completion.",
+              "type": "Number"
+            }
+          },
+          "inputShapeEnumValues": {},
+          "inputShapeDefaults": {},
+          "inputShape": {
+            "input": {
+              "name": "Input text",
+              "description": "The text to generate an emoji for",
+              "type": "Text"
+            }
+          },
+          "optionalInputShapeEnumValues": {},
+          "optionalInputShapeDefaults": {
+            "max_tokens": 1000
+          },
+          "outputShape": {
+            "output": {
+              "name": "Generated emoji",
+              "description": "The generated emoji based on the input text",
+              "type": "Text"
+            }
+          },
+          "outputShapeEnumValues": {},
+          "optionalOutputShape": {},
+          "optionalOutputShapeEnumValues": {},
+          "isInternal": true
+        },
+        "core:text2text:changetone": {
+          "name": "Change Tone",
+          "description": "Change the tone of a piece of text.",
+          "optionalInputShape": {
+            "max_tokens": {
+              "name": "Maximum output words",
+              "description": "The maximum number of words/tokens that can be generated in the completion.",
+              "type": "Number"
+            }
+          },
+          "inputShapeEnumValues": {
+            "tone": [
+              {
+                "name": "Less wordy",
+                "value": "less wordy"
+              },
+              {
+                "name": "Simpler",
+                "value": "simpler"
+              },
+              {
+                "name": "More convincing",
+                "value": "more convincing"
+              },
+              {
+                "name": "Less buzzwords",
+                "value": "less buzzwords"
+              },
+              {
+                "name": "Friendlier",
+                "value": "friendlier"
+              },
+              {
+                "name": "More formal",
+                "value": "more formal"
+              },
+              {
+                "name": "More urgent",
+                "value": "more urgent"
+              },
+              {
+                "name": "Funnier",
+                "value": "funnier"
+              },
+              {
+                "name": "More passionate",
+                "value": "more passionate"
+              },
+              {
+                "name": "Less emotional",
+                "value": "less emotional"
+              },
+              {
+                "name": "More casual",
+                "value": "more casual"
+              }
+            ]
+          },
+          "inputShapeDefaults": {
+            "tone": "less wordy"
+          },
+          "inputShape": {
+            "input": {
+              "name": "Input text",
+              "description": "Write a text that you want the assistant to rewrite in another tone.",
+              "type": "Text"
+            },
+            "tone": {
+              "name": "Desired tone",
+              "description": "In which tone should your text be rewritten?",
+              "type": "Enum"
+            }
+          },
+          "optionalInputShapeEnumValues": {},
+          "optionalInputShapeDefaults": {
+            "max_tokens": 1000
+          },
+          "outputShape": {
+            "output": {
+              "name": "Generated response",
+              "description": "The rewritten text in the desired tone, written by the assistant:",
+              "type": "Text"
+            }
+          },
+          "outputShapeEnumValues": {},
+          "optionalOutputShape": {
+            "reasoning": {
+              "name": "Reasoning content",
+              "description": "The model reasoning behind the output",
+              "type": "Text"
+            }
+          },
+          "optionalOutputShapeEnumValues": {},
+          "isInternal": false
+        },
+        "core:text2text:chatwithtools": {
+          "name": "Chat with tools",
+          "description": "Chat with the language model with tool calling support.",
+          "optionalInputShape": {
+            "max_tokens": {
+              "name": "Maximum output words",
+              "description": "The maximum number of words/tokens that can be generated in the completion.",
+              "type": "Number"
+            }
+          },
+          "inputShapeEnumValues": {},
+          "inputShapeDefaults": {},
+          "inputShape": {
+            "system_prompt": {
+              "name": "System prompt",
+              "description": "Define rules and assumptions that the assistant should follow during the conversation.",
+              "type": "Text"
+            },
+            "input": {
+              "name": "Chat message",
+              "description": "Describe a task that you want the assistant to do or ask a question",
+              "type": "Text"
+            },
+            "tool_message": {
+              "name": "Tool message",
+              "description": "The result of tool calls in the last interaction",
+              "type": "Text"
+            },
+            "history": {
+              "name": "Chat history",
+              "description": "The history of chat messages before the current message, starting with a message by the user",
+              "type": "ListOfTexts"
+            },
+            "tools": {
+              "name": "Available tools",
+              "description": "The available tools in JSON format",
+              "type": "Text"
+            }
+          },
+          "optionalInputShapeEnumValues": {},
+          "optionalInputShapeDefaults": {},
+          "outputShape": {
+            "output": {
+              "name": "Generated response",
+              "description": "The response from the chat model",
+              "type": "Text"
+            },
+            "tool_calls": {
+              "name": "Tool calls",
+              "description": "Tools call instructions from the model in JSON format",
+              "type": "Text"
+            }
+          },
+          "outputShapeEnumValues": {},
+          "optionalOutputShape": {
+            "reasoning": {
+              "name": "Reasoning content",
+              "description": "The model reasoning behind the output",
+              "type": "Text"
+            }
+          },
+          "optionalOutputShapeEnumValues": {},
+          "isInternal": true
+        },
+        "core:text2text:multimodal-chatwithtools": {
+          "name": "Chat with tools using attachments",
+          "description": "Chat with the language model with tool calling support and attachments.",
+          "optionalInputShape": {
+            "max_tokens": {
+              "name": "Maximum output words",
+              "description": "The maximum number of words/tokens that can be generated in the completion.",
+              "type": "Number"
+            }
+          },
+          "inputShapeEnumValues": {},
+          "inputShapeDefaults": {},
+          "inputShape": {
+            "system_prompt": {
+              "name": "System prompt",
+              "description": "Define rules and assumptions that the assistant should follow during the conversation.",
+              "type": "Text"
+            },
+            "input": {
+              "name": "Chat message",
+              "description": "Describe a task that you want the assistant to do or ask a question",
+              "type": "Text"
+            },
+            "input_attachments": {
+              "name": "Input attachments",
+              "description": "Files to send along with the chat message.",
+              "type": "ListOfFiles"
+            },
+            "tool_message": {
+              "name": "Tool message",
+              "description": "The result of tool calls in the last interaction",
+              "type": "Text"
+            },
+            "history": {
+              "name": "Chat history",
+              "description": "The history of chat messages before the current message, starting with a message by the user",
+              "type": "ListOfTexts"
+            },
+            "tools": {
+              "name": "Available tools",
+              "description": "The available tools in JSON format",
+              "type": "Text"
+            }
+          },
+          "optionalInputShapeEnumValues": {},
+          "optionalInputShapeDefaults": {},
+          "outputShape": {
+            "output": {
+              "name": "Generated response",
+              "description": "The response from the chat model",
+              "type": "Text"
+            },
+            "output_attachments": {
+              "name": "Output attachments",
+              "description": "Files generated by the model.",
+              "type": "ListOfFiles"
+            },
+            "tool_calls": {
+              "name": "Tool calls",
+              "description": "Tools call instructions from the model in JSON format",
+              "type": "Text"
+            }
+          },
+          "outputShapeEnumValues": {},
+          "optionalOutputShape": {
+            "reasoning": {
+              "name": "Reasoning content",
+              "description": "The model reasoning behind the output",
+              "type": "Text"
+            }
+          },
+          "optionalOutputShapeEnumValues": {},
+          "isInternal": true
+        },
+        "core:text2text:proofread": {
+          "name": "Proofread",
+          "description": "Proofreads a text and lists corrections",
+          "optionalInputShape": {
+            "strictness": {
+              "name": "Strictness",
+              "description": "How thoroughly to check spelling and grammar.",
+              "type": "Enum"
+            },
+            "max_tokens": {
+              "name": "Maximum output words",
+              "description": "The maximum number of words/tokens that can be generated in the completion.",
+              "type": "Number"
+            }
+          },
+          "inputShapeEnumValues": {},
+          "inputShapeDefaults": {},
+          "inputShape": {
+            "input": {
+              "name": "Text",
+              "description": "The text to proofread",
+              "type": "Text"
+            }
+          },
+          "optionalInputShapeEnumValues": {
+            "strictness": [
+              {
+                "name": "Minimal",
+                "value": "minimal"
+              },
+              {
+                "name": "Standard",
+                "value": "standard"
+              },
+              {
+                "name": "Strict",
+                "value": "strict"
+              }
+            ]
+          },
+          "optionalInputShapeDefaults": {
+            "strictness": "standard",
+            "max_tokens": 1000
+          },
+          "outputShape": {
+            "output": {
+              "name": "Corrections",
+              "description": "The corrections that should be made in your text",
+              "type": "Text"
+            }
+          },
+          "outputShapeEnumValues": {},
+          "optionalOutputShape": {},
+          "optionalOutputShapeEnumValues": {},
+          "isInternal": false
+        },
+        "core:text2text:reformatparagraphs": {
+          "name": "Reformat paragraphs",
+          "description": "Reformats a text into multiple paragraphs separated by topic",
+          "optionalInputShape": {
+            "max_tokens": {
+              "name": "Maximum output words",
+              "description": "The maximum number of words/tokens that can be generated in the completion.",
+              "type": "Number"
+            }
+          },
+          "inputShapeEnumValues": {},
+          "inputShapeDefaults": {},
+          "inputShape": {
+            "input": {
+              "name": "Text",
+              "description": "The text to reformat",
+              "type": "Text"
+            }
+          },
+          "optionalInputShapeEnumValues": {},
+          "optionalInputShapeDefaults": {
+            "max_tokens": 1000
+          },
+          "outputShape": {
+            "output": {
+              "name": "Reformatted text",
+              "description": "The reformatted text with paragraphs separated by topic",
+              "type": "Text"
+            }
+          },
+          "outputShapeEnumValues": {},
+          "optionalOutputShape": {},
+          "optionalOutputShapeEnumValues": {},
+          "isInternal": true
+        },
+        "core:analyze-images": {
+          "name": "Analyze images",
+          "description": "Ask a question about the given images.",
+          "optionalInputShape": {
+            "max_tokens": {
+              "name": "Maximum output words",
+              "description": "The maximum number of words/tokens that can be generated in the output.",
+              "type": "Number"
+            }
+          },
+          "inputShapeEnumValues": {},
+          "inputShapeDefaults": {},
+          "inputShape": {
+            "images": {
+              "name": "Images",
+              "description": "Images to ask a question about",
+              "type": "ListOfImages"
+            },
+            "input": {
+              "name": "Question",
+              "description": "What to ask about the images.",
+              "type": "Text"
+            }
+          },
+          "optionalInputShapeEnumValues": {},
+          "optionalInputShapeDefaults": {
+            "max_tokens": 1000
+          },
+          "outputShape": {
+            "output": {
+              "name": "Generated response",
+              "description": "The answer to the question",
+              "type": "Text"
+            }
+          },
+          "outputShapeEnumValues": {},
+          "optionalOutputShape": {
+            "reasoning": {
+              "name": "Reasoning content",
+              "description": "The model reasoning behind the output",
+              "type": "Text"
+            }
+          },
+          "optionalOutputShapeEnumValues": {},
+          "isInternal": false
+        },
+        "core:image2text:ocr": {
+          "name": "Optical character recognition",
+          "description": "Extract text from files like images or PDFs",
+          "optionalInputShape": {
+            "max_tokens": {
+              "name": "Maximum output words",
+              "description": "The maximum number of words/tokens that can be generated in the output.",
+              "type": "Number"
+            }
+          },
+          "inputShapeEnumValues": {},
+          "inputShapeDefaults": {},
+          "inputShape": {
+            "input": {
+              "name": "Input files",
+              "description": "The files to extract text from",
+              "type": "ListOfFiles"
+            }
+          },
+          "optionalInputShapeEnumValues": {},
+          "optionalInputShapeDefaults": {
+            "max_tokens": 1000
+          },
+          "outputShape": {
+            "output": {
+              "name": "Output texts",
+              "description": "The texts that were extracted from the files",
+              "type": "ListOfTexts"
+            }
+          },
+          "outputShapeEnumValues": {},
+          "optionalOutputShape": {},
+          "optionalOutputShapeEnumValues": {},
+          "isInternal": false
+        }
+      }
+    }
+  }
+}
