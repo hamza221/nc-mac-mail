@@ -1653,17 +1653,35 @@ the mirror; team edits are online-only and wait for the server's answer.
 disabled control — nothing. Until the first answer arrives nothing shows either; a team list
 from an earlier launch shows offline.
 
-**Sidebar**, after the contact groups in each login's Contacts section:
-- one row per team the login belongs to, with the team icon and its member count;
+**Sidebar**, in each login's Contacts section:
+- **Organization chart**, after All contacts, once any contact has a manager (WS-67);
+- after the contact groups, one row per team, with the team icon and its member count, members of
+  nested teams and groups included. The user's own teams come first, highest level first, then the
+  teams that are visible to everyone. The context menu has **Copy link**, and **Request to join** for
+  a team that is open;
+- the groups an administrator put the user in, with the group icon and their size (WS-67);
 - **New team…**, which opens a sheet: the web's one-line explanation, a name field, **Create
-  team**. The sheet closes when the server has created the team and the new row is in the
-  sidebar; a refusal shows the server's message under the field.
+  team**. A name needs at least 3 characters, which the sheet says once something shorter was typed.
+  On a global scale server there is also **Local team**, "This team will not be shared with the other
+  instances of the global scale". The sheet closes when the server has created the team, and the new
+  team is selected; a refusal shows the server's message under the field.
 
 **Team** (content column, in place of the contact list when a team row is selected):
-- the description, then "*N* members · Owned by *name*" (or "You own this team");
+- its picture or initials, name, description, then "*N* members · Owned by *name*" (or "You own this
+  team");
 - **Add members** (moderators and up, or anyone when the team lets members invite), **Team
-  settings** (owner and admins), and a ⋯ menu: Open in browser, Leave team (anyone but the
-  owner, after a confirmation), Delete team (owner only, after a confirmation);
+  settings** (owner and admins), **Copy link**, and a ⋯ menu: Open in browser, Leave team (anyone but
+  the owner, after a confirmation), Delete team (owner only, after a confirmation);
+- **Create**, a menu, for members (WS-67): **Folder…**, **Talk conversation…**, **Collective**,
+  **Calendar…**. Talk needs the Talk app and the right to make conversations, Collective the
+  Collectives app and is gone once the team has one, Calendar the Calendar app. A sheet asks for the
+  name, which starts as the team's; a collective always has the team's name, so the sheet only
+  explains. It closes when the thing is there and shared with the team. When sharing fails, what was
+  made is taken away again and the sheet says why
+  ([ADR-0281](../decisions/0281-what-is-made-for-a-team-is-shared-or-gone.md));
+- **resources** (Nextcloud 29), one section per kind as the server names it (Files, Collective, Team
+  folders…): a click opens one in the browser. **Calendars** are the user's own that are shared with
+  the team, from the mirror, because the server does not list them;
 - **Members**, owner first, then by level, then by name: avatar, name, "*kind* · *level*"
   (User/Group/Email/Contact/Team; Member/Moderator/Admin/Owner, or "Requesting to join" /
   "Invited"). Each row's ⋯ (and context) menu offers what web Contacts offers for that member:
@@ -1671,23 +1689,46 @@ from an earlier launch shows offline.
   the login's own (admins may also make admins; the owner may "Promote as sole owner"); Leave
   team on the login's own row; Remove member otherwise.
 
-**Add members** sheet: a segmented choice of **Users and groups** (a search field over the
-server's sharee search; existing members are disabled), **Email address** (a field and Add)
-or **Team** (the login's other teams). Each pick is added at once and listed under "Added:";
-**Done** closes.
+**A team the user is not in** (WS-67) shows the header without members and resources, and:
+- "You are not a member of *team*", with **Request to join** when the team is open. The server does
+  not say beforehand whether somebody has to approve: without approval the team simply opens;
+- "Your request to join this team is pending approval", with **Cancel request**;
+- "You are invited to join *team*", with **Join team**.
 
-**Team settings** sheet: Name, Description and web Contacts' options, grouped as it groups
-them — Invites (Anyone can request membership; Members need to accept invitation;
-Memberships must be confirmed/accepted by a Moderator; Members can also invite), Membership
-(Prevent teams from being a member of another team), Federation (Allow federated members),
-Privacy (Visible to everyone). **Save** sends only what changed.
+**Add members** sheet (WS-67, [ADR-0282](../decisions/0282-members-are-chosen-in-one-search-and-added-together.md)):
+one search field over users, groups, teams, contacts and email addresses, and federated users when the
+team allows them and their server is trusted. Before anything is typed it lists the people the server
+recommends. A click chooses or drops somebody; the chosen ones are chips above the list, whose own
+list keeps them while searching. **Add to *team*** adds all of them at once. Who is a member already
+is not listed. When the server left somebody out, the sheet stays open and names them.
+
+**Team settings** sheet:
+- the **picture** (Nextcloud 34): **Upload…**, **Choose from Files…**, **Remove**. A new one is cropped
+  to a square as a contact's picture is. It is sent with Save;
+- Name (at least 3 characters) and Description;
+- web Contacts' options, grouped as it groups them — Invites (Anyone can request membership; Members
+  need to accept invitation; Memberships must be confirmed/accepted by a Moderator; Members can also
+  invite), Membership (Prevent teams from being a member of another team), Federation (Allow federated
+  members), Privacy (Visible to everyone). Switching federation on asks first: "Enabling this will
+  prevent *team* from being a member of other teams";
+- **Shared files** (WS-67): "Enforce password protection on files shared to this team" and, with it,
+  "Use one password for all shares to this team" with a password field. A password that is set is never
+  shown; the field then says "Leave empty to keep the current password".
+
+**Save** sends only what changed.
+
+**Group** (content column, for an admin-managed group, WS-67): its name, "This is a read-only group
+managed by administrators", and its members. A member with a card in the server's address book shows
+its name.
 
 **Shared items** (contact card, after Recent mail), for a card in the system address book
 other than the login's own: the files shared between the login and that user, both
 directions, newest first — name, "Shared with you · *date*" or "You shared · *date*". A click
 opens the file in the web Files app. "No shared items with this contact" when there are none.
-Web Contacts also lists Talk, Calendar and Deck items there, through the `related_resources`
-app; that app is not part of a default server, so this list is Files only.
+On a server with the `related_resources` app (WS-67) up to five **Talk conversations**, **Calendar
+events** and **Deck cards** each follow under their own heading, and open in the browser. Without the
+app there are no headings and nothing is said
+([ADR-0280](../decisions/0280-an-app-without-an-entry-is-found-by-its-own-route.md)).
 
 **Organization** (contact card, after Recent mail), for a card that has a manager or reports:
 "Reports to" (the chain of managers, nearest first) and "Direct reports", each name a link
@@ -1697,6 +1738,11 @@ Contacts' `X-MANAGERSNAME;UID=` (also what the server writes from a user profile
 field), looked up in the card's own address book. A manager that is not in the book is said
 so ("Manager *name* is not in this address book") and the card heads its own chart; a
 reporting loop is cut at its alphabetically first member, which says so.
+
+**Organization chart** (content column, WS-67): with more than one chart a picker, each named by the
+organisation and person at its top, "Dragonfly Inn (Lorelai Gilmore)". Below, the chosen chart as
+indented levels: avatar, name, title, and for a manager "Manages *n* · Oversees *m*" — the direct
+reports, and everybody below. A click shows the contact in the detail column.
 
 ## Calendar grid (WS-48)
 
