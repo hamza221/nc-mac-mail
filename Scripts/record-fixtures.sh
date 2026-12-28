@@ -754,6 +754,71 @@ if [ "${NCMAIL_FIXTURES_ONLY:-}" = attendees ]; then
     exit 0
 fi
 
+# --- Contact format (WS-62) --------------------------------------------------
+# One card with every property web Contacts edits, written as 4.0 and read back as 3.0, 4.0 and
+# jCard; one as web Contacts leaves it in 3.0. One scratch book, deleted at the end.
+#
+#   NCMAIL_FIXTURES_ONLY=contact-format \
+#   NCMAIL_FIXTURE_PHP='docker exec -i -u www-data master-nextcloud-1 php' \
+#   Scripts/record-fixtures.sh http://… user password
+#
+# NCMAIL_FIXTURE_PHP runs PHP on the server. No route answers with xCard, so that one is written by
+# the server's own vCard library (sabre), which cannot write a TYPE of several values: see the sed.
+
+record_contact_format() {
+    local dav="$SERVER/remote.php/dav" vcf='text/vcard; charset=utf-8'
+    local book="$dav/addressbooks/users/$LOGIN/ncmail-ws62" full web
+    contact_format_cleanup() { rawdav DELETE "$book/" >/dev/null; }
+    trap contact_format_cleanup EXIT
+    echo "-- Contact format"
+    rawdav MKCOL "$book/" '' '<?xml version="1.0"?><d:mkcol xmlns:d="DAV:" xmlns:card="urn:ietf:params:xml:ns:carddav"><d:set><d:prop><d:resourcetype><d:collection/><card:addressbook/></d:resourcetype><d:displayname>WS62 scratch</d:displayname></d:prop></d:set></d:mkcol>' >/dev/null
+    full="$(printf '%s\r\n' BEGIN:VCARD VERSION:4.0 UID:ws62-full 'FN:Ada Forty' 'N:Forty;Ada;Mary,Jane;Dr.;' \
+        X-PHONETIC-FIRST-NAME:Eida X-PHONETIC-LAST-NAME:Fohti BDAY:--0214 ANNIVERSARY:20100621 DEATHDATE:--0301 \
+        'BIRTHPLACE:Berlin\, Mitte' DEATHPLACE:Potsdam 'GENDER:F;Lady' PRONOUNS:she/her 'PRONOUNS;LANGUAGE=de:sie' \
+        GEO:geo:52.52,13.405 'CLOUD;TYPE=HOME:ada@cloud.example.org' TZ:Europe/Berlin 'LANG;PREF=1:en' LANG:de \
+        RELATIONSHIP:FRIEND 'X-MANAGERSNAME;UID=ws62-boss:Grace Boss' X-NC-EXCLUDE-FROM-BIRTHDAY-CALENDAR:true \
+        'TEL;TYPE=work,cell;PREF=1:+49 30 123-456' 'TEL;TYPE="voice,home";VALUE=uri:tel:+1-555-0100' \
+        'nextcloud1.EMAIL;TYPE=WORK:boat@example.org' 'nextcloud1.X-ABLABEL:Boat house' EMAIL:ada@example.org \
+        'ADR;TYPE=HOME:;;Hauptstr. 5;Potsdam;;14467;Germany' 'ORG:Globex\, Inc.;Research' 'TITLE:Navigator' \
+        'NICKNAME:Addie,Countess' 'URL:https://example.org/a?b=c,d;e' \
+        'RELATED;TYPE=friend:urn:uuid:ws62-friend' 'RELATED;TYPE=ASSISTANT;VALUE=text:Kirk Gleason' \
+        'CATEGORIES:Sailing,Book club' 'NOTE:Likes the regatta\, and tea.\nSecond line' \
+        'X-CUSTOM;X-PARAM=kept:some\;thing' \
+        'PHOTO:data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' END:VCARD)"
+    rawdav PUT "$book/full.vcf" '' "$full"$'\r\n' "$vcf" >/dev/null
+    dav contact-full-as30-ws62.vcf GET "$book/full.vcf"
+    cal_dav body contact-full-as40-ws62.vcf GET "$book/full.vcf" '' '' 'Accept: text/vcard; version=4.0'
+    cal_dav body contact-full-ws62.jcard.json GET "$book/full.vcf" '' '' 'Accept: application/vcard+json'
+
+    # How web Contacts writes "omit year" and a custom label into a 3.0 card, a location as a pair,
+    # and two of the faults it repairs. The server keeps a 3.0 card as it came.
+    web="$(printf '%s\r\n' BEGIN:VCARD VERSION:3.0 UID:ws62-web 'FN:Web Contact' 'N:Contact;Web;;;' \
+        'BDAY;X-APPLE-OMIT-YEAR=1990:1990-03-05' 'ANNIVERSARY;VALUE=DATE:2010-06-21' 'GEO:52.5200;13.4050' \
+        'NEXTCLOUD2.TEL:+49 (0)30 123-456' 'NEXTCLOUD2.X-ABLABEL:Boat house' 'TEL;TYPE=CELL,WORK,cell:0170 5551234' \
+        'GENDER;TYPE=F:' 'ITEM1.URL:https://example.org' 'ITEM1.X-ABLABEL:_$!<HomePage>!$_' \
+        'ITEM2.EMAIL;TYPE=INTERNET,HOME,pref:web@example.org' ITEM2.X-ABADR:de END:VCARD)"
+    rawdav PUT "$book/web.vcf" '' "$web"$'\r\n' "$vcf" >/dev/null
+    dav contact-web-ws62.vcf GET "$book/web.vcf"
+
+    if [ -n "${NCMAIL_FIXTURE_PHP:-}" ]; then
+        printf '%s\r\n' "$full" | sed 's/TYPE=work,cell/TYPE=cell/' | $NCMAIL_FIXTURE_PHP -d display_errors=0 -r '
+            require "/var/www/html/3rdparty/autoload.php";
+            echo Sabre\VObject\Writer::writeXml(Sabre\VObject\Reader::read(stream_get_contents(STDIN)));' \
+            > "$OUT/contact-full-ws62.xcard.xml"
+        echo "  contact-full-ws62.xcard.xml"
+    else
+        echo "  (xCard skipped, set NCMAIL_FIXTURE_PHP)"
+    fi
+    contact_format_cleanup
+    trap - EXIT
+}
+
+if [ "${NCMAIL_FIXTURES_ONLY:-}" = contact-format ]; then
+    record_contact_format
+    echo "done"
+    exit 0
+fi
+
 # --- Personal settings (WS-60) -----------------------------------------------
 # The days somebody is away, and the hours they work, both from the personal settings page. Needs an
 # administrator: the person is made for it and deleted again. The hours are the text that page writes.
@@ -1674,6 +1739,7 @@ record_calendar
 record_calendar_mirror
 record_calendar_management
 record_calendar_sharees
+record_contact_format
 
 # WS-61: somebody who is away and somebody who is not. Needs an administrator, because the person who
 # is away is made for it and deleted again. Their id in the fixture is "fixture-away".
