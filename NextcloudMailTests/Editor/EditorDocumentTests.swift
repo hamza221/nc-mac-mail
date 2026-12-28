@@ -411,6 +411,37 @@ struct EditorDocumentTests {
         #expect(document.html() == "<p>loaded</p>")
     }
 
+    @Test(
+        "text without a colour follows the appearance and stays unformatted",
+        arguments: [EditorDialect.canonical, .web])
+    func defaultTextColor(dialect: EditorDialect) {
+        let document = EditorDocument(dialect: dialect)
+        let view = ComposerTextView.make(document: document)
+        func color(at location: Int) -> NSColor? {
+            document.storage.attribute(.foregroundColor, at: location, effectiveRange: nil) as? NSColor
+        }
+
+        view.insertText("typed", replacementRange: NSRange(location: 0, length: 0))
+        #expect(color(at: 0) == .textColor)
+        #expect(!document.html().contains("color"))
+        #expect(!document.hasFormatting)
+
+        view.setSelectedRange(NSRange(location: 0, length: 5))
+        document.setTextColor(NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))
+        #expect(document.html().contains("#ff0000"))
+        #expect(document.hasFormatting)
+        document.setTextColor(nil)
+        #expect(color(at: 0) == .textColor)
+        #expect(document.selection.textColor == nil)
+        #expect(!document.html().contains("color"))
+
+        document.setHTML("<p>loaded</p>")
+        #expect(color(at: 0) == .textColor)
+        #expect(!document.html().contains("color"))
+        document.setPlainText("plain")
+        #expect(color(at: 0) == .textColor)
+    }
+
     @Test("a picture of the copied text does not win over the text")
     func officePaste() throws {
         let (document, view) = Self.makeEditor()
