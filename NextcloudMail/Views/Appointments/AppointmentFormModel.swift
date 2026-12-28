@@ -5,6 +5,7 @@ import Foundation
 import NCMailCore
 import NCMailStore
 import NCMailSync
+import OSLog
 import Observation
 
 /// One appointment configuration in the sheet: a new one, a copy or the server's.
@@ -38,6 +39,8 @@ final class AppointmentFormModel: BookingForm {
 
     private let configId: Int?
     private var original: AppointmentDraft
+    /// The hours a new one started with. Nil for any other: those are somebody's choice.
+    @ObservationIgnored private var proposedHours: WeeklyHours?
 
     init(_ start: Start, account: BookingAccount, services: BookingServices) async throws {
         self.account = account
@@ -51,6 +54,10 @@ final class AppointmentFormModel: BookingForm {
         case .new:
             configId = nil
             draft = AppointmentDraft(calendar: preferred, zone: zone)
+            let row = try? await services.store.serverResult(
+                kind: SchedulingKind.workingHours.rawValue, key: SchedulingKey.all, loginId: account.loginId)
+            if let hours = row.flatMap(Self.workingHours) { draft.hours = hours }
+            proposedHours = draft.hours
         case .copy(let config):
             configId = nil
             draft = AppointmentDraft(config.settings, zone: zone)
@@ -83,6 +90,31 @@ final class AppointmentFormModel: BookingForm {
     var bookable: [BookingCalendar] { calendars.filter(\.info.isWritable) }
     /// The chosen calendar blocks times anyway.
     var otherCalendars: [BookingCalendar] { calendars.filter { $0.uri != draft.calendarURI } }
+
+    // MARK: - Working hours
+
+    /// Starts a new one with the hours of the personal settings, as the web client does, also when the server
+    /// answers after the sheet is open. Hours the user changed stay.
+    func followWorkingHours() async {
+        guard proposedHours != nil else { return }
+        await services.scheduling(account.sessionId)?.requestWorkingHours()
+        do {
+            for try await row in services.store.observeServerResult(
+                kind: SchedulingKind.workingHours.rawValue, key: SchedulingKey.all, loginId: account.loginId)
+            {
+                guard let hours = row.flatMap(Self.workingHours), draft.hours == proposedHours, !isSaved else {
+                    continue
+                }
+                (draft.hours, original.hours, proposedHours) = (hours, hours, hours)
+            }
+        } catch {
+            calendarLog.error("working hours stopped: \(String(describing: type(of: error)), privacy: .public)")
+        }
+    }
+
+    private static func workingHours(_ row: ServerResultRecord) -> WeeklyHours? {
+        SchedulingAnswer<AppointmentAvailability>(row).value.map(WeeklyHours.init)
+    }
 
     // MARK: - Sending
 

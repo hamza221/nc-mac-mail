@@ -15,6 +15,12 @@ extension DAVClient {
         return principal(resource)
     }
 
+    /// The hours somebody works, from their own scheduling inbox. Nil when they never set them.
+    public func workingHours(inbox: URL) async throws -> AppointmentAvailability? {
+        let resources = try await propfind(inbox, depth: .zero, properties: [.calendarAvailability])
+        return try resources.first?.value(.calendarAvailability).flatMap { try ICalendar.parse($0).workingHours }
+    }
+
     /// Everyone and everything whose name or email address contains `text`: users, groups,
     /// rooms and resources, told apart by ``CalendarPrincipal/kind``. What it finds is limited
     /// by the server's sharing settings.

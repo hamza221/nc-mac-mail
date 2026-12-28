@@ -398,6 +398,22 @@ struct DAVCalendarTests {
         }
     }
 
+    @Test func workingHoursAreAPropertyOfTheInbox() async throws {
+        await transport.stubSequence(
+            .propfind,
+            [
+                try .fixture("dav-working-hours-ws60.xml", status: 207),
+                try .fixture("dav-working-hours-none-ws60.xml", status: 207),
+            ])
+        let hours = try #require(try await client.workingHours(inbox: home.appending(path: "inbox/")))
+        #expect(hours.timezoneId == "Europe/Berlin")
+        #expect(AppointmentAvailability.Weekday.allCases.map { hours.slots[$0]?.count } == [2, 2, 2, 2, 1, 0, 0])
+        // 08:30 to 13:00 in Berlin, on the Monday the page wrote them on.
+        #expect(hours.slots[.friday] == [.init(start: 1_799_652_600, end: 1_799_668_800)])
+        #expect(try await sentRequest().1.contains("calendar-availability"))
+        #expect(try await client.workingHours(inbox: home.appending(path: "inbox/")) == nil)
+    }
+
     // MARK: - Free/busy
 
     @Test func everyAttendeeHasAStatusOfTheirOwn() async throws {

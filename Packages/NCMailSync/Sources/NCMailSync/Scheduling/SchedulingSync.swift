@@ -188,6 +188,16 @@ public actor SchedulingSync {
         }
     }
 
+    /// The hours the user works.
+    public func requestWorkingHours() {
+        request(.workingHours, SchedulingKey.all) { [self] in
+            guard let inbox = try await ownPrincipal().scheduleInbox,
+                let hours = try await dav.workingHours(inbox: inbox)
+            else { return .empty }
+            return Self.ready(hours)
+        }
+    }
+
     /// The members of a team, with their addresses, which the mirror's teams do not have. Returns when the
     /// row is there: somebody chose the team and waits to see who is on it.
     public func askGuests(ofTeam teamId: String) async {

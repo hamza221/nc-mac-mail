@@ -41,6 +41,7 @@ struct AppointmentFormView: View {
         .accessibilityLabel(Text(verbatim: title))
         .interactiveDismissDisabled()
         .onAppear { isNameFocused = model.isNew }
+        .task { await model.followWorkingHours() }
     }
 
     private var title: String {

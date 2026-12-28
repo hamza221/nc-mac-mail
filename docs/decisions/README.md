@@ -197,6 +197,8 @@ old one stays.*
 | [0247](0247-a-recipients-absence-is-asked-by-their-account.md) | A recipient's absence is asked by their account on the server | Accepted — extends 0067 |
 | [0248](0248-the-composer-has-a-day-of-its-own.md) | The composer has a day of its own, and its hints cannot stop a message | Accepted — extends 0148, 0217 |
 | [0249](0249-away-is-offered-both-ways-and-never-set.md) | An absence is offered both ways and never set | Accepted — extends 0148 |
+| [0250](0250-an-absence-is-its-days.md) | An absence is its days, from one route | Accepted — supersedes the route in 0247 |
+| [0251](0251-a-new-schedule-starts-with-the-working-hours.md) | A new appointment schedule starts with the working hours, and does not wait for them | Accepted — extends 0067 |
 
 ## Which ones matter most
 

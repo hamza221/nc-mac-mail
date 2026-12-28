@@ -205,8 +205,6 @@ struct SchedulingSyncTests {
                 == PersonDetails(userId: "user2", name: "user2", timeZone: "Africa/Tunis", absence: nil))
     }
 
-    /// The development server has nobody who is away, and setting an absence would change a profile. The
-    /// shape is `OutOfOfficeData` of the server's `apps/dav/openapi.json`.
     @Test("an absence is asked for only where the server has them")
     func absence() async throws {
         for (version, isAsked) in [("36.0.0", true), ("27.1.0", false)] {
@@ -214,18 +212,33 @@ struct SchedulingSyncTests {
             await harness.transport.stub(.report, with: try .fixture("dav-principal-by-email-ws54.xml", status: 207))
             await harness.transport.stub(.pathContains("/cloud/users/"), with: .status(404))
             await harness.transport.stub(
-                .pathContains("/outOfOffice/user2"),
-                with: .json(
-                    #"{"ocs":{"meta":{"status":"ok","statuscode":200,"message":"OK"},"data":{"id":1,"userId":"user2","firstDay":"2027-01-10","lastDay":"2027-01-17","status":"Away","message":"Back soon","replacementUserId":"alice","replacementUserDisplayName":"Alice"}}}"#
-                ))
+                .pathSuffix("/outOfOffice/user2"), with: try .fixture("absence-ws60.json"))
             await harness.sync.requestDetails(of: ["user2@example.com"])
             await harness.sync.settle()
             let details = try await harness.answer(.personDetails, "user2@example.com", as: PersonDetails.self)?.value
             #expect(details?.timeZone == nil)
-            #expect(details?.absence?.lastDay == (isAsked ? "2027-01-17" : nil))
-            #expect(details?.absence?.replacementUserDisplayName == (isAsked ? "Alice" : nil))
+            #expect(details?.absence?.lastDay == (isAsked ? "2027-01-10" : nil))
+            #expect(details?.absence?.replacementUserDisplayName == (isAsked ? "alice" : nil))
             #expect(
                 await harness.transport.requests.contains { $0.url?.path().contains("outOfOffice") == true } == isAsked)
+        }
+    }
+
+    @Test("working hours become a row, none are an empty one, and both are asked for once")
+    func workingHours() async throws {
+        let inbox = RequestMatcher.propfind && .pathSuffix("/calendars/user/inbox")
+        for (fixture, days) in [("dav-working-hours-ws60.xml", 5), ("dav-working-hours-none-ws60.xml", nil)] {
+            let harness = try await SchedulingHarness()
+            await harness.transport.stub(inbox, with: try .fixture(fixture, status: 207))
+            for _ in 0..<2 {
+                await harness.sync.requestWorkingHours()
+                await harness.sync.settle()
+            }
+            let answer = try #require(
+                try await harness.answer(.workingHours, SchedulingKey.all, as: AppointmentAvailability.self))
+            #expect(answer.value?.slots.values.count { !$0.isEmpty } == days)
+            if days == nil, case .failed = answer { Issue.record("no working hours are no failure") }
+            #expect(await harness.bodies("PROPFIND", "/inbox/").count == 1)
         }
     }
 
