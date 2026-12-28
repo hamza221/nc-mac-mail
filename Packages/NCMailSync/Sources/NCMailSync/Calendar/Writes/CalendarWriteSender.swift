@@ -96,9 +96,10 @@ public struct CalendarWriteSender: Sendable {
         }
         guard payload.before.existed else {
             guard let body = payload.body else { throw DAVError.notFound }
-            if write.kind == .calendarAnswer {
+            // An answer folded into an import or recreated after a conflict is still an answer.
+            if write.kind == .calendarAnswer || payload.attendee != nil {
                 try await answer(
-                    body, at: href, calendarId: calendarId, attendee: payload.attendee, own: own, journal,
+                    body, at: href, calendarId: calendarId, payload: payload, own: own, journal,
                     into: &sent)
             } else {
                 let copy = try await create(href, body: body, journal)
@@ -114,7 +115,8 @@ public struct CalendarWriteSender: Sendable {
         }
         if let body = payload.body {
             let copy = try await update(
-                current, body: body, base: payload.before.body, etag: payload.etag, named: href, journal)
+                current, body: body, base: payload.before.body, etag: payload.etag, named: href,
+                scheduleReply: payload.scheduleReply ?? true, journal)
             sent.settle(current, calendarId: payload.currentCalendarId ?? calendarId, copy: copy, sent: body, own: own)
         }
         return sent
@@ -122,16 +124,19 @@ public struct CalendarWriteSender: Sendable {
 
     /// PUT for a name nobody has. Something being there means an earlier attempt arrived,
     /// because the name is ours and random.
-    private func create(_ href: String, body: String, _ journal: CalendarJournal) async throws -> Copy {
+    private func create(
+        _ href: String, body: String, scheduleReply: Bool = true, _ journal: CalendarJournal
+    ) async throws -> Copy {
         do {
             let etag = try await journal.perform(.put(body, of: href)) {
-                try await put(body, at: href, createOnly: true)
+                try await put(body, at: href, createOnly: true, scheduleReply: scheduleReply)
             }
             return await stored(body, etag: etag, at: href)
         } catch DAVError.preconditionFailed {
             guard let server = try await fetch(href) else { throw DAVError.preconditionFailed }
             let base = await journal.bodies(of: href).first ?? body
-            return try await reconcile(body, onto: server, at: href, base: base, named: href, journal)
+            return try await reconcile(
+                body, onto: server, at: href, base: base, named: href, scheduleReply: scheduleReply, journal)
         } catch DAVError.uidConflict(let existing) {
             let server = try await fetch(existing)
             throw CalendarStop(
@@ -141,14 +146,15 @@ public struct CalendarWriteSender: Sendable {
 
     /// - Parameter name: the href the row knows the object by, which a move leaves behind.
     private func update(
-        _ href: String, body: String, base: String?, etag: String?, named name: String, _ journal: CalendarJournal
+        _ href: String, body: String, base: String?, etag: String?, named name: String, scheduleReply: Bool,
+        _ journal: CalendarJournal
     ) async throws -> Copy {
         // Without an ETag there is no way to tell what would be overwritten, or whether the
         // object still exists: ask first.
         if let etag {
             do {
                 let new = try await journal.perform(.put(body, of: name)) {
-                    try await put(body, at: href, ifMatch: etag)
+                    try await put(body, at: href, ifMatch: etag, scheduleReply: scheduleReply)
                 }
                 return await stored(body, etag: new, at: href)
             } catch DAVError.preconditionFailed {
@@ -156,13 +162,14 @@ public struct CalendarWriteSender: Sendable {
             }
         }
         guard let server = try await fetch(href) else { throw CalendarStop(reason: .deleted) }
-        return try await reconcile(body, onto: server, at: href, base: base ?? body, named: name, journal)
+        return try await reconcile(
+            body, onto: server, at: href, base: base ?? body, named: name, scheduleReply: scheduleReply, journal)
     }
 
     /// Our changes onto the server's copy, and one PUT with its ETag.
     private func reconcile(
         _ body: String, onto server: Copy, at href: String, base: String, named name: String,
-        _ journal: CalendarJournal
+        scheduleReply: Bool, _ journal: CalendarJournal
     ) async throws -> Copy {
         guard let mine = try? ICalendar.parse(body), let theirs = try? ICalendar.parse(server.text),
             let before = try? ICalendar.parse(base)
@@ -180,7 +187,7 @@ public struct CalendarWriteSender: Sendable {
         let text = merged.text
         do {
             let etag = try await journal.perform(.put(body, of: name)) {
-                try await put(text, at: href, ifMatch: server.etag)
+                try await put(text, at: href, ifMatch: server.etag, scheduleReply: scheduleReply)
             }
             return await stored(text, etag: etag, at: href)
         } catch DAVError.preconditionFailed {
@@ -193,12 +200,13 @@ public struct CalendarWriteSender: Sendable {
     /// The server's own scheduling may have delivered the event already, under a name of its
     /// own. The PUT then answers 409 naming that copy, and the answer goes onto it (ADR-0093).
     private func answer(
-        _ body: String, at href: String, calendarId: Int64, attendee: String?, own: Set<String>,
+        _ body: String, at href: String, calendarId: Int64, payload: DAVWritePayload, own: Set<String>,
         _ journal: CalendarJournal, into sent: inout Sent
     ) async throws {
         let existing: String
+        let scheduleReply = payload.scheduleReply ?? true
         do {
-            let copy = try await create(href, body: body, journal)
+            let copy = try await create(href, body: body, scheduleReply: scheduleReply, journal)
             sent.settle(href, calendarId: calendarId, copy: copy, sent: body, own: own)
             return
         } catch let stop as CalendarStop where stop.reason == .duplicate {
@@ -211,10 +219,11 @@ public struct CalendarWriteSender: Sendable {
         let server = try await fetch(existing)
         var text = body
         var isThere = false
-        if let server, let attendee, let ours = try? ICalendar.parse(body),
+        if let server, let attendee = payload.attendee, let ours = try? ICalendar.parse(body),
             let theirs = try? ICalendar.parse(server.text)
         {
-            let answered = CalendarAnswer.carry(from: ours, to: theirs, for: attendee)
+            let answered = CalendarAnswer.carry(
+                from: ours, to: theirs, for: attendee, joining: payload.joining == true)
             text = answered.text
             isThere = CalendarMerge.haveSameContent(answered, theirs)
         }
@@ -224,7 +233,7 @@ public struct CalendarWriteSender: Sendable {
             copy = server
         } else {
             do {
-                let etag = try await put(text, at: existing, ifMatch: server?.etag)
+                let etag = try await put(text, at: existing, ifMatch: server?.etag, scheduleReply: scheduleReply)
                 copy = await stored(text, etag: etag, at: existing)
             } catch DAVError.uidConflict, DAVError.preconditionFailed {
                 throw CalendarStop(
@@ -404,11 +413,11 @@ public struct CalendarWriteSender: Sendable {
     // MARK: - Requests
 
     private func put(
-        _ body: String, at href: String, ifMatch: String? = nil, createOnly: Bool = false
+        _ body: String, at href: String, ifMatch: String? = nil, createOnly: Bool = false, scheduleReply: Bool
     ) async throws -> String? {
         try await client.put(
             client.resolve(href: href), data: Data(body.utf8), contentType: "text/calendar; charset=utf-8",
-            ifMatch: ifMatch, createOnly: createOnly)
+            ifMatch: ifMatch, createOnly: createOnly, scheduleReply: scheduleReply)
     }
 
     /// The server's copy; nil when the object, or its calendar, is gone.

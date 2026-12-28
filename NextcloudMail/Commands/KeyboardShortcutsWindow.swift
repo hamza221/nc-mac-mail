@@ -13,21 +13,8 @@ struct KeyboardShortcutRow: Identifiable, Equatable, Sendable {
     /// How the key is spoken, because `⌘⇧F` reads as approximately nothing.
     let spoken: String
 
-    init(id: String, keys: String, action: String, spoken: String? = nil) {
-        self.id = id
-        self.keys = keys
-        self.action = action
-        self.spoken = spoken ?? keys
-    }
-
-    init(_ action: TriageAction, shortcut: NCKeyboardShortcut) {
-        self.init(
-            id: action.rawValue,
-            keys: NCKeyboardShortcutGlyphs.string(for: shortcut),
-            action: action.title,
-            spoken: NCKeyboardShortcutGlyphs.accessibilityDescription(for: shortcut)
-        )
-    }
+    /// The whole line as VoiceOver reads it, in one stop.
+    var accessibilityLabel: String { "\(action), \(spoken)" }
 
     /// Everything the window lists: every action this app binds, then the keys the platform
     /// binds for it.
@@ -36,18 +23,18 @@ struct KeyboardShortcutRow: Identifiable, Equatable, Sendable {
     /// [ux-spec.md](../../docs/product/ux-spec.md#keyboard)'s table and they work, but they
     /// are `List`'s and the WebView's rather than ours, so they have no menu item to be
     /// discovered from and this is the only place they are written down
-    /// ([ADR-0049](../../docs/decisions/0049-the-arrow-keys-stay-with-the-list.md)).
+    /// ([ADR-0049](../../docs/decisions/0049-the-arrow-keys-stay-with-the-list.md)). Undo, Redo
+    /// and Back to the List are ours, but their keys cannot be changed.
     static var all: [KeyboardShortcutRow] {
-        let bound = TriageAction.allCases.compactMap { action in
-            action.shortcut.map { KeyboardShortcutRow(action, shortcut: $0) }
-        }
-        let composer = ComposerCommand.allCases.map { command in
-            KeyboardShortcutRow(
-                id: command.id,
-                keys: NCKeyboardShortcutGlyphs.string(for: command.shortcut),
-                action: command.title,
-                spoken: NCKeyboardShortcutGlyphs.accessibilityDescription(for: command.shortcut)
-            )
+        let bound = ShortcutCommand.all.compactMap { command in
+            ShortcutStore.shared.shortcut(for: command).map { shortcut in
+                KeyboardShortcutRow(
+                    id: command.id,
+                    keys: NCKeyboardShortcutGlyphs.string(for: shortcut),
+                    action: command.title,
+                    spoken: shortcut.spoken
+                )
+            }
         }
         let calendar = CalendarCommand.allCases.compactMap { command in
             command.shortcut.map { shortcut in
@@ -55,7 +42,7 @@ struct KeyboardShortcutRow: Identifiable, Equatable, Sendable {
                     id: command.id,
                     keys: NCKeyboardShortcutGlyphs.string(for: shortcut),
                     action: String(localized: "In the calendar: \(command.title(in: nil))"),
-                    spoken: NCKeyboardShortcutGlyphs.accessibilityDescription(for: shortcut)
+                    spoken: shortcut.spoken
                 )
             }
         }
@@ -63,17 +50,17 @@ struct KeyboardShortcutRow: Identifiable, Equatable, Sendable {
             id: "calendar.toggle",
             keys: NCKeyboardShortcutGlyphs.string(for: CalendarCommand.toggleShortcut),
             action: String(localized: "Calendar, and back to mail"),
-            spoken: NCKeyboardShortcutGlyphs.accessibilityDescription(for: CalendarCommand.toggleShortcut)
+            spoken: CalendarCommand.toggleShortcut.spoken
         )
         let event = EventCommand.allCases.map { command in
             KeyboardShortcutRow(
                 id: command.id,
                 keys: NCKeyboardShortcutGlyphs.string(for: command.shortcut),
                 action: String(localized: "In an open event: \(command.title)"),
-                spoken: NCKeyboardShortcutGlyphs.accessibilityDescription(for: command.shortcut)
+                spoken: command.shortcut.spoken
             )
         }
-        return bound + composer + [toggle] + calendar + event + platform
+        return bound + [toggle] + calendar + event + platform
     }
 
     static let platform: [KeyboardShortcutRow] = [
@@ -99,7 +86,19 @@ struct KeyboardShortcutRow: Identifiable, Equatable, Sendable {
             id: "undo",
             keys: "\u{2318}Z",
             action: String(localized: "Undo the last action"),
-            spoken: String(localized: "Command Z")
+            spoken: NCKeyboardShortcut("z").spoken
+        ),
+        KeyboardShortcutRow(
+            id: "redo",
+            keys: "\u{21E7}\u{2318}Z",
+            action: String(localized: "Redo the last undone action"),
+            spoken: NCKeyboardShortcut("z", modifiers: [.command, .shift]).spoken
+        ),
+        KeyboardShortcutRow(
+            id: "list.back",
+            keys: "\u{2318}[",
+            action: String(localized: "Back to the list (list layout only)"),
+            spoken: NCKeyboardShortcut("[").spoken
         ),
     ]
 }
@@ -125,20 +124,29 @@ struct KeyboardShortcutsView: View {
     @Environment(\.ncTheme) private var theme
 
     var body: some View {
+        ScrollView {
+            rows
+        }
+        .frame(width: Self.width, height: 560)
+    }
+
+    private var rows: some View {
         VStack(alignment: .leading, spacing: theme.metrics.spacing.tight) {
             ForEach(KeyboardShortcutRow.all) { row in
                 HStack(alignment: .firstTextBaseline, spacing: theme.metrics.spacing.standard) {
                     Text(row.keys)
                         .font(.body.monospaced())
                         .frame(width: Self.keyColumnWidth, alignment: .leading)
-                        .accessibilityLabel(Text(row.spoken))
                     Text(row.action)
                     Spacer(minLength: 0)
                 }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: row.accessibilityLabel))
+                .accessibilityAddTraits(.isStaticText)
             }
         }
         .padding(theme.metrics.spacing.comfortable)
-        .frame(width: Self.width, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private static let keyColumnWidth = 72.0

@@ -27,6 +27,14 @@ nonisolated struct WidgetSnapshot: Codable, Equatable, Sendable {
             self.sentAt = sentAt
             self.isUnread = isUnread
         }
+
+        /// The row as the widget's link says it: what the unread dot and the sender's weight
+        /// show, in words.
+        var accessibleName: String {
+            isUnread
+                ? String(localized: "Unread, \(sender), \(subject)")
+                : String(localized: "\(sender), \(subject)")
+        }
     }
 
     /// One occurrence of an event.

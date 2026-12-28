@@ -416,6 +416,8 @@ extension MessageActions {
                         accountId: accountId, operation: .unsetTag(messageIds: lacking, imapLabel: tag.imapLabel))
                 ]
             )
+        case QuickActionStep.removeTags:
+            return try await removeTagsWork(messages, accountId: accountId)
         case QuickActionStep.markAsImportant:
             return Self.flagWork(messages, accountId: accountId, key: "important", value: true, reading: \.isImportant)
         case QuickActionStep.markAsFavorite:
@@ -468,6 +470,35 @@ extension MessageActions {
             Self.logger.info("quick action step \(step.name, privacy: .public) is not executable")
             return nil
         }
+    }
+
+    /// Unsets every tag the user can see and edit (the web's `getEnvelopeExposedTags`) on
+    /// every message. Follow up is left alone, as the web's `removeTags()` leaves it: it is
+    /// the reminder's state, dismissed from its own banner, not a tag the user applied. One
+    /// `unsetTag` per label on the messages that carry it, so the inverse sets each label
+    /// back on exactly those.
+    private func removeTagsWork(_ messages: [MessageRecord], accountId: Int64) async throws -> Work? {
+        let removable = Set(
+            try await store.tags(accountId: accountId)
+                .filter { TagRules.isListed($0) && $0.imapLabel != TagRules.followUpLabel }
+                .map(\.imapLabel))
+        let labels = try await store.messageTagLabels(messageIds: messages.map(\.id))
+        var carriers: [String: [Int64]] = [:]
+        for message in messages {
+            for label in labels[message.id] ?? [] where removable.contains(label) {
+                carriers[label, default: []].append(message.id)
+            }
+        }
+        guard !carriers.isEmpty else { return nil }
+        let ordered = carriers.sorted { $0.key < $1.key }
+        return Work(
+            operations: ordered.map {
+                QueuedOperation(accountId: accountId, operation: .unsetTag(messageIds: $0.value, imapLabel: $0.key))
+            },
+            undo: ordered.map {
+                QueuedOperation(accountId: accountId, operation: .setTag(messageIds: $0.value, imapLabel: $0.key))
+            }
+        )
     }
 
     /// Sets one flag to `value` on the messages that differ; the inverse puts theirs back.
@@ -533,6 +564,7 @@ struct RunnableQuickAction: Identifiable, Equatable, Sendable {
 enum QuickActionStep {
     static let markAsSpam = "markAsSpam"
     static let applyTag = "applyTag"
+    static let removeTags = "removeTags"
     static let moveThread = "moveThread"
     static let deleteThread = "deleteThread"
     static let markAsRead = "markAsRead"
@@ -542,7 +574,7 @@ enum QuickActionStep {
 
     static func permitted(_ name: String, rights: MailboxRights) -> Bool {
         switch name {
-        case markAsSpam, applyTag, markAsImportant, markAsFavorite: rights.canWrite
+        case markAsSpam, applyTag, removeTags, markAsImportant, markAsFavorite: rights.canWrite
         case markAsRead, markAsUnread: rights.canSetSeen
         case moveThread, deleteThread: rights.canDelete
         default: true

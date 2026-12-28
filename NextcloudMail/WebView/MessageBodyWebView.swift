@@ -36,6 +36,8 @@ struct MessageBodyWebView: NSViewRepresentable {
     /// The content rule list would not compile, so nothing was loaded. Fail closed: a body
     /// rendered without the third layer is not a body this app shows.
     let onBlocked: (String) -> Void
+    /// Nil where the document is part of something being written, which does not zoom.
+    var zoom: MessageZoom? = .shared
 
     func makeCoordinator() -> Coordinator {
         Coordinator(
@@ -70,18 +72,21 @@ struct MessageBodyWebView: NSViewRepresentable {
         webView.underPageBackgroundColor = .white
         webView.allowsBackForwardNavigationGestures = false
         webView.allowsLinkPreview = false
-        // ⌘+ / ⌘− on the body, which ux-spec.md's accessibility section asks for.
+        // Pinching. ⌘+ and ⌘− are `pageZoom`, which wraps the text to the window again.
         webView.allowsMagnification = true
+        webView.zoom = zoom
         context.coordinator.attach(webView, rendered: rendered, assetContext: assetContext)
         return webView
     }
 
     func updateNSView(_ webView: WKWebView, context: Context) {
         context.coordinator.update(rendered: rendered, assetContext: assetContext)
+        if let zoom { context.coordinator.apply(scale: zoom.scale, resetCount: zoom.resetCount) }
     }
 
     static func dismantleNSView(_ webView: WKWebView, coordinator: Coordinator) {
         coordinator.detach()
+        (webView as? MessageBodyWKWebView)?.zoom?.reader(webView, isIn: nil)
     }
 
     /// Navigation delegate, UI delegate, and the gate that keeps the first load from
@@ -97,6 +102,7 @@ struct MessageBodyWebView: NSViewRepresentable {
         private var loadedDocument: String?
         private var ruleList: WKContentRuleList?
         private var installation: Task<Void, Never>?
+        private var appliedResets = 0
 
         init(
             handler: MailAssetSchemeHandler,
@@ -139,6 +145,15 @@ struct MessageBodyWebView: NSViewRepresentable {
             // is loaded, never after.
             handler.update(contexts: [assetContext])
             loadIfNeeded()
+        }
+
+        /// - Parameter resetCount: a new value puts a pinched body back to its real size.
+        func apply(scale: Double, resetCount: Int) {
+            guard let webView else { return }
+            if webView.pageZoom != scale { webView.pageZoom = scale }
+            guard resetCount != appliedResets else { return }
+            appliedResets = resetCount
+            webView.magnification = 1
         }
 
         /// Loads only once the rule list is installed, and only when the document actually
@@ -220,6 +235,13 @@ final class MessageBodyWKWebView: WKWebView {
         "WKMenuItemIdentifierOpenMediaInNewWindow",
         "WKMenuItemIdentifierOpenFrameInNewWindow",
     ]
+
+    var zoom: MessageZoom?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        zoom?.reader(self, isIn: window)
+    }
 
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
         super.willOpenMenu(menu, with: event)

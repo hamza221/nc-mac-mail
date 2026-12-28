@@ -34,6 +34,30 @@ extension EventEditorModel {
         return all
     }
 
+    /// Save, including Reply with meeting, must not drop an address still in the field (ADR-0160).
+    func resolveTypedAttendees() -> String? {
+        guard !attendeeText.isEmpty else { return nil }
+        guard canInvite else { return String(localized: "Choose a calendar that can invite people.") }
+        var seen = invited
+        var people: [EventInvitee] = []
+        var remaining: [String] = []
+        var problem: String?
+        for address in AddressParser.parseList(attendeeText) {
+            if !address.isValid {
+                problem = problem ?? String(localized: "Choose a person or enter a complete email address.")
+            } else if !seen.insert(address.key).inserted {
+                problem = problem ?? String(localized: "\(address.email) is already on the guest list.")
+            } else {
+                people.append(EventInvitee(email: address.email, name: address.label))
+                continue
+            }
+            remaining.append(address.formatted)
+        }
+        invite(people)
+        attendeeText = remaining.joined(separator: ", ")
+        return problem
+    }
+
     func invite(_ people: [EventInvitee]) {
         guard canInvite else { return }
         draft.invite(people, organizer: (organizer ?? defaultOrganizer)?.email)

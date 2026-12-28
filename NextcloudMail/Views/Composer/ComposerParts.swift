@@ -5,17 +5,68 @@ import NCMailStore
 import NextcloudUI
 import SwiftUI
 
-// MARK: - Quote
+// MARK: - Quote and signature
 
-/// The original being answered, read-only under the editor (ADR-0065): the server's
-/// sanitised HTML through the message web view and its rewriter — so the quote is drawn
-/// with exactly the protections a message gets — or the "> " text in plain mode.
+/// Read-only HTML the message carries, through the message web view and its rewriter, so it is
+/// drawn with exactly the protections a message body gets. A signature has not been through
+/// the server's sanitiser, so for it the rewriter and the rule list are the first layers, not
+/// the second (ADR-0131).
+private struct ComposerHTMLPreview<Fallback: View>: View {
+    let html: String
+    let services: MessageViewServices?
+    /// Shown until the document is ready, and when there is no server to draw it for.
+    @ViewBuilder let fallback: Fallback
+
+    @State private var rendered: RenderedMessage?
+
+    var body: some View {
+        Group {
+            if let rendered, let services {
+                MessageBodyWebView(
+                    rendered: rendered,
+                    assetContext: .none,
+                    store: services.store,
+                    client: services.client,
+                    server: services.server,
+                    onLinkActivated: { _ in },
+                    onBlocked: { _ in },
+                    zoom: nil
+                )
+            } else {
+                fallback
+            }
+        }
+        .task(id: html) { await render() }
+    }
+
+    private func render() async {
+        guard let server = services?.server else {
+            rendered = nil
+            return
+        }
+        let html = html
+        let fontSize = MessageDocument.preferredBaseFontSize
+        rendered = await Task.detached(priority: .userInitiated) {
+            ComposerPreview.render(html, server: server, baseFontSize: fontSize)
+        }.value
+    }
+}
+
+nonisolated enum ComposerPreview {
+    /// Remote images stay blocked: the composer is no place to decide to load a tracker.
+    static func render(_ html: String, server: URL, baseFontSize: Double) -> RenderedMessage {
+        let policy = MessageRenderPolicy(server: server, messageRemoteId: 0, showsRemoteImages: false)
+        return MessageHTMLRewriter(policy: policy).render(fragment: html, baseFontSize: baseFontSize)
+    }
+}
+
+/// The original being answered, read-only next to the editor (ADR-0065): the server's
+/// sanitised HTML, or the "> " text in plain mode.
 struct QuotePreview: View {
     let model: ComposerModel
 
     @Environment(\.ncTheme) private var theme
     @State private var expanded = true
-    @State private var rendered: RenderedMessage?
 
     var body: some View {
         VStack(alignment: .leading, spacing: theme.metrics.spacing.tight) {
@@ -31,50 +82,67 @@ struct QuotePreview: View {
         }
         .padding(.horizontal, theme.metrics.spacing.standard)
         .padding(.vertical, theme.metrics.spacing.tight)
-        .task(id: model.quoteHTML) { await render() }
     }
 
     @ViewBuilder
     private var content: some View {
-        if model.document.mode == .rich, let rendered, let services = services {
-            MessageBodyWebView(
-                rendered: rendered,
-                assetContext: .none,
-                store: services.store,
-                client: services.client,
-                server: services.server,
-                onLinkActivated: { _ in },
-                onBlocked: { _ in }
-            )
-            .frame(minHeight: 120, idealHeight: 220, maxHeight: 320)
-        } else if let plain = model.quotePlain {
-            ScrollView {
-                Text(verbatim: plain)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .textSelection(.enabled)
+        if model.document.mode == .rich, let html = model.quoteHTML {
+            ComposerHTMLPreview(html: html, services: model.session.messageServices(model.accountId)) { text }
+                .frame(minHeight: 120, idealHeight: 220, maxHeight: 320)
+        } else {
+            text.frame(minHeight: 80, idealHeight: 160, maxHeight: 240)
+        }
+    }
+
+    private var text: some View {
+        ScrollView {
+            Text(verbatim: model.quotePlain ?? "")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
+        }
+    }
+}
+
+// MARK: - Signature
+
+/// The signature as it will be sent, read-only (it changes with From, §6.4): formatted, with
+/// its embedded images, in rich mode; text under its "-- " in plain mode.
+struct SignaturePreview: View {
+    let model: ComposerModel
+
+    @Environment(\.ncTheme) private var theme
+
+    var body: some View {
+        content
+            .padding(.horizontal, theme.metrics.spacing.loose)
+            .padding(.vertical, theme.metrics.spacing.tight)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(Text("Signature"))
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        let plain = model.plainSignature ?? ""
+        if model.document.mode == .rich, let signature = model.signature {
+            ComposerHTMLPreview(
+                html: SignatureText.html(signature), services: model.session.messageServices(model.accountId)
+            ) {
+                ScrollView { text(plain) }
             }
-            .frame(minHeight: 80, idealHeight: 160, maxHeight: 240)
+            .frame(minHeight: 60, idealHeight: 100, maxHeight: 160)
+        } else {
+            text(SignatureText.plain(plain))
         }
     }
 
-    private var services: MessageViewServices? {
-        model.session.messageServices(model.accountId)
-    }
-
-    /// Remote images stay blocked in the quote: the composer is no place to decide to load
-    /// a tracker.
-    private func render() async {
-        guard let html = model.quoteHTML, let server = services?.server else {
-            rendered = nil
-            return
-        }
-        let policy = MessageRenderPolicy(server: server, messageRemoteId: 0, showsRemoteImages: false)
-        let fontSize = MessageDocument.preferredBaseFontSize
-        rendered = await Task.detached(priority: .userInitiated) {
-            MessageHTMLRewriter(policy: policy).render(fragment: html, baseFontSize: fontSize)
-        }.value
+    private func text(_ string: String) -> some View {
+        Text(verbatim: string)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .textSelection(.enabled)
     }
 }
 
@@ -101,11 +169,15 @@ struct AttachmentStrip: View {
             }
             if !collapsed {
                 FlowLayout(spacing: theme.metrics.spacing.tight) {
-                    ForEach(model.attachments) { item in
-                        NCChip(label(for: item), onRemove: { model.removeAttachment(item) }) {
+                    ForEach(Array(model.attachments.enumerated()), id: \.element.id) { index, item in
+                        let chip = DraftAttachmentChip(at: index, in: model.attachments)
+                        NCChip(chip.text, onRemove: { model.removeAttachment(item) }) {
                             symbol(for: item).view(size: .small, label: .decorative)
                         }
                         .help(item.fileName)
+                        .chipAccessibility(chip.spoken, removeLabel: chip.removeLabel) {
+                            model.removeAttachment(item)
+                        }
                     }
                 }
             }
@@ -121,11 +193,6 @@ struct AttachmentStrip: View {
         )
     }
 
-    private func label(for item: ComposerModel.AttachmentItem) -> String {
-        guard let size = item.size else { return item.fileName }
-        return "\(item.fileName) · \(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))"
-    }
-
     private func symbol(for item: ComposerModel.AttachmentItem) -> MailSymbol {
         if item.isCloud { return .cloudFile }
         if item.isMessage { return .forwardedMessage }
@@ -133,11 +200,53 @@ struct AttachmentStrip: View {
     }
 }
 
+/// How one attachment is drawn and spoken. The icon is the only thing on screen that tells a
+/// file in Files or a forwarded message from an upload, so the spoken form says which it is.
+struct DraftAttachmentChip: Equatable {
+    let text: String
+    let spoken: String
+    let removeLabel: String
+
+    init(at index: Int, in items: [ComposerModel.AttachmentItem]) {
+        let item = items[index]
+        let size = item.size.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }
+        text = [item.fileName, size].compactMap(\.self).joined(separator: " · ")
+
+        // The position only when nothing else tells two of them apart.
+        let hasTwin = items.contains {
+            $0.id != item.id && $0.fileName == item.fileName && $0.size == item.size
+                && Self.kindText($0) == Self.kindText(item)
+        }
+        let position = hasTwin ? String(localized: "\(index + 1) of \(items.count)") : nil
+        let spoken = [item.fileName, Self.kindText(item), size, position].compactMap(\.self).joined(separator: ", ")
+        self.spoken = spoken
+        removeLabel = String(localized: "Remove \(spoken)")
+    }
+
+    private static func kindText(_ item: ComposerModel.AttachmentItem) -> String {
+        if item.isCloud { return String(localized: "From Files") }
+        if item.isMessage { return String(localized: "Forwarded message") }
+        return String(localized: "Attachment")
+    }
+}
+
+extension View {
+    /// Replaces what `NCChip` says of itself. It speaks only its text and names its remove
+    /// action after it, with no way to pass either, so two chips that look alike sound alike
+    /// (library-feedback.md).
+    func chipAccessibility(_ label: String, removeLabel: String, onRemove: @escaping () -> Void) -> some View {
+        accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: label))
+            .accessibilityAddTraits(.isStaticText)
+            .accessibilityAction(named: Text(verbatim: removeLabel), onRemove)
+    }
+}
+
 // MARK: - Send later
 
 /// "Custom date": now + 1 h by default, five-minute steps, nothing before today (§6.8).
 struct CustomSendLaterSheet: View {
-    let model: ComposerModel
+    let onChoose: (Date) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.ncTheme) private var theme
@@ -155,7 +264,7 @@ struct CustomSendLaterSheet: View {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }
                 Button("Send later") {
-                    model.requestSend(at: roundedToFiveMinutes(date))
+                    onChoose(roundedToFiveMinutes(date))
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)

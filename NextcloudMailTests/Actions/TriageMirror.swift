@@ -107,6 +107,7 @@ struct TriageMirror: Sendable {
     ///   - threadRootId: one value for all of them, which is how a thread is built. Nil gives
     ///     each message a root of its own, so it is a thread of one.
     ///   - seen: whether they arrive read.
+    ///   - tags: the tags every one of them carries, written into the account's tag table.
     @discardableResult
     func addMessages(
         count: Int,
@@ -116,7 +117,9 @@ struct TriageMirror: Sendable {
         threadRootId: String? = nil,
         seen: Bool = false,
         flagged: Bool = false,
-        important: Bool = false
+        important: Bool = false,
+        recipients: [EnvelopeAddress] = [],
+        tags: [TagWrite] = []
     ) async throws -> [Int64] {
         let target = mailboxId ?? account.inboxId
         let envelopes = (0..<count).map { offset -> EnvelopeWrite in
@@ -141,7 +144,8 @@ struct TriageMirror: Sendable {
                 fromLabel: "Name redacted",
                 addresses: [
                     EnvelopeAddress(kind: .from, email: "sender@example.invalid", label: "Name redacted")
-                ]
+                ] + recipients,
+                tags: tags
             )
         }
         return try await store.upsert(envelopes: envelopes)

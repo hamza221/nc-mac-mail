@@ -13,12 +13,16 @@ import Testing
 @MainActor
 struct MenuRouterTests {
     private let window = UUID()
+    private let listWindow = NSWindow(contentRect: .zero, styleMask: .titled, backing: .buffered, defer: true)
+    private let center = NotificationCenter()
 
     private func router(selecting: Bool = true) async throws -> (MenuRouter, TriageMirror) {
         let mirror = try await TriageMirror.seed()
         let account = try #require(mirror.accounts.first)
         try await mirror.addMessages(count: 2, account: account)
-        let context = TriageContext(store: mirror.store)
+        let context = TriageContext(store: mirror.store, keyWindow: KeyWindow(center: center))
+        context.listWindow = listWindow
+        center.post(name: NSWindow.didBecomeKeyNotification, object: listWindow)
         let list = MessageListStore(store: mirror.store)
         context.listStore = list
         context.navigation = NavigationState(store: mirror.store)
@@ -46,7 +50,7 @@ struct MenuRouterTests {
             TriageAction.allCases.compactMap(\.shortcut),
         ] {
             // What works in both places, whatever the third menu is.
-            let everywhere = ComposerCommand.allCases.map(\.shortcut) + [CalendarCommand.toggleShortcut]
+            let everywhere = ComposerCommand.allCases.map(\.defaultShortcut) + [CalendarCommand.toggleShortcut]
             let all = commands + everywhere
             #expect(Set(all).count == all.count)
         }
@@ -56,7 +60,9 @@ struct MenuRouterTests {
     func eventKeys() {
         let others =
             CalendarCommand.allCases.compactMap(\.shortcut) + TriageAction.allCases.compactMap(\.shortcut)
-            + ComposerCommand.allCases.filter { $0 != .sendNow }.map(\.shortcut) + [CalendarCommand.toggleShortcut]
+            + ComposerCommand.allCases.filter { $0 != .sendNow }.map(\.defaultShortcut) + [
+                CalendarCommand.toggleShortcut
+            ]
         #expect(Set(others).isDisjoint(with: EventCommand.allCases.map(\.shortcut)))
     }
 
@@ -113,7 +119,10 @@ struct MenuRouterTests {
         #expect(router.calendar == nil)
         #expect(!router.isEnabled(.mail(.archive)))
         #expect(!router.isEnabled(.calendar(.next)))
+        center.post(name: NSWindow.didResignKeyNotification, object: listWindow)
         router.context.navigation?.setShowingCalendar(false)
+        #expect(!router.isEnabled(.mail(.archive)))
+        center.post(name: NSWindow.didBecomeKeyNotification, object: listWindow)
         #expect(router.isEnabled(.mail(.archive)))
     }
 

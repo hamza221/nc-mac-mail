@@ -3,7 +3,7 @@ SPDX-FileCopyrightText: Hamza Mahjoubi
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-# ADR-0220: Reminders ring for whom the server rings, and a plan is compared, not replaced
+# ADR-0252: Reminders ring for whom the server rings, and a plan is compared, not replaced
 
 **Status:** Accepted, confirms [ADR-0147](0147-reminders-are-scheduled-from-the-mirror.md)
 **Date:** 2026-12-24

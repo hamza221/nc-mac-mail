@@ -107,6 +107,10 @@ final class AppSettingsModel {
         return TextBlockFormatting.sortedShares(textBlockShares[id] ?? [])
     }
 
+    /// The trusted-senders list has no effect while every message shows its images, so the
+    /// web hides it then (nextcloud/mail#13947); the rows stay mirrored for when it is off.
+    var showsTrustedSenders: Bool { !preferences.alwaysShowExternalImages }
+
     /// A nil flag is not yet discovered and counts as available (server-flags.md).
     var followUpAvailable: Bool { logins.contains { $0.llmFollowupAvailable != false } }
     var contextChatAvailable: Bool { logins.contains { $0.contextChatAvailable != false } }
@@ -221,21 +225,25 @@ final class AppSettingsModel {
 
     // MARK: - Server-scoped lists (selected login)
 
+    /// Queues one operation from a settings tab, which shows `failure` through ``errorMessage``.
+    func perform(_ operation: MailOperation, failure: String) async {
+        if let message = await enqueue(operation, failure: failure) { errorMessage = message }
+    }
+
     /// Queues one operation for the selected login, through its lowest-id account's queue.
-    /// False, with ``errorMessage`` set to `failure`, when it could not be queued.
-    @discardableResult
-    func perform(_ operation: MailOperation, failure: String) async -> Bool {
+    /// Nil on success, else `failure`, for the sheet that asked to show: ``errorMessage`` is
+    /// on the tab behind it.
+    private func enqueue(_ operation: MailOperation, failure: String) async -> String? {
         do {
             guard let login = selectedLogin, let loginId = login.id,
                 let accountId = try await store.accounts(identity: login.identity).map(\.id).min(),
                 let queue = services.queue(accountId)
             else { throw AccountSettingsServiceError.loginNotRunning }
             try await queue.perform(operation, loginId: loginId)
-            return true
+            return nil
         } catch {
             Self.logger.error("could not queue a settings write: \(String(describing: error), privacy: .public)")
-            errorMessage = failure
-            return false
+            return failure
         }
     }
 
@@ -249,11 +257,12 @@ final class AppSettingsModel {
             failure: String(format: String(localized: "Could not remove trusted sender %@"), sender.email))
     }
 
-    /// False when the input is not an address or a domain; the sheet keeps it then.
-    @discardableResult
-    func addInternalAddress(_ raw: String) async -> Bool {
-        guard let parsed = InternalAddressInput.parse(raw) else { return false }
-        return await perform(
+    /// Nil on success, else the message for the sheet, which keeps the input.
+    func addInternalAddress(_ raw: String) async -> String? {
+        guard let parsed = InternalAddressInput.parse(raw) else {
+            return String(localized: "Add a domain like @example.com, or a single address.")
+        }
+        return await enqueue(
             .addInternalAddress(address: parsed.address, type: parsed.type),
             failure: String(format: String(localized: "Could not add internal address %@"), parsed.address))
     }
@@ -266,19 +275,24 @@ final class AppSettingsModel {
 
     // MARK: - Text blocks
 
-    @discardableResult
-    func createTextBlock(title: String, content: String) async -> Bool {
-        await perform(
+    // The editor sheet's writes: nil on success, else the message for it to show.
+
+    func createTextBlock(title: String, content: String) async -> String? {
+        await enqueue(
             .createTextBlock(title: title, content: content),
             failure: String(localized: "Could not save text block"))
     }
 
-    @discardableResult
-    func updateTextBlock(_ block: TextBlockRecord, title: String, content: String) async -> Bool {
-        await perform(
+    func updateTextBlock(_ block: TextBlockRecord, title: String, content: String) async -> String? {
+        await enqueue(
             .updateTextBlock(textBlockRemoteId: block.remoteId, title: title, content: content),
             failure: String(localized: "Could not save text block"))
     }
+
+    /// The block waiting on "Delete text block?" (nextcloud/mail#13981): the trash button
+    /// only asks, so a stray click cannot lose a block. SwiftUI clears this as the alert closes,
+    /// before a button's task runs, so Delete uses the block the alert presents, never this.
+    var pendingTextBlockDeletion: TextBlockRecord?
 
     func deleteTextBlock(_ block: TextBlockRecord) async {
         await perform(
@@ -286,16 +300,14 @@ final class AppSettingsModel {
             failure: String(localized: "Could not delete text block"))
     }
 
-    @discardableResult
-    func share(_ block: TextBlockRecord, with sharee: ShareeSuggestion) async -> Bool {
-        await perform(
+    func share(_ block: TextBlockRecord, with sharee: ShareeSuggestion) async -> String? {
+        await enqueue(
             .shareTextBlock(textBlockRemoteId: block.remoteId, shareWith: sharee.shareWith, type: sharee.type),
             failure: String(format: String(localized: "Could not share text block with %@"), sharee.displayName))
     }
 
-    @discardableResult
-    func unshare(_ block: TextBlockRecord, share: TextBlockShareRecord) async -> Bool {
-        await perform(
+    func unshare(_ block: TextBlockRecord, share: TextBlockShareRecord) async -> String? {
+        await enqueue(
             .unshareTextBlock(textBlockRemoteId: block.remoteId, shareWith: share.shareWith),
             failure: String(format: String(localized: "Could not delete share for %@"), share.shareWith))
     }
@@ -362,6 +374,10 @@ final class AppSettingsModel {
         let outcome = await services.run(login, .importSMIME(pem: certificate, privateKey: privateKey))
         return SmimeImportResult(outcome, hadPrivateKey: privateKey != nil)
     }
+
+    /// The certificate waiting on "Delete certificate" (nextcloud/mail#13983). Cleared before
+    /// Delete's task runs, as `pendingTextBlockDeletion` is.
+    var pendingCertificateDeletion: SmimeCertificateRow?
 
     /// Nil on success, else the message to show.
     func deleteCertificate(_ row: SmimeCertificateRow) async -> String? {

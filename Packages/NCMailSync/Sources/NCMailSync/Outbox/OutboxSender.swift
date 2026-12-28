@@ -98,6 +98,12 @@ public actor OutboxSender {
         }
     }
 
+    /// The user asked for the save (⌘S): the same flush without the wait.
+    public func saveDraftNow(_ draftId: Int64) async {
+        cancelSaveTimer(draftId)
+        await debounceFired(draftId)
+    }
+
     /// The composer closed: flush, move the draft into the IMAP Drafts folder, drop the row.
     public func closeDraft(_ draftId: Int64) async {
         cancelSaveTimer(draftId)
@@ -159,9 +165,8 @@ public actor OutboxSender {
         defer { undoing.remove(draftId) }
         do {
             guard let draft = try await store.draft(id: draftId),
-                draft.sendState == DraftSendState.undo.rawValue,
-                let requestedAt = draft.sendRequestedAt,
-                configuration.nowSeconds < requestedAt + undoSeconds
+                let deadline = OutboxConfiguration.undoDeadline(of: draft, window: configuration.undoWindow),
+                configuration.now() < deadline
             else { return false }
             undoTimers.removeValue(forKey: draftId)?.cancel()
             try await store.setDraftSendState(id: draftId, sendState: nil, sendRequestedAt: nil, syncError: nil)
@@ -185,8 +190,14 @@ public actor OutboxSender {
     /// The server sent the message but could not file it in Sent (status 11). The same
     /// `POST /api/outbox/{id}` resumes the server's chain at the copy step — the web client
     /// does exactly this.
+    ///
+    /// Refused without a request when the account no longer saves sent copies: the server
+    /// would then mark the message processed and drop it without copying anything
+    /// (nextcloud/mail#13997, ADR-0121), so "copied" would be untrue.
     public func copyToSent(outboxId: Int64) async throws {
         let remoteId = try await outboxRemoteId(outboxId)
+        guard let account = try await store.account(id: accountId) else { throw OutboxError.accountNotMirrored }
+        guard account.saveSentCopy else { throw OutboxError.sentCopyOff }
         try await sendOutboxMessage(remoteId)
     }
 

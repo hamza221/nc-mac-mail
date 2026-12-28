@@ -89,6 +89,24 @@ struct MessageCalendarModelTests {
         #expect(event.start?.raw == "20270115T150000")
     }
 
+    @Test("answering a message about one date does not answer the newer series")
+    func answersOnlyTheOfferedDate() async throws {
+        let f = try await Fixture()
+        try await f.hold(Fixture.ics(method: nil, sequence: 2, extra: [Self.weekly]))
+        let offered = Fixture.ics(
+            start: "20270121T100000", end: "20270121T110000",
+            extra: ["RECURRENCE-ID;TZID=Europe/Berlin:20270121T100000"])
+        let cards = try await f.cards(for: try await f.message(1, ics: offered))
+        let calendar = await target(cards)
+        let invitation = try #require(cards.model.invitations.first)
+        await cards.model.answer(invitation, .accepted, comment: nil, in: calendar)
+        #expect(await waitUntil { cards.reading?.state == .answered(.accepted) })
+        let rows = try await f.store.calendarObjects(uid: "tasting", loginId: f.loginId)
+        let events = try ICalendar.parse(try #require(rows.first).ics).events
+        let series = try #require(events.first { $0.component.property("RRULE") != nil })
+        #expect(series.attendee(matching: Fixture.me)?.partstat == .needsAction)
+    }
+
     @Test("an answer given elsewhere appears on the open card")
     func answeredElsewhere() async throws {
         let f = try await Fixture()

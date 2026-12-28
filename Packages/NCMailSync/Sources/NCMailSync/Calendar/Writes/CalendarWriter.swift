@@ -192,19 +192,21 @@ public struct CalendarWriter: Sendable {
     /// Answers the invitation in a message.
     ///
     /// The answer goes onto the event if any writable calendar has it, and only onto the dates
-    /// the invitation is about. Otherwise the event is added to `calendarId`. The server sends
-    /// the answer to the organiser.
+    /// the invitation is about. Otherwise the event is added to `calendarId`.
     ///
     /// - Parameters:
     ///   - invitation: the attached object, METHOD included.
     ///   - addresses: every address of the user, lowercased.
     ///   - date: answers only this date of a series. The series and its answer stay as they are.
+    ///   - sendReply: whether to notify the organiser and include the comment.
+    ///   - joining: the invitation includes a newly added guest, missing from older copies.
     public func answer(
         _ invitation: ICalendar, as partstat: ICalPartstat, comment: String? = nil, addresses: Set<String>,
-        on date: ICalRecurrenceID? = nil, in calendarId: Int64
+        on date: ICalRecurrenceID? = nil, sendReply: Bool = true, joining: Bool = false, in calendarId: Int64
     ) async throws {
         guard let address = Self.attendee(on: invitation, among: addresses) else { throw CalendarWriteError.notInvited }
-        let comment = Self.note(comment)
+        let comment = sendReply ? Self.note(comment) : nil
+        let answer = Answer(address: address, sendReply: sendReply, joining: joining)
         var invitation = invitation
         invitation.root.removeProperties("METHOD")
         let calendar = try await writableCalendar(calendarId, for: invitation)
@@ -214,7 +216,7 @@ public struct CalendarWriter: Sendable {
                 guard let holder = try await store.calendar(id: held.calendarId), holder.isWritable,
                     let event = try? ICalendar.parse(held.ics)
                 else { continue }
-                let (merged, keys) = CalendarAnswer.merge(invitation, into: event)
+                let (merged, keys) = CalendarAnswer.merge(invitation, into: event, guest: joining ? address : nil)
                 let answered =
                     if let date {
                         try Self.answered(
@@ -223,13 +225,13 @@ public struct CalendarWriter: Sendable {
                     } else {
                         CalendarAnswer.answer(merged, partstat, comment: comment, for: address, keys: keys)
                     }
-                try await change(held, to: answered.text, object: answered, kind: .calendarAnswer, attendee: address)
+                try await change(held, to: answered.text, object: answered, kind: .calendarAnswer, answer: answer)
                 return
             }
         }
         let answered = try Self.answered(invitation, partstat, comment: comment, for: address, on: date)
         try await add(
-            answered, to: calendar, at: try newHref(in: calendar), kind: .calendarAnswer, attendee: address)
+            answered, to: calendar, at: try newHref(in: calendar), kind: .calendarAnswer, answer: answer)
     }
 
     /// Answers for an event of the calendar itself: every date of it, or only `date`.
@@ -241,7 +243,20 @@ public struct CalendarWriter: Sendable {
         guard let event = try? ICalendar.parse(current.ics), let address = Self.attendee(on: event, among: addresses)
         else { throw CalendarWriteError.notInvited }
         let answered = try Self.answered(event, partstat, comment: Self.note(comment), for: address, on: date)
-        try await change(current, to: answered.text, object: answered, kind: .calendarAnswer, attendee: address)
+        try await change(
+            current, to: answered.text, object: answered, kind: .calendarAnswer, answer: Answer(address: address))
+    }
+
+    private struct Answer {
+        var address: String
+        var sendReply = true
+        var joining = false
+
+        func apply(to payload: inout DAVWritePayload) {
+            payload.attendee = address
+            payload.scheduleReply = sendReply ? nil : false
+            payload.joining = joining ? true : nil
+        }
     }
 
     private static func answered(
@@ -429,12 +444,12 @@ public struct CalendarWriter: Sendable {
 
     private func add(
         _ object: ICalendar, to calendar: CalendarRecord, at href: String, kind: OperationKind,
-        attendee: String? = nil
+        answer: Answer? = nil
     ) async throws {
         guard let calendarId = calendar.id else { throw CalendarWriteError.noSuchCalendar }
         let body = object.text
         var payload = newPayload(for: body, in: calendar, at: href)
-        payload.attendee = attendee
+        answer?.apply(to: &payload)
         let own = await store.calendarOwnAddresses(loginId: calendar.loginId)
         try await enqueue(
             kind, payload, [try upsert(object, body: body, href: href, etag: nil, calendarId: calendarId, own: own)])
@@ -442,21 +457,21 @@ public struct CalendarWriter: Sendable {
 
     private func change(
         _ current: CalendarObjectRecord, to body: String, object: ICalendar, kind: OperationKind = .calendarUpdate,
-        attendee: String? = nil
+        answer: Answer? = nil
     ) async throws {
         try await queue.enqueueCalendar([
-            try await changing(current, to: body, object: object, kind: kind, attendee: attendee)
+            try await changing(current, to: body, object: object, kind: kind, answer: answer)
         ])
     }
 
     private func changing(
         _ current: CalendarObjectRecord, to body: String, object: ICalendar, kind: OperationKind = .calendarUpdate,
-        attendee: String? = nil
+        answer: Answer? = nil
     ) async throws -> (OperationKind, DAVWritePayload, [CalendarEffect]) {
         let calendar = try await writableCalendar(current.calendarId, for: object)
         var payload = payload(for: current, in: calendar)
         payload.body = body
-        payload.attendee = attendee
+        answer?.apply(to: &payload)
         let own = await store.calendarOwnAddresses(loginId: calendar.loginId)
         return (
             kind, payload,

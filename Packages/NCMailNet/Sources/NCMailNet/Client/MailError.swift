@@ -27,9 +27,9 @@ public enum MailError: Error, Sendable {
     case server(status: Int, message: String?)
     /// 400 carrying `CouldNotConnectException`'s fail envelope from account create/update
     /// (`{"status":"fail","data":{"error":…,"service":…,"host":…,"port":…}}`). `service`
-    /// is `IMAP` or `SMTP`; `reason` is `AUTHENTICATION_WRONG_PASSWORD`,
-    /// `AUTHENTICATION_DENIED`, `AUTHENTICATION`, `CONNECTION_ERROR` or `OTHER` — the
-    /// account form's error strings key off both.
+    /// is `IMAP`, `SMTP` or, for a JMAP account (Mail 6.0), `JMAP`; `reason` is
+    /// `AUTHENTICATION_WRONG_PASSWORD`, `AUTHENTICATION_DENIED`, `AUTHENTICATION`,
+    /// `CONNECTION_ERROR` or `OTHER` — the account form's error strings key off both.
     case connectFailed(service: String, reason: String)
     /// Offline, TLS failure, timeout. Not an error the user needs a dialog for.
     case transport(any Error)

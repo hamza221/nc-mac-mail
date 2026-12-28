@@ -137,6 +137,11 @@ struct AccountActionsMenu: View {
                 set: { value in Task { await model.setShowSubscribedOnly(value, account: account) } }
             ))
         Button("Add folder…") { model.prompt = .addFolder(accountId: account.id) }
+        // The header's disclosure, for keyboard and VoiceOver users who reach the menu first.
+        let folded = model.isFolded(account)
+        Button(folded ? String(localized: "Expand account") : String(localized: "Collapse account")) {
+            Task { await model.setFolded(!folded, account: account) }
+        }
         if !isFirst {
             Button("Move up") { Task { await model.moveAccount(account, up: true) } }
         }

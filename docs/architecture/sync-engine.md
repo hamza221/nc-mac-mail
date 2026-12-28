@@ -55,12 +55,16 @@ is its consequences.
 
 Per mailbox, with `ids` = the **most recent 250 message ids** the mirror holds for it
 (`ORDER BY sentAt DESC LIMIT 250`; the constant is `SyncWindow.size`, tunable in one place).
+A folder that is neither an inbox, nor on screen, nor asked for by name claims 50
+(`SyncWindow.backgroundSize`). If the server's counts then disagree with the mirror's, the
+full window follows in the same pass.
 
 ```
 POST /api/mailboxes/{id}/sync  {ids: [...250 ids...], init: false, sortOrder: "newest"}
 
 newMessages      → upsert envelopes, enqueue bodies at the head of the backfill queue
 changedMessages  → upsert envelopes; flags, tags and preview text are the point
+                   (a message equal to the stored one, tags included, changes no row)
 vanishedMessages → delete locally (message, body, attachments, search rows)*
 stats            → mailbox.unreadCount, totalCount (the sidebar shows unreadCount only until
                    the mailbox's envelopes are complete; after that it counts the mirror, ADR-0060)
@@ -68,8 +72,12 @@ stats            → mailbox.unreadCount, totalCount (the sidebar shows unreadCo
 
 Then, because of trap 4, **the tail scan**: fetch page 1 of
 `GET /api/messages?mailboxId=&view=singleton&limit=100` and walk pages until an entire page
-is already known. Thread siblings that `newMessages` omitted appear here. In the steady
-state this is one request that finds nothing new. The stop condition is a whole page with
+is already known. Thread siblings that `newMessages` omitted appear here. It runs when there
+may be something to find: the sync reported new or vanished messages, or `stats.total`
+differs from the number of stored rows. A sibling that arrives together with a deletion below
+the window leaves the two equal, so every mailbox is scanned once an hour as well, and on the
+first pass after launch
+([ADR-0221](../decisions/0221-a-sync-pass-does-only-what-changed.md)). The stop condition is a whole page with
 nothing new in it, not the first id already known: the server orders by `sentAt` and one
 recognised message says nothing about the next.
 
@@ -81,9 +89,12 @@ an account the scan is skipped and thread siblings wait for the deep reconcile, 
 flips to `newest dateInt - 1` and which still enumerates correctly.
 [ADR-0036](../decisions/0036-sort-order-decides-the-cursor.md).
 
-A mailbox with no mirrored rows sends no window at all and is carried by the tail scan
+A mailbox the backfill has not started sends no window at all and is carried by the tail scan
 alone. `{"ids": []}` is answered from `findAllIds` — the whole mailbox, unpaginated,
-measured — so the bounded, paged request is the one to make.
+measured — so the bounded, paged request is the one to make. While the backfill is under way
+the window holds only rows on the enumerated side of `envelopeCursor`. A server search stores
+older hits beyond it, and `findNewIds` answers with everything newer than the oldest id sent
+([ADR-0164](../decisions/0164-search-asks-the-server-while-a-mailbox-is-incomplete.md)).
 
 \* `vanishedMessages` is scoped to the mailbox, measured: sending the inbox's sync an id
 that lives in Sent Items reports it vanished. So a message moved in the web client is
@@ -181,7 +192,7 @@ bounded below by that quota call. `ServerStateLiveTests` re-measures it.
 | Delegations | `GET /api/delegations/{id}` | `delegation` | account |
 | Sieve script, filters, out-of-office | `GET /api/sieve/active/{id}` (bare `{scriptName, script}`), `/api/filter/{id}` (bare array), `/api/out-of-office/{id}` (envelope around `{state, script, untouchedScript}`, `state` null until configured) — recorded with Sieve on. **Only when the account has Sieve enabled**: off, every one of them is a 400 or a 500, so the mirror writes a disabled row and sends nothing. A part that fails keeps its previous column | `sieveState` | account |
 | Quick actions and steps | `GET /api/quick-actions` (every account at once, grouped by `accountId`) | `quickAction`, `quickActionStep` | account |
-| Preferences | `GET /api/preferences/{key}`, one request per key, for the fifteen keys the web client's page state carries (`ServerStateConfiguration.webClientPreferenceKeys`) | `preference` | login |
+| Preferences | `GET /api/preferences/{key}`, one request per key, for the eighteen keys the web client's page state carries (`ServerStateConfiguration.webClientPreferenceKeys`; `thread-order` from nextcloud/mail#12510, `always-show-external-images` from nextcloud/mail#13947) | `preference` | login |
 | Text blocks and shares | `GET /api/textBlocks`, `/api/textBlockshares`, `/api/textBlocks/{id}/shares` per own block | `textBlock`, `textBlockShare` | login |
 | Trusted senders (individual and domain) | `GET /api/trustedsenders`. The listing omits an address whose domain is also trusted (measured), so the mirror shows exactly what the server lists | `trustedSender` | login |
 | Internal addresses | `GET /api/internalAddress` | `internalAddress` | login |
@@ -193,7 +204,12 @@ a timeout — leaves its own rows exactly as they were and the pass carries on w
 nothing a refresh does ever deletes a row because a request failed. That is the airplane-mode
 rule: offline, `apply(conditions:)` makes every trigger a no-op, and the last mirrored state is
 what the views keep showing. A kind that succeeds replaces its rows wholesale, because the
-server owns every column and a row deleted in the web client must disappear here.
+server owns every column and a row deleted in the web client must disappear here. Accounts and
+aliases are the exception: what the operation queue holds for them is re-applied
+([below](#conflict-rules-in-one-place)), and an alias keeps its local id.
+
+`refreshAccounts()` is the accounts request alone. The operation queue calls it after the
+server refused a change (403) or a signature.
 
 **The outbox** is also polled: after any refresh that leaves it non-empty, it is re-read every
 60 seconds until it is empty, then the poll stops by itself. The outbox engine (WS-23) calls
@@ -263,6 +279,9 @@ A server-side failure after step 3 (a 500 from the send) deletes the row too: th
 now lives in the server outbox, the mirrored outbox list shows it as failed, and
 `sendNow(outboxId:)`, `copyToSent(outboxId:)` (the same `POST /api/outbox/{id}`; the server
 resumes at the copy step when only that failed) and `deleteOutbox(outboxId:)` act on it there.
+`copyToSent` throws `OutboxError.sentCopyOff` without a request when the account's
+`saveSentCopy` is off: the server would mark the message processed without copying it
+(ADR-0121).
 
 **Quit and relaunch.** `start()` reads every row with a `sendState`. `undo` whose window has
 elapsed is dispatched; one still inside its window waits out the remainder (and can still be
@@ -495,6 +514,8 @@ A sync response and a local row disagree. Who wins:
 | A pending operation sets field X | Local for X, server for everything else | The user's intent has not arrived yet; it is not wrong, it is in flight |
 | Message vanished server-side, pending operation exists | Server | The message is gone; drop the operation, drop the row |
 | Message moved server-side, local move queued | Server position after the drain resolves | The drain will fail with a 404/403 and reconcile; do not guess |
+| A pending account setting, signature or alias edit | Local for the columns it sets, server for everything else | The same rule. An alias whose create is queued stays, one whose delete is queued stays deleted |
+| Accounts were requested before a queued change settled and arrive after | Local for what settled | The listing is older than the mirror |
 | Envelope differs, body already stored | Keep the body | Bodies are immutable in IMAP; only flags and tags change |
 
 That last one matters for cost: a `changedMessages` entry never invalidates a stored body.
@@ -508,7 +529,10 @@ side of the write and repairs anything that changed in between. That is correct 
 same reason the one-query version is — WS-06 writes the local row and the queue row in one
 transaction — and it is temporary by design:
 [ADR-0037](../decisions/0037-the-queue-is-read-twice-around-the-sync-write.md) names the DAO
-that replaces it.
+that replaces it. Accounts and aliases already work that way: `MailStore.upsert(accounts:readAt:)`
+and `replaceAliases(_:accountId:readAt:)` read the queue inside their own transaction, whoever
+calls them
+([ADR-0130](../decisions/0130-queued-settings-are-column-changes-and-a-refused-signature-is-reported.md)).
 
 ## Errors
 

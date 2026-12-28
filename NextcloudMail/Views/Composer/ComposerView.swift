@@ -17,6 +17,7 @@ struct ComposerView: View {
     @Environment(\.ncTheme) private var theme
     @State private var picker: Picker?
     @State private var showsCustomSendLater = false
+    @State private var customSendDate: Date?
     @State private var showsTextBlocks = false
     @State private var showsSmartPicker = false
     @State private var showsFileImporter = false
@@ -24,9 +25,7 @@ struct ComposerView: View {
     @State private var filesError: String?
     @State private var hints = ComposerHints()
     @SceneStorage("composer.showsAgenda") private var showsAgenda = false
-    @FocusState private var focus: Field?
-
-    private enum Field: Hashable { case to, subject }
+    @FocusState private var focus: ComposerField?
 
     private enum Picker: Identifiable {
         case attach
@@ -43,6 +42,8 @@ struct ComposerView: View {
                 header
                 Divider()
                 banners
+                // "Reply position: Bottom": the user writes under the quote, as it is sent.
+                if model.blockOrder.first == .quote { QuotePreview(model: model) }
                 ComposerEditor(
                     document: model.document,
                     providers: EditorProviders(
@@ -79,7 +80,17 @@ struct ComposerView: View {
             if case .success(let urls) = result { model.attach(fileURLs: urls) }
         }
         .sheet(item: $picker) { kind in filesPicker(kind) }
-        .sheet(isPresented: $showsCustomSendLater) { CustomSendLaterSheet(model: model) }
+        // Sent once the sheet is gone: closing it gives the focus back to where it was, which
+        // would undo moving it to a recipient that needs correcting.
+        .sheet(
+            isPresented: $showsCustomSendLater,
+            onDismiss: {
+                guard let date = customSendDate else { return }
+                customSendDate = nil
+                model.requestSend(at: date)
+            },
+            content: { CustomSendLaterSheet { customSendDate = $0 } }
+        )
         .sheet(isPresented: $showsTextBlocks) { TextBlocksSheet(model: model) }
         .sheet(isPresented: $showsSmartPicker) { SmartPickerSheet(model: model) }
         .alert(
@@ -105,8 +116,13 @@ struct ComposerView: View {
         }
         .onChange(of: model.phase) { _, phase in
             guard phase == .editing else { return }
-            focus = model.focusesBody ? nil : .to
+            focus = model.focusesBody ? nil : .recipient(.to)
             if model.focusesBody { model.document.textView?.window?.makeFirstResponder(model.document.textView) }
+        }
+        .onChange(of: model.recipientNeedingFocus) { _, kind in
+            guard let kind else { return }
+            focus = .recipient(kind)
+            model.recipientNeedingFocus = nil
         }
     }
 
@@ -116,28 +132,18 @@ struct ComposerView: View {
         VStack(alignment: .leading, spacing: theme.metrics.spacing.tight) {
             fromRow
             RecipientField(
-                label: String(localized: "To"),
-                addresses: model.to,
-                provider: model.suggestions,
-                isInternal: model.isInternal,
-                onAdd: { model.add($0, to: \.to) },
-                onRemove: { model.remove($0, from: \.to) },
+                model: model,
+                kind: .to,
+                focus: $focus,
                 trailing: AnyView(
-                    Button(model.showsCcBcc ? "Hide Cc/Bcc" : "Cc/Bcc") { model.showsCcBcc.toggle() }
+                    Button(model.showsCcBcc ? "Hide Cc/Bcc" : "Cc/Bcc") { model.toggleCcBcc() }
                         .buttonStyle(.borderless)
                 )
             )
-            .focused($focus, equals: .to)
             if model.warnings.contains(.emptyTo) { inlineWarning(.emptyTo) }
             if model.showsCcBcc || !model.cc.isEmpty || !model.bcc.isEmpty {
-                RecipientField(
-                    label: String(localized: "Cc"), addresses: model.cc, provider: model.suggestions,
-                    isInternal: model.isInternal,
-                    onAdd: { model.add($0, to: \.cc) }, onRemove: { model.remove($0, from: \.cc) })
-                RecipientField(
-                    label: String(localized: "Bcc"), addresses: model.bcc, provider: model.suggestions,
-                    isInternal: model.isInternal,
-                    onAdd: { model.add($0, to: \.bcc) }, onRemove: { model.remove($0, from: \.bcc) })
+                RecipientField(model: model, kind: .cc, focus: $focus)
+                RecipientField(model: model, kind: .bcc, focus: $focus)
             }
             if model.warnings.contains(.noReply) { inlineWarning(.noReply) }
             HStack(spacing: theme.metrics.spacing.standard) {
@@ -147,6 +153,7 @@ struct ComposerView: View {
                 TextField("Subject …", text: $model.subject)
                     .textFieldStyle(.plain)
                     .focused($focus, equals: .subject)
+                    .accessibilityLabel(Text("Subject"))
             }
             ComposerHintLines(hints: hints)
         }
@@ -167,6 +174,8 @@ struct ComposerView: View {
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
+            .accessibilityLabel(Text("From"))
+            .accessibilityValue(Text(verbatim: model.identity?.formatted ?? ""))
             Spacer()
         }
     }
@@ -188,31 +197,22 @@ struct ComposerView: View {
                         model.failure != nil || model.sendError != nil
                             ? AnyShapeStyle(theme.colors.error.element) : AnyShapeStyle(.primary))
                 Spacer()
-                Button("Dismiss") {
-                    model.notice = nil
-                    model.failure = nil
-                }
-                .buttonStyle(.borderless)
+                Button("Dismiss") { model.dismissBanner() }
+                    .buttonStyle(.borderless)
             }
             .padding(theme.metrics.spacing.standard)
             .background(theme.colors.primarySurface)
         }
     }
 
-    /// The signature and quote, read-only, in the account's order (§6.6).
-    @ViewBuilder
+    /// The signature and quote under the editor, read-only, in the order they are sent (§6.6).
     private var trailingBlocks: some View {
-        let signatureView = model.signature.map {
-            SignaturePreview(signature: $0, isRich: model.document.mode == .rich)
-        }
-        if model.signatureAboveQuote || (model.quoteHTML == nil && model.quotePlain == nil) {
-            signatureView
-        }
-        if model.quoteHTML != nil || model.quotePlain != nil {
-            QuotePreview(model: model)
-        }
-        if !model.signatureAboveQuote, model.quoteHTML != nil || model.quotePlain != nil {
-            signatureView
+        ForEach(model.blockOrder.drop { $0 != .editor }, id: \.self) { block in
+            switch block {
+            case .editor: EmptyView()
+            case .signature: SignaturePreview(model: model)
+            case .quote: QuotePreview(model: model)
+            }
         }
     }
 
@@ -256,15 +256,23 @@ struct ComposerView: View {
             ToolbarItem(placement: .primaryAction) { ComposerDayButton(hints: hints) }
         }
         ToolbarItem(placement: .primaryAction) { moreMenu }
-        ToolbarItem(placement: .primaryAction) { sendButton }
+        ToolbarItemGroup(placement: .primaryAction) {
+            sendButton
+            sendOptions
+        }
     }
 
     private var sendButton: some View {
+        Button(sendTitle) { model.requestSend() }
+            .disabled(!model.canSend)
+            .help(model.canSend ? "" : String(localized: "Add a recipient to send"))
+    }
+
+    /// The other half of Send. A control of its own because the arrow of a `Menu` with a
+    /// `primaryAction` cannot be given a name: VoiceOver finds an unlabelled button.
+    private var sendOptions: some View {
         Menu {
-            Button("Send now") {
-                model.sendAt = nil
-                model.requestSend()
-            }
+            Button("Send now") { model.requestSendNow() }
             ForEach(SendLaterPreset.allCases, id: \.self) { preset in
                 let date = preset.date(from: Date())
                 Button("\(preset.title) — \(date.formatted(date: .abbreviated, time: .shortened))") {
@@ -274,12 +282,12 @@ struct ComposerView: View {
             SendAroundMeetingItems(hints: hints, model: model)
             Button("Custom date and time …") { showsCustomSendLater = true }
         } label: {
-            Text(sendTitle)
-        } primaryAction: {
-            model.requestSend()
+            MailSymbol.expand.view(size: .small, label: .text("Send options"))
         }
+        .menuIndicator(.hidden)
         .disabled(!model.canSend)
-        .help(model.canSend ? "" : String(localized: "Add a recipient to send"))
+        .help("Send options")
+        .accessibilityLabel(Text("Send options"))
     }
 
     private var sendTitle: String {
@@ -308,9 +316,11 @@ struct ComposerView: View {
             Button("Save draft") { model.saveNow() }
             Button("Discard & close draft", role: .destructive) { showsDiscardConfirmation = true }
         } label: {
-            Text("…")
+            MailSymbol.more.view(label: .text("More actions"))
         }
+        .menuIndicator(.hidden)
         .help("More actions")
+        .accessibilityLabel(Text("More actions"))
     }
 
     // MARK: - Files
@@ -366,26 +376,5 @@ struct ComposerView: View {
                 Task { @MainActor in model.attach(fileURLs: [url]) }
             }
         }
-    }
-}
-
-/// The signature as it will be sent, read-only (it changes with From, §6.4).
-private struct SignaturePreview: View {
-    let signature: String
-    let isRich: Bool
-    @Environment(\.ncTheme) private var theme
-
-    var body: some View {
-        Text(
-            SignatureText.plain(
-                SignatureText.isHTML(signature) ? ComposerModel.plainText(fromHTML: signature) : signature)
-        )
-        .font(.callout)
-        .foregroundStyle(.secondary)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, theme.metrics.spacing.loose)
-        .padding(.vertical, theme.metrics.spacing.tight)
-        .textSelection(.enabled)
-        .accessibilityLabel(Text("Signature"))
     }
 }

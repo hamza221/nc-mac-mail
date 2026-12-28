@@ -52,16 +52,6 @@ struct ContextChatSettingsView: View {
     }
 }
 
-/// Help ▸ Keyboard Shortcuts, embedded.
-struct ShortcutsSettingsView: View {
-    var body: some View {
-        ScrollView {
-            KeyboardShortcutsView()
-                .frame(maxWidth: .infinity)
-        }
-    }
-}
-
 /// Version and acknowledgements. This build has no CKEditor, so the web's GPLv2 CKEditor
 /// line gives way to the libraries the app does ship.
 struct AboutSettingsView: View {

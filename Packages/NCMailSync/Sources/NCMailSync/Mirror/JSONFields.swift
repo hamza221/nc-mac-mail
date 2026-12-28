@@ -24,12 +24,14 @@ extension [String: AnyJSON] {
         }
     }
 
-    func bool(_ key: String) -> Bool {
+    /// - Parameter absent: the value for a key the payload lacks — what a server too old to
+    ///   send the field does, for a setting whose server-side default is on.
+    func bool(_ key: String, absent: Bool = false) -> Bool {
         switch self[key] {
         case .bool(let value): value
         case .int(let value): value != 0
         case .string(let value): value == "1" || value.lowercased() == "true"
-        default: false
+        default: absent
         }
     }
 }

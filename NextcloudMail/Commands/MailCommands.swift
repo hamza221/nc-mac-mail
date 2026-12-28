@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Hamza Mahjoubi
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import NextcloudUI
+import AppKit
 import SwiftUI
 
 /// Every shortcut, in the menu bar, with its key beside it.
@@ -34,26 +34,21 @@ struct MailCommands: Commands {
         // system item would be permanently grey while `MessageActions` held a perfectly good
         // stack (ADR-0051).
         CommandGroup(replacing: .undoRedo) {
-            Button(String(localized: "Undo")) { router.undo() }
-                .keyboardShortcut("z")
-                .disabled(!router.canUndo)
-            Button(String(localized: "Redo")) { router.redo() }
-                .keyboardShortcut("z", modifiers: [.command, .shift])
-                .disabled(!router.canRedo)
+            UndoMenuItems(router: router)
         }
 
         // ⌘N replaces File ▸ New Window: a second main window is not something this app
         // offers, and ⌘N is New Message in every Mac mail client.
+        //
+        // The composer's items sit in the same group: macOS shows nothing placed in
+        // `.saveItem` in an app without documents, so there Send and Save Draft had no menu
+        // item and no key. All three are live only while a composer window is key.
         CommandGroup(replacing: .newItem) {
             NewMessageMenuItem(context: context)
             NewCalendarWindowMenuItem(shell: shell)
             Divider()
             CalendarFileMenuItems(shell: shell)
-        }
-
-        // ⌘S is Save Draft rather than the document Save the template offers; Send sits
-        // beside it. All four are live only while a composer window is key.
-        CommandGroup(replacing: .saveItem) {
+            Divider()
             ComposerMenuItems(commands: [.saveDraft])
             Divider()
             ComposerMenuItems(commands: [.send, .sendNow])
@@ -61,6 +56,17 @@ struct MailCommands: Commands {
 
         CommandGroup(replacing: .printItem) {
             item(.printMessage)
+        }
+
+        // Before the group rather than replacing it: Enter Full Screen is in there too.
+        CommandGroup(before: .sidebar) {
+            Button(ShortcutCommand.toggleSidebar.title) {
+                NSApp.sendAction(#selector(NSSplitViewController.toggleSidebar(_:)), to: nil, from: nil)
+            }
+            .commandShortcut(.toggleSidebar)
+            Divider()
+            ZoomMenuItems()
+            Divider()
         }
 
         CommandGroup(replacing: .help) {
@@ -82,11 +88,10 @@ struct MailCommands: Commands {
 
         CommandMenu(String(localized: "Format")) {
             ComposerMenuItems(commands: [.heading1, .heading2, .heading3])
+            Divider()
+            ComposerImageAlignmentItems()
         }
 
-        // Only when something can answer them. `.searchable` binds `⌘F` itself, so offering a
-        // second binding here while WS-11's field is on screen would leave one of the two
-        // dead and no way to tell which.
         if context.search != nil {
             CommandGroup(after: .textEditing) {
                 item(.search)
@@ -122,7 +127,7 @@ private struct ContextMenuItems: View {
             item(.compose)
             Divider()
             item(.archive)
-            item(.junk, title: context.junkTitle)
+            item(.junk)
             item(.delete)
             item(.move)
             Divider()
@@ -130,7 +135,8 @@ private struct ContextMenuItems: View {
             item(.unread)
             item(.important)
             Divider()
-            TriageMoreItems(context: context)
+            TriageMoreItems(context: context, bindsKeys: true)
+                .disabled(!context.listTakesKeys || !router.isMailVisible)
             Divider()
             item(.markAllRead)
             item(.refresh)
@@ -142,8 +148,8 @@ private struct ContextMenuItems: View {
 
     private var context: TriageContext { router.context }
 
-    private func item(_ action: TriageAction, title: String? = nil) -> some View {
-        MenuCommandItem(router: router, command: .mail(action), title: title ?? action.title)
+    private func item(_ action: TriageAction) -> some View {
+        MenuCommandItem(router: router, command: .mail(action), title: context.title(of: action))
     }
 
     private func command(_ command: CalendarCommand, _ calendar: CalendarViewState) -> some View {

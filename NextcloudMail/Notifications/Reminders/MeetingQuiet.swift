@@ -5,7 +5,7 @@ import Foundation
 import NCMailStore
 
 /// Whether the user is in a meeting, for banners that can wait
-/// ([ADR-0221](../../../docs/decisions/0221-only-a-meeting-you-are-in-holds-mail-back.md)).
+/// ([ADR-0253](../../../docs/decisions/0253-only-a-meeting-you-are-in-holds-mail-back.md)).
 @MainActor
 struct MeetingQuiet {
     let store: MailStore

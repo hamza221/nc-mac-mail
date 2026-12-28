@@ -9,6 +9,14 @@ Merged with the generated Info.plist (GENERATE_INFOPLIST_FILE = YES): only the k
 settings cannot spell. WS-42.
 -->
 <dict>
+	<!-- ADR-0110: `make dev` sets these build settings so a Debug build signs straight into the
+	     local dev server. Empty in every other build; a Release build never reads them. -->
+	<key>NCMailDevServer</key>
+	<string>$(NCMAIL_DEV_SERVER)</string>
+	<key>NCMailDevUser</key>
+	<string>$(NCMAIL_DEV_USER)</string>
+	<key>NCMailDevPassword</key>
+	<string>$(NCMAIL_DEV_PASSWORD)</string>
 	<key>NCMailAppGroup</key>
 	<string>$(TeamIdentifierPrefix)com.nextcloud.mail.macos</string>
 	<key>CFBundleURLTypes</key>

@@ -23,6 +23,16 @@ struct CalendarHintsLogicTests {
         DateInterval(start: try grid.date(start), end: try grid.date(end))
     }
 
+    @Test("a forwarded request must show the guest-list warning before it can be answered")
+    func forwardedInvitationHasNoQuickReply() throws {
+        let now = CalendarInvitationTests.before
+        let reading = InvitationReading(
+            try CalendarInvitationTests.uninvited(), addresses: CalendarInvitationTests.me,
+            guest: CalendarInvitationTests.guest, now: now, timeZone: grid.calendar.timeZone)
+        #expect(reading.state == .uninvited)
+        #expect(InvitationChip(reading, now: now) == nil)
+    }
+
     // MARK: Free time
 
     @Test("gaps lie in working hours, start on the quarter hour, are at least half an hour and still to come")

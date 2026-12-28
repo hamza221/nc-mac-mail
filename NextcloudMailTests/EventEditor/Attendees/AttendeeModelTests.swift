@@ -65,6 +65,29 @@ struct AttendeeModelTests {
 
     // MARK: Finding
 
+    @Test func savingTakesTheTypedAddressOrKeepsTheEditorOpen() async throws {
+        let fixture = try await Fixture()
+        let model = try await fixture.new()
+        model.invite([EventInvitee(email: Fixture.sookie, name: nil)])
+        var finished = false
+        model.finished = { finished = true }
+        for text in ["unfinished@", Fixture.sookie.uppercased()] {
+            model.attendeeText = text
+            await model.save(.occurrence)
+            #expect(!finished && model.failure != nil && model.attendeeText == text)
+        }
+        model.attendeeText = "Luke <\(Fixture.luke)>, nonsense, carol@example.com"
+        #expect(model.failure == nil)
+        await model.save(.occurrence)
+        #expect(!finished && model.attendeeText == "nonsense")
+        #expect(model.invited.contains("carol@example.com"))
+        model.attendeeText = "  "
+        await model.save(.occurrence)
+        #expect(finished && model.failure == nil)
+        let attendees = try await lines(fixture, in: fixture.inn, "ATTENDEE")
+        #expect(attendees.contains { $0.hasSuffix("mailto:\(Fixture.luke)") })
+    }
+
     @Test func aContactAndAUserAreFoundAndStored() async throws {
         let fixture = try await Fixture()
         try await fixture.contact("Sookie St. James", [Fixture.sookie])

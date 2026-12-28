@@ -14,6 +14,10 @@ import Observation
 struct QueuedOperation: Sendable, Equatable {
     let accountId: Int64
     let operation: MailOperation
+
+    var setsFlags: Bool {
+        if case .setFlags = operation { true } else { false }
+    }
 }
 
 /// Where the selection lives, so an action can advance it once the acted-on message leaves
@@ -55,13 +59,22 @@ final class MessageActions {
     /// account. Refreshed alongside ``availability`` and from the same read.
     private(set) var selectionAccountIds: [Int64] = []
 
+    /// What the toggles will do to the selection, for their titles. Refreshed with
+    /// ``availability``, and after every flag change made here.
+    private(set) var selectionToggles: TriageToggles?
+
     /// Every selected message is already `$junk`, so Junk reads and acts as "Mark Not Junk"
-    /// (§4.4's toggle). Refreshed with ``availability``.
-    private(set) var selectionIsJunk = false
+    /// (§4.4's toggle).
+    var selectionIsJunk: Bool { selectionToggles?.isJunk == true }
 
     /// Every selected message sits in its account's snooze mailbox, so Snooze gives way to
     /// Unsnooze. Refreshed with ``availability``.
     private(set) var selectionIsSnoozed = false
+
+    /// The selection the answers above are about.
+    @ObservationIgnored private var described: Selection?
+    /// Two refreshes can overlap; only the latest one may answer.
+    @ObservationIgnored private var refreshes = 0
 
     /// A sentence the user has to see once, for the outcomes the web reports in a toast:
     /// a quick action whose tag or folder has gone. The presentation host shows it and
@@ -283,17 +296,24 @@ final class MessageActions {
     /// Called from `.task(id:)` on the selection. The answer is stored rather than computed
     /// in a view body because every one of these questions is a database read.
     func refreshAvailability(for selection: Selection) async {
+        described = selection
+        refreshes += 1
+        let refresh = refreshes
         guard !selection.isEmpty else {
             availability = [:]
             selectionAccountIds = []
-            selectionIsJunk = false
+            selectionToggles = nil
             selectionIsSnoozed = false
             return
         }
         var fresh: [TriageAction: TriageAvailability] = [:]
         do {
-            let records = try await self.records(for: selection.messageIds)
-            let accountIds = Set(records.map(\.accountId)).sorted()
+            let contexts = try await contexts(for: selection)
+            guard refresh == refreshes else { return }
+            let records = contexts.flatMap(\.records)
+            selectionToggles = TriageToggles(
+                ids: Set(selection.messageIds), selected: records, expanded: contexts.flatMap(\.expanded))
+            let accountIds = contexts.map(\.accountId).sorted()
             selectionAccountIds = accountIds
             fresh[.archive] = try await availability(of: .archive, accountIds: accountIds)
             fresh[.junk] = try await availability(of: .junk, accountIds: accountIds)
@@ -301,13 +321,22 @@ final class MessageActions {
                 accountIds.count > 1
                 ? .unavailable(String(localized: "Messages from more than one account cannot move to one folder."))
                 : .available
-            selectionIsJunk = !records.isEmpty && records.allSatisfy(\.isJunk)
-            selectionIsSnoozed = try await allSnoozed(records)
+            let isSnoozed = try await allSnoozed(records)
+            guard refresh == refreshes else { return }
+            selectionIsSnoozed = isSnoozed
             fresh.merge(v2Availability(records: records, accountIds: accountIds)) { _, new in new }
         } catch {
             Self.logger.error("could not resolve availability: \(String(describing: error), privacy: .public)")
         }
+        guard refresh == refreshes else { return }
         availability = fresh
+    }
+
+    func toggles(for selection: Selection) async throws -> TriageToggles? {
+        let contexts = try await contexts(for: selection)
+        return TriageToggles(
+            ids: Set(selection.messageIds), selected: contexts.flatMap(\.records),
+            expanded: contexts.flatMap(\.expanded))
     }
 
     private func availability(of special: SpecialMailbox, accountIds: [Int64]) async throws -> TriageAvailability {
@@ -430,34 +459,40 @@ final class MessageActions {
     /// The shared body of the three toggles.
     ///
     /// One rule for all of them: if any message lacks the flag, set it on every message;
-    /// otherwise clear it on every message. The payload is absolute state, never a toggle,
-    /// which is what makes replaying a queued operation after an ambiguous timeout safe.
+    /// otherwise clear it on every message. Decided once for the whole selection rather than
+    /// per account, or one press could star one account's messages and unstar another's, and
+    /// no title could say so. The payload is absolute state, never a toggle, which is what
+    /// makes replaying a queued operation after an ambiguous timeout safe.
     private func toggle(
         _ action: TriageAction,
         key: String,
         on selection: Selection,
         reading flag: KeyPath<MessageRecord, Bool>
     ) async {
-        await act(action, on: selection) { context in
-            let messages = context.expanded
-            guard !messages.isEmpty else { return nil }
-            let value = messages.contains { !$0[keyPath: flag] }
-            let ids = messages.map(\.id)
-            // The inverse restores each message's own previous value, so un-starring a mixed
-            // selection and undoing it gives back the mix rather than one blanket state.
-            let restore = Dictionary(grouping: messages, by: { $0[keyPath: flag] })
-            return Work(
-                operations: [
+        guard !selection.isEmpty else { return }
+        do {
+            let contexts = try await contexts(for: selection)
+            let value = contexts.contains { $0.expanded.contains { !$0[keyPath: flag] } }
+            var work = Work(operations: [], undo: [])
+            for context in contexts {
+                work.operations.append(
                     QueuedOperation(
-                        accountId: context.accountId, operation: .setFlags(messageIds: ids, flags: [key: value]))
-                ],
-                undo: restore.keys.sorted { !$0 && $1 }.compactMap { previous in
-                    guard let group = restore[previous] else { return nil }
-                    return QueuedOperation(
                         accountId: context.accountId,
-                        operation: .setFlags(messageIds: group.map(\.id), flags: [key: previous])
-                    )
+                        operation: .setFlags(messageIds: context.expandedIds, flags: [key: value])))
+                // The inverse restores each message's own previous value, so un-starring a mixed
+                // selection and undoing it gives back the mix rather than one blanket state.
+                let restore = Dictionary(grouping: context.expanded, by: { $0[keyPath: flag] })
+                for (previous, group) in restore.sorted(by: { !$0.key && $1.key }) {
+                    work.undo.append(
+                        QueuedOperation(
+                            accountId: context.accountId,
+                            operation: .setFlags(messageIds: group.map(\.id), flags: [key: previous])))
                 }
+            }
+            await commit(work, action: action, advancingPast: [])
+        } catch {
+            Self.logger.error(
+                "\(action.rawValue, privacy: .public) failed: \(String(describing: error), privacy: .public)"
             )
         }
     }
@@ -526,6 +561,9 @@ final class MessageActions {
                 )
             }
         }
+        // A flag on an older message of a thread does not change the thread's row, so nothing
+        // else would tell the titles.
+        if let described, operations.contains(where: \.setsFlags) { await refreshAvailability(for: described) }
     }
 
     /// Puts `inverse` on the undo stack, and arranges for undoing it to put `forward` on the

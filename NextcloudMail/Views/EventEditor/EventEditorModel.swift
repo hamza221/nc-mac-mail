@@ -63,6 +63,10 @@ final class EventEditorModel: Identifiable {
     private let base: Base?
 
     var draft: EventDraft
+    var attendeeText = "" {
+        didSet { attendeeFailure = nil }
+    }
+    private var attendeeFailure: String?
     /// The draft without the user's edits.
     private(set) var original: EventDraft
     private(set) var calendarId: Int64?
@@ -74,7 +78,11 @@ final class EventEditorModel: Identifiable {
     private(set) var conflict: EventConflict?
     private(set) var isBusy = false
     /// What went wrong last, for the user.
-    private(set) var failure: String?
+    private(set) var failure: String? {
+        get { attendeeFailure ?? actionFailure }
+        set { actionFailure = newValue }
+    }
+    private var actionFailure: String?
     /// Something that worked, such as a copied link.
     private(set) var notice: String?
     /// The server is thinking about a title.
@@ -176,7 +184,7 @@ final class EventEditorModel: Identifiable {
     // MARK: - What it is
 
     var isNew: Bool { opened == nil }
-    var hasChanges: Bool { draft.differs(from: original) || calendarId != originalCalendarId }
+    var hasChanges: Bool { !attendeeText.isEmpty || draft.differs(from: original) || calendarId != originalCalendarId }
 
     /// The component as it was opened.
     var component: ICalComponent? { opened?.component ?? base?.component }
@@ -462,6 +470,11 @@ final class EventEditorModel: Identifiable {
         pendingScope = scope
         question = nil
         failure = nil
+        if let problem = resolveTypedAttendees() {
+            attendeeFailure = problem
+            Announcer.announce(problem, urgent: true)
+            return
+        }
         if scope == .series, isRecurring, !isFirst, !isNew, !consent.seriesTime,
             !draft.times.isSameTime(as: original.times)
         {

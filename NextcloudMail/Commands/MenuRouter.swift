@@ -46,8 +46,13 @@ struct MenuRouter {
 
     func isEnabled(_ command: MenuCommand) -> Bool {
         switch command {
-        case .mail(let action): calendar == nil && isMailVisible && context.isEnabled(action)
-        case .calendar(let command): calendar.map(command.isEnabled) ?? false
+        case .mail(let action):
+            guard calendar == nil && isMailVisible && context.isEnabled(action) else { return false }
+            switch action {
+            case .compose, .refresh, .printMessage, .search, .searchAllMail: return true
+            default: return context.listTakesKeys
+            }
+        case .calendar(let command): return calendar.map(command.isEnabled) ?? false
         }
     }
 

@@ -243,6 +243,9 @@ public enum OperationKind: String, Sendable, Codable, CaseIterable {
         }
     }
 
+    /// The saves whose outcome the user is shown (ADR-0130).
+    var isSignature: Bool { self == .setSignature || self == .setAliasSignature }
+
     /// Sent over DAV and owned by the login: by ``DAVWriteHandling``, or by
     /// ``CalendarWriteSender`` when it ``isCalendar``.
     public var isDAV: Bool {

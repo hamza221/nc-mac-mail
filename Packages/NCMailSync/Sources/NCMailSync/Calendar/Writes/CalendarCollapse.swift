@@ -164,6 +164,8 @@ extension CollapsedOperation {
             let later = row.payload.dav
         else { return nil }
         let half = mine.created?.firstIndex { $0.href == later.href }
+        // A split's second object needs its own answer policy, not the first object's.
+        if half != nil, row.kind == .calendarAnswer { return nil }
         if row.kind == .calendarMove {
             // What was created or moved may be there under the name it had.
             let isNew = half != nil || !mine.before.existed
@@ -192,7 +194,12 @@ extension CollapsedOperation {
                 mine.destinationCalendarId = calendarId
             }
         }
-        mine.attendee = later.attendee ?? mine.attendee
+        if row.kind == .calendarAnswer {
+            if later.attendee != mine.attendee { mine.joining = nil }
+            mine.attendee = later.attendee
+            mine.joining = later.joining ?? mine.joining
+            mine.scheduleReply = later.scheduleReply
+        }
         item.setChange(mine)
         return item
     }

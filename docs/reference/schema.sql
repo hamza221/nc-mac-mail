@@ -1,10 +1,12 @@
 -- SPDX-FileCopyrightText: Hamza Mahjoubi
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 --
--- Canonical schema for the local mirror, after migration `contactsParity`. Migrations
--- are named by what they do after `v4`, because branches that are open at the same time
--- cannot share a number. `purgeRemovedSearchPostings` changes no object here; it rebuilds
--- `messageSearch` and `contactSearch` once (ADR-0105).
+-- Canonical schema for the local mirror, after migration `contactsParity`. Migration
+-- `purgeRemovedSearchPostings` changes no object here; it rebuilds `messageSearch` and
+-- `contactSearch` once (ADR-0105). Migration `draftSignatureAndQuote` adds the last six
+-- columns of `draft` (ADR-0131). `calendarObjects` adds the event mirror and login-owned
+-- operations; `calendarRemoval` lets a calendar be hidden until its deletion settles.
+-- `contactsParity` widens `contactSearch` and adds `contactCategory`.
 --
 -- This file is the contract. `Packages/NCMailStore/Sources/NCMailStore/Migrations.swift`
 -- must produce exactly this schema, and `MigrationTests.testSchemaMatchesReference`
@@ -72,6 +74,12 @@ CREATE TABLE account (
     outOfOfficeFollowsSystem INTEGER NOT NULL DEFAULT 0,
     provisioningId INTEGER,                            -- non-NULL = provisioned, settings locked
     isDelegated INTEGER NOT NULL DEFAULT 0,
+    -- v5 (ALTER TABLE, so rendered last): Mail's `saveSentCopy`. 1 = the server files a
+    -- copy of each sent message in Sent, as every server did before the setting existed.
+    saveSentCopy INTEGER NOT NULL DEFAULT 1,
+    -- v6 (ALTER TABLE, so rendered last): the payload's `protocol`; a payload without
+    -- it comes from a server before Mail 5.11, which only knew IMAP.
+    mailProtocol TEXT NOT NULL DEFAULT 'imap',                -- imap|jmap
     -- One row per Mail account per signed-in login. Two Nextcloud instances that each
     -- have an account id 1 are two rows here, not one overwritten twice.
     UNIQUE (serverURL, loginName, remoteId)
@@ -457,7 +465,8 @@ CREATE TABLE draft (
     subject                  TEXT,
     bodyPlain                TEXT,
     bodyHtml                 TEXT,
-    editorBody               TEXT,                      -- the editor's own HTML, round-trippable
+    editorBody               TEXT,                      -- the editor's own HTML (text if not isHtml);
+                                                        -- the whole body if signatureFollowsFrom IS NULL
     isHtml                   INTEGER NOT NULL DEFAULT 1,
     inReplyToMessageId       TEXT,                      -- RFC 5322 Message-ID
     smimeSign                INTEGER NOT NULL DEFAULT 0,
@@ -474,8 +483,15 @@ CREATE TABLE draft (
     -- v3 (ALTER TABLE, so rendered last): the drafts engine's send intent.
     sendState TEXT,                                    -- NULL = not requested
     sendRequestedAt INTEGER,                           -- unix seconds
-    replacesMessageId INTEGER                          -- IMAP remote id of the superseded
+    replacesMessageId INTEGER,                         -- IMAP remote id of the superseded
                                                        -- Drafts-folder copy (server draftId)
+    -- draftSignatureAndQuote: what the composer keeps outside its editor (ADR-0131).
+    signature TEXT,
+    quoteHtml TEXT,
+    quotePlain TEXT,
+    signatureFollowsFrom INTEGER,                      -- NULL = written by the first release
+    signatureAboveQuote INTEGER,
+    replyBelowQuote INTEGER
 );
 
 CREATE INDEX idxDraftAccount ON draft(accountId, updatedAt DESC);

@@ -13,7 +13,7 @@ enum CalendarAnswer {
     /// yesterday's change, and answering today's brings its new time along. The user's own
     /// reminders stay either way.
     static func merge(
-        _ invitation: ICalendar, into current: ICalendar
+        _ invitation: ICalendar, into current: ICalendar, guest: String? = nil
     ) -> (calendar: ICalendar, keys: Set<CalendarParts.Key>) {
         let ours = CalendarParts(invitation)
         var result = current
@@ -32,7 +32,16 @@ enum CalendarAnswer {
                 continue
             }
             let held = result.root.components[index]
-            guard isNewer(offered, than: held) else { continue }
+            guard isNewer(offered, than: held) else {
+                // A forwarded invitation's new guest belongs on the held version too. Never
+                // restore other attendees the organiser removed since sending the invitation.
+                if let guest, ICalEvent(component: held).attendee(matching: guest) == nil,
+                    let person = ICalEvent(component: offered).attendee(matching: guest)
+                {
+                    result.root.components[index].addProperty(person.property)
+                }
+                continue
+            }
             var part = offered
             part.components.removeAll { $0.name.caseInsensitiveCompare("VALARM") == .orderedSame }
             part.components += held.components("VALARM")
@@ -96,8 +105,10 @@ enum CalendarAnswer {
 
     /// The answer `answered` holds, onto another copy of the event. A part it does not answer keeps
     /// what the other copy says.
-    static func carry(from answered: ICalendar, to current: ICalendar, for address: String) -> ICalendar {
-        var (result, _) = merge(answered, into: current)
+    static func carry(
+        from answered: ICalendar, to current: ICalendar, for address: String, joining: Bool = false
+    ) -> ICalendar {
+        var (result, _) = merge(answered, into: current, guest: joining ? address : nil)
         let parts = CalendarParts(answered)
         for index in result.root.components.indices where result.root.components[index].isCalendarEntry {
             var event = ICalEvent(component: result.root.components[index])

@@ -31,7 +31,7 @@ struct MailNotifierHooks: ViewModifier {
 }
 
 /// Reports the `NSWindow` its view lands in.
-private struct HostWindowReader: NSViewRepresentable {
+struct HostWindowReader: NSViewRepresentable {
     let found: @MainActor (NSWindow) -> Void
 
     func makeNSView(context: Context) -> ReportingView {

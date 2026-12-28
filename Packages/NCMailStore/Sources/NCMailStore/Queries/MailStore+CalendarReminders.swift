@@ -19,7 +19,7 @@ extension MailStore {
     /// calendars that ring for the login.
     ///
     /// Which calendars those are is the server's own rule
-    /// ([ADR-0220](../../../../../docs/decisions/0220-reminders-ring-for-whom-the-server-rings.md)):
+    /// ([ADR-0252](../../../../../docs/decisions/0252-reminders-ring-for-whom-the-server-rings.md)):
     /// not a muted one, a subscription, a delegator's, or a shared one the login cannot edit. A
     /// hidden calendar rings, which is why this is not
     /// ``observeCalendarObjects(overlapping:loginId:)``.

@@ -70,7 +70,8 @@ nonisolated struct InvitationReading: Equatable, Sendable {
 
     let state: CalendarInvitation.State
     /// What to describe: the event of this message, or as it is now when that is newer.
-    let event: ICalEvent
+    let subject: CalendarInvitation
+    var event: ICalEvent { subject.event }
     /// The dates to come, ten at most. When all are over, the last one.
     let dates: [EventDate]
     let isRecurring: Bool
@@ -93,8 +94,8 @@ nonisolated struct InvitationReading: Equatable, Sendable {
     ///   - copies: the event in the login's calendars, the user's own first.
     ///   - mails: every message about the event. This one may be among them.
     init(
-        _ invitation: CalendarInvitation, copies: [Copy] = [], mails: [Mail] = [], addresses: Set<String>, now: Date,
-        timeZone: TimeZone
+        _ invitation: CalendarInvitation, copies: [Copy] = [], mails: [Mail] = [], addresses: Set<String>,
+        guest: MeetingAttendee? = nil, now: Date, timeZone: TimeZone
     ) {
         let own = Version(invitation.calendar, invitation.event, timeZone: timeZone)
         let isAnswer = invitation.method == .reply
@@ -138,19 +139,28 @@ nonisolated struct InvitationReading: Equatable, Sendable {
             guard held.version.sequence >= shown.sequence || held.version.happensWhen(shown) else {
                 return .needsAction
             }
-            return CalendarInvitation.me(on: held.version.event, addresses: addresses)?.partstat ?? .needsAction
+            return CalendarInvitation.me(on: held.version.event, addresses: addresses, receivedBy: guest)?.partstat
+                ?? .needsAction
+        }
+        var offered = shown.calendar
+        if newest.isNewer, let slot = invitation.event.component.property("RECURRENCE-ID") {
+            // The newer version can be a whole series. An answer to this message still covers only
+            // the occurrence it named, both in the list and on the card.
+            var occurrence = shown.event.component
+            if occurrence.property("RECURRENCE-ID") == nil { occurrence.addProperty(slot) }
+            offered.root.components = shown.calendar.timezones + [occurrence]
         }
         let subject = CalendarInvitation(
-            id: invitation.id, method: invitation.method, calendar: shown.calendar, event: shown.event)
+            id: invitation.id, method: invitation.method, calendar: offered, event: shown.event)
+        self.subject = subject
         state =
             newest.isCancelled && !isAnswer
             ? .cancelled
             : isAnswer
                 ? invitation.state(addresses: addresses, now: now)
                 : invitation.method == .cancel && newest.isNewer
-                    ? .informational : subject.state(addresses: addresses, answered: answered, now: now)
+                    ? .informational : subject.state(addresses: addresses, guest: guest, answered: answered, now: now)
 
-        event = shown.event
         dates = shown.dates(from: now, timeZone: timeZone)
         isRecurring = shown.isSeries
         isOutdated = newest.isNewer && !isAnswer
@@ -167,7 +177,8 @@ nonisolated struct InvitationReading: Equatable, Sendable {
                     .filter { $0.sequence < shown.sequence }.max { $0.sequence < $1.sequence }
             }
         change = before.map { shown.change(since: $0) }.flatMap { $0.isEmpty ? nil : $0 }
-        answeredDates = held?.version.answeredDates(addresses: addresses, now: now, timeZone: timeZone) ?? []
+        answeredDates =
+            held?.version.answeredDates(addresses: addresses, guest: guest, now: now, timeZone: timeZone) ?? []
         guests = Self.guests(
             of: held?.version ?? shown, replies: mails.filter { $0.invitation.method == .reply },
             isKnown: held != nil, addresses: addresses)
@@ -284,15 +295,18 @@ extension InvitationReading {
             ).occurrences.suffix(1).map(EventDate.init)
         }
 
-        func answeredDates(addresses: Set<String>, now: Date, timeZone: TimeZone) -> [DatedAnswer] {
+        func answeredDates(
+            addresses: Set<String>, guest: MeetingAttendee?, now: Date, timeZone: TimeZone
+        ) -> [DatedAnswer] {
             guard isSeries else { return [] }
-            let usual = CalendarInvitation.me(on: event, addresses: addresses)?.partstat ?? .needsAction
+            let usual =
+                CalendarInvitation.me(on: event, addresses: addresses, receivedBy: guest)?.partstat ?? .needsAction
             return calendar.occurrences(
                 in: now..<now.addingTimeInterval(Self.horizon), displayZone: timeZone, limit: 50
             ).occurrences.compactMap { occurrence in
                 guard occurrence.isOverride,
                     let me = CalendarInvitation.me(
-                        on: ICalEvent(component: occurrence.component), addresses: addresses),
+                        on: ICalEvent(component: occurrence.component), addresses: addresses, receivedBy: guest),
                     let partstat = me.partstat, partstat != usual, partstat != .needsAction
                 else { return nil }
                 return DatedAnswer(date: EventDate(occurrence), partstat: partstat)

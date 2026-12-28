@@ -84,7 +84,8 @@ struct CalendarReversal {
         // ours does it get the old one back, and nothing is written when it has none.
         var payload = DAVWritePayload(
             loginId: dav.loginId, calendarId: calendarId, collectionHref: dav.collectionHref, href: href,
-            body: sent == nil ? nil : dav.before.body, before: DAVWriteSnapshot(existed: true))
+            body: sent == nil ? nil : dav.before.body, scheduleReply: dav.scheduleReply,
+            before: DAVWriteSnapshot(existed: true))
         if progress.isMoved, let destination = dav.destinationHref {
             payload.href = destination
             payload.calendarId = dav.destinationCalendarId

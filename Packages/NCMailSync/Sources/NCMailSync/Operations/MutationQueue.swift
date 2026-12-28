@@ -106,11 +106,16 @@ public actor MutationQueue {
             try await enqueue(try await v2Units(for: operation, accountId: 0))
             return
         }
+        try await perform(operation, accountId: queueAccountId(loginId: loginId))
+    }
+
+    /// The sidebar also needs the owning account to wake the drainer that sends the preference.
+    public func queueAccountId(loginId: Int64) async throws -> Int64 {
         guard
             let login = try await store.logins().first(where: { $0.id == loginId }),
             let account = try await store.accounts(identity: login.identity).min(by: { $0.id < $1.id })
         else { throw OperationError.noMailAccount(loginId: loginId) }
-        try await perform(operation, accountId: account.id)
+        return account.id
     }
 
     /// Every queued contact and calendar write of a login, collapsed, oldest first, in every

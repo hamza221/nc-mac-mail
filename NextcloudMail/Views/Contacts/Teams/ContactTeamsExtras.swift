@@ -143,6 +143,7 @@ struct OrgChartSheet: View {
                     .fontWeight(row.person.id == highlighted ? .semibold : .regular)
                 }
                 .buttonStyle(.plain)
+                .accessibilityValue(Text(verbatim: row.spokenPlace(isCurrent: row.person.id == highlighted)))
                 .padding(.leading, theme.metrics.spacing.loose * CGFloat(row.depth))
             }
             .frame(minHeight: 280)
