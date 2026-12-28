@@ -3,10 +3,10 @@
 
 internal import Foundation
 
-/// Something the calendar can do only on some servers.
+/// Something the calendar or contacts can do only on some servers.
 ///
 /// The table is `docs/reference/server-features.md`: a version enters it after the code was
-/// read in that published release. Plain CalDAV is not here, because every server has it.
+/// read in that published release. Plain CalDAV and CardDAV are not here, because every server has them.
 ///
 /// The raw values are stored in ``ServerSnapshot/refused``; do not rename one.
 public enum ServerFeature: String, Sendable, Hashable, CaseIterable {
@@ -42,8 +42,16 @@ public enum ServerFeature: String, Sendable, Hashable, CaseIterable {
     case teams
     case openInTasks
     case openInDeck
+    /// The files, conversations and boards that belong to a team.
+    case teamResources
+    case teamPicture
+    /// The server's weekly job that takes contact pictures from social networks.
+    case socialPictureSetting
+    /// Inviting people on other servers. The list says 403 where an administrator left it off, so
+    /// this only says whether asking makes sense.
+    case externalInvitations
 
-    /// Whether to show it. With no snapshot yet only plain CalDAV shows, so the answer is no.
+    /// Whether to show it. With no snapshot yet only plain DAV shows, so the answer is no.
     public func isAvailable(on snapshot: ServerSnapshot?) -> Bool {
         guard let snapshot, !snapshot.refused.contains(self) else { return false }
         if let firstVersion, snapshot.version < firstVersion { return false }
@@ -58,7 +66,7 @@ public enum ServerFeature: String, Sendable, Hashable, CaseIterable {
             return snapshot.capability("spreed") != nil
         case .talkRoomCreation:
             return snapshot.capability("spreed", "config", "conversations", "can-create") == .bool(true)
-        case .teams:
+        case .teams, .teamResources, .teamPicture:
             return snapshot.capability("circles") != nil
         default:
             return true
@@ -69,9 +77,9 @@ public enum ServerFeature: String, Sendable, Hashable, CaseIterable {
     var firstVersion: ServerVersion? {
         switch self {
         case .absence: ServerVersion(28)
-        case .defaultInvitationCalendar: ServerVersion(29)
+        case .defaultInvitationCalendar, .teamResources: ServerVersion(29)
         case .federatedCalendarSharing: ServerVersion(32)
-        case .defaultCalendarAlarms, .invitationForwarding, .delegation: ServerVersion(34)
+        case .defaultCalendarAlarms, .invitationForwarding, .delegation, .teamPicture: ServerVersion(34)
         // Not released when this was written; read the code again once 36.0.0 is.
         case .mutedCalendars, .extendedDateRange: ServerVersion(36)
         // Calendar 6.0.0 brought them and needs Nextcloud 32.
@@ -79,8 +87,7 @@ public enum ServerFeature: String, Sendable, Hashable, CaseIterable {
         // Calendar 6.4.0 brought them and needs Nextcloud 32.
         case .eventLinks: ServerVersion(32)
         case .appointments, .savedSettings, .publicCalendarPages, .publicLinkEmail, .talk, .talkRoomCreation, .teams,
-            .openInTasks,
-            .openInDeck:
+            .openInTasks, .openInDeck, .socialPictureSetting, .externalInvitations:
             nil
         }
     }
@@ -91,6 +98,7 @@ public enum ServerFeature: String, Sendable, Hashable, CaseIterable {
         case .appointments, .proposals, .savedSettings, .publicCalendarPages, .publicLinkEmail, .eventLinks: "calendar"
         case .openInTasks: "tasks"
         case .openInDeck: "deck"
+        case .socialPictureSetting, .externalInvitations: "contacts"
         default: nil
         }
     }
