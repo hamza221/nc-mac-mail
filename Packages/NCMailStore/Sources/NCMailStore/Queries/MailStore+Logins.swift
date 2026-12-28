@@ -42,6 +42,14 @@ extension MailStore {
         }
     }
 
+    /// Every login, live: the row appears moments after signing in, and a removed account that is added again
+    /// has another id.
+    public func observeLogins() -> StoreObservation<[LoginRecord]> {
+        observation { db in
+            try LoginRecord.fetchAll(db, sql: "SELECT * FROM login ORDER BY serverURL, loginName")
+        }
+    }
+
     /// One login's row, live — the instance flags gate UI (hide snooze, hide scheduled send),
     /// so the gates update the moment a sync discovers them.
     public func observeLogin(for identity: ServerIdentity) -> StoreObservation<LoginRecord?> {

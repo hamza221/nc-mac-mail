@@ -89,6 +89,8 @@ struct TeamsAppLiveTests {
         let account = AccountSession(
             server: server, credentials: Credentials(server: server, loginName: name, appPassword: password))
         let store = try MailStore.inMemory()
+        // As the account setup does before it adds the account.
+        try await store.ensureLogin(account.identity)
         let session = AppSession(store: store, initialTheme: .nextcloud, accounts: [account])
         session.connectCalendarToEngines()
         defer { session.engine.stopAll() }
@@ -110,7 +112,6 @@ struct TeamsAppLiveTests {
 
         session.engine.start(accounts: [account])
         await session.calendar.load()
-        // The sidebar shows Teams only once there are address books, and so a login.
         #expect(await awake({ session.calendar.catalog.hasCalendars }, limit: .seconds(60)))
         let teams = TeamsModels.model(account.id, session: session)
         #expect(await awake({ teams.isAvailable }, limit: .seconds(60)))

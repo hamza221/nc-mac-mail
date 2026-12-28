@@ -101,6 +101,34 @@ struct TeamsListingTests {
         #expect(model.teams.map(\.name) == ["Stale"])
     }
 
+    @Test func aLoginThatComesLaterOrComesAgainShowsItsTeams() async throws {
+        let store = try MailStore.inMemory()
+        let model = TeamsModel(
+            sessionId: AccountSession.identifier(server: Self.identity.serverURL, loginName: "admin"), store: store,
+            fetcher: { nil })
+        model.start()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(model.loginId == nil)
+        func signIn(_ team: String) async throws {
+            let loginId = try #require(try await store.ensureLogin(Self.identity).id)
+            try await store.replaceTeams(
+                [TeamRecord(loginId: loginId, remoteId: team, displayName: team, fetchedAt: 1)], loginId: loginId)
+            try await store.upsert(
+                serverResult: ServerResultRecord(
+                    loginId: loginId, kind: ServerResultKind.teams.rawValue, key: ServerResultKind.teamsKey,
+                    payloadJSON: #"{"status":"ready","data":{"count":1}}"#, fetchedAt: 1))
+        }
+        try await signIn("first")
+        try await Self.waitUntil { model.teams.map(\.name) == ["first"] }
+
+        try await store.deleteLogin(Self.identity)
+        try await Self.waitUntil { model.loginId == nil && model.teams.isEmpty && !model.isAvailable }
+        // Takes the row's old number, so that the next one is another.
+        _ = try await store.ensureLogin(ServerIdentity(serverURL: Self.identity.serverURL, loginName: "alice"))
+        try await signIn("second")
+        try await Self.waitUntil { model.teams.map(\.name) == ["second"] }
+    }
+
     private static func waitUntil(_ condition: @MainActor () -> Bool) async throws {
         for _ in 0..<200 where !condition() {
             try await Task.sleep(for: .milliseconds(10))

@@ -37,16 +37,37 @@ final class TeamsModel {
 
     func team(_ remoteId: String) -> TeamSummary? { teams.first { $0.remoteId == remoteId } }
 
+    /// Follows the login for as long as the app runs. The model outlives an account that is removed and added
+    /// again, which then has another row.
     func start() {
         guard task == nil else { return }
         task = Task { [weak self, store, sessionId] in
-            guard let login = await PeopleLogin.resolve(store: store, sessionId: sessionId) else { return }
-            self?.loginId = login.loginId
-            await withTaskGroup(of: Void.self) { group in
-                group.addTask { await self?.requestWhenEngineRuns() }
-                group.addTask { await self?.observe(loginId: login.loginId) }
-                group.addTask { await self?.observeGroups(loginId: login.loginId) }
+            var following: Task<Void, Never>?
+            defer { following?.cancel() }
+            do {
+                for try await logins in store.observeLogins() {
+                    let id = logins.first {
+                        AccountSession.identifier(server: $0.serverURL, loginName: $0.loginName) == sessionId
+                    }?.id
+                    guard let self, id != loginId else { continue }
+                    following?.cancel()
+                    loginId = id
+                    isAvailable = false
+                    teams = []
+                    groups = []
+                    following = id.map { id in Task { [weak self] in await self?.follow(loginId: id) } }
+                }
+            } catch {
+                Self.logger.error("login observation ended: \(String(describing: type(of: error)), privacy: .public)")
             }
+        }
+    }
+
+    private func follow(loginId: Int64) async {
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { await self.requestWhenEngineRuns() }
+            group.addTask { await self.observe(loginId: loginId) }
+            group.addTask { await self.observeGroups(loginId: loginId) }
         }
     }
 
