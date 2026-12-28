@@ -5,19 +5,24 @@ internal import GRDB
 
 /// The narrow reads the sync engine makes on every pass.
 extension MailStore {
-    /// One mailbox's messages, newest first: the `limit` newest, or every one of them.
-    public func mirroredMessages(mailboxId: Int64, limit: Int? = nil) async throws -> [MirroredMessage] {
+    /// One mailbox's messages dated within `sentAt`, newest first: the `limit` newest, or
+    /// every one of them.
+    public func mirroredMessages(
+        mailboxId: Int64,
+        sentAt: ClosedRange<Int64> = .min ... .max,
+        limit: Int? = nil
+    ) async throws -> [MirroredMessage] {
         try await dbQueue.read { db in
             try MirroredMessage.fetchAll(
                 db,
                 sql: """
                     SELECT id, remoteId, sentAt, bodyState FROM message
-                     WHERE mailboxId = ?
+                     WHERE mailboxId = ? AND sentAt BETWEEN ? AND ?
                      ORDER BY sentAt DESC
                      LIMIT ?
                     """,
                 // SQLite reads a negative limit as none.
-                arguments: [mailboxId, limit ?? -1]
+                arguments: [mailboxId, sentAt.lowerBound, sentAt.upperBound, limit ?? -1]
             )
         }
     }

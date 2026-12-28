@@ -24,39 +24,77 @@ extension MailStore {
         return try await dbQueue.write { db in
             try envelopes.map { envelope in
                 if let unchanged = try Self.unchangedMessageId(envelope, in: db) { return unchanged }
-                try envelope.upsert(db)
-                // The write carries the server's id, not the mirror's, so the local id has
-                // to be read back before anything can point at the row. A cached statement
-                // seeking `idxMessageAccountRemote`, because this runs once per envelope of
-                // every page of every mailbox (ADR-0033).
-                let lookup = try db.cachedStatement(
-                    sql: "SELECT id FROM message WHERE accountId = ? AND remoteId = ?"
-                )
-                lookup.arguments = [envelope.accountId, envelope.remoteId]
-                guard let messageId = try Int64.fetchOne(lookup) else {
-                    throw MailStoreError.rowVanished(table: "message", remoteId: envelope.remoteId)
-                }
-
-                // Rewritten rather than merged: a recipient removed server-side has to
-                // disappear here too, and the addresses of one message are a handful of rows.
-                try db.execute(
-                    sql: "DELETE FROM messageAddress WHERE messageId = ?",
-                    arguments: [messageId]
-                )
-                for address in Self.addressRecords(envelope, messageId: messageId) { try address.insert(db) }
-
-                try Self.replaceTags(envelope.tags, messageId: messageId, accountId: envelope.accountId, in: db)
-
-                try SearchIndexWriter.indexEnvelope(
-                    messageId: messageId,
-                    subject: envelope.subject,
-                    preview: envelope.previewText,
-                    people: envelope.indexedPeople,
-                    in: db
-                )
-                return messageId
+                return try Self.upsert(envelope, in: db)
             }
         }
+    }
+
+    /// Writes only the envelopes the mirror does not have, for server search hits: they
+    /// arrive outside the sync, so they must not overwrite a row the user has changed since.
+    ///
+    /// A message with a queued operation is skipped as well. Its row is missing because the
+    /// user deleted it, and writing it back would undo that on screen until the queue drains.
+    /// A thread operation names one member's id, so the others are matched by thread.
+    /// - Returns: how many were written.
+    public func insertMissing(envelopes: [EnvelopeWrite]) async throws -> Int {
+        guard !envelopes.isEmpty else { return 0 }
+        return try await dbQueue.write { db in
+            var inserted = 0
+            for envelope in envelopes {
+                let lookup = try db.cachedStatement(
+                    sql: """
+                        SELECT EXISTS (SELECT 1 FROM message WHERE accountId = :accountId AND remoteId = :remoteId)
+                            OR EXISTS (
+                                SELECT 1 FROM pendingOperation
+                                 WHERE accountId = :accountId
+                                   AND (json_extract(payloadJSON, '$.remoteId') = :remoteId
+                                        OR threadRootId = :threadRootId))
+                        """
+                )
+                lookup.arguments = [
+                    "accountId": envelope.accountId, "remoteId": envelope.remoteId,
+                    "threadRootId": envelope.threadRootId,
+                ]
+                guard try Bool.fetchOne(lookup) != true else { continue }
+                _ = try Self.upsert(envelope, in: db)
+                inserted += 1
+            }
+            return inserted
+        }
+    }
+
+    private static func upsert(_ envelope: EnvelopeWrite, in db: Database) throws -> Int64 {
+        try envelope.upsert(db)
+        // The write carries the server's id, not the mirror's, so the local id has
+        // to be read back before anything can point at the row. A cached statement
+        // seeking `idxMessageAccountRemote`, because this runs once per envelope of
+        // every page of every mailbox (ADR-0033).
+        let lookup = try db.cachedStatement(
+            sql: "SELECT id FROM message WHERE accountId = ? AND remoteId = ?"
+        )
+        lookup.arguments = [envelope.accountId, envelope.remoteId]
+        guard let messageId = try Int64.fetchOne(lookup) else {
+            throw MailStoreError.rowVanished(table: "message", remoteId: envelope.remoteId)
+        }
+
+        // Rewritten rather than merged: a recipient removed server-side has to
+        // disappear here too, and the addresses of one message are a handful of rows.
+        try db.execute(
+            sql: "DELETE FROM messageAddress WHERE messageId = ?",
+            arguments: [messageId]
+        )
+        for address in addressRecords(envelope, messageId: messageId) { try address.insert(db) }
+
+        try replaceTags(envelope.tags, messageId: messageId, accountId: envelope.accountId, in: db)
+
+        try SearchIndexWriter.indexEnvelope(
+            messageId: messageId,
+            subject: envelope.subject,
+            preview: envelope.previewText,
+            people: envelope.indexedPeople,
+            in: db
+        )
+        return messageId
     }
 
     /// The local id of the stored message `envelope` would rewrite with what it already holds.

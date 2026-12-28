@@ -2108,6 +2108,10 @@ The JMAP fields in the setup sheet and in Settings needed nothing new: `Form` wi
 ### Signature fixes: nothing new
 The status line under the editor is `NCNoteCard`, already covered by its existing entry.
 
+### Server search for an incomplete mailbox: nothing new
+**Workstream:** issue #30 (ADR-0160) · **Component:** none · **Severity:** —
+The only visible part is one more caption line in the existing search footer.
+
 ### Theme colours in an AppKit view need the environment passed by hand
 **Workstream:** image resizing (ADR-0134) · **Component:** `NCDynamicColor` · **Severity:** polish
 **Where:** NextcloudMail/Editor/RichTextEditor.swift (`updateNSView`)

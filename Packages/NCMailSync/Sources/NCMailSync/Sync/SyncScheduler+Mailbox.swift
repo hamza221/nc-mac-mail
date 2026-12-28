@@ -21,18 +21,20 @@ extension SyncScheduler {
         releaseThrottleIfExpired()
         do {
             var window = LocalWindow(store: store, mailbox: mailbox)
-            try await window.load(depth: windowSize)
+            if let walked = Self.walkedDates(of: mailbox, sortOrder: sortOrder) {
+                try await window.load(depth: windowSize, sentAt: walked)
+            }
             var mayHideMessages = true
             var stats: MailboxStats?
 
             if window.rows.isEmpty {
-                // Nothing mirrored for this mailbox yet. Sending `ids: []` would be answered
+                // Nothing enumerated for this mailbox yet. Sending `ids: []` would be answered
                 // from `findAllIds` — the entire mailbox in one unpaginated response — so the
                 // window is skipped and the tail scan, which is paged and bounded, does the
                 // work instead. On a mailbox the backfill has not reached this is also the
                 // polite thing: stage 1 owns the first enumeration.
                 SyncLog.sync.debug(
-                    "mailbox \(mailbox.id, privacy: .public) has no mirrored rows; window skipped"
+                    "mailbox \(mailbox.id, privacy: .public) has no enumerated rows; window skipped"
                 )
             } else {
                 let isWholeMailbox = window.rows.count < windowSize
@@ -296,6 +298,24 @@ extension SyncScheduler {
         }
     }
 
+    /// The dates stage 1 has enumerated without a gap, or nil when it has not started.
+    ///
+    /// Only these may be claimed in a sync request. A server search stores hits from anywhere
+    /// in the mailbox (ADR-0160), and `MessageMapper::findNewIds` answers with everything
+    /// newer than the oldest id it is sent: one hit from years ago, claimed before stage 1
+    /// gets there, brings the whole mailbox back in one unpaginated response.
+    static func walkedDates(
+        of mailbox: MailboxRecord, sortOrder: NCMailCore.SortOrder
+    ) -> ClosedRange<Int64>? {
+        if mailbox.envelopesComplete { return .min ... .max }
+        guard let cursor = mailbox.envelopeCursor else { return nil }
+        // Undoes the `± 1` of ``nextCursor(after:sortOrder:)``.
+        return switch sortOrder {
+        case .newest: (cursor - 1) ... .max
+        case .oldest: .min...(cursor + 1)
+        }
+    }
+
     // MARK: - Writing
 
     /// Maps, masks and upserts a page, then re-reads the queue and repairs anything the user
@@ -379,9 +399,9 @@ struct LocalWindow {
         accountId = mailbox.accountId
     }
 
-    /// Reads the `depth` newest rows, or every row there is.
-    mutating func load(depth: Int) async throws {
-        rows = try await store.mirroredMessages(mailboxId: mailboxId, limit: depth)
+    /// Reads the `depth` newest rows dated within `sentAt`, or every such row there is.
+    mutating func load(depth: Int, sentAt: ClosedRange<Int64> = .min ... .max) async throws {
+        rows = try await store.mirroredMessages(mailboxId: mailboxId, sentAt: sentAt, limit: depth)
         for row in rows { localByRemote[row.remoteId] = row.id }
     }
 
