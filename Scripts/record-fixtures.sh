@@ -801,6 +801,102 @@ if [ "${NCMAIL_FIXTURES_ONLY:-}" = personal-settings ]; then
     exit 0
 fi
 
+# --- External invitations (WS-68) ----------------------------------------------
+# Off on every server until an administrator switches it on, so this switches it on through occ and
+# puts every setting back. Needs an administrator: the two people are made for it and deleted again
+# with their contacts. Mail goes to addresses in example.com. The last invitation is accepted for
+# real, when the server has a second host name among its trusted domains to be asked under.
+#
+#   NCMAIL_FIXTURES_ONLY=invitations NCMAIL_FIXTURE_CONTAINER=master-nextcloud-1 \
+#     NCMAIL_FIXTURE_OTHER_HOST=nextcloud Scripts/record-fixtures.sh http://… admin password
+
+ws68_occ() { docker exec -u www-data "$NCMAIL_FIXTURE_CONTAINER" php occ "$@" 2>/dev/null; }
+
+ws68_flag() {
+    # $1 the setting, $2 true, false, or nothing to take it away
+    if [ -n "$2" ]; then
+        ws68_occ config:app:set contacts "$1" --type=boolean --value="$2" >/dev/null
+    else
+        ws68_occ config:app:delete contacts "$1" >/dev/null
+    fi
+}
+
+# Each token becomes a made-up one, the same everywhere, so that a list still has different ones.
+ws68_keep() {
+    # $1 output file, $2 method, $3 path under ocm/invitations, $4 optional json body
+    local status raw
+    raw="$(mktemp)"
+    status="$(curl -sS -o "$raw" -w '%{http_code}' -X "$2" -u "$LOGIN:$PASSWORD" -H 'OCS-APIRequest: true' \
+        -H 'Accept: application/json' -H 'Content-Type: application/json' ${4:+-d "$4"} "$WS68/invitations$3" || true)"
+    cp "$raw" "$LAST_RAW"
+    if [ "$1" = invitation-created-ws68.json ]; then WS68_FIRST="$(jq -r .invite < "$raw" | sed 's#.*/##')"; fi
+    jq . < "$raw" | scrub_identity | sed -e "s#${WS68_FIRST:-none}#$WS68_TOKEN-000000000001#g" \
+        -e "s#${WS68_SECOND:-none}#$WS68_TOKEN-000000000002#g" > "$OUT/$1"
+    printf '  %-38s HTTP %s\n' "$1" "$status"
+    rm -f "$raw"
+}
+
+ws68_end() {
+    local token key
+    for token in "${WS68_FIRST:-}" "${WS68_SECOND:-}"; do
+        [ -z "$token" ] || LOGIN=ws68-inviter PASSWORD="$WS68_SECRET" quiet DELETE "$WS68/invitations/$token"
+    done
+    for key in ws68-inviter ws68-guest; do quiet DELETE "$SERVER/ocs/v2.php/cloud/users/$key"; done
+    for key in ocm_invites_enabled ocm_invites_optional_mail; do
+        ws68_flag "$key" "$(jq -r --arg key "$key" 'if has($key) then .[$key] else "" end' <<< "$WS68_BEFORE")"
+    done
+}
+
+record_invitations() {
+    local person accept
+    WS68="$SERVER/index.php/apps/contacts/ocm"
+    WS68_TOKEN=00000000-0000-4000-8000
+    WS68_SECRET="$(uuidgen)"
+    WS68_BEFORE="$(ws68_occ config:list contacts | jq -c '.apps.contacts')"
+    trap ws68_end EXIT
+    echo "-- External invitations"
+    for person in inviter guest; do
+        quiet POST "$SERVER/ocs/v2.php/cloud/users" \
+            "{\"userid\":\"ws68-$person\",\"password\":\"$WS68_SECRET\",\"displayName\":\"Fixture $person\",\"email\":\"ws68-$person@example.com\"}"
+    done
+    # The clean-up needs the administrator again.
+    local admin="$LOGIN" admin_password="$PASSWORD"
+    LOGIN=ws68-inviter PASSWORD="$WS68_SECRET"
+    ws68_flag ocm_invites_enabled false
+    ws68_keep invitations-disabled-ws68.json GET ''
+    ws68_flag ocm_invites_enabled true
+    ws68_flag ocm_invites_optional_mail false
+    ws68_keep invitation-address-required-ws68.json POST '' '{"email":"","message":""}'
+    ws68_flag ocm_invites_optional_mail true
+    ws68_keep invitations-none-ws68.json GET ''
+    ws68_keep invitation-created-ws68.json POST '' '{"email":"","message":""}'
+    quiet POST "$WS68/invitations" '{"email":"lane@example.com","message":"Hello from the recorder"}'
+    WS68_SECOND="$(rawget "$WS68/invitations" | jq -r '.[] | select(.recipientEmail == "lane@example.com") | .token')"
+    ws68_keep invitations-ws68.json GET ''
+    ws68_keep invitation-duplicate-ws68.json POST '' '{"email":"lane@example.com","message":""}'
+    ws68_keep invitation-resent-ws68.json PATCH "/$WS68_SECOND/resend"
+    ws68_keep invitation-no-address-ws68.json PATCH "/$WS68_FIRST/resend"
+    ws68_keep invitation-address-invalid-ws68.json PATCH "/$WS68_FIRST/email" '{"email":"not an address","message":""}'
+    ws68_keep invitation-attached-ws68.json PATCH "/$WS68_FIRST/email" '{"email":"michel@example.com","message":""}'
+    ws68_keep invitation-revoked-ws68.json DELETE "/$WS68_SECOND"
+    ws68_keep invitation-gone-ws68.json DELETE "/$WS68_SECOND"
+    ws68_keep invitation-own-ws68.json PATCH "/$WS68_FIRST/accept" "{\"provider\":\"$SERVER\"}"
+    fetch own-details-ws68.json "$SERVER/ocs/v2.php/cloud/user"
+    if [ -n "${NCMAIL_FIXTURE_OTHER_HOST:-}" ]; then
+        LOGIN=ws68-guest
+        accept="{\"provider\":\"http://$NCMAIL_FIXTURE_OTHER_HOST\"}"
+        ws68_keep invitation-unknown-ws68.json PATCH "/ws68-no-such-token/accept" "$accept"
+        ws68_keep invitation-accepted-ws68.json PATCH "/$WS68_FIRST/accept" "$accept"
+        ws68_keep invitation-used-ws68.json PATCH "/$WS68_FIRST/accept" "$accept"
+    fi
+    LOGIN="$admin" PASSWORD="$admin_password"
+}
+
+if [ "${NCMAIL_FIXTURES_ONLY:-}" = invitations ]; then
+    record_invitations
+    exit 0
+fi
+
 if [ "${NCMAIL_FIXTURES_ONLY:-}" = calendar ]; then
     record_calendar
     exit 0
