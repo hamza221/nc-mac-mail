@@ -54,6 +54,7 @@ struct CalendarHintQueryTests {
         let window = try #require(try await windows.next())
         let key = InvitationKey(loginId: f.loginId, uid: RecordedInvitation.uid)
         #expect(window.rows == [3: key])
+        #expect(window.accountIds == [3: Seed.envelope(remoteId: 3, sentAt: 103).accountId])
         // The first message is not on screen and still says something about the event.
         #expect(window.facts[key]?.messages.map(\.id) == [1, 3])
         #expect(window.facts[key]?.objects.map(\.calendarId) == [try f.id(0), try f.id(1)])

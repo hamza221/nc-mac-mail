@@ -10,12 +10,14 @@ struct ProposalPeople: View {
     let model: ProposalFormModel
     let text: EventEditorText
 
+    @State private var attendeeText = ""
     @Environment(\.ncTheme) private var theme
 
     var body: some View {
         VStack(alignment: .leading, spacing: theme.metrics.spacing.standard) {
             AttendeeField(
-                services: model.services, login: model.login, invited: model.invited, onAdd: model.invite)
+                text: $attendeeText, services: model.services, login: model.login, invited: model.invited,
+                onAdd: model.invite)
             ForEach(model.draft.participants, id: \.address) { row($0) }
         }
     }

@@ -3,7 +3,7 @@ SPDX-FileCopyrightText: Hamza Mahjoubi
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-# ADR-0221: Only a meeting the user is in holds mail banners back
+# ADR-0253: Only a meeting the user is in holds mail banners back
 
 **Status:** Accepted
 **Date:** 2026-12-24

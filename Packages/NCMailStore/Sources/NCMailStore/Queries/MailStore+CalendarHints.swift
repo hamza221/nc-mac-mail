@@ -27,6 +27,8 @@ public struct InvitationFacts: Sendable, Equatable {
 public struct InvitationWindow: Sendable, Equatable {
     /// By local `message.id`. A row that carries none is absent.
     public var rows: [Int64: InvitationKey] = [:]
+    /// The receiving mail account for each message in `rows`.
+    public var accountIds: [Int64: Int64] = [:]
     public var facts: [InvitationKey: InvitationFacts] = [:]
 }
 
@@ -58,9 +60,12 @@ extension MailStore {
                 """
         ).reduce(into: [Int64: Int64]()) { $0[$1["accountId"]] = $1["loginId"] as Int64 }
         for row in carriers {
-            guard let loginId = logins[row["accountId"]] else { continue }
+            let accountId: Int64 = row["accountId"]
+            guard let loginId = logins[accountId] else { continue }
+            let messageId: Int64 = row["id"]
             let key = InvitationKey(loginId: loginId, uid: row["invitationUID"])
-            window.rows[row["id"]] = key
+            window.rows[messageId] = key
+            window.accountIds[messageId] = accountId
             window.facts[key] = InvitationFacts()
         }
 

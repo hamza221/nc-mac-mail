@@ -30,6 +30,11 @@ final class ListInvitations {
         let address: String
     }
 
+    private nonisolated struct Identity: Sendable {
+        let addresses: Set<String>
+        let receivers: [Int64: MeetingAttendee]
+    }
+
     private nonisolated struct Reading: Sendable {
         var chips: [Int64: InvitationChip] = [:]
         var answerable: [Int64: Answerable] = [:]
@@ -55,17 +60,17 @@ final class ListInvitations {
     /// answer, so that scrolling does not make chips blink.
     func follow(_ messageIds: [Int64], shell: CalendarShell) async {
         let (logins, zone) = (shell.catalog.logins, shell.clock.timeZone)
-        var addresses: [Int64: Set<String>] = [:]
+        var identities: [Int64: Identity] = [:]
         var overlaps: Task<Void, Never>?
         defer { overlaps?.cancel() }
         do {
             for try await window in shell.store.observeInvitations(messageIds: messageIds) {
-                for loginId in Set(window.rows.values.map(\.loginId)) where addresses[loginId] == nil {
-                    addresses[loginId] = await Self.addresses(of: loginId, among: logins, store: shell.store)
+                for loginId in Set(window.rows.values.map(\.loginId)) where identities[loginId] == nil {
+                    identities[loginId] = await Self.identity(of: loginId, among: logins, store: shell.store)
                 }
-                let (known, now) = (addresses, shell.clock.now)
+                let (known, now) = (identities, shell.clock.now)
                 let reading = await Task.detached(priority: .userInitiated) {
-                    Self.read(window, addresses: known, now: now, timeZone: zone)
+                    Self.read(window, identities: known, now: now, timeZone: zone)
                 }.value
                 guard !Task.isCancelled else { return }
                 show(reading)
@@ -80,23 +85,29 @@ final class ListInvitations {
     }
 
     /// Nil for a login without calendars: there is nothing an answer could go to.
-    private static func addresses(
+    private static func identity(
         of loginId: Int64, among logins: [CalendarLogin], store: MailStore
-    ) async -> Set<String>? {
+    ) async -> Identity? {
         guard logins.contains(where: { $0.calendars.first?.loginId == loginId }),
             let login = try? await store.logins().first(where: { $0.id == loginId }),
-            let account = try? await store.accounts(identity: login.identity).first
+            let accounts = try? await store.accounts(identity: login.identity), let account = accounts.first
         else { return nil }
-        return await store.ownAddresses(account: account, loginId: loginId)
+        var receivers: [Int64: MeetingAttendee] = [:]
+        for account in accounts where !account.emailAddress.isEmpty {
+            receivers[account.id] = MeetingAttendee(name: account.name, email: account.emailAddress)
+        }
+        return Identity(
+            addresses: await store.ownAddresses(account: account, loginId: loginId), receivers: receivers)
     }
 
     private nonisolated static func read(
-        _ window: InvitationWindow, addresses: [Int64: Set<String>], now: Date, timeZone: TimeZone
+        _ window: InvitationWindow, identities: [Int64: Identity], now: Date, timeZone: TimeZone
     ) -> Reading {
         var result = Reading()
         let carriers = Dictionary(grouping: window.rows, by: \.value).mapValues { $0.map(\.key) }
         for (key, facts) in window.facts {
-            guard let own = addresses[key.loginId] else { continue }
+            guard let identity = identities[key.loginId] else { continue }
+            let own = identity.addresses
             let mails = facts.messages.compactMap(InvitationReading.Mail.init)
             let copies = facts.objects.compactMap { object in
                 (try? ICalendar.parse(object.ics)).map {
@@ -105,14 +116,22 @@ final class ListInvitations {
             }
             for messageId in carriers[key] ?? [] {
                 guard let mail = mails.first(where: { $0.messageId == messageId }) else { continue }
+                let guest = window.accountIds[messageId].flatMap { identity.receivers[$0] }
                 let reading = InvitationReading(
-                    mail.invitation, copies: copies, mails: mails, addresses: own, now: now, timeZone: timeZone)
+                    mail.invitation, copies: copies, mails: mails, addresses: own, guest: guest, now: now,
+                    timeZone: timeZone)
                 guard let chip = InvitationChip(reading, now: now) else { continue }
-                result.chips[messageId] = chip
-                if chip.canAnswer, let address = mail.invitation.me(in: own)?.email {
+                if chip.canAnswer {
+                    // Forwarded requests must go through the card's guest-list warning.
+                    guard let address = mail.invitation.me(in: own, receivedBy: guest)?.email,
+                        mail.invitation.event.attendee(matching: address) != nil,
+                        reading.subject.me(in: own, receivedBy: guest)?.email == address,
+                        reading.event.attendee(matching: address) != nil
+                    else { continue }
                     result.answerable[messageId] = Answerable(
-                        invitation: mail.invitation, loginId: key.loginId, address: address)
+                        invitation: reading.subject, loginId: key.loginId, address: address)
                 }
+                result.chips[messageId] = chip
                 if chip.answer == .needed, chip.date.start < now.addingTimeInterval(horizon) {
                     result.open[messageId] = (key, chip.date.interval)
                 }

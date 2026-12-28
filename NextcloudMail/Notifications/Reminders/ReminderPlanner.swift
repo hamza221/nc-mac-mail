@@ -30,7 +30,7 @@ nonisolated struct ReminderPlan: Equatable, Sendable {
 }
 
 /// Turns objects with alarms into a ``ReminderPlan``
-/// ([ADR-0220](../../../docs/decisions/0220-reminders-ring-for-whom-the-server-rings.md)).
+/// ([ADR-0252](../../../docs/decisions/0252-reminders-ring-for-whom-the-server-rings.md)).
 ///
 /// Pure, so that a test says what time it is, and where.
 nonisolated struct ReminderPlanner: Sendable {

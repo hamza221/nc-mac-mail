@@ -47,8 +47,14 @@ nonisolated struct ComposeSeed: Sendable {
     var attachments: [Attachment] = []
     /// Shown once in the composer: "Attachments were not copied…".
     var notice: String?
-    /// New, reply and forward get the signature; reopening a draft does not (§6.6).
+    /// New, reply and forward get the identity's signature; a reopened body does not (§6.6).
     var insertsSignature = true
+    /// The signature block a reopened body came with, taken out of ``body``; "" when the block
+    /// was empty, nil when there was none.
+    var carriedSignature: String?
+    /// Where a reopened body had its signature and quote; nil follows the settings.
+    var signatureAboveQuote: Bool?
+    var replyBelowQuote: Bool?
     /// The addresses being answered, for the noreply warning.
     var replyingTo: [ComposerAddress] = []
     var sendAt: Date?
@@ -151,9 +157,7 @@ enum ComposeSeedBuilder {
         seed.inReplyToMessageId = original.message.messageId
         seed.focusesBody = true
         let header = QuoteBlock.header(from: original.from.first, date: original.date)
-        if let html = original.html {
-            seed.quoteHTML = QuoteBlock.replyHTML(header: header, body: html)
-        }
+        seed.quoteHTML = QuoteBlock.replyHTML(header: header, body: original.quotableHTML)
         seed.quotePlain = QuoteBlock.replyPlain(header: header, body: original.plain)
         // A reply copies the original's inline images, so a quoted picture still shows.
         seed.attachments = original.partAttachments(inlineOnly: true)
@@ -203,9 +207,7 @@ enum ComposeSeedBuilder {
         let fields = QuoteBlock.ForwardFields(
             from: original.from.first, to: original.to, cc: original.cc, date: original.date,
             subject: original.message.subject ?? "")
-        if let html = original.html {
-            seed.quoteHTML = QuoteBlock.forwardHTML(fields, body: html)
-        }
+        seed.quoteHTML = QuoteBlock.forwardHTML(fields, body: original.quotableHTML)
         seed.quotePlain = QuoteBlock.forwardPlain(fields, body: original.plain)
         // A forward carries every attachment, inline ones included (§6.1).
         seed.attachments = original.partAttachments(inlineOnly: false)
@@ -222,8 +224,7 @@ enum ComposeSeedBuilder {
         seed.cc = original.cc
         seed.bcc = original.bcc
         seed.subject = original.message.subject ?? ""
-        seed.body = original.html ?? original.plain
-        seed.bodyIsHTML = original.html != nil
+        if let html = original.html { takeApart(html, into: &seed) } else { seed.body = original.plain }
         seed.insertsSignature = false
         if original.message.hasAttachments || !original.partAttachments(inlineOnly: false).isEmpty {
             seed.notice = String(localized: "Attachments were not copied. Please add them manually.")
@@ -243,8 +244,7 @@ enum ComposeSeedBuilder {
         seed.cc = original.cc
         seed.bcc = original.bcc
         seed.subject = original.message.subject ?? ""
-        seed.body = original.html ?? original.plain
-        seed.bodyIsHTML = original.html != nil
+        if let html = original.html { takeApart(html, into: &seed) } else { seed.body = original.plain }
         seed.inReplyToMessageId = original.message.inReplyTo
         // The IMAP copy the server expunges when this draft is first saved (ADR-0083).
         seed.replacesMessageId = original.message.remoteId
@@ -271,8 +271,7 @@ enum ComposeSeedBuilder {
         seed.bcc = item.recipients.filter { $0.kind == "bcc" }.map { ComposerAddress(email: $0.email, label: $0.label) }
         seed.subject = record.subject ?? ""
         if record.isHtml, let html = record.bodyHtml {
-            seed.body = html
-            seed.bodyIsHTML = true
+            takeApart(html, into: &seed)
         } else {
             seed.body = record.bodyPlain ?? ""
         }
@@ -315,6 +314,19 @@ enum ComposeSeedBuilder {
     }
 
     // MARK: - Helpers
+
+    /// A body that was composed before, back in the pieces the composer keeps apart: only what
+    /// the user wrote goes through the editor's importer, and the signature can be replaced.
+    static func takeApart(_ html: String, into seed: inout ComposeSeed) {
+        let parts = ComposedHTML(splitting: html)
+        seed.body = parts.editor
+        seed.bodyIsHTML = true
+        seed.carriedSignature = parts.signature
+        seed.quoteHTML = parts.quote
+        seed.quotePlain = parts.quote.map(ComposerModel.plainText(fromHTML:))
+        seed.signatureAboveQuote = parts.signatureAboveQuote
+        seed.replyBelowQuote = parts.replyBelowQuote
+    }
 
     /// The named account if it exists, else the first one (unified views name none).
     static func resolveAccount(_ accountId: Int64?, store: MailStore) async throws -> Int64? {
@@ -364,6 +376,8 @@ private struct Original {
 
     var date: Date { Date(timeIntervalSince1970: TimeInterval(message.sentAt)) }
     var allRecipients: [ComposerAddress] { to + cc + bcc }
+    /// What a rich reply or forward quotes: a plain-text original as HTML, never nothing.
+    var quotableHTML: String { html ?? QuoteBlock.textHTML(plain) }
 
     var replyInput: ReplyRecipients.Original {
         ReplyRecipients.Original(
@@ -387,7 +401,9 @@ private struct Original {
         var stored = try await store.body(messageId: messageId)
         if stored == nil { stored = await waitForBody(messageId) }
         let html = stored.flatMap { $0.body.hasHtmlBody ? $0.body.html : nil }.flatMap { $0.isEmpty ? nil : $0 }
-        let plain = stored?.body.plainBody ?? message.previewText ?? ""
+        // CRLF is one `Character`, so "> " quoting by line would miss every break.
+        let plain = (stored?.body.plainBody ?? message.previewText ?? "")
+            .replacingOccurrences(of: "\r\n", with: "\n")
         let mailbox = try await store.mailbox(id: message.mailboxId)
         return Original(
             message: message, from: from, to: list(.to), cc: list(.cc), bcc: list(.bcc), replyTo: list(.replyTo),

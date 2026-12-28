@@ -27,6 +27,7 @@ struct InvitationCard: View {
     @State private var isChangingAnswer = false
     @State private var comment = ""
     @State private var calendarId: Int64?
+    @State private var sendReply = true
     /// The one date of a series to answer for. Nil is all of them.
     @State private var date: ICalRecurrenceID?
 
@@ -62,7 +63,7 @@ struct InvitationCard: View {
     @ViewBuilder
     private func answering(_ reading: InvitationReading) -> some View {
         switch reading.state {
-        case .invited:
+        case .invited, .uninvited:
             buttons(reading)
         case .answered:
             if isChangingAnswer {
@@ -70,7 +71,7 @@ struct InvitationCard: View {
             } else if let last = reading.dates.last, last.end > model.now() {
                 Button("Change answer") { isChangingAnswer = true }.buttonStyle(.tertiary)
             }
-        case .past:
+        case .past, .uninvitedPast:
             hint("This message has an attached invitation but the invitation dates are in the past")
         case .notAttendee:
             hint(
@@ -98,12 +99,16 @@ struct InvitationCard: View {
             Button("Accept") { answer(.accepted) }.buttonStyle(.secondary)
             Button("Maybe") { answer(.tentative) }.buttonStyle(.tertiary)
             Button("Decline") { answer(.declined) }.buttonStyle(.tertiary)
-            if !showsMoreOptions {
-                Button("More options") { showsMoreOptions = true }.buttonStyle(.tertiary)
-            }
+            Button(showsMoreOptions ? "Fewer options" : "More options") { showsMoreOptions.toggle() }
+                .buttonStyle(.tertiary)
             if isBusy { ProgressView().controlSize(.small) }
         }
         .disabled(isBusy || target == nil)
+        if let missing = model.missingEventCalendar {
+            Text(verbatim: missing.reason).font(.caption)
+            Text(MissingEventCalendar.recovery).font(.caption).foregroundStyle(.secondary)
+            OpenCalendarButton(server: model.services.server).buttonStyle(.tertiary)
+        }
     }
 
     @ViewBuilder
@@ -111,17 +116,25 @@ struct InvitationCard: View {
         if let id = reading.calendarId {
             let name = model.calendars.first { $0.id == id }?.displayName ?? ""
             hint("Your answer updates the event in your calendar “\(name)”.")
-        } else if model.imipCreate {
-            // The server has put (or will put) the event in the default calendar, and the answer has
-            // to update that copy: no choice.
-            hint("Your mail account adds invitations to your calendar, so your answer updates that event.")
-        } else if model.eventCalendars.count > 1 {
-            CalendarPicker(title: "Save to", calendars: model.eventCalendars, selection: $calendarId)
-                .frame(maxWidth: 320)
+        } else {
+            switch model.answerTarget {
+            case .serverCopy:
+                hint("Your mail account adds invitations to your calendar, so your answer updates that event.")
+            case .choice(let calendars):
+                CalendarPicker(title: "Save to", calendars: calendars, selection: $calendarId)
+                    .frame(maxWidth: 320)
+            case .only(let calendar):
+                LabeledContent("Save to") { Text(verbatim: calendar.displayName ?? calendar.url) }
+            case .none:
+                EmptyView()
+            }
         }
-        TextField("Comment", text: $comment, axis: .vertical)
-            .lineLimit(3...6)
-            .frame(maxWidth: 480)
+        Toggle("Send a reply to the organizer", isOn: $sendReply)
+        if sendReply {
+            TextField("Comment", text: $comment, axis: .vertical)
+                .lineLimit(3...6)
+                .frame(maxWidth: 480)
+        }
     }
 
     private func refusal(_ conflict: CalendarConflict, uid: String) -> some View {
@@ -143,7 +156,7 @@ struct InvitationCard: View {
         else { return nil }
         let isOpen: Bool
         switch reading.state {
-        case .invited: isOpen = true
+        case .invited, .uninvited: isOpen = true
         case .answered(.declined): return nil
         case .answered: isOpen = isChangingAnswer
         default: return nil
@@ -165,20 +178,18 @@ struct InvitationCard: View {
 
     private var isBusy: Bool { invitation.uid.map(model.busy.contains) ?? false }
 
-    private var target: CalendarRecord? {
-        let calendars = model.eventCalendars
-        if model.imipCreate { return CalendarObjects.preferred(calendars) }
-        return calendars.first { $0.id == calendarId } ?? CalendarObjects.preferred(calendars)
-    }
+    private var target: CalendarRecord? { model.answerCalendar(selected: calendarId) }
 
     private func answer(_ partstat: ICalPartstat) {
-        let (note, date) = (comment, date)
+        let (note, date, reply) = (comment, date, sendReply)
         Task {
-            await model.answer(invitation, partstat, comment: note, on: date, in: target)
+            await model.answer(invitation, partstat, comment: note, sendReply: reply, on: date, in: target)
             guard model.failure == nil else { return }
             isChangingAnswer = false
             showsMoreOptions = false
             self.date = nil
+            comment = ""
+            sendReply = true
         }
     }
 
@@ -198,8 +209,19 @@ struct InvitationCard: View {
     private func headline(for reading: InvitationReading) -> LocalizedStringResource {
         switch reading.state {
         case .invited, .past:
-            reading.change == nil || reading.isOutdated
-                ? "You have been invited to an event" : "An event you are invited to has changed"
+            if reading.change != nil && !reading.isOutdated {
+                "An event you are invited to has changed"
+            } else if let address = reading.subject.invitedAddress(in: model.addresses, receivedBy: model.guest) {
+                "\(address) has been invited to this event"
+            } else {
+                "You have been invited to an event"
+            }
+        case .uninvited, .uninvitedPast:
+            if sendReply {
+                "You are not on the guest list. Your response is mailed to the organizer, whose calendar decides whether to add you."
+            } else {
+                "You are not on the guest list. Your answer will only be saved to your calendar."
+            }
         case .answered(.accepted): "You accepted this invitation"
         case .answered(.tentative): "You answered “Maybe” to this invitation"
         case .answered(.declined): "You declined this invitation"
@@ -212,6 +234,17 @@ struct InvitationCard: View {
         case .updated: "This event was updated"
         case .cancelled: "This event was cancelled"
         }
+    }
+}
+
+/// The way out of ``MissingEventCalendar``: calendars are made in Nextcloud Calendar.
+struct OpenCalendarButton: View {
+    let server: URL
+
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Button("Open Nextcloud Calendar") { openURL(CalendarObjects.webURL(server: server)) }
     }
 }
 

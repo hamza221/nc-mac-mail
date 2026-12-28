@@ -165,6 +165,7 @@ struct AppPreferencesParsingTests {
         #expect(preferences.followUpReminders)
         #expect(preferences.contextChat)
         #expect(!preferences.showAllMessagesInThread)
+        #expect(!preferences.alwaysShowExternalImages)
     }
 
     @Test func storedValuesAreReadAsTheWebReadsThem() {
@@ -172,6 +173,7 @@ struct AppPreferencesParsingTests {
             "external-avatars": "false", "search-priority-body": "true", "auto-mark-as-read": "-1",
             "reply-mode": "bottom", "collect-data": "false", "internal-addresses": "true",
             "follow-up-reminders": "false", "index-context-chat": "false", "layout-message-view": "threaded",
+            "always-show-external-images": "true",
         ])
         #expect(!preferences.externalAvatars)
         #expect(preferences.searchPriorityBody)
@@ -182,6 +184,15 @@ struct AppPreferencesParsingTests {
         #expect(!preferences.followUpReminders)
         #expect(!preferences.contextChat)
         #expect(preferences.showAllMessagesInThread)
+        #expect(preferences.alwaysShowExternalImages)
+    }
+
+    /// Read with the web's default `'false'`: only exactly `true` loads every image, so a value
+    /// this version does not know keeps the safe side.
+    @Test func alwaysShowImagesIsOnOnlyForTrue() {
+        #expect(!AppPreferences(values: ["always-show-external-images": "false"]).alwaysShowExternalImages)
+        #expect(!AppPreferences(values: ["always-show-external-images": "1"]).alwaysShowExternalImages)
+        #expect(!AppPreferences.alwaysShowsExternalImages(nil))
     }
 
     @Test func anUnknownMarkAsReadValueFallsBackToThreeSeconds() {
@@ -319,6 +330,50 @@ struct AppSettingsModelTests {
         #expect(model.errorMessage == nil)
     }
 
+    @Test func threadOrderIsQueuedToEveryLoginAndReadBack() async throws {
+        let ids = try await seed([first, second])
+        let model = makeModel()
+        model.start()
+        defer { model.stop() }
+        #expect(await settled { model.logins.count == 2 })
+        #expect(model.listPreferences.preferences.threadOrder == .oldest)
+
+        await model.setPreference(MessageListPreferences.threadOrderKey, MessageSortOrder.newest.rawValue)
+        for (identity, id) in zip([first, second], ids) {
+            #expect(try await store.preferenceValue(key: "thread-order", loginId: id) == "newest")
+            let accountId = try #require(try await store.accounts(identity: identity).first?.id)
+            let queued = try await store.pendingOperations(accountId: accountId)
+            #expect(queued.map(\.kind) == ["setPreference"])
+            #expect(queued.first?.payloadJSON.contains("thread-order") == true)
+        }
+        #expect(await settled { model.listPreferences.preferences.threadOrder == .newest })
+        #expect(model.errorMessage == nil)
+    }
+
+    @Test func alwaysShowImagesIsQueuedForEveryLoginAndHidesTheTrustedList() async throws {
+        let ids = try await seed([first, second])
+        try await store.replaceTrustedSenders(
+            [TrustedSenderRecord(loginId: ids[0], email: "one.example", type: "domain")], loginId: ids[0])
+        let model = makeModel()
+        model.start()
+        defer { model.stop() }
+        #expect(await settled { model.trustedSenders.count == 1 })
+        #expect(model.showsTrustedSenders)
+
+        await model.setBool(AppPreferences.alwaysShowExternalImagesKey, true)
+        #expect(await settled { model.preferences.alwaysShowExternalImages })
+        #expect(!model.showsTrustedSenders)
+        for (identity, id) in zip([first, second], ids) {
+            #expect(try await store.preferenceValue(key: "always-show-external-images", loginId: id) == "true")
+            let accountId = try #require(try await store.accounts(identity: identity).first?.id)
+            // One `setPreference` per login and nothing else: the switch trusts nobody.
+            #expect(try await store.pendingOperations(accountId: accountId).map(\.kind) == ["setPreference"])
+        }
+        // Hidden, not removed: the rows are back as they were when the switch goes off.
+        #expect(model.trustedSenders.map(\.email) == ["one.example"])
+        #expect(model.errorMessage == nil)
+    }
+
     @Test func markAsReadWritesThePreferenceAndTheLocalDelay() async throws {
         let ids = try await seed([first])
         let model = makeModel()
@@ -376,9 +431,9 @@ struct AppSettingsModelTests {
         defer { model.stop() }
         #expect(await settled { !model.logins.isEmpty })
 
-        #expect(!(await model.addInternalAddress("not an address")))
-        #expect(await model.addInternalAddress("@Corp.example"))
-        #expect(await model.addInternalAddress("boss@else.example"))
+        #expect(await model.addInternalAddress("not an address") != nil)
+        #expect(await model.addInternalAddress("@Corp.example") == nil)
+        #expect(await model.addInternalAddress("boss@else.example") == nil)
         #expect(await settled { model.internalAddresses.map(\.address) == ["corp.example", "boss@else.example"] })
         if let domain = model.internalAddresses.first {
             await model.removeInternalAddress(domain)
@@ -393,25 +448,43 @@ struct AppSettingsModelTests {
         defer { model.stop() }
         #expect(await settled { !model.logins.isEmpty })
 
-        #expect(await model.createTextBlock(title: "Greeting", content: "<p>Hello</p>"))
+        #expect(await model.createTextBlock(title: "Greeting", content: "<p>Hello</p>") == nil)
         #expect(await settled { model.ownTextBlocks.map(\.title) == ["Greeting"] })
         let block = try #require(model.ownTextBlocks.first)
         #expect(block.remoteId < 0)
 
         let bob = ShareeSuggestion(shareWith: "bob", type: "user", displayName: "Bob")
         let team = ShareeSuggestion(shareWith: "team", type: "group", displayName: "Team")
-        #expect(await model.share(block, with: team))
-        #expect(await model.share(block, with: bob))
+        #expect(await model.share(block, with: team) == nil)
+        #expect(await model.share(block, with: bob) == nil)
         #expect(await settled { model.shares(of: block).map(\.shareWith) == ["bob", "team"] })
 
         let bobShare = try #require(model.shares(of: block).first)
-        #expect(await model.unshare(block, share: bobShare))
+        #expect(await model.unshare(block, share: bobShare) == nil)
         #expect(await settled { model.shares(of: block).map(\.shareWith) == ["team"] })
 
-        #expect(await model.updateTextBlock(block, title: "Hi", content: "<p>Hi</p>"))
+        #expect(await model.updateTextBlock(block, title: "Hi", content: "<p>Hi</p>") == nil)
         #expect(await settled { model.ownTextBlocks.first?.title == "Hi" })
         await model.deleteTextBlock(try #require(model.ownTextBlocks.first))
         #expect(await settled { model.ownTextBlocks.isEmpty })
+    }
+
+    @Test func deletingACertificateSendsItsRemoteId() async throws {
+        try await seed([first])
+        let recorder = Recorder()
+        let model = makeModel(recorder: recorder)
+        model.start()
+        defer { model.stop() }
+        #expect(await settled { !model.logins.isEmpty })
+        let row = SmimeCertificateRow(SmimeCertificateRecord(loginId: 1, remoteId: 7, emailAddress: "l@example.com"))
+
+        #expect(await model.deleteCertificate(row) == nil)
+        guard case .deleteSMIME(let remoteId)? = recorder.commands.first else {
+            Issue.record("no deleteSMIME command")
+            return
+        }
+        #expect(remoteId == 7)
+        #expect(recorder.commands.count == 1)
     }
 
     @Test func shareeSearchAsksTheFetcherAndReadsTheRow() async throws {

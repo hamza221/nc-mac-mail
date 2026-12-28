@@ -36,12 +36,17 @@ struct CalendarActions {
         _ partstat: ICalPartstat,
         comment: String?,
         addresses: Set<String>,
+        guest: MeetingAttendee? = nil,
+        sendReply: Bool = true,
         on date: ICalRecurrenceID? = nil,
         in calendar: CalendarRecord
     ) async throws {
-        guard let me = invitation.me(in: addresses)?.email else { throw CalendarWriteError.notInvited }
+        guard let response = invitation.response(addresses: addresses, guest: guest) else {
+            throw CalendarWriteError.notInvited
+        }
         try await writer().answer(
-            invitation.calendar, as: partstat, comment: comment, addresses: [me], on: date, in: try id(of: calendar))
+            response.calendar, as: partstat, comment: comment, addresses: [response.address], on: date,
+            sendReply: sendReply, joining: response.joining, in: try id(of: calendar))
     }
 
     /// Ends a write the server did not take: tries again, or gives up.

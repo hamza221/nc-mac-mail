@@ -127,17 +127,23 @@ public struct DAVClient: Sendable {
     ///
     /// `createOnly` sends `If-None-Match: *`: a create that would overwrite an object
     /// someone else put at that name fails with ``DAVError/preconditionFailed``.
+    ///
+    /// `scheduleReply: false` sends RFC 6638 §8.1 `Schedule-Reply: F`: the server stores
+    /// an attendee's change to a scheduling object without mailing the organiser a REPLY —
+    /// the header the web's iMIP card sends when "Send a reply to the organizer" is off.
     @discardableResult
     public func put(
         _ url: URL,
         data: Data,
         contentType: String,
         ifMatch: String? = nil,
-        createOnly: Bool = false
+        createOnly: Bool = false,
+        scheduleReply: Bool = true
     ) async throws -> String? {
         var headers: [String: String] = ["Content-Type": contentType]
         if let ifMatch { headers["If-Match"] = ifMatch }
         if createOnly { headers["If-None-Match"] = "*" }
+        if !scheduleReply { headers["Schedule-Reply"] = "F" }
         let (_, response) = try await send(method: "PUT", url: url, headers: headers, body: data)
         return response.value(forHTTPHeaderField: "ETag")
     }

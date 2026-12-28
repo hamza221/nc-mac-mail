@@ -53,6 +53,7 @@ struct RootSplitView: View {
     var body: some View {
         shell
             .triagePresentations(session.triage)
+            .background(HostWindowReader { session.triage.listWindow = $0 })
             // On the sign-in screen as well as the columns: the mirror is shared by every
             // account, and an unreadable one affects whichever screen comes up first.
             .onAppear { isShowingMirrorAlert = session.mirrorIsTemporary }
@@ -82,29 +83,26 @@ struct RootSplitView: View {
                 layout: listPreferences.preferences.layout,
                 openedMessageId: $messageList.openedMessageId
             ) {
-                SidebarView(model: sidebar, navigation: session.navigation)
-                    .covered(isShowingCalendar)
-                    .overlay {
-                        if isShowingCalendar {
-                            CalendarSidebar(shell: session.calendar, view: session.calendar.view)
-                        }
-                    }
-                    .toolbar { calendarButton }
-                    .navigationSplitViewColumnWidth(
-                        min: ColumnWidth.sidebar.min, ideal: sidebarWidth, max: ColumnWidth.sidebar.max
-                    )
-                    .trackingWidth($sidebarWidth)
-                    .safeAreaInset(edge: .bottom) {
-                        VStack(spacing: 0) {
-                            UpdateAvailableBanner(updater: updater)
-                            if session.calendar.conflicts.items.isEmpty {
-                                StatusFooter(status: session.status, retry: { session.engine.retryFailedActions() })
-                            } else {
-                                CalendarConflictFooter(
-                                    conflicts: session.calendar.conflicts, clock: session.calendar.clock)
+                VStack(spacing: 0) {
+                    SidebarView(model: sidebar, navigation: session.navigation)
+                        .covered(isShowingCalendar)
+                        .overlay {
+                            if isShowingCalendar {
+                                CalendarSidebar(shell: session.calendar, view: session.calendar.view)
                             }
                         }
+                    UpdateAvailableBanner(updater: updater)
+                    if session.calendar.conflicts.items.isEmpty {
+                        StatusFooter(status: session.status, retry: { session.engine.retryFailedActions() })
+                    } else {
+                        CalendarConflictFooter(conflicts: session.calendar.conflicts, clock: session.calendar.clock)
                     }
+                }
+                .toolbar { calendarButton }
+                .navigationSplitViewColumnWidth(
+                    min: ColumnWidth.sidebar.min, ideal: sidebarWidth, max: ColumnWidth.sidebar.max
+                )
+                .trackingWidth($sidebarWidth)
             } content: {
                 contentColumn
                     .covered(isShowingCalendar)
@@ -120,7 +118,7 @@ struct RootSplitView: View {
                     .covered(isShowingCalendar)
                     .reportsColumn(isListLayout ? [.list, .message] : [.message], to: columns)
                     .navigationSplitViewColumnWidth(min: ColumnWidth.detail.min, ideal: ColumnWidth.detail.ideal)
-                    // Archive, Delete, Junk, Move, Star, Mark unread, Refresh: the message
+                    // Reply, Forward, Archive, Delete, Junk, Move, Star, Mark unread, Refresh: the message
                     // pane's toolbar (ux-spec.md#message-view). Built since WS-10 and never
                     // installed, which is why there was no Refresh button.
                     .toolbar {
@@ -232,7 +230,9 @@ struct RootSplitView: View {
                 services: services,
                 messageId: messageList.focusedMessageId,
                 isOffline: session.status.isOffline,
-                printer: session.printer
+                printer: session.printer,
+                triage: session.triage,
+                close: listPreferences.preferences.layout.offersCloseMessage ? { messageList.closeMessage() } : nil
             )
             .id(accountId)
             .task(id: messageList.focusedMessageId) {

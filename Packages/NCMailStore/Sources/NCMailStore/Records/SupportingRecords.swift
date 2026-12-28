@@ -37,7 +37,7 @@ public struct TagRecord: Codable, FetchableRecord, PersistableRecord, Sendable, 
 
 /// One tag as an envelope payload carries it. No local id: the envelope upsert finds or
 /// creates the `tag` row by `(accountId, remoteId)` (ADR-0033).
-public struct TagWrite: Sendable, Equatable {
+public struct TagWrite: Sendable, Hashable {
     public var remoteId: Int64
     public var imapLabel: String
     public var displayName: String

@@ -81,6 +81,29 @@ public struct MailClient: Sendable {
         try await perform(endpoint, body: nil as Data?)
     }
 
+    /// A route that answers newline-delimited JSON (`application/x-ndjson`), one element per
+    /// line — `POST /api/discovery`. The server streams it; the whole body is read before
+    /// decoding, because the result lands in the database, not in a view that could show
+    /// the lines as they arrive. Blank lines are skipped.
+    public func postLines<Element: Decodable & Sendable>(
+        _ endpoint: Endpoint<[Element]>,
+        body: some Encodable & Sendable
+    ) async throws -> [Element] {
+        let (data, _) = try await sendWithRetries(endpoint, bodyData: try encode(body, for: endpoint))
+        let decoder = JSONDecoder()
+        do {
+            return try data.split(separator: UInt8(ascii: "\n")).compactMap { line in
+                line.allSatisfy { $0 == UInt8(ascii: " ") || $0 == UInt8(ascii: "\r") }
+                    ? nil : try decoder.decode(Element.self, from: Data(line))
+            }
+        } catch {
+            MailLog.net.error(
+                "decode failed for \(endpoint.name, privacy: .public): \(String(describing: error), privacy: .public)"
+            )
+            throw MailError.decoding(error, endpoint: endpoint.name)
+        }
+    }
+
     /// The raw bytes of an endpoint that does not answer JSON: an attachment, an
     /// avatar, or the sanitised HTML fragment.
     public func bytes(_ endpoint: Endpoint<Data>) async throws -> (Data, HTTPURLResponse) {
@@ -105,16 +128,17 @@ public struct MailClient: Sendable {
         _ endpoint: Endpoint<T>,
         body: (some Encodable & Sendable)?
     ) async throws -> T {
-        var bodyData: Data?
-        if let body {
-            do {
-                bodyData = try JSONEncoder().encode(body)
-            } catch {
-                throw MailError.decoding(error, endpoint: endpoint.name)
-            }
-        }
+        let bodyData = try body.map { try encode($0, for: endpoint) }
         let (data, _) = try await sendWithRetries(endpoint, bodyData: bodyData)
         return try decode(data, for: endpoint)
+    }
+
+    private func encode<T>(_ body: some Encodable & Sendable, for endpoint: Endpoint<T>) throws -> Data {
+        do {
+            return try JSONEncoder().encode(body)
+        } catch {
+            throw MailError.decoding(error, endpoint: endpoint.name)
+        }
     }
 
     private func decode<T: Decodable & Sendable>(_ data: Data, for endpoint: Endpoint<T>) throws -> T {

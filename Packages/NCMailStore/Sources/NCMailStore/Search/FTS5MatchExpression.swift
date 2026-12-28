@@ -63,6 +63,18 @@ enum FTS5MatchExpression {
         return terms.joined(separator: " AND ")
     }
 
+    /// The longest word of the terms ``build(from:)`` would use, for ``SearchQuery/serverFilter``.
+    /// Nil when none has ``minimumTermLength`` characters by itself.
+    static func longestWord(in text: String) -> String? {
+        terms(in: text)
+            .map { tokens(in: $0.text) }
+            .filter { !$0.isEmpty }
+            .prefix(maximumTerms)
+            .joined()
+            .filter { $0.count >= minimumTermLength }
+            .max { $0.count < $1.count }
+    }
+
     /// One chunk of the input: a bare word, or the words between two quotes.
     ///
     /// Both render as an FTS5 phrase, because a bare word is a phrase of one token. The only

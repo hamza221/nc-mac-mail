@@ -19,7 +19,7 @@ public import NCMailStore
 /// | `addressBookShare` | `href`, `sharee`, `shareReadOnly` |
 /// | `calendarCreate`, `calendarUpdate`, `calendarDelete`, `calendarMove`, `calendarSplit` | `href`, \
 /// `body`, `etag`, `destinationHref`, `created`: one change of one object |
-/// | `calendarAnswer` | the same, and `attendee` |
+/// | `calendarAnswer` | the same, and `attendee`, `joining`, `scheduleReply` |
 /// | `calendarCollection…`, `calendarSubscribe` | `href` (the calendar), `calendarChange`, `components`, \
 /// `sourceURL` |
 /// | `calendarDefault` | `calendarId`, `before.calendar` (the one it was) |
@@ -81,6 +81,12 @@ public struct DAVWritePayload: Codable, Sendable, Equatable {
     /// On a deletion that takes an earlier change back: somebody else's edit of the object stops it.
     /// The user asked for the change to go away, and not for that.
     var isOnlyIfUnchanged: Bool?
+    /// A guest joining a forwarded invitation must be added to the server's copy too.
+    var joining: Bool?
+    /// `false` puts a calendar object with `Schedule-Reply: F`, so the server stores the
+    /// user's invitation answer without mailing the organiser. Nil — every row queued before
+    /// the field existed, and every write that is not an answer — leaves scheduling alone.
+    public var scheduleReply: Bool?
     public var before: DAVWriteSnapshot
 
     public init(
@@ -103,6 +109,7 @@ public struct DAVWritePayload: Codable, Sendable, Equatable {
         destinationHref: String? = nil,
         destinationCalendarId: Int64? = nil,
         created: [CalendarNewObject]? = nil,
+        scheduleReply: Bool? = nil,
         before: DAVWriteSnapshot = DAVWriteSnapshot()
     ) {
         self.loginId = loginId
@@ -124,6 +131,7 @@ public struct DAVWritePayload: Codable, Sendable, Equatable {
         self.destinationHref = destinationHref
         self.destinationCalendarId = destinationCalendarId
         self.created = created
+        self.scheduleReply = scheduleReply
         self.before = before
     }
 

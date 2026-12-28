@@ -58,7 +58,10 @@ struct EditorTextBlock: Identifiable, Hashable, Sendable {
 /// `/`: the Smart Picker. WS-27 implements this against the server's picker endpoints.
 @MainActor
 protocol SmartPickerProvider: AnyObject {
+    /// Starts a search and answers with what is already known for the query.
     func smartPickerLinks(matching query: String) async -> [SmartPickerLink]
+    /// What has arrived for a query by now, without searching again.
+    func storedLinks(term: String) async -> [SmartPickerLink]
 }
 
 struct SmartPickerLink: Identifiable, Hashable, Sendable {

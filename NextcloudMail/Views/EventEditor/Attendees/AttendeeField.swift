@@ -18,7 +18,7 @@ struct AttendeeField: View {
     let onAdd: ([EventInvitee]) -> Bool
 
     @State private var finder: AttendeeFinder
-    @State private var text = ""
+    @Binding private var text: String
     /// Chosen with the arrow keys. It may be gone from the list since.
     @State private var chosen: AttendeeSuggestion.ID?
     @State private var isAddingTeam = false
@@ -27,9 +27,10 @@ struct AttendeeField: View {
     @Environment(\.ncTheme) private var theme
 
     init(
-        services: any PeopleServices, login: PeopleSource?, invited: Set<String>,
+        text: Binding<String>, services: any PeopleServices, login: PeopleSource?, invited: Set<String>,
         onAdd: @escaping ([EventInvitee]) -> Bool
     ) {
+        _text = text
         self.services = services
         self.login = login
         self.invited = invited
@@ -38,7 +39,10 @@ struct AttendeeField: View {
     }
 
     init(model: EventEditorModel) {
-        self.init(services: model.services, login: model.group?.people, invited: model.invited) {
+        self.init(
+            text: Bindable(model).attendeeText, services: model.services, login: model.group?.people,
+            invited: model.invited
+        ) {
             model.invite($0)
             return true
         }

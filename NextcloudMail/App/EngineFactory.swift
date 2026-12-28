@@ -141,8 +141,7 @@ extension ServerStateMirror: EnginePart {
 nonisolated struct LoginEngines: Sendable {
     /// In start order. Stopped in reverse.
     var parts: [any EnginePart]
-    /// Carries the login's `ContactWriteHandler`, so every queue of the login can apply the
-    /// contact kinds.
+    /// Shares the login's write handlers and account refresh with its mail accounts.
     var queueConfiguration = MutationQueueConfiguration()
     /// Sends the login's contact and calendar writes, whether or not it has a mail account
     /// (ADR-0149).
@@ -170,6 +169,7 @@ nonisolated struct AccountEngines: Sendable {
     var outbox: OutboxSender?
     var setSelectedMailbox: @Sendable (Int64?) async -> Void = { _ in }
     var syncNow: @Sendable (Int64?) async -> Void = { _ in }
+    var searchServer: @Sendable (SearchQuery, Int64) async -> Void = { _, _ in }
     var retryFailed: @Sendable () async -> Void = {}
     var wakeDrainer: @Sendable () async -> Void = {}
 }
@@ -231,7 +231,14 @@ struct EngineFactory {
                 client: session.dav,
                 afterSend: { _ in await contacts.wake() }
             )
+            let serverState = ServerStateMirror(
+                store: store,
+                client: session.client,
+                identity: session.identity,
+                onFollowedUp: hooks.followedUp
+            )
             let configuration = MutationQueueConfiguration(
+                refreshAccount: { _ in await serverState.refreshAccounts() },
                 dav: handler,
                 calendar: CalendarWriteSender(store: store, client: session.dav),
                 calendarSettings: session.client,
@@ -244,12 +251,6 @@ struct EngineFactory {
             let scheduling = SchedulingSync(
                 store: store, dav: session.dav, client: session.client, loginId: loginId,
                 snapshot: { await features.snapshot() })
-            let serverState = ServerStateMirror(
-                store: store,
-                client: session.client,
-                identity: session.identity,
-                onFollowedUp: hooks.followedUp
-            )
             let booking = BookingSync(
                 store: store, client: session.client, server: session.server, loginId: loginId,
                 snapshot: { await features.snapshot() },
@@ -312,6 +313,7 @@ struct EngineFactory {
                 outbox: outbox,
                 setSelectedMailbox: { await scheduler.setSelectedMailbox($0) },
                 syncNow: { await scheduler.syncNow(mailboxId: $0) },
+                searchServer: { await mirror.searchServer($0, mailboxId: $1) },
                 retryFailed: { await drainer.retryAll() },
                 wakeDrainer: { await drainer.wake() }
             )

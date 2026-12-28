@@ -115,8 +115,8 @@ enum OperationCollapse {
                     folded.payload.dav = dav
                 }
                 stack = [folded]
-            } else if var last = stack.last, last.kind == kind, merge(item, into: &last) {
-                stack[stack.count - 1] = last
+            } else if let index = mergeTarget(for: kind, in: stack), merge(item, into: &stack[index]) {
+                // Folded in place.
             } else {
                 stack.append(item)
             }
@@ -125,6 +125,18 @@ enum OperationCollapse {
 
         return (stacks.values.flatMap { $0 } + CalendarCollapse.collapse(calendar))
             .sorted { ($0.order, $0.id) < ($1.order, $1.id) }
+    }
+
+    /// The entry a row of `kind` may fold into: the newest one, when it is the same kind.
+    ///
+    /// An alias's fields and its signature are two routes that leave each other alone, so
+    /// their saves fold across one another. Left apart, a retry of the older signature would
+    /// land after the newer one.
+    private static func mergeTarget(for kind: OperationKind, in stack: [CollapsedOperation]) -> Int? {
+        switch kind {
+        case .updateAlias, .setAliasSignature: stack.lastIndex { $0.kind == kind }
+        default: stack.last?.kind == kind ? stack.count - 1 : nil
+        }
     }
 
     /// Folds `item` into `last` when the rules allow, answering whether it did.
@@ -156,7 +168,9 @@ enum OperationCollapse {
         }
         last.payload.before = item.payload.before.merging(earlier: last.payload.before)
         last.absorbedIds.append(contentsOf: item.absorbedIds)
-        last.attempts = max(last.attempts, item.attempts)
+        // A newer signature starts its own count: the retry limit gives up on a text, and the
+        // failures so far were about one that will never be sent again.
+        last.attempts = item.kind.isSignature ? item.attempts : max(last.attempts, item.attempts)
         last.lastError = item.lastError ?? last.lastError
         last.nextAttemptAt = item.nextAttemptAt
         last.isInFlight = last.isInFlight || item.isInFlight

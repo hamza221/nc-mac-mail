@@ -48,6 +48,21 @@ struct TextBlocksSection: View {
         .sheet(item: $viewing) { viewed in
             TextBlockViewer(block: viewed.block)
         }
+        // The web's wording (nextcloud/mail#13981).
+        .alert(
+            String(localized: "Delete text block?"),
+            isPresented: Binding(
+                get: { model.pendingTextBlockDeletion != nil },
+                set: { if !$0 { model.pendingTextBlockDeletion = nil } }),
+            presenting: model.pendingTextBlockDeletion
+        ) { block in
+            Button(String(localized: "Cancel"), role: .cancel) {}
+            Button(String(localized: "Delete"), role: .destructive) {
+                Task { await model.deleteTextBlock(block) }
+            }
+        } message: { block in
+            Text(String(format: String(localized: "The text block %@ will be permanently deleted."), block.title))
+        }
 
         if !model.sharedTextBlocks.isEmpty {
             Section {
@@ -78,7 +93,7 @@ struct TextBlocksSection: View {
             ) { editing = .existing(block) }
             SettingsIconButton(
                 symbol: .trash, label: String(format: String(localized: "Delete %@"), block.title)
-            ) { Task { await model.deleteTextBlock(block) } }
+            ) { model.pendingTextBlockDeletion = block }
         }
     }
 
@@ -140,7 +155,7 @@ private struct TextBlockEditorSheet: View {
     @State private var document = EditorDocument()
     @State private var hasContent = false
     @State private var term = ""
-    @State private var status: SettingsStatus?
+    @State private var saving = SettingsSheetSave()
 
     private var block: TextBlockRecord? {
         guard case .existing(let original) = editing else { return nil }
@@ -153,20 +168,20 @@ private struct TextBlockEditorSheet: View {
             Text(block == nil ? String(localized: "New text block") : String(localized: "Edit text block"))
                 .font(.headline)
             TextField(String(localized: "Title of the text block"), text: $title)
-            ComposerEditor(document: document)
+            ComposerEditor(document: document, editorLabel: String(localized: "Text block"))
                 .frame(minHeight: 180)
                 .border(.separator)
             if let block {
                 shares(block)
             }
-            SettingsStatusLine(status: status)
+            SettingsStatusLine(status: saving.status)
             HStack {
                 Spacer()
                 Button(String(localized: "Cancel"), role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Button(String(localized: "Ok")) { Task { await save() } }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(!canSave)
+                    .disabled(!canSave || saving.isRunning)
             }
         }
         .padding(theme.metrics.spacing.comfortable)
@@ -174,9 +189,8 @@ private struct TextBlockEditorSheet: View {
         .frame(minHeight: block == nil ? 360 : 560)
         .onAppear(perform: load)
         .onDisappear { model.clearSharees() }
-        // Typing moves the caret, which is what the document publishes; the plain text is
-        // cheap to read, unlike serialising HTML on every keystroke.
-        .onChange(of: document.selection) { _, _ in
+        // The plain text is cheap to read, unlike serialising HTML on every keystroke.
+        .onChange(of: document.revision) { _, _ in
             hasContent = !document.plainText().trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
     }
@@ -228,25 +242,22 @@ private struct TextBlockEditorSheet: View {
 
     private func save() async {
         let html = document.html()
-        let saved =
-            if let block {
-                await model.updateTextBlock(block, title: title, content: html)
-            } else {
-                await model.createTextBlock(title: title, content: html)
-            }
+        let saved = await saving.run {
+            guard let block else { return await model.createTextBlock(title: title, content: html) }
+            return await model.updateTextBlock(block, title: title, content: html)
+        }
         if saved { dismiss() }
     }
 
     private func share(_ block: TextBlockRecord, with sharee: ShareeSuggestion) async {
-        guard await model.share(block, with: sharee) else { return }
+        let success = String(format: String(localized: "Text block shared with %@"), sharee.displayName)
+        guard await saving.run(success: success, { await model.share(block, with: sharee) }) else { return }
         term = ""
         model.clearSharees()
-        status = .success(String(format: String(localized: "Text block shared with %@"), sharee.displayName))
     }
 
     private func unshare(_ block: TextBlockRecord, _ share: TextBlockShareRecord) async {
-        guard await model.unshare(block, share: share) else { return }
-        status = .success(
-            String(format: String(localized: "Share deleted for %@"), share.displayName ?? share.shareWith))
+        let success = String(format: String(localized: "Share deleted for %@"), share.displayName ?? share.shareWith)
+        await saving.run(success: success) { await model.unshare(block, share: share) }
     }
 }

@@ -83,6 +83,8 @@ enum MailSymbol: CaseIterable {
     case openInWindow
     case back
     case layout
+    // main #13912: close the open message
+    case closeMessage
     // WS-28: sidebar v2
     case priorityInbox
     case unifiedInbox
@@ -101,6 +103,8 @@ enum MailSymbol: CaseIterable {
     case remove
     case add
     case certificate
+    /// The checkmark of a chosen filter chip.
+    case selected
     // WS-35 contacts
     case contacts
     case allContacts
@@ -265,7 +269,9 @@ enum MailSymbol: CaseIterable {
         case .shared: .shareVariantOutline
         case .edit: .pencilOutline
         case .remove: .close
+        case .closeMessage: .close
         case .add: .plus
+        case .selected: .check
         case .certificate: NCSymbol(asset: "certificate-outline", systemFallback: "checkmark.seal")
         case .contacts: .contacts
         case .allContacts: .accountMultipleOutline
@@ -412,7 +418,9 @@ enum MailSymbol: CaseIterable {
         case .shared: .text("Shared")
         case .edit: .text("Edit")
         case .remove: .text("Remove")
+        case .closeMessage: .text("Close message")
         case .add: .text("Add")
+        case .selected: .text("Selected")
         case .certificate: .text("Certificate")
         case .contacts: .text("Address book")
         case .allContacts: .text("All contacts")

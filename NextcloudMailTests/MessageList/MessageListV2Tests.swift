@@ -80,6 +80,17 @@ struct MessageListV2Tests {
         #expect(MessageListLayout.horizontalSplit.rawValue == "horizontal-split")
     }
 
+    @Test("thread order defaults to oldest first, as the web's does, and ignores values it does not know")
+    func threadOrderParsing() {
+        #expect(MessageListPreferences(values: [:]).threadOrder == .oldest)
+        #expect(MessageListPreferences(values: ["thread-order": "newest"]).threadOrder == .newest)
+        #expect(MessageListPreferences(values: ["thread-order": "oldest"]).threadOrder == .oldest)
+        #expect(MessageListPreferences(values: ["thread-order": "by-sender"]).threadOrder == .oldest)
+        // The list's own order is a separate key with the opposite default.
+        #expect(MessageListPreferences(values: ["sort-order": "oldest"]).threadOrder == .oldest)
+        #expect(MessageListPreferences(values: ["thread-order": "newest"]).sortOrder == .newest)
+    }
+
     // MARK: - Layout switching keeps the selection
 
     @Test("switching layout keeps the selection and the opened message, and the rows stay live")
@@ -119,6 +130,79 @@ struct MessageListV2Tests {
     }
 
     // MARK: - Sort order and preferences
+
+    @Test("Close message is offered in the splits only, not in the list layout")
+    func closeMessageOfferedInSplits() {
+        #expect(MessageListLayout.verticalSplit.offersCloseMessage)
+        #expect(MessageListLayout.horizontalSplit.offersCloseMessage)
+        #expect(!MessageListLayout.list.offersCloseMessage)
+    }
+
+    @Test(
+        "Close message clears the selection and hands focus back to the closed row, in either split",
+        arguments: [MessageListLayout.verticalSplit, .horizontalSplit])
+    func closeMessageClearsSelection(layout: MessageListLayout) async throws {
+        let mirror = try await MessageListMirror.seed()
+        try await mirror.addMessages(sentAt: (1...3).map { Self.base + $0 })
+        try await mirror.finishEnumerating()
+        let model = MessageListStore(store: mirror.store)
+        model.attach()
+        model.show(.mailbox(mirror.mailboxId), view: .flat)
+        #expect(await waitUntil { model.rows.count == 3 })
+        let rowsBefore = model.rows
+        let closed = try #require(model.rows.dropFirst().first?.id)
+        model.selection = [closed]
+
+        #expect(layout.offersCloseMessage)
+        model.closeMessage()
+
+        #expect(model.selection.isEmpty)
+        #expect(model.focusedMessageId == nil)
+        #expect(model.focusReturnId == closed)
+        // Closing is not reading: the rows, flags included, are what they were.
+        #expect(model.rows == rowsBefore)
+    }
+
+    @Test("after Close message the arrows carry on from the closed row, until the list changes")
+    func arrowsResumeFromTheClosedRow() async throws {
+        let mirror = try await MessageListMirror.seed()
+        try await mirror.addMessages(sentAt: (1...4).map { Self.base + $0 })
+        try await mirror.finishEnumerating()
+        let model = MessageListStore(store: mirror.store)
+        model.show(.mailbox(mirror.mailboxId), view: .flat)
+        #expect(await waitUntil { model.rows.count == 4 })
+        let ids = model.rows.map(\.id)
+
+        for (closed, offset, expected) in [(2, 1, 3), (2, -1, 1), (3, 1, 3), (0, -1, 0)] {
+            model.selection = [ids[closed]]
+            model.closeMessage()
+            model.step(offset)
+            #expect(model.selection == [ids[expected]])
+            #expect(model.closedMessageId == nil)
+        }
+
+        model.closeMessage()
+        model.show(.mailbox(mirror.mailboxId), view: .threaded)
+        #expect(model.closedMessageId == nil)
+    }
+
+    @Test("Close message with several rows selected leaves them selected")
+    func closeMessageIgnoresMultiSelection() async throws {
+        let mirror = try await MessageListMirror.seed()
+        try await mirror.addMessages(sentAt: (1...3).map { Self.base + $0 })
+        try await mirror.finishEnumerating()
+        let model = MessageListStore(store: mirror.store)
+        model.attach()
+        model.show(.mailbox(mirror.mailboxId), view: .flat)
+        #expect(await waitUntil { model.rows.count == 3 })
+        let picked = Set(model.rows.prefix(2).map(\.id))
+        model.selection = picked
+
+        model.closeMessage()
+
+        #expect(model.selection == picked)
+        #expect(model.focusReturnId == nil)
+    }
 
     @Test("oldest first reverses the rows and the date groups, and keeps the selection")
     func sortOrderReorders() async throws {

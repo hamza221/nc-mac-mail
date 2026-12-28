@@ -23,7 +23,7 @@ struct SearchCommands: Commands {
         // `.textEditing` is where Find lives in a macOS menu bar, so ⌘F appears under Edit
         // next to the rest of the finding, rather than in a menu of our own invention.
         CommandGroup(after: .textEditing) {
-            Button(commands.calendar == nil ? "Search Mail" : "Search Calendar") {
+            Button(commands.calendar == nil ? TriageAction.search.title : String(localized: "Search Calendar")) {
                 // Asked when it is pressed: the item may be older than what is showing (ADR-0202).
                 if let calendar = commands.calendar {
                     calendar.requestSearch()
@@ -31,15 +31,15 @@ struct SearchCommands: Commands {
                     model.requestFocus()
                 }
             }
-            .keyboardShortcut("f", modifiers: .command)
+            .commandShortcut(.triage(.search))
             .accessibilityLabel(
                 Text(commands.calendar == nil ? "Search mail in this mailbox" : "Search events in the calendar")
             )
             .disabled(commands.calendar == nil && navigation.isShowingCalendar)
-            Button("Search All Mail") { model.searchAllMail() }
-                .keyboardShortcut("f", modifiers: [.command, .shift])
+            Button(TriageAction.searchAllMail.title) { model.searchAllMail() }
+                .commandShortcut(.triage(.searchAllMail))
                 .accessibilityLabel(Text("Search mail in every mailbox and account"))
-                .disabled(navigation.isShowingCalendar)
+                .disabled(commands.calendar != nil || navigation.isShowingCalendar)
         }
     }
 }

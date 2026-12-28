@@ -222,6 +222,7 @@ struct CalendarWriteTests {
 
         await h.drainer.drain()
         #expect(await h.server.log == ["PUT \(seeded.href)"])
+        #expect(await h.server.headers.first?["Schedule-Reply"] == nil)
         let event = try await h.onServer()
         #expect(event.attendee(matching: Harness.me)?.partstat == .accepted)
         #expect(event.summary == "Renamed since")
@@ -247,6 +248,62 @@ struct CalendarWriteTests {
         let row = try await h.object()
         #expect(row.href == delivered)
         #expect(await h.server.objects[delivered]?.etag == row.etag)
+    }
+
+    @Test func joiningSilentlyAlsoSuppressesTheReplyOnTheServersCopy() async throws {
+        let h = try await Harness()
+        let delivered = Harness.personalPath + "delivered.ics"
+        await h.server.write(try Harness.standup().text, at: delivered)
+        let guest = "guest@example.org"
+        let forwarded = try invitation().edited {
+            $0.addProperty(DirectoryProperty(name: "ATTENDEE", value: "mailto:\(guest)"))
+        }
+        try await h.writer.answer(
+            forwarded, as: .accepted, comment: "Not sent", addresses: [guest], sendReply: false, joining: true,
+            in: h.personal)
+        await h.drainer.drain()
+
+        let event = try await h.onServer(delivered)
+        #expect(event.attendee(matching: guest)?.partstat == .accepted)
+        #expect(event.comment == nil)
+        #expect(await h.server.count("PUT") == 2)
+        #expect(await h.server.headers.first?["If-None-Match"] == "*")
+        #expect(await h.server.headers.first?["Schedule-Reply"] == "F")
+        #expect(await h.server.headers.last?["Schedule-Reply"] == "F")
+    }
+
+    @Test(arguments: [true, false])
+    func foldedAnswersKeepTheLastReplyChoiceAcrossAnETagConflict(sendReply: Bool) async throws {
+        let h = try await Harness()
+        let held = try await h.seed()
+        try await h.writer.answer(
+            try invitation(), as: .tentative, addresses: [Harness.me], sendReply: !sendReply, in: h.personal)
+        try await h.writer.answer(
+            try invitation(), as: .accepted, addresses: [Harness.me], sendReply: sendReply, in: h.personal)
+        await h.server.write(
+            try Harness.standup().edited { $0.setProperty("LOCATION", to: "Elsewhere") }.text,
+            at: held.href)
+        await h.drainer.drain()
+
+        let event = try await h.onServer()
+        #expect(event.location == "Elsewhere")
+        #expect(event.attendee(matching: Harness.me)?.partstat == .accepted)
+        #expect(await h.server.count("PUT") == 2)
+        let expected = sendReply ? nil : "F"
+        #expect(await h.server.headers.first?["Schedule-Reply"] == expected)
+        #expect(await h.server.headers.last?["Schedule-Reply"] == expected)
+    }
+
+    @Test func aSecondConflictOnTheDeliveredCopyParksTheAnswer() async throws {
+        let h = try await Harness()
+        let delivered = Harness.personalPath + "delivered.ics"
+        await h.server.write(try Harness.standup().text, at: delivered)
+        await h.server.refuse("PUT \(delivered)", with: 412)
+        try await h.writer.answer(try invitation(), as: .tentative, addresses: [Harness.me], in: h.personal)
+        await h.drainer.drain()
+
+        #expect(await h.server.count("PUT") == 2)
+        #expect(try await h.conflict().reason == .changedAgain)
     }
 
     /// The mirror got scheduling's copy while the answer was on its way.

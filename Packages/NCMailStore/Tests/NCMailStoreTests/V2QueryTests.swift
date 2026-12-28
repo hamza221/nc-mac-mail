@@ -53,6 +53,20 @@ struct V2QueryTests {
         #expect(!account.isDelegated)
     }
 
+    /// Off has to survive both the insert and a later refresh of the same account; a column
+    /// left out of either would quietly bring the copies back.
+    @Test func saveSentCopyRoundTripsThroughInsertAndRefresh() async throws {
+        let store = try MailStore.inMemory()
+        #expect(try await store.upsert(accounts: [Seed.account()]).first?.saveSentCopy == true)
+
+        var off = Seed.account()
+        off.saveSentCopy = false
+        let refreshed = try #require(try await store.upsert(accounts: [off]).first)
+        #expect(!refreshed.saveSentCopy)
+        #expect(try await store.account(id: refreshed.id)?.saveSentCopy == false)
+        #expect(try await store.accounts().count == 1)
+    }
+
     // MARK: Aliases
 
     @Test func aliasesAreReplacedNotMerged() async throws {
@@ -196,6 +210,12 @@ struct V2QueryTests {
         stale.subject = "v2"
         stale.bodyPlain = "b2"
         stale.replacesMessageId = 7
+        stale.signature = "<p>Jane</p>"
+        stale.quoteHtml = "<p>q</p>"
+        stale.quotePlain = "> q"
+        stale.signatureFollowsFrom = true
+        stale.signatureAboveQuote = false
+        stale.replyBelowQuote = true
         stale.updatedAt = 3
         try await store.updateDraftContent(stale)
 
@@ -203,6 +223,12 @@ struct V2QueryTests {
         #expect(read.subject == "v2")
         #expect(read.bodyPlain == "b2")
         #expect(read.replacesMessageId == 7)
+        #expect(read.signature == "<p>Jane</p>")
+        #expect(read.quoteHtml == "<p>q</p>")
+        #expect(read.quotePlain == "> q")
+        #expect(read.signatureFollowsFrom == true)
+        #expect(read.signatureAboveQuote == false)
+        #expect(read.replyBelowQuote == true)
         #expect(read.updatedAt == 10)
         #expect(read.remoteId == 42)
         #expect(read.savedAt == 9)

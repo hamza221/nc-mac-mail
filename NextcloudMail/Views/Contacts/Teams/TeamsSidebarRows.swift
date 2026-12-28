@@ -21,7 +21,7 @@ struct TeamsSidebarRows: View {
         if teams.isAvailable {
             ForEach(teams.teams) { team in
                 NCNavigationItem(team.name, icon: MailSymbol.team.symbol, count: team.population)
-                    .accessibilityElement(children: .combine)
+                    .sidebarRowAccessibility(title: team.name, count: .members(team.population))
                     .tag(SidebarSelection.contacts(sessionId: model.sessionId, scope: .team(team.remoteId)))
             }
             Button {

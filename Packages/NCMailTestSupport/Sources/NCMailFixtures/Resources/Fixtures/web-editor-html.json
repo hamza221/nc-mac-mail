@@ -1,0 +1,126 @@
+{
+  "table": {
+    "input": "<table><tbody><tr><td>Jane</td><td>Acme</td></tr></tbody></table>",
+    "web": "<table><tbody><tr><td><p style=\"margin:0;\">Jane</p></td><td><p style=\"margin:0;\">Acme</p></td></tr></tbody></table>"
+  },
+  "tableStyled": {
+    "input": "<table cellpadding=\"0\" border=\"1\" width=\"400\" style=\"border-collapse:collapse;width:400px\" class=\"x\"><tr style=\"height:20px\"><td width=\"80\" style=\"padding:4px;color:#ff0000;vertical-align:top\" colspan=\"2\" bgcolor=\"#eeeeee\"><p>Jane</p></td></tr></table>",
+    "web": "<table><tbody><tr><td><p style=\"margin:0;\">Jane</p></td></tr></tbody></table>"
+  },
+  "tableNested": {
+    "input": "<table><tr><td><table><tr><td>In</td></tr></table></td><td><strong>B</strong><br>x</td></tr></table>",
+    "web": "<table><tbody><tr><td><table><tbody><tr><td><p style=\"margin:0;\">In</p></td></tr></tbody></table></td><td><p style=\"margin:0;\"><strong>B</strong><br>x</p></td></tr></tbody></table>"
+  },
+  "tableLogo": {
+    "input": "<table><tr><td><img src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC\" width=\"40\"></td><td>Jane</td></tr></table>",
+    "web": "<table><tbody><tr><td><p style=\"margin:0;\"><img src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC\" width=\"40\"></p></td><td><p style=\"margin:0;\">Jane</p></td></tr></tbody></table>"
+  },
+  "tableHead": {
+    "input": "<table><thead><tr><th>H</th></tr></thead><tbody><tr><td>c</td></tr></tbody></table>",
+    "web": "<table><thead><tr><th><p style=\"margin:0;\">H</p></th></tr></thead><tbody><tr><td><p style=\"margin:0;\">c</p></td></tr></tbody></table>"
+  },
+  "remoteImg": {
+    "input": "<p><img src=\"https://example.com/logo.png\" alt=\"Logo\" title=\"T\" width=\"80\" height=\"20\"></p>",
+    "web": "<p style=\"margin:0;\"><img src=\"https://example.com/logo.png\" alt=\"Logo\" width=\"80\" height=\"20\" title=\"T\"></p>"
+  },
+  "remoteImgStyle": {
+    "input": "<p>a <img src=\"https://example.com/logo.png\" style=\"width:80px;border:1px solid #ff0000\"> b</p>",
+    "web": "<p style=\"margin:0;\">a <img class=\"image_resized\" style=\"border:1px solid #ff0000;width:80px;\" src=\"https://example.com/logo.png\" width=\"80\"> b</p>"
+  },
+  "blockImg": {
+    "input": "<figure class=\"image\"><img src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC\"></figure>",
+    "web": "<figure class=\"image\" style=\"margin-left:0;margin-right:auto;text-align:left;\"><img style=\"display:block;margin-left:0;margin-right:auto;\" src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC\"></figure>"
+  },
+  "figCenter": {
+    "input": "<figure class=\"image image-style-align-center\" style=\"width:80px\"><img src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC\"></figure>",
+    "web": "<figure class=\"image image_resized image-style-align-center\" style=\"margin-left:auto;margin-right:auto;text-align:center;width:80px;\"><img style=\"display:block;margin-left:auto;margin-right:auto;\" src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC\" width=\"80\"></figure>"
+  },
+  "figRight": {
+    "input": "<figure class=\"image image-style-block-align-right\"><img src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC\" width=\"30\"></figure>",
+    "web": "<figure class=\"image image-style-block-align-right\" style=\"margin-left:auto;margin-right:0;text-align:right;\"><img style=\"display:block;margin-left:auto;margin-right:0;\" src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC\" width=\"30\"></figure>"
+  },
+  "linkImg": {
+    "input": "<p><a href=\"https://nextcloud.com\"><img src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC\"></a></p>",
+    "web": "<p style=\"margin:0;\"><a href=\"https://nextcloud.com\"><img src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC\"></a></p>"
+  },
+  "inlineResized": {
+    "input": "<p>a<img src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC\" style=\"width:33px\">b</p>",
+    "web": "<p style=\"margin:0;\">a<img class=\"image_resized\" style=\"width:33px;\" src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC\" width=\"33\">b</p>"
+  },
+  "link": {
+    "input": "<p><a href=\"https://a.example\" title=\"t\" class=\"c\" style=\"color:#ff0000;text-decoration:none\" target=\"_blank\" id=\"i\">x</a></p>",
+    "web": "<p style=\"margin:0;\"><a class=\"c\" style=\"color:#ff0000;text-decoration:none;\" href=\"https://a.example\" title=\"t\" id=\"i\">x</a></p>"
+  },
+  "linkTel": {
+    "input": "<p><a href=\"tel:+49\">t</a><a href=\"sip:x\">s</a><a href=\"www.a.example\">w</a></p>",
+    "web": "<p style=\"margin:0;\"><a href=\"tel:+49\">t</a><a href=\"sip:x\">s</a><a href=\"www.a.example\">w</a></p>"
+  },
+  "pStyle": {
+    "input": "<p style=\"color:#ff0000;font-size:18px;line-height:2;margin:4px\" class=\"c\">x</p>",
+    "web": "<p style=\"margin:0;\">x</p>"
+  },
+  "spanStyle": {
+    "input": "<p><span style=\"color:rgba(1,2,3,.5);font-size:10pt;font-family:Ubuntu,sans-serif;letter-spacing:2px\">x</span></p>",
+    "web": "<p style=\"margin:0;\"><span style=\"color:rgba(1,2,3,.5);font-family:Ubuntu,sans-serif;font-size:10pt;\">x</span></p>"
+  },
+  "spanMore": {
+    "input": "<p><span style=\"color:red;background-color:hsl(0, 75%, 60%);font-size:1.2em\">x</span></p>",
+    "web": "<p style=\"margin:0;\"><span style=\"background-color:hsl(0,75%,60%);color:red;font-size:1.2em;\">x</span></p>"
+  },
+  "strongStyle": {
+    "input": "<p><strong style=\"color:#ff0000\">x</strong></p>",
+    "web": "<p style=\"margin:0;\"><strong>x</strong></p>"
+  },
+  "font": {
+    "input": "<p><font color=\"#ff0000\" face=\"Arial\" size=\"4\">x</font></p>",
+    "web": "<p style=\"margin:0;\"><span style=\"color:#ff0000;font-family:Arial;font-size:large;\">x</span></p>"
+  },
+  "h": {
+    "input": "<h1>a</h1><h2>b</h2><h3>c</h3><h4>d</h4><h5>e</h5>",
+    "web": "<h1>a</h1><h2>b</h2><h3>c</h3><h4>d</h4><h5>e</h5>"
+  },
+  "hr": {
+    "input": "<p>a</p><hr><p>b</p>",
+    "web": "<p style=\"margin:0;\">a</p><hr><p style=\"margin:0;\">b</p>"
+  },
+  "div": {
+    "input": "<div style=\"border-top:1px solid red\">a<div>b</div></div>",
+    "web": "<div><p style=\"margin:0;\">a</p><div>b</div></div>"
+  },
+  "br": {
+    "input": "<p>a<br>b</p><p>&nbsp;</p><p></p><p>c</p>",
+    "web": "<p style=\"margin:0;\">a<br>b</p><p style=\"margin:0;\">&nbsp;</p><p style=\"margin:0;\">&nbsp;</p><p style=\"margin:0;\">c</p>"
+  },
+  "text": {
+    "input": "Jane\nAcme",
+    "web": "<p style=\"margin:0;\">Jane Acme</p>"
+  },
+  "style": {
+    "input": "<style>p{color:red}</style><p>J</p>",
+    "web": "<style>p{color:red}</style><p style=\"margin:0;\">J</p>"
+  },
+  "list": {
+    "input": "<ul><li>a<ul><li>b</li></ul></li></ul><ol start=\"3\" style=\"list-style-type:lower-alpha\"><li>c</li></ol>",
+    "web": "<ul><li data-list-item-id=\"ea55c74822d71d5808835ae945ef1c8ca\"><p style=\"margin:0;\">a</p><ul><li data-list-item-id=\"e5073d8a09a0a0b84e3670b564f68d2ec\"><p style=\"margin:0;\">b</p></li></ul></li></ul><ol><li data-list-item-id=\"ea1789b1d0e41273ea43817b5edd16d59\"><p style=\"margin:0;\">c</p></li></ol>"
+  },
+  "quote": {
+    "input": "<blockquote><p>q</p></blockquote>",
+    "web": "<blockquote><p style=\"margin:0;\">q</p></blockquote>"
+  },
+  "align": {
+    "input": "<p style=\"text-align:center\">c</p><p dir=\"rtl\">r</p>",
+    "web": "<p style=\"margin:0;text-align:center;\">c</p><p style=\"margin:0;\" dir=\"rtl\">r</p>"
+  },
+  "semantic": {
+    "input": "<section><small>s</small> <code>k</code> <mark>m</mark></section>",
+    "web": "<section><p style=\"margin:0;\"><small>s</small> <code>k</code> <mark>m</mark></p></section>"
+  },
+  "entities": {
+    "input": "<p>caf&eacute; &copy; &lt;a@b.c&gt;</p>",
+    "web": "<p style=\"margin:0;\">café © &lt;a@b.c&gt;</p>"
+  },
+  "sub": {
+    "input": "<p>x<sub>1</sub><sup>2</sup><u>u</u><s>s</s><i>i</i></p>",
+    "web": "<p style=\"margin:0;\">x<sub>1</sub><sup>2</sup><u>u</u><s>s</s><i>i</i></p>"
+  }
+}

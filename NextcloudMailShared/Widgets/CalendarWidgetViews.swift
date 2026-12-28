@@ -163,9 +163,17 @@ struct WidgetMessageRow: View {
     let item: WidgetSnapshot.Item
     /// Sender and subject in one line.
     var isCompact = false
+    @ScaledMetric(relativeTo: .subheadline) private var unreadDotSize: CGFloat = 7
 
     var body: some View {
-        if let url = SystemLink.message(item.id).url { Link(destination: url) { content } } else { content }
+        if let url = SystemLink.message(item.id).url {
+            Link(destination: url) { content }
+                .accessibilityLabel(Text(item.accessibleName))
+        } else {
+            content
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(item.accessibleName))
+        }
     }
 
     private var content: some View {
@@ -173,11 +181,18 @@ struct WidgetMessageRow: View {
             isCompact
             ? AnyLayout(HStackLayout(alignment: .firstTextBaseline)) : AnyLayout(VStackLayout(alignment: .leading))
         return layout {
-            Text(item.sender)
-                .font((isCompact ? Font.caption : .subheadline).weight(item.isUnread ? .semibold : .regular))
-                .foregroundStyle(Color.primary)
-                .lineLimit(1)
-                .layoutPriority(isCompact ? 1 : 0)
+            HStack {
+                if item.isUnread {
+                    Circle()
+                        .fill(.tint)
+                        .frame(width: unreadDotSize, height: unreadDotSize)
+                }
+                Text(item.sender)
+                    .font((isCompact ? Font.caption : .subheadline).weight(item.isUnread ? .semibold : .regular))
+                    .foregroundStyle(Color.primary)
+                    .lineLimit(1)
+            }
+            .layoutPriority(isCompact ? 1 : 0)
             Text(item.subject)
                 .font(.caption)
                 .foregroundStyle(Color.secondary)

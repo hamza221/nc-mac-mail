@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # ADR-0147: Reminders are scheduled on this Mac from the mirror, not relayed from the server
 
-**Status:** Accepted — confirmed by WS-58 ([ADR-0220](0220-reminders-ring-for-whom-the-server-rings.md))
+**Status:** Accepted — confirmed by WS-58 ([ADR-0252](0252-reminders-ring-for-whom-the-server-rings.md))
 **Date:** 2026-12-24
 **Decided by:** v3 calendar plan, to be confirmed by WS-58
 
