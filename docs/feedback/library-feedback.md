@@ -2115,3 +2115,6 @@ The resize handles are drawn by an `NSView`, so the representable resolves
 `theme.colors.primary` with `color(for:contrast:)` from the environment's scheme and contrast
 and hands over an `NSColor` for that one appearance. What would have helped: an `NSColor`
 from `NCDynamicColor` with a dynamic provider, which follows the view's own appearance.
+
+### Reply buttons in the toolbar: nothing new
+`NCButtonStyle.icon` and the existing symbols covered it.
