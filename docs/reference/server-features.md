@@ -74,7 +74,8 @@ plain CardDAV and need no app.
 | --- | --- | --- | --- |
 | Moving a contact between address books | In 28.0.0, not in 25.0.0; older than any server we support | `AddressBook::moveInto` | — |
 | Excluding a contact from the birthday calendar | In 28.0.0, not in 25.0.0; same | `BirthdayService` | — |
-| Listing and ending address book shares | Measured on 36 only. WS-65 reads the tags | `oc:invite`, `oc:remove` | — |
+| Listing and ending address book shares, and leaving one | In 25.0.0, and in every tag read since | `DAV/Sharing/Plugin`, `AddressBook::delete` | — |
+| Refusing a second card with the same UID when one is moved | 32.0.13, 33.0.7, 34.0.2, 35.0.0. Not in 31.0.14. Before, the book ends up with both | `CardDavBackend::moveCard` | The app does not queue a move the mirror knows to be one |
 | Team resources | 29.0.0, and capability `circles` | `TeamsApiController` | No resources section |
 | Team picture | 34.0.0, and capability `circles` | Circles `uploadAvatar` | The team icon, as today |
 | Social picture setting | `contacts` in the app list | `social_api#get_user_config`, in every tag read from 5.0.0 | No switch |

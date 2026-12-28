@@ -107,7 +107,7 @@ old one stays.*
 | [0092](0092-contact-favourites-are-a-dav-dead-property-refreshed-each-pass.md) | Contact favourites are web Contacts' `nc:favorite` DAV property, refreshed by a Depth-1 listing every pass | Accepted |
 | [0093](0093-a-calendar-write-whose-uid-exists-updates-the-servers-copy.md) | A `calendarPut` refused with CalDAV `no-uid-conflict` is written once more onto the server's copy of that UID, without `If-Match`; a second 409 parks | Accepted |
 | [0094](0094-oauth-account-setup-polls-the-connection-test.md) | OAuth account setup observes completion by polling the connection test; closing the window deletes the temporary account | Accepted |
-| [0096](0096-address-book-import-and-merge-are-queued-card-writes.md) | Address-book management, vCard import (one `contactPut` per card; a UID in the book updates it) and merge (one put + one delete) are queued writes; export is written from the mirror; social auto-update is a per-Mac on-view switch | Accepted |
+| [0096](0096-address-book-import-and-merge-are-queued-card-writes.md) | Address-book management, vCard import (one `contactPut` per card; a UID in the book updates it) and merge (one put + one delete) are queued writes; export is written from the mirror; social auto-update is a per-Mac on-view switch | Accepted; point 6 replaced by 0158 |
 | [0097](0097-teams-are-mirrored-rows-and-online-commands.md) | Teams: one `teams` server-result row is the Circles capability gate and the `team`/`teamMember` refresh; team edits are online-only commands that refresh before answering; Shared items filters the files_sharing listings; the org chart is computed from `X-MANAGERSNAME` | Accepted |
 | [0098](0098-new-mail-notifications-gate-on-the-inbox-enumeration.md) | New-mail banners: per inbox, the gate is `envelopesComplete` and the watermark the highest local id at that moment; more than five at once become one summary; suppressed when the key main window shows that inbox; Mail-app Nextcloud notifications are shown once each and never deleted on the server | Accepted |
 | [0099](0099-spotlight-indexes-the-newest-window-of-the-mirror.md) | Spotlight mirrors the newest 5 000 messages and every contact card, diffed from store observations; envelope fields only | Accepted |
@@ -136,12 +136,12 @@ old one stays.*
 | [0150](0150-stable-from-prod-beta-from-main.md) | Stable versions are released from `prod`, betas from `main`; the feed stays on `main`, and version order must match build order | Accepted — refines 0108 |
 | [0151](0151-server-features-come-from-the-version-and-the-app-list.md) | A feature the server lacks is hidden: minimum versions are in code, read from release tags; both are read at setup, at every launch and on request; plain CalDAV needs neither | Accepted |
 | [0152](0152-contacts-parity-completion-scope.md) | Contacts parity is completed against the web client's source: rows C14 to C45 | Proposed |
-| [0153](0153-a-contact-moves-with-move-and-is-cloned-as-a-new-card.md) | A contact moves with WebDAV `MOVE`; a clone is a new card with its own UID | Proposed |
+| [0153](0153-a-contact-moves-with-move-and-is-cloned-as-a-new-card.md) | A contact moves with WebDAV `MOVE`; a clone is a new card with its own UID | Accepted |
 | [0154](0154-a-contact-group-lives-on-its-cards.md) | A contact group exists only on its cards, so a group action is one write per card; "Not grouped" becomes a scope | Proposed — would supersede 0102 |
-| [0155](0155-address-book-shares-are-mirrored-and-can-be-ended.md) | Address book shares are mirrored, and can be changed and ended | Proposed |
+| [0155](0155-address-book-shares-are-mirrored-and-can-be-ended.md) | Address book shares are mirrored, and can be changed and ended | Accepted |
 | [0156](0156-every-import-format-becomes-vcards-on-this-mac.md) | Every import format becomes vCards on this Mac, not on the server | Proposed |
 | [0157](0157-external-invitations-are-online-commands.md) | External invitations are a cached list with online commands | Proposed |
-| [0158](0158-the-social-picture-switch-is-the-servers.md) | "Update avatars from social media" is the server's setting, not this Mac's | Proposed — would replace point 6 of 0096 |
+| [0158](0158-the-social-picture-switch-is-the-servers.md) | "Update avatars from social media" is the server's setting, not this Mac's | Accepted — replaces point 6 of 0096 |
 | [0170](0170-the-rfc-wins-where-the-server-drops-part-of-a-series.md) | Recurrence follows the server where the RFC is silent, and the RFC where the server drops part of a series | Accepted, refines 0143 |
 | [0171](0171-this-and-future-keeps-deleted-dates.md) | "This and future" keeps deleted dates deleted, and starts over on changed ones | Accepted |
 | [0172](0172-only-a-new-time-asks-people-again.md) | Only a new time asks people again; a new text only raises `SEQUENCE` | Accepted |
@@ -206,6 +206,9 @@ old one stays.*
 | [0249](0249-away-is-offered-both-ways-and-never-set.md) | An absence is offered both ways and never set | Accepted — extends 0148 |
 | [0250](0250-an-absence-is-its-days.md) | An absence is its days, from one route | Accepted — supersedes the route in 0247 |
 | [0251](0251-a-new-schedule-starts-with-the-working-hours.md) | A new appointment schedule starts with the working hours, and does not wait for them | Accepted — extends 0067 |
+| [0272](0272-what-a-card-says-and-where-it-is-are-folded-apart.md) | What a card says and where it is are folded apart, and a card that moved is looked for | Accepted — extends 0153 |
+| [0273](0273-a-contact-change-the-server-refuses-waits-with-a-reason.md) | A contact or address book change the server refuses waits with a reason | Accepted — extends 0082 |
+| [0274](0274-a-contacts-pass-shows-the-books-as-the-queue-will-leave-them.md) | A contacts pass shows the list of books as it will be once the queue is sent | Accepted |
 
 ## Which ones matter most
 

@@ -52,7 +52,7 @@ books and one scratch card, deleted afterwards.
 | --- | --- | --- |
 | Does `MOVE` work between address books? | Yes, 201. UID, ETag and favourite all survive | [ADR-0153](../decisions/0153-a-contact-moves-with-move-and-is-cloned-as-a-new-card.md) |
 | Does it respect `If-Match`? | Yes, 412 on a stale ETag | A queued move is as safe as a queued edit |
-| What if the target has the UID already? | `no-uid-conflict`, naming the card that has it | Parked with a reason |
+| What if the target has the UID already? | `no-uid-conflict`, naming the card that has it. Servers before 32.0.13, 33.0.7 and 34.0.2 take it | Parked with a reason |
 | Does `COPY` give a new UID? | No, both cards keep the same one | We clone with our own PUT instead |
 | Can shares be read? | Yes, `oc:invite` on the book: principal, name, read or read-write | [ADR-0155](../decisions/0155-address-book-shares-are-mirrored-and-can-be-ended.md) |
 | Can a share be ended? | Yes: `oc:remove` by the owner (200), `DELETE` of the shared book by the recipient (204). The owner's book stays | Same |
@@ -62,7 +62,8 @@ books and one scratch card, deleted afterwards.
 | Can a user's admin-managed groups be read? | Yes, `GET /ocs/v2.php/cloud/users/{id}/groups/details` | Same |
 
 Not tested: Talk, trusted servers and the `related_resources` app, which the dev server does
-not have; external invitations beyond the disabled answer; `MOVE` out of Recently contacted.
+not have; external invitations beyond the disabled answer. `MOVE` out of Recently contacted was
+measured by WS-65: it works, with a new ETag.
 
 ## Order
 
@@ -80,7 +81,7 @@ second.
 | [WS-62](briefs/WS-62-contact-format-and-store.md) | Contact format and store | — | `NCMailCore/Contacts/**`, contact files of `NCMailStore/**` | M |
 | [WS-63](briefs/WS-63-contact-card-and-editor.md) | Contact card and editor | 62 | `Views/Contacts/**` card and editor files; one entry point in `Views/People/**` | L |
 | [WS-64](briefs/WS-64-contact-groups-and-list.md) | Contact groups and list | 62 | `Views/Contacts/Groups/**`, list, browser and sidebar files | L |
-| WS-65 | Contact writes: move, clone, shares, social setting | 46, 50, 62 | `NCMailSync/Contacts/**`, contact kinds in `NCMailSync/Operations/**` | M |
+| [WS-65](briefs/WS-65-contact-writes.md) | Contact writes: move, clone, shares, social setting | 46, 50, 62 | `NCMailSync/Contacts/**`, contact kinds in `NCMailSync/Operations/**` | M |
 | WS-66 | Address books, import, merge | 65 | `Views/Contacts/AddressBooks/**` | L |
 | WS-67 | Teams, user groups, organisation chart, shared items | 46 | `Views/Contacts/Teams/**`, `ServerResultFetcher+Teams.swift` | L |
 | WS-68 | External invitations | 46 | `Views/Contacts/Invitations/**`, `NCMailNet/Endpoints/Endpoints+Invitations.swift` | M |

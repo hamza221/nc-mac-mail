@@ -104,8 +104,8 @@ compared with this app at `0d66998`. Scope:
 | C16 | Date picker, and dates without a year | WS-62, WS-63 | **Wrong today:** `X-APPLE-OMIT-YEAR=1604` is ignored, so such a birthday shows the year 1604 | Planned |
 | C17 | "Add more info" with common fields first; email and website checked before saving | WS-63 | Values the user did not touch never block saving | Planned |
 | C18 | Header: every address and number, View profile, Talk, "Edit profile" on your own card; last modified | WS-63 | We offer one address. Talk hidden without `spreed` | Planned |
-| C19 | Move a contact to another address book | WS-65, WS-63 | `MOVE`, queued (ADR-0153) | Planned |
-| C20 | Clone a contact; "Add to address book" for Recently contacted | WS-65, WS-63 | A clone gets its own UID (ADR-0153) | Planned |
+| C19 | Move a contact to another address book | WS-65, WS-63 | `MOVE`, queued (ADR-0153). Engine (WS-65): `queue.contacts.move`, also to another login. `ContactMoveTests` (12 orders of edits, moves and deletions, each sent at once, with a pass after each step, with every answer lost, and with passes while it waits), `ContactTransferTests`. The menu is WS-63 | Planned; engine done |
+| C20 | Clone a contact; "Add to address book" for Recently contacted | WS-65, WS-63 | A clone gets its own UID (ADR-0153). Engine (WS-65): `queue.contacts.clone`, `ContactMoveTests.aCloneIsAnotherContact`. Cards may leave Recently contacted (`canRemoveCards`) | Planned; engine done |
 | C21 | QR code of a contact | WS-63 | Core Image; without the picture, as on the web | Planned |
 | C22 | Exclude a contact from the birthday calendar, and add it back | WS-62, WS-63 | `X-NC-EXCLUDE-FROM-BIRTHDAY-CALENDAR`; not for the system address book | Planned |
 | C23 | Download one contact | WS-63 | Export exists for a selection of two or more, and for a book | Planned |
@@ -113,14 +113,14 @@ compared with this app at `0d66998`. Scope:
 | C25 | Repair a broken card: no name, repeated types, misplaced gender | WS-62, WS-63 | Offered, not saved by itself | Planned |
 | C26 | Contact groups: create, add contacts, rename, export, email, email as BCC, delete, drop a contact on a group | WS-64 | One queued write per card (ADR-0154) | Planned |
 | C27 | "Not grouped" | WS-64 | Reopens ADR-0102 (ADR-0154) | Planned |
-| C28 | Bulk: add to groups, move to an address book; read-only contacts are skipped and counted | WS-64, WS-65 | Today one read-only contact disables Delete for the whole selection | Planned |
+| C28 | Bulk: add to groups, move to an address book; read-only contacts are skipped and counted | WS-64, WS-65 | Today one read-only contact disables Delete for the whole selection. `queue.contacts.move` takes a selection and says which stayed and why (`aSelectionMovesWhatItCanAndSaysWhatStayed`) | Planned; moving in bulk: engine done |
 | C29 | Search also in phone numbers, groups, title, notes, related people, manager and phonetic names; second line shows organisation, address or phone | WS-62, WS-64 | Numbers match without spaces or dashes. Autocomplete stays on names and addresses | Planned |
-| C30 | Address book shares: list, change to read or edit, remove | WS-65, WS-66 | `oc:invite`, `oc:remove` (ADR-0155) | Planned |
-| C31 | Leave a book someone shared with you | WS-65, WS-66 | "Unshare from me" (ADR-0155) | Planned |
+| C30 | Address book shares: list, change to read or edit, remove | WS-65, WS-66 | `oc:invite`, `oc:remove` (ADR-0155). Engine (WS-65): `store.observeAddressBookShares`, `queue.contacts.share`, `setAccess`, `unshare`. `AddressBookShareWriteTests` | Planned; engine done |
+| C31 | Leave a book someone shared with you | WS-65, WS-66 | "Unshare from me" (ADR-0155). Engine (WS-65): `queue.contacts.leave`; a refusal is shown and brings the book back (`aRefusalToLeaveIsShownAndBringsTheBookBack`) | Planned; engine done |
 | C32 | Address book description and number of groups; CardDAV addresses for other apps and for Apple devices; a "Contacts" book created when no book is writable | WS-66 | — | Planned |
 | C33 | Import: several files, jCard, xCard, skip or overwrite, into a new address book, from Nextcloud Files | WS-62, WS-66 | Also opens `.vcf` files from Finder (ADR-0156) | Planned |
 | C34 | Merge every field, and choose the address book the result stays in | WS-66 | Today the other card's unlisted fields are dropped. The favourite is kept too, which the web does not do | Planned |
-| C35 | "Update avatars from social media" as the server's weekly job | WS-65, WS-66 | ADR-0158 | Planned |
+| C35 | "Update avatars from social media" as the server's weekly job | WS-65, WS-66 | ADR-0158. Engine (WS-65): mirrored per login and queued (`theSwitchIsTheServersAndWaitsInTheQueue`). The local switch and its request on opening a contact are still in the views, for WS-66 | Planned; engine done |
 | C36 | Organisation chart from the sidebar, all charts with a picker, "Manages" and "Oversees" counts | WS-67 | The chart exists, reachable only from a card | Planned |
 | C37 | Teams: request to join, "pending approval", and what a non-member sees | WS-67 | Circles `join` | Planned |
 | C38 | Teams: suggested people, several at once, federated users and contacts as members; a question before allowing federation; copy link; count with nested members; minimum name length; local team | WS-67 | Federated users only where the team allows them; "Local team" only on global scale servers | Planned |
