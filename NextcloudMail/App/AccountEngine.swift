@@ -302,6 +302,11 @@ final class AccountEngine {
         logins[sessionId]?.engines.calendars
     }
 
+    /// The login's contacts mirror, for a contact the server has just made.
+    func contacts(sessionId: String) -> ContactsSync? {
+        logins[sessionId]?.engines.contacts
+    }
+
     /// What needs the server's answer at once: sharing, publishing, the trash bin, delegates.
     func calendarManager(sessionId: String) -> CalendarManager? {
         logins[sessionId]?.engines.management

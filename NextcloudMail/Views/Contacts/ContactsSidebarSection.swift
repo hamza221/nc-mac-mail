@@ -46,6 +46,7 @@ private struct ContactsLoginSection: View {
                 row(group.name, .group, .group(group.name), count: group.count)
             }
             TeamsSidebarRows(model: model)
+            InvitationsSidebarRow(sessionId: model.sessionId)
             if model.books.contains(where: { $0.isEnabled && ContactsListing.isRecentlyContacted($0) }) {
                 row(
                     String(localized: "Recently contacted"), .recentlyContacted, .recent,

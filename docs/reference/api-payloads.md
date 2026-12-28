@@ -628,6 +628,21 @@ OCS envelope `{"ocs": {"meta": {status, statuscode, message}, "data": …}}`.*
   link), plus ~35 more keys. Verified by creating and deleting a link.
 - `DELETE /ocs/v2.php/apps/files_sharing/api/v1/shares/{id}` → 200, `data: []`.
 
+### External invitations
+
+The Contacts app's own routes, from 8.9 and recorded on 8.11 (`invitation*-ws68.json`), under
+`/index.php/apps/contacts/ocm/invitations`. No OCS envelope.
+
+- `GET` → array of `{token, recipientEmail, recipientName, createdAt, expiredAt, accepted, …}`, times in
+  seconds, open ones only; 403 `{code: "ocm_invites_disabled"}` when switched off.
+- `POST` `{email, message}` → `{invite}`, an address ending in the token. Without an address 400 unless
+  the administrator allows it; 409 for an address with an open invitation.
+- `PATCH …/{token}/email` `{email, message}` → the invitation, with a new thirty days. `PATCH
+  …/{token}/resend` → `{invite}`; 422 without an address, 410 once expired. `DELETE …/{token}`.
+- `PATCH …/{token}/accept` `{provider}` → `{contact}`, an address ending in Base64 of
+  `UID~address book`. 400 for a bad token and for the server's own invitations, 409 for one that was
+  used, 502 when the other server or the new contact fails.
+
 ### Circles / Teams
 
 - `GET /ocs/v2.php/apps/circles/circles` → 200, array of

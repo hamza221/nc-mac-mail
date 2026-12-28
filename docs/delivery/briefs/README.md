@@ -87,6 +87,7 @@ Every brief has the same shape:
 | [WS-62](WS-62-contact-format-and-store.md) | Contact format and store | v3 contacts, 1 |
 | [WS-63](WS-63-contact-card-and-editor.md) | Contact card and editor | v3 contacts, 1 |
 | [WS-64](WS-64-contact-groups-and-list.md) | Contact groups and list | v3 contacts, 1 |
+| [WS-68](WS-68-external-invitations.md) | External invitations | v3 contacts, 2 |
 
 ## Rules that apply to every brief
 

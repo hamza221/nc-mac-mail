@@ -187,6 +187,12 @@ public actor ServerResultFetcher {
             } catch MailError.notFound {
                 return .empty
             }
+
+        case .invitations:
+            return try await openInvitations(loginId: loginId)
+
+        case .ownDetails:
+            return ownDetailsPayload(try await client.get(.ownDetails).data)
         }
     }
 

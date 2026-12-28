@@ -35,6 +35,8 @@ nonisolated enum ContactsScope: Hashable, Codable, Sendable {
     /// The Team (circle) id.
     case team(String)
     case recent
+    /// The login's open invitations to people on other servers (WS-68).
+    case invitations
 }
 
 /// The `start-mailbox-id` preference, spelled as the web client spells it

@@ -126,8 +126,6 @@ old one stays.*
 | [0142](0142-calendar-objects-are-mirrored-whole-and-expanded-on-read.md) | Calendar objects are mirrored whole; occurrences are computed on read | Accepted |
 | [0143](0143-our-own-recurrence-engine-tested-against-the-server.md) | Recurrence is our own code, tested against the server's expansion | Accepted, refined by 0170 |
 | [0144](0144-a-calendar-conflict-merges-details-and-stops-on-time.md) | A calendar 412 merges details, and asks when both sides moved the event | Accepted |
-| [0144](0144-a-calendar-conflict-merges-details-and-stops-on-time.md) | A calendar 412 merges details, and asks when both sides moved the event | Accepted |
-| [0145](0145-the-calendar-grid-is-ours.md) | The calendar grid is our own component, with no mail or store types | Accepted |
 | [0145](0145-the-calendar-grid-is-ours.md) | The calendar grid is our own component, with no mail or store types | Accepted |
 | [0146](0146-calendar-preferences-are-local-and-written-through.md) | Calendar preferences live on this Mac and are written through, because the server's cannot be read | Accepted |
 | [0147](0147-reminders-are-scheduled-from-the-mirror.md) | Reminders are scheduled on this Mac from the mirror | Accepted — confirmed by 0220 |
@@ -140,7 +138,7 @@ old one stays.*
 | [0154](0154-a-contact-group-lives-on-its-cards.md) | A contact group exists only on its cards, so a group action is one write per card; "Not grouped" becomes a scope | Proposed — would supersede 0102 |
 | [0155](0155-address-book-shares-are-mirrored-and-can-be-ended.md) | Address book shares are mirrored, and can be changed and ended | Proposed |
 | [0156](0156-every-import-format-becomes-vcards-on-this-mac.md) | Every import format becomes vCards on this Mac, not on the server | Proposed — the readers are built (WS-62) |
-| [0157](0157-external-invitations-are-online-commands.md) | External invitations are a cached list with online commands | Proposed |
+| [0157](0157-external-invitations-are-online-commands.md) | External invitations are a cached list with online commands | Accepted |
 | [0158](0158-the-social-picture-switch-is-the-servers.md) | "Update avatars from social media" is the server's setting, not this Mac's | Proposed — would replace point 6 of 0096 |
 | [0170](0170-the-rfc-wins-where-the-server-drops-part-of-a-series.md) | Recurrence follows the server where the RFC is silent, and the RFC where the server drops part of a series | Accepted, refines 0143 |
 | [0171](0171-this-and-future-keeps-deleted-dates.md) | "This and future" keeps deleted dates deleted, and starts over on changed ones | Accepted |
@@ -209,6 +207,7 @@ old one stays.*
 | [0260](0260-a-date-without-a-year-in-every-spelling.md) | A date without a year is read in every spelling and written in the card's own; an anniversary is one fact on up to three lines | Accepted |
 | [0261](0261-a-contact-is-edited-line-by-line.md) | A contact is edited line by line; a line has types or a custom label, and unchanged lines are not written | Accepted — extends 0075 |
 | [0262](0262-one-contact-search-table.md) | One contact search table with nine columns, of which autocomplete reads three; groups are rows | Accepted — extends 0072 |
+| [0285](0285-the-invitation-token-is-not-stored.md) | The invitation token is not stored | Accepted — an exception to 0067 |
 
 ## Which ones matter most
 
