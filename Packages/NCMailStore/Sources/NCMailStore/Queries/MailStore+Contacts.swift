@@ -30,11 +30,15 @@ extension MailStore {
             for book in books {
                 try db.execute(
                     sql: """
-                        INSERT INTO addressBook (loginId, url, displayName, isReadOnly, isEnabled, sharedBy, position)
-                        VALUES (:loginId, :url, :displayName, :isReadOnly, :isEnabled, :sharedBy, :position)
+                        INSERT INTO addressBook
+                            (loginId, url, displayName, isReadOnly, canRemoveCards, isEnabled, sharedBy, position)
+                        VALUES
+                            (:loginId, :url, :displayName, :isReadOnly, :canRemoveCards, :isEnabled, :sharedBy,
+                             :position)
                         ON CONFLICT (loginId, url) DO UPDATE SET
                             displayName = excluded.displayName,
                             isReadOnly = excluded.isReadOnly,
+                            canRemoveCards = excluded.canRemoveCards,
                             sharedBy = excluded.sharedBy,
                             position = excluded.position
                         """,
@@ -43,6 +47,7 @@ extension MailStore {
                         "url": book.url,
                         "displayName": book.displayName,
                         "isReadOnly": book.isReadOnly,
+                        "canRemoveCards": book.canRemoveCards,
                         "isEnabled": book.isEnabled,
                         "sharedBy": book.sharedBy,
                         "position": book.position,
@@ -67,6 +72,20 @@ extension MailStore {
         }
     }
 
+    /// Makes the next pass read these books from the start. It fetches only the cards that differ,
+    /// among them those a pass left alone for a queued write that was then thrown away.
+    public func forgetAddressBookSyncTokens(_ addressBookIds: Set<Int64>) async throws {
+        guard !addressBookIds.isEmpty else { return }
+        try await dbQueue.write { db in
+            try db.execute(
+                sql: """
+                    UPDATE addressBook SET syncToken = NULL
+                     WHERE id IN \(databaseQuestionMarks(count: addressBookIds.count))
+                    """,
+                arguments: StatementArguments(addressBookIds))
+        }
+    }
+
     /// The user's include-this-book toggle, which is local state and survives every sync.
     public func setAddressBookEnabled(_ enabled: Bool, addressBookId: Int64) async throws {
         try await dbQueue.write { db in
@@ -87,6 +106,10 @@ extension MailStore {
         }
     }
 
+    public func addressBook(id: Int64) async throws -> AddressBookRecord? {
+        try await dbQueue.read { db in try AddressBookRecord.fetchOne(db, key: id) }
+    }
+
     public func observeAddressBooks(loginId: Int64) -> StoreObservation<[AddressBookRecord]> {
         observation { db in
             try AddressBookRecord.fetchAll(
@@ -94,6 +117,87 @@ extension MailStore {
                 sql: "SELECT * FROM addressBook WHERE loginId = ? ORDER BY position, displayName COLLATE NOCASE",
                 arguments: [loginId]
             )
+        }
+    }
+}
+
+// MARK: - Shares (ADR-0155)
+
+extension MailStore {
+    private static let sharesOfABook = """
+        SELECT * FROM addressBookShare WHERE addressBookId = ?
+         ORDER BY coalesce(displayName, principal) COLLATE NOCASE, id
+        """
+
+    /// Who a book is shared with, by name. Only the login's own books have any: the server does not
+    /// tell somebody a book was shared with who the others are.
+    public func addressBookShares(addressBookId: Int64) async throws -> [AddressBookShareRecord] {
+        try await dbQueue.read { db in
+            try AddressBookShareRecord.fetchAll(db, sql: Self.sharesOfABook, arguments: [addressBookId])
+        }
+    }
+
+    public func observeAddressBookShares(addressBookId: Int64) -> StoreObservation<[AddressBookShareRecord]> {
+        observation { db in
+            try AddressBookShareRecord.fetchAll(db, sql: Self.sharesOfABook, arguments: [addressBookId])
+        }
+    }
+
+    /// Makes a book's shares what the server just listed.
+    ///
+    /// - Parameter held: principals a queued write is about. Theirs stay as they are.
+    public func syncAddressBookShares(
+        _ shares: [AddressBookShareRecord], addressBookId: Int64, held: Set<String> = []
+    ) async throws {
+        try await dbQueue.write { db in
+            let current = try AddressBookShareRecord.fetchAll(
+                db, sql: Self.sharesOfABook, arguments: [addressBookId])
+            let listed = Set(shares.map(\.principal))
+            for row in current where !listed.contains(row.principal) && !held.contains(row.principal) {
+                _ = try row.delete(db)
+            }
+            for var share in shares where !held.contains(share.principal) {
+                let before = current.first { $0.principal == share.principal }
+                share.id = before?.id
+                if share != before { try share.save(db) }
+            }
+        }
+    }
+
+    /// One share as the user has just left it, or, with nil, no share.
+    public func setAddressBookShare(
+        _ share: AddressBookShareRecord?, principal: String, addressBookId: Int64
+    ) async throws {
+        try await dbQueue.write { db in
+            // A book that was deleted meanwhile has taken its shares with it.
+            guard try AddressBookRecord.exists(db, key: addressBookId) else { return }
+            guard var share else {
+                return try db.execute(
+                    sql: "DELETE FROM addressBookShare WHERE addressBookId = ? AND principal = ?",
+                    arguments: [addressBookId, principal])
+            }
+            share.id = nil
+            share.addressBookId = addressBookId
+            share.principal = principal
+            try share.upsert(db)
+        }
+    }
+
+    /// The server has done what the row says. Nothing happens when the user has changed it again since.
+    public func settleAddressBookShare(
+        principal: String, addressBookId: Int64, _ change: AddressBookShareRecord.PendingChange, canWrite: Bool? = nil
+    ) async throws {
+        try await dbQueue.write { db in
+            let row = try AddressBookShareRecord.fetchOne(
+                db, sql: "SELECT * FROM addressBookShare WHERE addressBookId = ? AND principal = ?",
+                arguments: [addressBookId, principal])
+            guard var row, row.pendingChange == change, canWrite == nil || canWrite == row.canWrite else { return }
+            if change == .removing {
+                _ = try row.delete(db)
+            } else {
+                row.pendingChange = nil
+                try row.update(db)
+            }
         }
     }
 }
@@ -120,51 +224,91 @@ extension MailStore {
         memberUids: [String] = []
     ) async throws -> ContactRecord {
         try await dbQueue.write { db in
-            var row = contact
-            row.id = nil
-            try row.upsert(db)
-            guard
-                let contactId = try Int64.fetchOne(
-                    db,
-                    sql: "SELECT id FROM contact WHERE addressBookId = ? AND href = ?",
-                    arguments: [contact.addressBookId, contact.href]
-                )
-            else {
-                throw MailStoreError.rowVanished(table: "contact", remoteId: contact.addressBookId)
-            }
-            row.id = contactId
-
-            try db.execute(sql: "DELETE FROM contactEmail WHERE contactId = ?", arguments: [contactId])
-            for email in emails {
-                var child = email
-                child.id = nil
-                child.contactId = contactId
-                try child.insert(db)
-            }
-            try db.execute(sql: "DELETE FROM contactPhone WHERE contactId = ?", arguments: [contactId])
-            for phone in phones {
-                var child = phone
-                child.id = nil
-                child.contactId = contactId
-                try child.insert(db)
-            }
-            try db.execute(sql: "DELETE FROM contactGroupMember WHERE groupId = ?", arguments: [contactId])
-            for memberUid in memberUids {
-                var child = ContactGroupMemberRecord(groupId: contactId, memberUid: memberUid)
-                try child.insert(db)
-            }
-
-            let name = [row.displayName, row.givenName, row.familyName, row.nickname]
-                .compactMap { $0 }
-                .filter { !$0.isEmpty }
-                .joined(separator: " ")
-            try db.execute(sql: "DELETE FROM contactSearch WHERE rowid = ?", arguments: [contactId])
-            try db.execute(
-                sql: "INSERT INTO contactSearch(rowid, name, emails, organization) VALUES (?, ?, ?, ?)",
-                arguments: [contactId, name, emails.map(\.email).joined(separator: " "), row.organization ?? ""]
-            )
-            return row
+            try Self.write(contact, emails: emails, phones: phones, memberUids: memberUids, in: db)
         }
+    }
+
+    /// The outcome of a write that was sent, unless the user has changed the card again since.
+    ///
+    /// The card is found by its row and stays where it is now, which after a move is not where
+    /// `contact` says it is.
+    ///
+    /// - Parameter sent: applied only while the mirror still holds this text.
+    /// - Returns: whether it was.
+    @discardableResult
+    public func settle(
+        contactId: Int64,
+        holding sent: String,
+        with contact: ContactRecord,
+        emails: [ContactEmailRecord],
+        phones: [ContactPhoneRecord],
+        memberUids: [String]
+    ) async throws -> Bool {
+        try await dbQueue.write { db in
+            guard let current = try ContactRecord.fetchOne(db, key: contactId), current.vcard == sent else {
+                return false
+            }
+            var row = contact
+            row.addressBookId = current.addressBookId
+            row.href = current.href
+            row.isFavorite = current.isFavorite
+            try Self.write(row, emails: emails, phones: phones, memberUids: memberUids, in: db)
+            return true
+        }
+    }
+
+    @discardableResult
+    private static func write(
+        _ contact: ContactRecord,
+        emails: [ContactEmailRecord],
+        phones: [ContactPhoneRecord],
+        memberUids: [String],
+        in db: Database
+    ) throws -> ContactRecord {
+        var row = contact
+        row.id = nil
+        try row.upsert(db)
+        guard
+            let contactId = try Int64.fetchOne(
+                db,
+                sql: "SELECT id FROM contact WHERE addressBookId = ? AND href = ?",
+                arguments: [contact.addressBookId, contact.href]
+            )
+        else {
+            throw MailStoreError.rowVanished(table: "contact", remoteId: contact.addressBookId)
+        }
+        row.id = contactId
+
+        try db.execute(sql: "DELETE FROM contactEmail WHERE contactId = ?", arguments: [contactId])
+        for email in emails {
+            var child = email
+            child.id = nil
+            child.contactId = contactId
+            try child.insert(db)
+        }
+        try db.execute(sql: "DELETE FROM contactPhone WHERE contactId = ?", arguments: [contactId])
+        for phone in phones {
+            var child = phone
+            child.id = nil
+            child.contactId = contactId
+            try child.insert(db)
+        }
+        try db.execute(sql: "DELETE FROM contactGroupMember WHERE groupId = ?", arguments: [contactId])
+        for memberUid in memberUids {
+            var child = ContactGroupMemberRecord(groupId: contactId, memberUid: memberUid)
+            try child.insert(db)
+        }
+
+        let name = [row.displayName, row.givenName, row.familyName, row.nickname]
+            .compactMap { $0 }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        try db.execute(sql: "DELETE FROM contactSearch WHERE rowid = ?", arguments: [contactId])
+        try db.execute(
+            sql: "INSERT INTO contactSearch(rowid, name, emails, organization) VALUES (?, ?, ?, ?)",
+            arguments: [contactId, name, emails.map(\.email).joined(separator: " "), row.organization ?? ""]
+        )
+        return row
     }
 
     /// Removes one card by the identity CardDAV reports deletions under. The children cascade
@@ -181,6 +325,30 @@ extension MailStore {
     public func contact(id: Int64) async throws -> ContactRecord? {
         try await dbQueue.read { db in
             try ContactRecord.fetchOne(db, sql: "SELECT * FROM contact WHERE id = ?", arguments: [id])
+        }
+    }
+
+    public func contact(addressBookId: Int64, href: String) async throws -> ContactRecord? {
+        try await dbQueue.read { db in
+            try ContactRecord.fetchOne(
+                db, sql: "SELECT * FROM contact WHERE addressBookId = ? AND href = ?", arguments: [addressBookId, href])
+        }
+    }
+
+    /// The vCard UIDs in a book, which holds each at most once.
+    public func contactUIDs(addressBookId: Int64) async throws -> Set<String> {
+        try await dbQueue.read { db in
+            try String.fetchSet(
+                db, sql: "SELECT uid FROM contact WHERE addressBookId = ? AND uid IS NOT NULL",
+                arguments: [addressBookId])
+        }
+    }
+
+    /// Removes a card that is gone on the server, unless the user has changed it since: that change
+    /// creates it again.
+    public func deleteContact(id: Int64, holding vcard: String) async throws {
+        try await dbQueue.write { db in
+            try db.execute(sql: "DELETE FROM contact WHERE id = ? AND vcard = ?", arguments: [id, vcard])
         }
     }
 

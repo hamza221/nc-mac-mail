@@ -734,7 +734,22 @@ CREATE TABLE addressBook (
     -- v4 (ALTER TABLE, so rendered last): oc:owner-principal of a book shared to this
     -- login, e.g. principals/users/alice; NULL = the login's own book.
     sharedBy TEXT,
+    -- addressBookShares: the DAV `unbind` privilege. Not the opposite of isReadOnly: cards may
+    -- leave "Recently contacted", which nobody can write to (ADR-0153).
+    canRemoveCards INTEGER NOT NULL DEFAULT 0,
     UNIQUE (loginId, url)
+);
+
+-- Who one of the login's own books is shared with: oc:invite, read with every listing, and what
+-- the user has changed about it since (ADR-0155).
+CREATE TABLE addressBookShare (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    addressBookId INTEGER NOT NULL REFERENCES addressBook(id) ON DELETE CASCADE,
+    principal     TEXT    NOT NULL,        -- principal:principals/users/alice, or /groups/…
+    displayName   TEXT,
+    canWrite      INTEGER NOT NULL DEFAULT 0,
+    pendingChange TEXT,                    -- saving|removing; NULL = the server has it like this
+    UNIQUE (addressBookId, principal)
 );
 
 -- The raw vCard is authoritative and lossless (ADR-0069); the display columns

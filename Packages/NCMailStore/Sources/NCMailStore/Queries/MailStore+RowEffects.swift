@@ -75,6 +75,14 @@ public enum RowEffect: Sendable, Equatable {
     // MARK: Calendars
 
     case calendar(CalendarEffect)
+
+    // MARK: Contacts
+
+    /// Puts a card into another address book, of this login or of another. It keeps its row, and with
+    /// it the favourite, the photo and the selection.
+    ///
+    /// - Parameter forgetsETag: the card is new on the server it goes to.
+    case moveContact(id: Int64, addressBookId: Int64, href: String, forgetsETag: Bool)
 }
 
 extension MailStore {
@@ -374,6 +382,18 @@ extension MailStore {
             )
         case .calendar(let effect):
             try apply(effect, in: db)
+        case .moveContact(let id, let addressBookId, let href, let forgetsETag):
+            // The book is gone, or the card is: nothing to move, and nothing the queue may fail over.
+            guard try AddressBookRecord.exists(db, key: addressBookId) else { return }
+            try db.execute(
+                sql: "DELETE FROM contact WHERE addressBookId = ? AND href = ? AND id <> ?",
+                arguments: [addressBookId, href, id])
+            try db.execute(
+                sql: """
+                    UPDATE contact SET addressBookId = ?, href = ?, etag = CASE WHEN ? THEN NULL ELSE etag END
+                     WHERE id = ?
+                    """,
+                arguments: [addressBookId, href, forgetsETag, id])
         case .setMeta(let key, let value):
             if let value {
                 try MetaRecord(key: key, value: value).upsert(db)
