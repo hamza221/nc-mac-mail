@@ -1,0 +1,1 @@
+{"ocs":{"meta":{"status":"ok","statuscode":200,"message":"OK"},"data":{"id":2,"userId":"fixture-away","firstDay":"2027-01-03","lastDay":"2027-01-10","status":"Away","message":"I am away.","replacementUserId":"alice","replacementUserDisplayName":"alice"}}}

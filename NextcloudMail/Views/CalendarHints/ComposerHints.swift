@@ -142,13 +142,13 @@ final class ComposerHints {
             for try await rows in shell.store.observeServerResults(
                 kind: ServerResultKind.absence.rawValue, keys: people.map(\.userId))
             {
-                let now = shell.clock.now
+                let (now, calendar) = (shell.clock.now, shell.clock.calendar)
                 let absences = Dictionary(
                     rows.filter { $0.loginId == login.loginId }.compactMap { row in
                         Self.absence(in: row).map { (row.key, $0) }
                     }, uniquingKeysWith: { first, _ in first })
                 away = people.compactMap { person in
-                    absences[person.userId].flatMap { Away(person.userId, name: person.name, $0, now: now) }
+                    absences[person.userId].flatMap { Away(person.userId, name: person.name, $0, now: now, calendar: calendar) }
                 }
             }
         } catch {
@@ -156,11 +156,11 @@ final class ComposerHints {
         }
     }
 
-    nonisolated static func absence(in row: ServerResultRecord) -> CurrentAbsence? {
+    nonisolated static func absence(in row: ServerResultRecord) -> PersonAbsence? {
         guard case .ready(let data)? = try? ServerResultPayload(payloadJSON: row.payloadJSON),
             let json = try? JSONEncoder().encode(data)
         else { return nil }
-        return try? JSONDecoder().decode(CurrentAbsence.self, from: json)
+        return try? JSONDecoder().decode(PersonAbsence.self, from: json)
     }
 
     /// Follows the next meeting that one of the recipients is in.
@@ -188,12 +188,13 @@ final class ComposerHints {
 }
 
 extension ComposerHints.Away {
-    /// Nil once the last day is over: the answer can be an hour old.
-    nonisolated init?(_ userId: String, name: String, _ absence: CurrentAbsence, now: Date) {
-        let end = Date(timeIntervalSince1970: TimeInterval(absence.endDate))
-        guard end > now else { return nil }
+    /// Nil when it is over or still to come: the answer has every absence somebody has set.
+    nonisolated init?(_ userId: String, name: String, _ absence: PersonAbsence, now: Date, calendar: Calendar) {
+        guard absence.covers(DateInterval(start: now, duration: 0), calendar: calendar),
+            let last = absence.day(absence.lastDay, calendar)
+        else { return nil }
         self.init(
-            userId: userId, name: name, until: end,
+            userId: userId, name: name, until: last,
             replacement: [absence.replacementUserDisplayName, absence.replacementUserId].compactMap(\.self)
                 .first { !$0.isEmpty })
     }

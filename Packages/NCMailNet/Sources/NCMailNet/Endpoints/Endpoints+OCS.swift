@@ -161,19 +161,3 @@ extension Endpoint where Response == OCSResponse<[Circle]> {
         )
     }
 }
-
-// MARK: - Absence
-
-extension Endpoint where Response == OCSResponse<CurrentAbsence> {
-    /// `GET /ocs/v2.php/apps/dav/api/v1/outOfOffice/{userId}/now`. 404 while the person is not away, and
-    /// for a user the server does not know.
-    public static func currentAbsence(userId: String) -> Endpoint<OCSResponse<CurrentAbsence>> {
-        Endpoint(
-            name: "currentAbsence",
-            method: .get,
-            base: .server,
-            encodedPath: "ocs/v2.php/apps/dav/api/v1/outOfOffice/\(escape(userId))/now",
-            isRetryable: true
-        )
-    }
-}
