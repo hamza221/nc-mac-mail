@@ -435,11 +435,12 @@ struct WebMarkupImporter {
         // width would stretch the image.
         var dropped: Set<String> = ["width", "height"]
         if figure != nil { dropped.formUnion(["display", "margin", "margin-left", "margin-right"]) }
-        var allowed: Set<String> = ["style", "alt", "title"]
+        var allowed: Set<String> = ["style", "title"]
         if resized == nil { allowed.insert("height") }
-        let image = EditorImage(
+        var image = EditorImage(
             src: src, width: width, alignment: figure?.alignment,
             attributes: WebCSS.attributes(of: tag, allowed: allowed, droppingStyles: dropped))
+        image.alt = tag.alt
 
         let attachment = NSTextAttachment()
         let height = resized == nil ? WebCSS.pixels(tag["height"]) : nil
@@ -451,7 +452,7 @@ struct WebMarkupImporter {
                     x: 0, y: 0, width: CGFloat(width), height: height.map { CGFloat($0) } ?? natural)
             }
         } else {
-            attachment.image = WebMarkupArt.remoteImage(alt: tag["alt"], width: width, height: height)
+            attachment.image = WebMarkupArt.remoteImage(alt: image.alt, width: width, height: height)
         }
         let string = NSMutableAttributedString(attachment: attachment)
         var attributes = attributes()

@@ -226,6 +226,17 @@ enum WebMarkupArt {
         }
     }
 
+    /// The same box with the image's new description in it; nil for an image drawn as itself.
+    static func redrawn(_ attachment: NSTextAttachment, for image: EditorImage) -> NSTextAttachment? {
+        guard image.src.range(of: "data:", options: [.anchored, .caseInsensitive]) == nil,
+            let size = attachment.naturalSize
+        else { return nil }
+        let redrawn = NSTextAttachment()
+        redrawn.image = remoteImage(alt: image.alt, width: Int(size.width), height: Int(size.height))
+        redrawn.bounds = attachment.bounds
+        return redrawn
+    }
+
     static func rule() -> NSImage {
         NSImage(size: CGSize(width: 440, height: 9), flipped: false) { rect in
             NSColor.separatorColor.setFill()

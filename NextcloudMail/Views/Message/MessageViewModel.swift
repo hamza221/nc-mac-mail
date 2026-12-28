@@ -295,11 +295,14 @@ final class MessageViewModel {
         order == .newest ? rows.reversed() : rows
     }
 
+    /// False in a conversation of one, which has nothing else to show.
+    var canCollapse: Bool { thread.count > 1 }
+
     /// Expands `id` in place, collapsing the one that was. Expanding the expanded message
-    /// collapses it, except in a conversation of one, which has nothing else to show.
+    /// collapses it, when it can be collapsed.
     func toggle(_ id: Int64) {
         if id == expandedId {
-            guard thread.count > 1 else { return }
+            guard canCollapse else { return }
             show(nil)
             return
         }

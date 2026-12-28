@@ -30,6 +30,14 @@ struct ShortcutsSettingsView: View {
             } footer: {
                 Text("Click a shortcut, then press the new keys. Press Escape to cancel.")
             }
+            Section(String(localized: "Fixed shortcuts")) {
+                ForEach(KeyboardShortcutRow.platform) { row in
+                    LabeledContent(row.action) { Text(verbatim: row.keys) }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(Text(verbatim: row.accessibilityLabel))
+                        .accessibilityAddTraits(.isStaticText)
+                }
+            }
         }
         .formStyle(.grouped)
         .onDisappear { recorder.stop() }
@@ -100,7 +108,7 @@ private struct ShortcutRow: View {
         .accessibilityValue(
             isRecording
                 ? Text("Press keys…")
-                : shortcut.map { Text(verbatim: NCKeyboardShortcutGlyphs.accessibilityDescription(for: $0)) }
+                : shortcut.map { Text(verbatim: $0.spoken) }
                     ?? Text("None"))
     }
 

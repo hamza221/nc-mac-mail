@@ -129,8 +129,8 @@ final class SearchModel {
     }
 
     /// Addresses seen in mirrored mail starting with `prefix`, for the address fields.
-    /// Empty on failure: a suggestion list is a convenience, and the field still accepts
-    /// whatever is typed.
+    /// Empty on failure: a suggestion list is a convenience, and the field still accepts any
+    /// address typed in full.
     func addressSuggestions(for prefix: String) async -> [SearchAddressSuggestion] {
         do {
             return try await store.searchAddressSuggestions(prefix: prefix)

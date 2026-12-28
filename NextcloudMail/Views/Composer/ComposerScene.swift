@@ -81,6 +81,7 @@ private struct ComposerWindowRoot: View {
         }
         return ComposerCommandActions(
             send: { model.requestSend() },
+            sendNow: { model.requestSendNow() },
             saveDraft: { model.saveNow() },
             canSend: model.canSend,
             heading: heading,

@@ -253,7 +253,9 @@ enum HTMLImporter {
             }
             let string = NSMutableAttributedString(attachment: attachment)
             var attrs = attributes()
-            attrs[.editorImage] = EditorImage(src: src, width: width, alignment: figureAlignment)
+            var image = EditorImage(src: src, width: width, alignment: figureAlignment)
+            image.alt = tag.alt
+            attrs[.editorImage] = image
             string.addAttributes(attrs, range: NSRange(location: 0, length: string.length))
             current?.content.append(string)
         }
@@ -408,5 +410,11 @@ extension HTMLStartTag {
     /// The first value of a named attribute, the shape every lookup here wants.
     subscript(name: String) -> String? {
         attributes.first(where: { $0.name == name })?.value
+    }
+
+    /// An image's description. `alt=""` and a bare `alt` both say it is decorative, which is
+    /// not the same as saying nothing about it.
+    var alt: String? {
+        attributes.first { $0.name == "alt" }.map { $0.value ?? "" }
     }
 }

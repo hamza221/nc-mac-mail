@@ -45,7 +45,7 @@ struct SidebarView: View {
             Section {
                 if let count = model.layout.outboxCount {
                     NCNavigationItem(String(localized: "Outbox"), icon: MailSymbol.outbox.symbol, count: count)
-                        .accessibilityElement(children: .combine)
+                        .sidebarRowAccessibility(title: String(localized: "Outbox"), count: .outgoingMessages(count))
                         .tag(SidebarSelection.outbox)
                 }
                 Button {
@@ -343,13 +343,25 @@ private struct MailboxTreeRowView: View {
                     count: node.descendantUnreadCount, role: .outlined,
                     label: .text("\(node.descendantUnreadCount) unread in subfolders"))
             }
+            if !node.isSubscribed {
+                MailSymbol.unsubscribe.view(size: .small, label: .decorative)
+                    .help(MailboxRowState.notSubscribed)
+            }
         }
-        // Unsubscribed mailboxes open but are not mirrored (ADR-0007); the secondary style is
-        // the whole difference.
+        // Unsubscribed mailboxes open but are not mirrored (ADR-0007). The secondary style
+        // alone is a difference of colour, so the glyph above says it too.
         .foregroundStyle(node.isSubscribed ? .primary : .secondary)
         // `NCNavigationItem` does not combine its children; without this, VoiceOver reads the
         // name and the count as two separate stops.
         .accessibilityElement(children: .combine)
+        // The glyphs are decorative and the failure is a tooltip, so the row says all three.
+        .accessibilityValue(
+            Text(
+                verbatim: MailboxRowState.spoken(
+                    isSubscribed: node.isSubscribed,
+                    isShared: node.row?.isShared == true,
+                    hasSyncFailure: node.row?.hasSyncFailure == true))
+        )
         .contextMenu {
             if let row = node.row {
                 FolderMenu(row: row, node: node, account: account, model: model, navigation: navigation)

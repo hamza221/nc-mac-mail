@@ -165,9 +165,8 @@ public actor OutboxSender {
         defer { undoing.remove(draftId) }
         do {
             guard let draft = try await store.draft(id: draftId),
-                draft.sendState == DraftSendState.undo.rawValue,
-                let requestedAt = draft.sendRequestedAt,
-                configuration.nowSeconds < requestedAt + undoSeconds
+                let deadline = OutboxConfiguration.undoDeadline(of: draft, window: configuration.undoWindow),
+                configuration.now() < deadline
             else { return false }
             undoTimers.removeValue(forKey: draftId)?.cancel()
             try await store.setDraftSendState(id: draftId, sendState: nil, sendRequestedAt: nil, syncError: nil)

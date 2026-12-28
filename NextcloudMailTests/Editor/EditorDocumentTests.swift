@@ -44,6 +44,21 @@ struct EditorDocumentTests {
         #expect(document.html() == "<p>title</p><p>body</p>")
     }
 
+    @Test("a heading or alignment set at the caret is what the toolbar says and what is typed next")
+    func headingAtCaret() {
+        let (document, view) = Self.makeEditor(html: "<p>title</p>")
+        view.setSelectedRange(NSRange(location: 5, length: 0))
+        document.setHeading(1)
+        #expect(document.selection.blockKind == .heading(1))
+        #expect(document.selection.fontSize == nil)
+        document.setAlignment(.center)
+        #expect(document.selection.alignment == .center)
+        view.insertText("s", replacementRange: NSRange(location: NSNotFound, length: 0))
+        #expect(document.html().contains("titles</h1>"))
+        document.setHeading(nil)
+        #expect(document.selection.blockKind == .paragraph)
+    }
+
     @Test("list and quote toggles are block toggles")
     func listAndQuote() {
         let (document, view) = Self.makeEditor(html: "<p>a</p><p>b</p>")
@@ -409,6 +424,37 @@ struct EditorDocumentTests {
         #expect(document.plainText() == "new")
         document.setHTML("<p>loaded</p>")
         #expect(document.html() == "<p>loaded</p>")
+    }
+
+    @Test(
+        "text without a colour follows the appearance and stays unformatted",
+        arguments: [EditorDialect.canonical, .web])
+    func defaultTextColor(dialect: EditorDialect) {
+        let document = EditorDocument(dialect: dialect)
+        let view = ComposerTextView.make(document: document)
+        func color(at location: Int) -> NSColor? {
+            document.storage.attribute(.foregroundColor, at: location, effectiveRange: nil) as? NSColor
+        }
+
+        view.insertText("typed", replacementRange: NSRange(location: 0, length: 0))
+        #expect(color(at: 0) == .textColor)
+        #expect(!document.html().contains("color"))
+        #expect(!document.hasFormatting)
+
+        view.setSelectedRange(NSRange(location: 0, length: 5))
+        document.setTextColor(NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))
+        #expect(document.html().contains("#ff0000"))
+        #expect(document.hasFormatting)
+        document.setTextColor(nil)
+        #expect(color(at: 0) == .textColor)
+        #expect(document.selection.textColor == nil)
+        #expect(!document.html().contains("color"))
+
+        document.setHTML("<p>loaded</p>")
+        #expect(color(at: 0) == .textColor)
+        #expect(!document.html().contains("color"))
+        document.setPlainText("plain")
+        #expect(color(at: 0) == .textColor)
     }
 
     @Test("a picture of the copied text does not win over the text")

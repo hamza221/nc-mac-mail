@@ -194,16 +194,19 @@ final class AccountSettingsModel {
     /// gone from the mirror); a server refusal later surfaces in the status footer.
     @discardableResult
     func perform(_ operation: MailOperation) async -> Bool {
-        guard let queue = services.queue(accountId) else {
-            queueError = String(localized: "The change could not be saved.")
-            return false
-        }
+        let queued = await enqueue(operation)
+        if !queued { queueError = String(localized: "The change could not be saved.") }
+        return queued
+    }
+
+    /// ``perform(_:)`` without ``queueError``, whose alert a sheet over the page would cover.
+    private func enqueue(_ operation: MailOperation) async -> Bool {
+        guard let queue = services.queue(accountId) else { return false }
         do {
             try await queue.perform(operation, accountId: accountId)
             return true
         } catch {
             Self.logger.error("enqueue failed: \(String(describing: error), privacy: .public)")
-            queueError = String(localized: "The change could not be saved.")
             return false
         }
     }
@@ -229,23 +232,36 @@ final class AccountSettingsModel {
 
     /// Saves a quick action and its steps, all queued. A new action's steps name its
     /// placeholder id, which the drain swaps for the server's (ADR-0081).
-    @discardableResult
-    func save(_ draft: QuickActionDraft, original: QuickActionDraft?) async -> Bool {
+    ///
+    /// Nil on success, else the message for the editor to show. `draft` takes the id of each
+    /// row as it is created, so saving again after a failure half way does not create the
+    /// action or a step twice; every other write is safe to repeat.
+    func save(_ draft: inout QuickActionDraft, original: QuickActionDraft?) async -> String? {
+        let failure = String(localized: "The change could not be saved.")
         let name = draft.name.trimmingCharacters(in: .whitespaces)
-        var remoteId = draft.remoteId
-        if let existing = remoteId {
+        let remoteId: Int64
+        if let existing = draft.remoteId {
             if original?.name != name {
-                guard await perform(.updateQuickAction(quickActionRemoteId: existing, name: name)) else { return false }
+                guard await enqueue(.updateQuickAction(quickActionRemoteId: existing, name: name)) else {
+                    return failure
+                }
             }
+            remoteId = existing
         } else {
             let before = Set(((try? await store.quickActions(accountId: accountId)) ?? []).map(\.remoteId))
-            guard await perform(.createQuickAction(name: name)) else { return false }
-            let after = (try? await store.quickActions(accountId: accountId)) ?? []
-            remoteId = after.first { !before.contains($0.remoteId) }?.remoteId
+            guard await enqueue(.createQuickAction(name: name)),
+                let after = try? await store.quickActions(accountId: accountId),
+                let created = after.first(where: { !before.contains($0.remoteId) })?.remoteId
+            else { return String(localized: "Failed to create quick action") }
+            draft.remoteId = created
+            remoteId = created
         }
-        guard let remoteId else {
-            queueError = String(localized: "Failed to create quick action")
-            return false
+        // Removals first: the server takes a new step only directly after its last one, and
+        // none after a terminal step.
+        for step in draft.removedStepIds(comparedTo: original) {
+            guard await enqueue(.deleteActionStep(quickActionRemoteId: remoteId, stepRemoteId: step)) else {
+                return failure
+            }
         }
         for (step, order) in draft.stepWrites(comparedTo: original) {
             let intent = ActionStepIntent(
@@ -256,15 +272,26 @@ final class AccountSettingsModel {
                 tagRemoteId: step.name == QuickActionStep.applyTag ? step.tagRemoteId : nil,
                 mailboxRemoteId: step.name == QuickActionStep.moveThread ? step.mailboxRemoteId : nil
             )
-            guard await perform(.upsertActionStep(intent)) else { return false }
+            guard await enqueue(.upsertActionStep(intent)) else { return failure }
+            if step.remoteId == nil,
+                let created = await createdStepId(
+                    named: step.name, order: order, of: remoteId, besides: draft.steps.compactMap(\.remoteId))
+            {
+                draft.steps[order - 1].remoteId = created
+                draft.createdStepIds.append(created)
+            }
         }
-        return true
+        return nil
     }
 
-    /// The web deletes a saved step as soon as its ✕ is pressed.
-    func deleteStep(_ step: QuickActionDraft.Step, of quickActionRemoteId: Int64?) async {
-        guard let quickActionRemoteId, let stepRemoteId = step.remoteId else { return }
-        await perform(.deleteActionStep(quickActionRemoteId: quickActionRemoteId, stepRemoteId: stepRemoteId))
+    /// The placeholder id the queue gave a step it just created.
+    private func createdStepId(
+        named name: String, order: Int, of actionRemoteId: Int64, besides known: [Int64]
+    ) async -> Int64? {
+        guard let action = try? await store.quickAction(accountId: accountId, remoteId: actionRemoteId),
+            let id = action.id, let steps = try? await store.quickActionSteps(quickActionId: id)
+        else { return nil }
+        return steps.first { $0.name == name && $0.position == order && !known.contains($0.remoteId) }?.remoteId
     }
 
     // MARK: - Commands

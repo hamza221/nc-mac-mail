@@ -33,8 +33,11 @@ struct EditorToolbar: View {
             if document.mode == .rich {
                 richControls
             }
+            // The source view has a history of its own, which these do not reach.
             iconButton(.undo, help: "Undo (⌘Z)") { document.undo() }
+                .disabled(showingSource || !document.canUndo)
             iconButton(.redo, help: "Redo (⇧⌘Z)") { document.redo() }
+                .disabled(showingSource || !document.canRedo)
             toggleButton(.formatting, help: "Formatting", active: document.mode == .rich, action: onToggleFormatting)
         }
         .padding(theme.metrics.spacing.standard)
@@ -66,6 +69,11 @@ struct EditorToolbar: View {
         divider
 
         insertImageControl
+        iconButton(.imageFile, label: .text("Image description"), help: "Image description") {
+            document.editImageDescription()
+        }
+        .disabled(showingSource || !document.selection.isImageSelected)
+        .accessibilityValue(Text(document.selection.imageDescriptionTitle))
         alignmentMenu
         toggleButton(
             .directionLeftToRight, help: "Left to right", active: document.selection.direction == .leftToRight
@@ -127,17 +135,13 @@ struct EditorToolbar: View {
                 Toggle("Heading \(level)", isOn: binding(forHeading: level))
             }
         } label: {
-            Text(headingTitle)
+            Text(document.selection.paragraphStyleTitle)
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
         .help("Paragraph style")
         .accessibilityLabel(Text("Paragraph style"))
-    }
-
-    private var headingTitle: String {
-        if case .heading(let level) = document.selection.blockKind { return "Heading \(level)" }
-        return "Paragraph"
+        .accessibilityValue(Text(document.selection.paragraphStyleTitle))
     }
 
     private func binding(forHeading level: Int?) -> Binding<Bool> {
@@ -162,6 +166,7 @@ struct EditorToolbar: View {
         .fixedSize()
         .help("Font family")
         .accessibilityLabel(Text("Font family"))
+        .accessibilityValue(Text(document.selection.fontFamilyTitle))
     }
 
     private func familyBinding(_ family: String?) -> Binding<Bool> {
@@ -185,6 +190,7 @@ struct EditorToolbar: View {
         .fixedSize()
         .help("Font size")
         .accessibilityLabel(Text("Font size"))
+        .accessibilityValue(Text(document.selection.fontSizeTitle))
     }
 
     private func sizeBinding(_ size: Int?) -> Binding<Bool> {
@@ -208,6 +214,7 @@ struct EditorToolbar: View {
         .fixedSize()
         .help("Alignment")
         .accessibilityLabel(Text("Alignment"))
+        .accessibilityValue(Text(document.selection.alignmentTitle))
     }
 
     private var alignmentSymbol: MailSymbol {
@@ -231,6 +238,8 @@ struct EditorToolbar: View {
 
     // MARK: - Colours
 
+    /// The picker's title already names the well, hidden or not; a label beside it would be
+    /// read as a second name. Its own value is an internal colour identifier.
     @ViewBuilder private var colorControls: some View {
         ColorPicker(
             "Text colour",
@@ -243,7 +252,7 @@ struct EditorToolbar: View {
         )
         .labelsHidden()
         .help("Text colour")
-        .accessibilityLabel(Text("Text colour"))
+        .accessibilityValue(Text(EditorSelectionState.title(of: document.selection.textColor)))
 
         ColorPicker(
             "Background colour",
@@ -256,7 +265,7 @@ struct EditorToolbar: View {
         )
         .labelsHidden()
         .help("Background colour")
-        .accessibilityLabel(Text("Background colour"))
+        .accessibilityValue(Text(EditorSelectionState.title(of: document.selection.backgroundColor)))
     }
 
     // MARK: - Link
@@ -303,9 +312,11 @@ struct EditorToolbar: View {
         Divider().frame(height: theme.metrics.icon.large)
     }
 
-    private func iconButton(_ symbol: MailSymbol, help: String, action: @escaping () -> Void) -> some View {
+    private func iconButton(
+        _ symbol: MailSymbol, label: NCAccessibilityLabel? = nil, help: String, action: @escaping () -> Void
+    ) -> some View {
         Button(action: action) {
-            symbol.view(size: .small)
+            symbol.view(size: .small, label: label)
         }
         .buttonStyle(.icon)
         .help(help)

@@ -67,6 +67,7 @@ private struct InternalAddressSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.ncTheme) private var theme
     @State private var text = ""
+    @State private var saving = SettingsSheetSave()
 
     var body: some View {
         VStack(alignment: .leading, spacing: theme.metrics.spacing.standard) {
@@ -75,13 +76,14 @@ private struct InternalAddressSheet: View {
                 .foregroundStyle(.secondary)
             TextField(String(localized: "Address or domain"), text: $text)
                 .onSubmit { Task { await add() } }
+            SettingsStatusLine(status: saving.status)
             HStack {
                 Spacer()
                 Button(String(localized: "Cancel"), role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Button(String(localized: "Add")) { Task { await add() } }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(InternalAddressInput.parse(text) == nil)
+                    .disabled(InternalAddressInput.parse(text) == nil || saving.isRunning)
             }
         }
         .padding(theme.metrics.spacing.comfortable)
@@ -89,7 +91,7 @@ private struct InternalAddressSheet: View {
     }
 
     private func add() async {
-        if await model.addInternalAddress(text) { dismiss() }
+        if await saving.run({ await model.addInternalAddress(text) }) { dismiss() }
     }
 }
 

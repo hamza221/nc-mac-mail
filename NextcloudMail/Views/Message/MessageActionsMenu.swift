@@ -16,6 +16,7 @@ struct MessageActionsMenu: View {
     let printMessage: () -> Void
 
     @Environment(\.openComposer) private var openComposer
+    @Environment(AppSession.self) private var session: AppSession?
     /// "Link copied" for two seconds after a copy, as the web labels it.
     @State private var linkCopied = false
 
@@ -31,11 +32,9 @@ struct MessageActionsMenu: View {
                 Button("Edit as new message") { openComposer(.editAsNew(messageId: header.messageId)) }
                 CalendarMenuItems(messageId: header.messageId)
                 Divider()
-                Button(header.isFlagged ? "Unstar" : "Star") { Task { await model.toggle(flag: .star) } }
-                Button(header.isImportant ? "Mark as unimportant" : "Mark as important") {
-                    Task { await model.toggle(flag: .important) }
-                }
-                Button(header.isSeen ? "Mark as unread" : "Mark as read") { Task { await model.toggle(flag: .unread) } }
+                Button(header.isFlagged ? "Unstar" : "Star") { toggle(.star) }
+                Button(header.isImportant ? "Mark as unimportant" : "Mark as important") { toggle(.important) }
+                Button(header.isSeen ? "Mark as unread" : "Mark as read") { toggle(.unread) }
                 Divider()
                 if model.offersTranslation {
                     Button("Translate") { sheet = .translation }
@@ -63,6 +62,15 @@ struct MessageActionsMenu: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .help("More actions")
+    }
+
+    /// This message may belong to the selected thread, whose toggles are named after every
+    /// message in it, and its row does not always change.
+    private func toggle(_ flag: MessageFlagToggle) {
+        Task {
+            await model.toggle(flag: flag)
+            await session?.triage.refreshAvailability()
+        }
     }
 
     private func copyLink() {

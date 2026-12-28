@@ -561,7 +561,8 @@ struct AccountSettingsModelTests {
         var draft = QuickActionDraft(name: "Read and star")
         draft.add(QuickActionStep.markAsRead)
         draft.add(QuickActionStep.markAsFavorite)
-        #expect(await model.save(draft, original: nil))
+        let failure = await model.save(&draft, original: nil)
+        #expect(failure == nil)
 
         let action = try #require(try await store.quickActions(accountId: accountId).first)
         #expect(action.name == "Read and star")
@@ -587,7 +588,8 @@ struct AccountSettingsModelTests {
 
         var draft = QuickActionDraft(name: "Clean up")
         draft.add(QuickActionStep.removeTags)
-        #expect(await model.save(draft, original: nil))
+        let failure = await model.save(&draft, original: nil)
+        #expect(failure == nil)
 
         let action = try #require(try await store.quickActions(accountId: accountId).first)
         let steps = try await store.quickActionSteps(accountId: accountId)[try #require(action.id)] ?? []
