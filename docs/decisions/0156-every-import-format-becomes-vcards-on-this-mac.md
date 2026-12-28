@@ -7,7 +7,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 **Status:** Proposed
 **Date:** 2026-12-24
-**Decided by:** v3 contacts plan, to be confirmed by WS-62 and WS-66
+**Decided by:** v3 contacts plan. The readers were built by WS-62 (2026-12-28); WS-66 confirms the import
 
 ## Context
 
@@ -28,7 +28,10 @@ card writes, offline ([ADR-0096](0096-address-book-import-and-merge-are-queued-c
   opens the import sheet. Opening a file never imports by itself.
 - A file the parser cannot read fails as a whole, naming the file. One unreadable card in a
   readable file is counted and skipped.
-- xCard is parsed with external entities off, and every format has a size limit.
+- xCard is parsed with external entities off, and every format has a size limit. As built: an
+  xCard file with a document type is refused, and the limit of `JCardReader` and `XCardReader` is
+  64 MB unless the caller sets another. A property that would not be one line of a vCard makes
+  its card unreadable.
 
 ## Consequences
 

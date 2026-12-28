@@ -2111,3 +2111,11 @@ Two workstreams wrote the same two things: a question with its buttons at the fo
 to choose with a tick in it. What would have helped: `NCQuestionBar(title:details:buttons:)` and
 `NCColorSwatch(color:isSelected:)`. From SwiftUI: outside a `Form`, a `TextField` with a `prompt` gives its title
 to nobody. VoiceOver has only the placeholder, so each needs an `accessibilityLabel` as well.
+
+### Contact format: nothing from the library, two traps in Foundation and Swift
+**Workstream:** WS-62 · **Component:** none; `XMLParser`, `Character` · **Severity:** worth knowing
+**Where:** Packages/NCMailCore/Sources/NCMailCore/Contacts/XCardReader.swift, ContentLine.swift
+No views, so nothing new for `NextcloudUI`. `XMLParser` with external entities off does not load them, and does
+not tell its delegate that they were declared either, so refusing such a file needs a look at the bytes. And
+`"\r\n"` is one `Character`, equal to neither `"\r"` nor `"\n"`: an escape that switches over characters lets
+it through, and a pasted text then writes a property of its own into the card.

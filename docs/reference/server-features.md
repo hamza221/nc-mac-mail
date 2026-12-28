@@ -82,6 +82,28 @@ plain CardDAV and need no app.
 | Talk, calendar and Deck items shared with a user | The `related_resources` app | Web Contacts' panels | Files only, as today |
 | Server-side import | 33.0.12 and 34.0.5, not in 34.0.4. **Not used** ([ADR-0156](../decisions/0156-every-import-format-becomes-vcards-on-this-mac.md)) | `ContactsImportController` | — |
 
+### What the server does to a card
+
+Measured on 2026-12-28 on 36 (sabre/vobject 4.6.1). A card is stored as it was sent. It is given
+out in 3.0 unless the request says otherwise, and a 4.0 card is converted for that, on every read.
+A 3.0 card comes back byte for byte.
+
+| In the 4.0 card | In the 3.0 answer |
+| --- | --- |
+| `BDAY:--0214`, `DEATHDATE:--0301` | `BDAY;X-APPLE-OMIT-YEAR=1604:1604-02-14`, `DEATHDATE` the same way |
+| `ANNIVERSARY:20100621` | `X-ANNIVERSARY;VALUE=DATE-AND-OR-TIME:…` and `ITEM1.X-ABDATE` with `ITEM1.X-ABLABEL:_$!<Anniversary>!$_`; no `ANNIVERSARY` |
+| `PREF=1` | `TYPE=PREF`; any other number is dropped |
+| `nextcloud1.X-ABLABEL:…` | `NEXTCLOUD1.X-ABLABEL:…`, and moved up in the card |
+| `PHOTO:data:image/gif;base64,…` | `PHOTO;ENCODING=b;TYPE=GIF:…` |
+| `KIND:individual`; `KIND:group`; `MEMBER` | Gone; `X-ADDRESSBOOKSERVER-KIND`; `X-ADDRESSBOOKSERVER-MEMBER` (read in source) |
+| `URL:https://…?b=c,d` | `URL;VALUE=URI:https://…?b=c\,d` |
+| `N:Forty;Ada;Mary,Jane;;` | `N:Forty;Ada;Mary\,Jane;;`: two names become one |
+| `GEO:geo:52.52,13.405` | The same, so a 3.0 card can hold a 4.0 location |
+| The other properties of web Contacts | The same |
+
+`PRODID` is added. `GET` with `Accept: text/vcard; version=4.0` or `application/vcard+json` gives
+4.0 or jCard; there, `GEO` is one property with two values. The server has no xCard route.
+
 ## Adding a row
 
 1. Is it plain CalDAV in every release from 25 on? Use it, and list it in the first table.

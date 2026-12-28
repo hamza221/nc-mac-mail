@@ -37,7 +37,8 @@ the server feature check
 Three of these are wrong today, not just missing:
 
 - **A birthday without a year shows the year 1604.** The server stores `--0214` as
-  `BDAY;X-APPLE-OMIT-YEAR=1604:1604-02-14`, and the card ignores the parameter (C16).
+  `BDAY;X-APPLE-OMIT-YEAR=1604:1604-02-14`, and the card ignores the parameter (C16). Fixed by
+  WS-62 ([ADR-0260](../decisions/0260-a-date-without-a-year-in-every-spelling.md)).
 - **One read-only contact in a selection disables Delete for all of them.** The web deletes the
   others and says how many it skips (C28).
 - **A merge drops what it does not list**: the other card's unlisted properties and its
