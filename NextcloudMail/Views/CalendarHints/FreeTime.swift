@@ -7,7 +7,7 @@ import NCMailStore
 /// Where the user has nothing on a working day
 /// ([ADR-0246](../../../docs/decisions/0246-free-time-is-a-working-day-without-events.md)).
 ///
-/// Only their own calendars are looked at. What other people have is WS-54's to ask.
+/// Only their own calendars are looked at. What other people have is `AttendeeTimes`.
 nonisolated struct FreeTime: Sendable {
     let calendar: Calendar
 

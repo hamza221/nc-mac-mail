@@ -103,6 +103,46 @@ struct BookingCenterTests {
         #expect(fixture.center.requestClose() && fixture.center.session == nil)
     }
 
+    @Test("a new schedule has the working hours of the personal settings, unless its hours were changed")
+    func workingHours() async throws {
+        let fixture = try await BookingFixture()
+        func berlin(
+            _ day: AppointmentAvailability.Weekday, _ from: String, _ to: String
+        ) throws
+            -> AppointmentAvailability
+        {
+            func seconds(_ clock: String) throws -> Int {
+                Int(try fixture.date("2027-01-11 \(clock)").timeIntervalSince1970)
+            }
+            return AppointmentAvailability(
+                timezoneId: "Europe/Berlin", slots: [day: [.init(start: try seconds(from), end: try seconds(to))]])
+        }
+        func clock(_ form: AppointmentFormModel, _ day: WeeklyHours.Weekday) -> [ClosedRange<Int>] {
+            form.draft.hours.stretches(day).map { $0.start...$0.end }
+        }
+        // Not known yet: the web client's hours, until the answer is there.
+        let first = try await fixture.appointment()
+        #expect(clock(first, .monday) == [540...1_020])
+        let following = Task { await first.followWorkingHours() }
+        defer { following.cancel() }
+        try await fixture.answer(.workingHours, SchedulingKey.all, try berlin(.tuesday, "08:30", "12:00"))
+        #expect(await waitUntil { clock(first, .tuesday) == [510...720] })
+        #expect(clock(first, .monday).isEmpty && !first.hasChanges)
+
+        first.draft.hours.add(to: .friday)
+        try await fixture.answer(.workingHours, SchedulingKey.all, try berlin(.monday, "10:00", "11:00"))
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(clock(first, .tuesday) == [510...720] && clock(first, .friday) == [540...1_020])
+        first.draft = AppointmentDraft(calendar: nil, zone: fixture.shell.clock.timeZone)
+        fixture.center.discard()
+
+        // Known: they are there at once. A copy keeps its own.
+        #expect(clock(try await fixture.appointment(), .monday) == [600...660])
+        let copy = try await fixture.appointment(.copy(try BookingFixture.recordedConfig()))
+        await copy.followWorkingHours()
+        #expect(copy.draft.hours.days.count != 1 || clock(copy, .monday) != [600...660])
+    }
+
     @Test("a schedule is changed, copied and deleted")
     func change() async throws {
         let fixture = try await BookingFixture()

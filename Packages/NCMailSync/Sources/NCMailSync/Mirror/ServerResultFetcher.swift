@@ -183,7 +183,7 @@ public actor ServerResultFetcher {
 
         case .absence:
             do {
-                return try readyOrEmpty(try await client.get(.currentAbsence(userId: key)).data)
+                return try readyOrEmpty(try await client.get(.absence(userId: key)).data)
             } catch MailError.notFound {
                 return .empty
             }

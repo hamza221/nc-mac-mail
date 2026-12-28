@@ -107,6 +107,11 @@ struct HintMirror {
         return String(format: "%04d%02d%02d", day.year, day.month, day.day)
     }
 
+    static func isoDay(_ offset: Int) -> String {
+        let day = day(offset)
+        return "\(day.prefix(4))-\(day.dropFirst(4).prefix(2))-\(day.suffix(2))"
+    }
+
     /// A message on top of the list with an invitation for ten o'clock on the clock of this Mac.
     @discardableResult
     func invite(
@@ -228,15 +233,16 @@ extension HintMirror {
                 capabilitiesJSON: isAbsenceOn ? #"{"dav":{"absence-supported":true}}"# : "{}", checkedAt: 0))
     }
 
-    /// The recorded answer of the server, for one of them and until another day.
-    func setAway(_ user: String, days: Int?) async throws {
+    /// The recorded answer of the server, for one of them and other days, counted from today. Nil: not away.
+    func setAway(_ user: String, from: Int = -7, days: Int?) async throws {
         var payload = #"{"status":"empty"}"#
         if let days {
-            let answer = try JSONSerialization.jsonObject(with: FixtureBytes.data("absence-now-ws61.json"))
+            let answer = try JSONSerialization.jsonObject(with: FixtureBytes.data("absence-ws60.json"))
             let ocs = try #require((answer as? [String: Any])?["ocs"] as? [String: Any])
             var data = try #require(ocs["data"] as? [String: Any])
             data["userId"] = user
-            data["endDate"] = Int(Date.now.timeIntervalSince1970) + days * 86_400
+            data["firstDay"] = Self.isoDay(from)
+            data["lastDay"] = Self.isoDay(days)
             payload = String(
                 decoding: try JSONSerialization.data(withJSONObject: ["status": "ready", "data": data]), as: UTF8.self)
         }

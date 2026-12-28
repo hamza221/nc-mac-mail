@@ -51,7 +51,9 @@ struct EventPeopleSlot: View {
             }
             .sheet(isPresented: $isFindingTime) { FindTimeSheet(model: model, text: text) }
         } else {
-            EventPeopleList(organizer: model.draft.organizerPerson, people: model.draft.people, text: text)
+            EventPeopleList(
+                organizer: model.draft.organizerPerson, people: model.draft.people, title: model.draft.title, text: text
+            )
         }
     }
 
@@ -193,8 +195,7 @@ struct EventPeopleMenu: View {
                     Button("Email Attendees…") { SystemEvents.shared.post(.compose(mailto: mail)) }
                 }
                 Button("Copy Attendees") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(model.draft.guestTable(text), forType: .string)
+                    NSPasteboard.general.copy(model.draft.guestTable(text))
                     model.say(String(localized: "Attendees copied"))
                 }
             } label: {
@@ -216,10 +217,26 @@ struct EventPeopleMenu: View {
     }
 }
 
+/// Email and copy for one of the people, in the menu of their row.
+struct PersonMenuItems: View {
+    let email: String
+    /// The event's, for the subject.
+    let title: String
+
+    var body: some View {
+        if let mail = EventPeopleMenu.mail(to: [email], about: title) {
+            Button("Email…") { SystemEvents.shared.post(.compose(mailto: mail)) }
+        }
+        Button("Copy Address") { NSPasteboard.general.copy(email) }
+    }
+}
+
 /// Who organises the event, and who is invited with their answers.
 struct EventPeopleList: View {
     let organizer: CalendarEvent.Person?
     let people: [CalendarEvent.Person]
+    /// The event's.
+    let title: String
     let text: EventEditorText
 
     /// More people than this are a number until asked for.
@@ -231,11 +248,11 @@ struct EventPeopleList: View {
         if !people.isEmpty {
             VStack(alignment: .leading, spacing: theme.metrics.spacing.hairline) {
                 if let organizer {
-                    row(organizer.displayName, String(localized: "Organizer"))
+                    row(organizer, String(localized: "Organizer"))
                 }
                 ForEach(Array(guests.prefix(isShowingAll ? guests.count : Self.shown).enumerated()), id: \.offset) {
                     _, person in
-                    row(person.displayName, text.answer(person.answer))
+                    row(person, text.answer(person.answer))
                 }
                 if guests.count > Self.shown, !isShowingAll {
                     Button("Show \(guests.count - Self.shown) More") { isShowingAll = true }.buttonStyle(.link)
@@ -247,12 +264,15 @@ struct EventPeopleList: View {
     /// Some clients list the organiser as an attendee too.
     private var guests: [CalendarEvent.Person] { people.filter { $0.email == nil || $0.email != organizer?.email } }
 
-    private func row(_ name: String, _ state: String) -> some View {
+    private func row(_ person: CalendarEvent.Person, _ state: String) -> some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(verbatim: name).lineLimit(1).truncationMode(.middle)
+            Text(verbatim: person.displayName).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: theme.metrics.spacing.standard)
             Text(verbatim: state).foregroundStyle(.secondary)
         }
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+        .help(person.email ?? "")
+        .contextMenu { if let email = person.email { PersonMenuItems(email: email, title: title) } }
     }
 }

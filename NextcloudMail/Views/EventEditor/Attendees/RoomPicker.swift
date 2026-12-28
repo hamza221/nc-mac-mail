@@ -82,6 +82,7 @@ struct RoomPicker: View {
     private var filters: some View {
         VStack(alignment: .leading, spacing: theme.metrics.spacing.standard) {
             TextField("Search rooms", text: $filter.text, prompt: Text("Name, building or room number"))
+                .accessibilityLabel(Text("Search rooms"))
                 .textFieldStyle(.roundedBorder)
             HStack(spacing: theme.metrics.spacing.standard) {
                 picker(String(localized: "Building"), RoomFilter.buildings(rooms), $filter.building) { $0 }

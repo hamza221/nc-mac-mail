@@ -43,7 +43,9 @@ struct EventTitleField: View {
     @FocusState private var isFocused: Bool
 
     var body: some View {
+        // A field with a prompt has no other name, and the prompt goes once something is typed.
         TextField("Title", text: $model.draft.title, prompt: Text("Title"))
+            .accessibilityLabel(Text("Title"))
             .textFieldStyle(.plain)
             .font(.title3.weight(.semibold))
             .strikethrough(model.isCancelled)
@@ -264,6 +266,7 @@ struct EventLocationField: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             TextField("Location", text: $model.draft.location, prompt: Text("Add a location"))
+                .accessibilityLabel(Text("Location"))
                 .textInputSuggestions {
                     ForEach(places.matching(model.draft.location)) { place in
                         VStack(alignment: .leading, spacing: 0) {
@@ -381,6 +384,7 @@ struct EventCategoriesField: View {
             if model.canEdit {
                 HStack {
                     TextField("New category", text: $new, prompt: Text("Add a category"))
+                        .accessibilityLabel(Text("New category"))
                         .onSubmit { add(new) }
                     Menu("Choose") {
                         ForEach(EventEditorText.categories.filter { !model.draft.categories.contains($0) }, id: \.self)
@@ -433,30 +437,10 @@ struct EventColorField: View {
     }
 
     private func swatch(_ name: String?, title: String, color: NCRGB?) -> some View {
-        let isSelected = model.draft.color == name
-        let fill = color ?? NCRGB(red: 0.5, green: 0.5, blue: 0.5)
-        return Button {
-            model.draft.color = name
-        } label: {
-            Circle()
-                .fill(Color(red: fill.red, green: fill.green, blue: fill.blue))
-                .frame(width: 20, height: 20)
-                .overlay {
-                    Group {
-                        if isSelected {
-                            MailSymbol.checkmark.view(size: .small, label: .decorative)
-                        } else if name == nil {
-                            // The calendar's own one is told apart by more than its place.
-                            MailSymbol.calendar.view(size: .small, label: .decorative).scaleEffect(0.8)
-                        }
-                    }
-                    .foregroundStyle(NCContrast.preferredForeground(on: fill) == NCRGB.white ? .white : .black)
-                }
-        }
-        .buttonStyle(.plain)
-        .help(title)
-        .accessibilityLabel(Text(verbatim: title))
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        ColorSwatchButton(
+            color: color ?? NCRGB(red: 0.5, green: 0.5, blue: 0.5), title: title,
+            isSelected: model.draft.color == name, symbol: name == nil ? .calendar : nil
+        ) { model.draft.color = name }
     }
 
     private var other: Binding<Color> {

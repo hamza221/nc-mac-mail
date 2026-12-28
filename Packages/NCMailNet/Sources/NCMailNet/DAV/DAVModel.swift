@@ -95,6 +95,8 @@ public struct DAVQualifiedName: Sendable, Hashable, CustomStringConvertible {
     public static let scheduleInboxURL = DAVQualifiedName(caldav, "schedule-inbox-URL")
     public static let scheduleOutboxURL = DAVQualifiedName(caldav, "schedule-outbox-URL")
     public static let scheduleDefaultCalendarURL = DAVQualifiedName(caldav, "schedule-default-calendar-URL")
+    /// `VAVAILABILITY` on the scheduling inbox: the working hours of the personal settings.
+    public static let calendarAvailability = DAVQualifiedName(caldav, "calendar-availability")
     public static let roomType = DAVQualifiedName(nextcloudCom, "room-type")
     public static let roomSeatingCapacity = DAVQualifiedName(nextcloudCom, "room-seating-capacity")
     public static let roomBuildingName = DAVQualifiedName(nextcloudCom, "room-building-name")

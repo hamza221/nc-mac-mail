@@ -84,6 +84,13 @@ struct ComposerHintsHostedTests {
         #expect(await waitUntil { Spoken.has("Luke is away until", in: host.window) })
         try await mail.setAway("sookie", days: -1)
         #expect(await waitUntil { !Spoken.has("Sookie St. James is away", in: host.window) })
+        // The server also tells what is still to come. Today is the last day of another one.
+        try await mail.setAway("luke", days: nil)
+        #expect(await waitUntil { !Spoken.has("Luke is away", in: host.window) })
+        try await mail.setAway("sookie", from: 2, days: 9)
+        try await mail.setAway("luke", days: 0)
+        #expect(await waitUntil { Spoken.has("Luke is away until", in: host.window) })
+        #expect(!Spoken.has("Sookie St. James is away", in: host.window))
         host.session.calendar.setShowsCalendarInMail(false)
         #expect(await waitUntil { !Spoken.has("is away until", in: host.window) })
     }

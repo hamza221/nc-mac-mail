@@ -26,7 +26,8 @@ struct CalendarSubscriptionSheet: View {
                 Text("Your server reads the calendar at this address again and again. You can only look at it.")
                     .font(.callout).fixedSize(horizontal: false, vertical: true)
                 TextField("Address", text: $text, prompt: Text(verbatim: "https://example.com/calendar.ics"))
-                    .textFieldStyle(.roundedBorder).labelsHidden().focused($isFocused)
+                    .textFieldStyle(.roundedBorder).labelsHidden().accessibilityLabel(Text("Address")).focused(
+                        $isFocused)
                 if !text.isEmpty, Self.address(text) == nil {
                     Text("An address starts with https://, http://, webcal:// or webcals://.")
                         .font(.caption).foregroundStyle(.secondary)
@@ -133,6 +134,7 @@ struct HolidayCalendarsSheet: View {
         CalendarManagementFrame(title: String(localized: "Public Holidays")) {
             CalendarLoginPicker(logins: model.logins, selection: $model.loginId)
             TextField("Filter", text: $model.filter, prompt: Text("Country or region")).labelsHidden()
+                .accessibilityLabel(Text("Filter"))
                 .textFieldStyle(.roundedBorder)
             List(model.shown) { row($0) }.listStyle(.bordered).frame(height: Self.listHeight)
             if model.hasFailed {

@@ -3,7 +3,11 @@
 
 internal import Foundation
 
-/// When somebody of this server is away, as they set it.
+/// When somebody of this server is away, as they set it: over, on now or still to come.
+///
+/// The route with `/now` behind it answers another shape, with instants in place of days and only while the
+/// absence is on. Days are what everybody reads, wherever they are, so this is the only one that is used
+/// ([ADR-0250](../../../../../../docs/decisions/0250-an-absence-is-its-days.md)).
 public struct PersonAbsence: Codable, Sendable, Hashable {
     /// `2027-01-10`: a day wherever one reads it.
     public var firstDay: String

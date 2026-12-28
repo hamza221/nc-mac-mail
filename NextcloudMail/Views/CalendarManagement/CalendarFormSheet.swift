@@ -81,7 +81,8 @@ struct CalendarFormSheet: View {
             }
             EventFieldRow(title: String(localized: "Name")) {
                 TextField("Name", text: $model.name, prompt: Text("Calendar name"))
-                    .textFieldStyle(.roundedBorder).labelsHidden().focused($isNameFocused)
+                    .textFieldStyle(.roundedBorder).labelsHidden().accessibilityLabel(Text("Name")).focused(
+                        $isNameFocused)
             }
             EventFieldRow(title: String(localized: "Color")) { CalendarColorField(model: model) }
             if model.record == nil {
@@ -154,8 +155,7 @@ private struct CalendarColorField: View {
 
     @Environment(\.ncTheme) private var theme
 
-    private static let size: CGFloat = 20
-    private static let columns = [GridItem(.adaptive(minimum: size))]
+    private static let columns = [GridItem(.adaptive(minimum: ColorSwatchButton.size))]
 
     var body: some View {
         VStack(alignment: .leading, spacing: theme.metrics.spacing.standard) {
@@ -174,22 +174,7 @@ private struct CalendarColorField: View {
     }
 
     private func swatch(_ color: NCRGB, title: String) -> some View {
-        let isSelected = model.color == color
-        return Button {
-            model.pick(color)
-        } label: {
-            Circle().fill(color.color).frame(width: Self.size, height: Self.size)
-                .overlay {
-                    if isSelected {
-                        MailSymbol.checkmark.view(size: .small, label: .decorative)
-                            .foregroundStyle(NCContrast.preferredForeground(on: color).color)
-                    }
-                }
-        }
-        .buttonStyle(.plain)
-        .help(title)
-        .accessibilityLabel(Text(verbatim: title))
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        ColorSwatchButton(color: color, title: title, isSelected: model.color == color) { model.pick(color) }
     }
 
     private var other: Binding<Color> {

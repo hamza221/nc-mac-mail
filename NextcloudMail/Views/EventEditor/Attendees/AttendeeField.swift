@@ -63,6 +63,7 @@ struct AttendeeField: View {
             HStack(spacing: theme.metrics.spacing.tight) {
                 TextField("Add people", text: $text, prompt: Text("Add a person, team or address"))
                     .labelsHidden()
+                    .accessibilityLabel(Text("Add people"))
                     .focused($isFocused)
                     .onSubmit(accept)
                     .onKeyPress(.downArrow) { move(1) }

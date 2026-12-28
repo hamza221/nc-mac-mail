@@ -96,8 +96,8 @@ struct InvitationCard: View {
         if showsMoreOptions { moreOptions(reading) }
         HStack(spacing: theme.metrics.spacing.standard) {
             Button("Accept") { answer(.accepted) }.buttonStyle(.secondary)
+            Button("Maybe") { answer(.tentative) }.buttonStyle(.tertiary)
             Button("Decline") { answer(.declined) }.buttonStyle(.tertiary)
-            Button("Tentatively accept") { answer(.tentative) }.buttonStyle(.tertiary)
             if !showsMoreOptions {
                 Button("More options") { showsMoreOptions = true }.buttonStyle(.tertiary)
             }
@@ -201,12 +201,12 @@ struct InvitationCard: View {
             reading.change == nil || reading.isOutdated
                 ? "You have been invited to an event" : "An event you are invited to has changed"
         case .answered(.accepted): "You accepted this invitation"
-        case .answered(.tentative): "You tentatively accepted this invitation"
+        case .answered(.tentative): "You answered “Maybe” to this invitation"
         case .answered(.declined): "You declined this invitation"
         case .answered: "You already reacted to this invitation"
         case .notAttendee, .informational: "Calendar event"
         case .replied(let name, .accepted?): "\(name) accepted your invitation"
-        case .replied(let name, .tentative?): "\(name) tentatively accepted your invitation"
+        case .replied(let name, .tentative?): "\(name) answered “Maybe” to your invitation"
         case .replied(let name, .declined?): "\(name) declined your invitation"
         case .replied(let name, _): "\(name) reacted to your invitation"
         case .updated: "This event was updated"
@@ -279,7 +279,7 @@ struct InvitationSummary: View {
         }
     }
 
-    /// "4 people: 2 accepted, 1 declined, 1 has not answered".
+    /// "4 attendees: 2 accepted, 1 declined, 1 has not answered".
     static func text(_ guests: InvitationReading.Guests) -> String {
         var parts: [String] = []
         if guests.accepted > 0 { parts.append(String(localized: "\(guests.accepted) accepted")) }
@@ -293,7 +293,7 @@ struct InvitationSummary: View {
         }
         let answers = parts.formatted(.list(type: .and, width: .narrow))
         return guests.count == 1
-            ? String(localized: "1 guest: \(answers)") : String(localized: "\(guests.count) guests: \(answers)")
+            ? String(localized: "1 attendee: \(answers)") : String(localized: "\(guests.count) attendees: \(answers)")
     }
 }
 

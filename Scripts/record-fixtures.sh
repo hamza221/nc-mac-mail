@@ -754,6 +754,53 @@ if [ "${NCMAIL_FIXTURES_ONLY:-}" = attendees ]; then
     exit 0
 fi
 
+# --- Personal settings (WS-60) -----------------------------------------------
+# The days somebody is away, and the hours they work, both from the personal settings page. Needs an
+# administrator: the person is made for it and deleted again. The hours are the text that page writes.
+#
+#   NCMAIL_FIXTURES_ONLY=personal-settings Scripts/record-fixtures.sh http://… admin password
+
+record_personal_settings() {
+    local person=ncmail-ws60-person secret users="$SERVER/ocs/v2.php/cloud/users" hours
+    local xml='application/xml; charset=utf-8' json=('OCS-APIRequest: true' 'Accept: application/json')
+    local ns='xmlns:d="DAV:" xmlns:cal="urn:ietf:params:xml:ns:caldav"'
+    secret="$(uuidgen)"
+    echo "-- Personal settings"
+    quiet POST "$users" "{\"userid\":\"$person\",\"password\":\"$secret\"}"
+    trap 'quiet DELETE "$SERVER/ocs/v2.php/cloud/users/ncmail-ws60-person"' EXIT
+    hours="$(printf '%s\r\n' BEGIN:VCALENDAR 'PRODID:Nextcloud DAV app' BEGIN:VTIMEZONE TZID:Europe/Berlin \
+        BEGIN:STANDARD TZNAME:CET TZOFFSETFROM:+0200 TZOFFSETTO:+0100 DTSTART:19701025T030000 \
+        'RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU' END:STANDARD BEGIN:DAYLIGHT TZNAME:CEST TZOFFSETFROM:+0100 \
+        TZOFFSETTO:+0200 DTSTART:19700329T020000 'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU' END:DAYLIGHT END:VTIMEZONE \
+        BEGIN:VAVAILABILITY \
+        BEGIN:AVAILABLE 'DTSTART;TZID=Europe/Berlin:20270111T083000' 'DTEND;TZID=Europe/Berlin:20270111T120000' \
+        UID:0bdcf85a-8a5d-4121-bd26-23b15715e411 'RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH' END:AVAILABLE \
+        BEGIN:AVAILABLE 'DTSTART;TZID=Europe/Berlin:20270111T130000' 'DTEND;TZID=Europe/Berlin:20270111T170000' \
+        UID:9725abda-6a84-406a-bac5-d0666f09d530 'RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH' END:AVAILABLE \
+        BEGIN:AVAILABLE 'DTSTART;TZID=Europe/Berlin:20270111T083000' 'DTEND;TZID=Europe/Berlin:20270111T130000' \
+        UID:c01b0823-d563-45a1-9f61-683cd0d7a5f5 'RRULE:FREQ=WEEKLY;BYDAY=FR' END:AVAILABLE \
+        END:VAVAILABILITY END:VCALENDAR)"
+    # A subshell: from here on it is that person who asks.
+    (
+        LOGIN="$person" PASSWORD="$secret"
+        local inbox="$SERVER/remote.php/dav/calendars/$LOGIN/inbox/"
+        local ask="<d:propfind $ns><d:prop><cal:calendar-availability/></d:prop></d:propfind>"
+        cal_dav body dav-working-hours-none-ws60.xml PROPFIND "$inbox" "$ask" "$xml" 'Depth: 0'
+        rawdav PROPPATCH "$inbox" '' "<d:propertyupdate $ns><d:set><d:prop><cal:calendar-availability>$hours</cal:calendar-availability></d:prop></d:set></d:propertyupdate>" >/dev/null
+        cal_dav body dav-working-hours-ws60.xml PROPFIND "$inbox" "$ask" "$xml" 'Depth: 0'
+        quiet POST "$SERVER/ocs/v2.php/apps/dav/api/v1/outOfOffice/$LOGIN" \
+            "{\"firstDay\":\"$(date -v+7d +%F)\",\"lastDay\":\"$(date -v+14d +%F)\",\"status\":\"Away\",\"message\":\"I am away.\",\"replacementUserId\":\"alice\"}"
+        cal_dav body absence-ws60.json GET "$SERVER/ocs/v2.php/apps/dav/api/v1/outOfOffice/$LOGIN" '' '' "${json[@]}"
+        sed -i '' "s/$LOGIN/fixture-away/" "$OUT/absence-ws60.json"
+    )
+}
+
+if [ "${NCMAIL_FIXTURES_ONLY:-}" = personal-settings ]; then
+    record_personal_settings
+    echo "done"
+    exit 0
+fi
+
 if [ "${NCMAIL_FIXTURES_ONLY:-}" = calendar ]; then
     record_calendar
     exit 0

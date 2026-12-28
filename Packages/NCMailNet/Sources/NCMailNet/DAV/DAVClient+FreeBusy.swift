@@ -17,29 +17,12 @@ extension DAVClient {
         from start: Date,
         to end: Date
     ) async throws -> [FreeBusyAnswer] {
-        let stamp = Date.ISO8601FormatStyle(dateSeparator: .omitted, timeSeparator: .omitted)
-        var request = ICalComponent(name: "VFREEBUSY")
-        request.setProperty("UID", to: UUID().uuidString)
-        request.setProperty("DTSTAMP", to: Date.now.formatted(stamp))
-        request.setProperty("DTSTART", to: start.formatted(stamp))
-        request.setProperty("DTEND", to: end.formatted(stamp))
-        request.setProperty("ORGANIZER", to: "mailto:" + organizer)
-        for attendee in attendees {
-            request.addProperty(DirectoryProperty(name: "ATTENDEE", value: "mailto:" + attendee))
-        }
-        let root = ICalComponent(
-            name: "VCALENDAR",
-            properties: [
-                DirectoryProperty(name: "VERSION", value: "2.0"),
-                DirectoryProperty(name: "PRODID", value: "-//Nextcloud Mail for macOS//EN"),
-                DirectoryProperty(name: "METHOD", value: "REQUEST"),
-            ],
-            components: [request])
+        let request = ICalendar.freeBusyRequest(organizer: organizer, attendees: attendees, range: start..<end)
         let (data, _) = try await send(
             method: "POST",
             url: outbox,
             headers: ["Content-Type": "text/calendar; charset=utf-8"],
-            body: ICalendar(root: root).serialize()
+            body: request.serialize()
         )
         return try ScheduleResponseParser.parse(data)
     }

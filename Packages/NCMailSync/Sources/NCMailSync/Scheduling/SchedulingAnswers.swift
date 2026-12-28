@@ -24,6 +24,9 @@ public enum SchedulingKind: String, Sendable, CaseIterable {
     case personDetails
     /// Every room and resource. Key: ``SchedulingKey/all``; data `[BookableRoom]`.
     case rooms
+    /// The login's own working hours, from the personal settings. Key: ``SchedulingKey/all``; data
+    /// `AppointmentAvailability`. `empty`: they are not set.
+    case workingHours
     /// The members of a team who can be invited. Key: the team's id; data `[TeamGuest]`.
     case teamGuests
     /// The conversations an event can be linked to. Key: ``SchedulingKey/all``; data
@@ -40,7 +43,7 @@ public enum SchedulingKind: String, Sendable, CaseIterable {
         switch self {
         // Somebody may be accepting something else this minute.
         case .busyTimes, .talkConversations: 60
-        case .principalSearch, .personDetails, .rooms, .teamGuests: 3_600
+        case .principalSearch, .personDetails, .rooms, .workingHours, .teamGuests: 3_600
         case .principal: 86_400
         case .talkCreated, .talkWaiting: 0
         }

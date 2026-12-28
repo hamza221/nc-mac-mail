@@ -34,7 +34,7 @@ nonisolated struct ContactMeetingPair: Equatable, Sendable {
     }
 }
 
-/// "Next meeting" and "Last meeting" on a contact card, with "Schedule meeting" under them.
+/// "Next meeting" and "Last meeting" on a contact card, with "Schedule Meeting" under them.
 struct ContactMeetings: View {
     /// Every address of the person, the one to invite first.
     let addresses: [String]
@@ -66,7 +66,7 @@ struct ContactMeetings: View {
                 if let last = meetings.last { row("Last meeting", last) }
             }
             if shell.canCreateEvents, let email = addresses.first {
-                Button("Schedule meeting") {
+                Button("Schedule Meeting") {
                     shell.scheduleMeeting(with: [EventSeed.Person(email: email, name: name)], accountId: accountId)
                 }
                 .buttonStyle(.secondary)

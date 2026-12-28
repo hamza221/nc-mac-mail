@@ -83,6 +83,7 @@ Every brief has the same shape:
 | [WS-58](WS-58-reminders-and-system.md) | Reminders and the calendar in macOS | v3, 3 |
 | [WS-59](WS-59-calendar-settings.md) | Calendar settings | v3, 4 |
 | [WS-61](WS-61-calendar-aware-mail.md) | Calendar-aware mail | v3, 4 |
+| [WS-60](WS-60-parity-audit.md) | Calendar parity audit | v3, end |
 
 ## Rules that apply to every brief
 
