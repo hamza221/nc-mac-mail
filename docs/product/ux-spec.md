@@ -498,10 +498,13 @@ opens the contact card as a popover.
        Dragonfly Inn · Contacts                organisation · address book, when a contact
        [Reply]  [Copy address]
   [Add to contact…]  [New contact…]            only when no contact carries the address
+  ▸ Show details                               only when one does
 ```
 
 - Contact match: the enabled-book contacts carrying the address. Matched: name,
   organisation and book shown; Add/New hidden.
+- **Show details** opens what the contact says, read-only: see
+  [The contact card and its editor](#the-contact-card-and-its-editor-ws-63).
 - **Reply** opens a new composer to the address (`ComposeRequest.new` with a `mailto:`).
 - **Copy address** puts the bare address on the pasteboard.
 - **Add to contact…** — a search field over writable-book contacts (people, not groups),
@@ -1514,31 +1517,10 @@ Remove from favorites, Delete. ⌫ deletes a single selected contact after a con
 **New contact** (toolbar) opens an empty editor in the detail column; nothing is written until
 Save.
 
-**Detail** (detail column). An `NCProfileCard` — the card's own PHOTO, else the address's
-avatar; name; title · organisation, nicknames, address book — with **New message** (to the
-preferred, else first, address, from the login's first account), the **favourite star**,
-**Edit**, and a ⋯ menu: Upload picture…, Show full size, Download picture…, Remove picture,
-Get picture from › *network*, Delete contact. Then every typed property as a labelled row
-(Name, Nickname, Organization, Title, Email, Phone, Address, Website, Instant messaging,
-Social network, Related, Birthday, Anniversary), with mailto/tel/http links; **Groups** as
-chips; **Notes**; **Other properties (*n*)** — every line this app does not model, shown as
-written, never edited; and **Recent mail** with the preferred address (WS-26's
-`RecentMailList`, ten messages, click opens the mailbox).
+**Detail and editor** (detail column): see
+[The contact card and its editor](#the-contact-card-and-its-editor-ws-63).
 
-**Edit mode** replaces the card in place: Name (display name — its placeholder is what will
-be saved if left empty —, prefix, first, additional, last, suffix, nickname), Work
-(organisation, department, title), one section per multi-valued property with a type menu
-per row (web Contacts' type choices, plus whatever type the card already had), Add/Remove
-rows, Dates (`YYYY-MM-DD`, kept as typed), Groups (chips with remove, "New group", "Existing
-group" menu), Notes, and the read-only other properties. Cancel discards; Save queues one
-`contactPut` (If-Match on the base ETag, the 412 re-apply of ADR-0069). Save rewrites only
-what changed: an untouched property keeps its original line byte for byte, a changed row
-keeps its group (`item1.`) and every parameter but `TYPE`, and `REV` is stamped like web
-Contacts does on every save. A new contact goes to `<book>/<UID>.vcf` in the shown book when
-writable, else the login's own "Contacts"; from a group list it starts in that group, from
-Favorites it is starred too.
-
-**Photo.** Upload opens a picture, then a square crop sheet (drag to move, Zoom slider —
+**Photo.** Upload and From Nextcloud Files take a picture, then a square crop sheet (drag to move, Zoom slider —
 web Contacts' cropper is `aspectRatio: 1, dragMode: move`); the crop is scaled to at most
 512 px like the web's, and saved as JPEG (`PHOTO;ENCODING=b;TYPE=JPEG` in 3.0, a `data:` URI in
 4.0). Remove deletes PHOTO. Full size shows it in a sheet with Download…; Download writes the
@@ -1564,6 +1546,80 @@ contacts to."
 **Offline.** All of the above works without a network: the list and card read the mirror, and
 writes wait in the queue (a write refused because the login is signed out says "Sign in to
 this account to edit contacts.").
+
+## The contact card and its editor (WS-63)
+
+Everything web Contacts shows and edits on one contact
+([ADR-0152](../decisions/0152-contacts-parity-completion-scope.md)), read from the mirror and
+saved through the queue, so all of it works offline but a picture from Nextcloud Files.
+
+**Head.** An `NCProfileCard`: the card's own PHOTO, else the address's avatar; name; title ·
+organisation; nicknames; address book. Under it:
+
+```
+   [New message ▾]  [Call ▾]  [☆]  [Edit]  [⋯]
+   [View profile]  [Talk]  [Edit profile]          only those that apply
+```
+
+- **New message** writes to the preferred, else the first, address. With several addresses its
+  arrow lists them all. **Call** is the same for numbers and hidden without one.
+- **View profile** opens the card's Nextcloud profile (a social network of the type Nextcloud).
+- **Talk** opens a conversation in the browser: only for an account of the server, that is a
+  contact of the system address book, and only when the server has Talk
+  ([ADR-0151](../decisions/0151-server-features-come-from-the-version-and-the-app-list.md)).
+- **Edit profile**, on the user's own card in the system address book, opens the server's
+  personal settings. That card has no "read-only" line: this button is where it is edited.
+
+**What the card says**, one line each, the title and the type beside the value: Title,
+Organization, then the fields in web Contacts' order (Phone, Email, Federated Cloud ID, Address,
+Birthday, Website, Social network, Line manager, Place of birth, Anniversary, Date of death, Place
+of death, Detailed name when it says more than the name, Nickname, phonetic names, Gender,
+Pronouns, Instant messaging, Location, Spoken languages, Related contacts, Relationship to you,
+Time zone), then **Groups**, **Notes** and **Other properties (*n*)**, the lines this app has no
+place for, as written. Copy is in each value's context menu. VoiceOver hears title, type and value
+as one. Below that come the meetings, the recent mail, the organisation and the shared items, and
+last **Last modified**, from `REV`.
+
+**Links.** A website opens when it is `http` or `https`; one without a scheme gets `https://`. A
+social profile opens only with one of the two written out. Every other scheme is text: a shared
+address book holds other people's input. Addresses open the composer and numbers `tel:`.
+
+**⋯ menu.** Picture › (Upload picture…, From Nextcloud Files…, Show full size, Download picture…,
+Remove picture, Get picture from › *network*), Export… (one `.vcf`), QR code…, Exclude from
+birthday calendar / Add to birthday calendar (not in the system address book), Delete contact.
+
+**QR code.** The card without its picture. One that is too large for a code says so and names the
+export instead ([ADR-0264](../decisions/0264-a-qr-code-holds-the-whole-card-or-none.md)).
+
+**Repairs.** A card with no name, a type twice on one line, or a gender in the place of a type
+gets one line above its properties saying what a repair would change, and **Save**. Nothing is
+repaired until then, not by an edit of something else either.
+
+**Editor.** It replaces the card in place. Name, title and organisation are always there
+(Department once there is an organisation), then only the fields the contact has. A new contact
+starts with the web's: Phone, Email, Address, Notes.
+
+- **Add more info** has the common fields (Phone, Email, Federated Cloud ID, Address, Birthday,
+  Website, Social network, Line manager, Notes) and **More Fields** with the rest. The new field
+  gets the keyboard. A field that may exist once and does is gone to, not added again.
+- **Types** are the web's, by name and each name once, then **Custom label…**, which opens a text
+  field for it. A label the card has is in the menu under its own name.
+- **Dates** have a picker and **No year**. Without a year there is a menu for the day and one for
+  the month. A date no picker can show ("about 1850") stays as text with Choose a date.
+- **Menus** for gender, relationship, time zone (by continent) and language (the user's own, then
+  by letter). Something the menu does not have is shown as the card has it.
+- **Location** is latitude and longitude in one field, in the form maps copy it.
+- **Line manager** is a search over the people of the same address book; Return takes the first.
+- **Checks:** a new or changed address that is none, a website that is none and coordinates that
+  are none are marked under the field, and Save waits. A value the user did not touch never is.
+- **Save** (Return) queues one `contactPut` over the card as it was when Edit was pressed, so a
+  change that arrived meanwhile is joined, not overwritten. A line that was not changed keeps every
+  byte, a changed one its group and parameters, and `REV` is stamped. **Cancel** (Esc) discards.
+- A new contact goes to `<book>/<UID>.vcf` in the shown book when writable, else the login's own
+  "Contacts"; from a group list it starts in that group, from Favorites it is starred too.
+
+**In mail.** The [contact card](#people-suggestions-bubbles-and-the-contact-card-ws-26) of a person
+who is a contact has **Show details**, which opens the same lines, groups and notes, read-only.
 
 ## Address books, import, merge (WS-36)
 
