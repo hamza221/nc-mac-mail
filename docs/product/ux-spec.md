@@ -1718,7 +1718,7 @@ only", and "Expires *date*". With none: "No open invitations" and one line on wh
 
 - **Resend email** for one with an address, **Send by email…** for one without;
 - **Copy link** and **Copy code**, which say "Link copied" or "Code copied" for a moment. Neither
-  is ever shown on screen;
+  is ever shown on screen. A line below says that anybody who has them can accept;
 - **Revoke…**, after a question: "The link and the code stop working."
 
 An error appears under the buttons, in the server's words when it sent any. An invitation that is
@@ -1738,8 +1738,8 @@ selected when the sheet closes. **Send by email…** opens the same sheet with t
    email address, with their values. **Accept** sends them; **Back** and **Cancel** send nothing.
    An account without an email address cannot accept, and the sheet says so.
 
-After accepting, the contacts are synced and the list says "Accepted. *Server* is now in your
-contacts" with the new contact's name.
+After accepting, the contacts are synced and the list says "Invitation accepted. *Name* is in your
+contacts now." with **Show contact**, or that the contact arrives with the next sync.
 
 ## Calendar grid (WS-48)
 

@@ -2104,6 +2104,14 @@ around it: put several into one, or give the space to what is shown. In a test, 
 `popUpButtonCell:willShowMenu:` of the button's delegate, and in a toolbar by `menuNeedsUpdate`; both work
 without showing the menu to anybody.
 
+### External invitations: a note card swallows its buttons
+**Workstream:** WS-68 · **Component:** `NCNoteCard` · **Severity:** worth knowing
+**Where:** NextcloudMail/Views/Contacts/Invitations/InvitationsColumn.swift
+`NCNoteCard` combines what it holds into one element, which is right for a text and wrong for a card with
+buttons: VoiceOver read “Show contact Dismiss” as part of the message and could press neither. A second
+`accessibilityElement(children: .contain)` around the card does not bring them back, so ours are under the
+card. What would have helped: `NCNoteCard(_:title:content:actions:)`, combining only the content.
+
 ### The parity audit: a field with a prompt has no name, and one question bar for all forms
 **Workstream:** WS-60 · **Component:** none (`QuestionBar`, `ColorSwatchButton`); SwiftUI `TextField` · **Severity:** missing
 **Where:** NextcloudMail/Views/EventEditor/QuestionBar.swift, ColorSwatchButton.swift, EventFields.swift

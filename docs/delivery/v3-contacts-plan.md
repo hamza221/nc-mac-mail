@@ -61,8 +61,11 @@ books and one scratch card, deleted afterwards.
 | Can team resources be read? | Yes, `GET /ocs/v2.php/teams/{id}/resources` | Mirrored result row |
 | Can a user's admin-managed groups be read? | Yes, `GET /ocs/v2.php/cloud/users/{id}/groups/details` | Same |
 
+External invitations were measured by WS-68, accepting included: one server accepts its own invitation
+under a second host name.
+
 Not tested: Talk, trusted servers and the `related_resources` app, which the dev server does
-not have; external invitations beyond the disabled answer; `MOVE` out of Recently contacted.
+not have; `MOVE` out of Recently contacted.
 
 ## Order
 

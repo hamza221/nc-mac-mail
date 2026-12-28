@@ -129,7 +129,7 @@ compared with this app at `0d66998`. Scope:
 | C41 | Team resources: list them, and create a folder, Talk conversation, collective or calendar for the team | WS-67; calendar needs WS-55 | Nextcloud 29. Each hidden without its app | Planned |
 | C42 | Admin-managed groups beside the teams, with their members, read-only | WS-67 | `cloud/users/{id}/groups/details` | Planned |
 | C43 | Talk conversations, calendar events and Deck cards shared with a user | WS-67 | Only with the `related_resources` app. The dev server does not have it; the audit needs one | Planned |
-| C44 | External invitations: list, create with or without email, copy link or code, resend, revoke, accept | WS-68 | Contacts 8.9, and off by default (ADR-0157) | Planned |
+| C44 | External invitations: list, create with or without email, copy link or code, resend, revoke, accept | WS-68 | Contacts 8.9, and off by default (ADR-0157). Not offered: the Base64 form of the code when copying (it is read when pasted) and the preview of the email | Done — `InvitationTests`, `InvitationsFetcherTests`, `InvitationsModelTests`; live with two users on Nextcloud 36 and Contacts 8.11, accepting under the server's second host name (`InvitationsLiveTests`) |
 | C45 | All contact details on a person in mail | WS-63 | Mail shows web Contacts' read-only details there; our card shows name, address, organisation and book | Planned |
 | C46 | "Select your server" page, admin settings, audit log, contacts menu entry, the Teams app's own features | Excluded (ADR-0152) | — | Excluded (ADR-0152) |
 
