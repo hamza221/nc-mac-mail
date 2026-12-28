@@ -9,8 +9,8 @@ public import NCMailStore
 /// Fills the local mirror for one account, from a fresh sign-in to a complete copy.
 ///
 /// Three stages, described in `docs/architecture/local-mirror.md`: prime the server's IMAP
-/// cache, enumerate envelopes, then download bodies newest-first across every mailbox of
-/// the account. All of the progress lives in the database — `mailbox.envelopeCursor`,
+/// cache, enumerate envelopes, and download bodies newest-first across every mailbox of the
+/// account, starting as soon as the inbox is enumerated. All of the progress lives in the database — `mailbox.envelopeCursor`,
 /// `mailbox.envelopesComplete`, `message.bodyState` — so ``start()`` resumes wherever the
 /// last run stopped and a `kill -9` costs at most the page in flight.
 ///
@@ -20,7 +20,7 @@ public import NCMailStore
 /// happened.
 ///
 /// One coordinator per account. Accounts run in parallel; ``MirrorBudget/shared`` is what
-/// stops four of them asking the server for eight bodies at a time.
+/// stops four of them asking the server for twelve bodies at a time.
 public actor MirrorCoordinator {
     let store: MailStore
     let client: MailClient
@@ -72,7 +72,19 @@ public actor MirrorCoordinator {
     var bodyFailureCounts: [Int64: Int] = [:]
     /// Set by a 401 on a body; stops every worker of this stage and fails the run.
     var isBodyStageUnauthorized = false
-    var bodiesSincePublish = 0
+    /// Downloaded and not yet stored; see ``storeFetchedBodies()``. Still in
+    /// ``inFlightBodyIds``, so the queue does not offer them again.
+    var fetchedBodies: [(messageId: Int64, body: MessageBodyWrite)] = []
+    /// Messages the user opened while their body was already being fetched. Stored the
+    /// moment they arrive rather than with the next batch.
+    var awaitedBodyIds: Set<Int64> = []
+    /// Unix seconds.
+    var lastBodyWriteAt: Int64 = 0
+    /// Starts one more pass of the body queue in the current run. Nil until the inbox is
+    /// enumerated, and again once the run is over.
+    var bodiesReady: AsyncStream<Void>.Continuation?
+    /// What the account's body budget returns to when a cooldown ends.
+    var bodyConcurrencyCeiling: Int
     /// Unix seconds. While set, body concurrency is halved (etiquette rule 3).
     var throttledUntil: Int64?
 
@@ -105,6 +117,7 @@ public actor MirrorCoordinator {
         self.accountId = accountId
         self.configuration = configuration
         self.globalBudget = globalBudget
+        bodyConcurrencyCeiling = configuration.bodyConcurrency
         accountBudget = MirrorBudget(limit: configuration.bodyConcurrency)
         (progress, progressContinuation) = AsyncStream.makeStream(
             of: MirrorProgress.self,
@@ -194,6 +207,7 @@ public actor MirrorCoordinator {
             await setState(.paused)
         } else if !isUserPaused {
             await start()
+            resumeBodies()
         }
         await publishProgress()
     }
@@ -215,8 +229,8 @@ public actor MirrorCoordinator {
         return nil
     }
 
-    /// Stage 2's current per-account limit. Two normally, one while a 429 or 503 cooldown
-    /// is in force.
+    /// Stage 2's current per-account limit: ``MirrorConfiguration/bodyConcurrency`` until the
+    /// server answers a 429 or a 503, and less from then on.
     public var bodyConcurrencyLimit: Int {
         get async { await accountBudget.currentLimit }
     }
@@ -249,6 +263,7 @@ public actor MirrorCoordinator {
         if runTask == nil, runPauseReason == nil, bodyPauseReason == nil {
             await start()
         }
+        resumeBodies()
         await publishProgress()
     }
 
@@ -282,11 +297,12 @@ public actor MirrorCoordinator {
 
     private func run(generation: Int) async {
         hadUnrecoverableFailure = false
+        isBodyStageUnauthorized = false
+        bodyFailureCounts.removeAll(keepingCapacity: true)
         MirrorLog.mirror.info("mirror starting for account \(self.accountId, privacy: .public)")
         do {
             try await bootstrap()
-            try await runEnvelopeStage()
-            try await runBodyStage()
+            try await runStages()
         } catch is CancellationError {
             MirrorLog.mirror.info("mirror cancelled for account \(self.accountId, privacy: .public)")
         } catch {
@@ -300,6 +316,29 @@ public actor MirrorCoordinator {
         // Only if this is still the current run. A pause that cancelled us has already
         // cleared the slot and a later start may have filled it again.
         if generation == runGeneration { runTask = nil }
+    }
+
+    /// Stages 0 and 1, with stage 2 running beside them once the inbox is enumerated.
+    ///
+    /// Stage 1 signals each time a mailbox is done and once more at the end. Every signal is
+    /// one pass of the body queue over whatever the database holds by then, so the last pass
+    /// starts after the last envelope is stored and nothing is left for the next run.
+    private func runStages() async throws {
+        defer { bodiesReady = nil }
+        let (signals, signal) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask(priority: .utility) {
+                defer { signal.finish() }
+                try await self.runEnvelopeStage(signal: signal)
+            }
+            group.addTask(priority: .utility) {
+                for await _ in signals { try await self.runBodyStage() }
+            }
+            // One at a time rather than `waitForAll`, so a 401 on a body cancels the
+            // enumeration instead of waiting for it.
+            while try await group.next() != nil {}
+        }
+        try Task.checkCancellation()
     }
 
     /// `GET /accounts` then `GET /mailboxes?accountId=`, both upserted.
@@ -422,28 +461,48 @@ public actor MirrorCoordinator {
         return index
     }
 
-    private func runEnvelopeStage() async throws {
+    private func runEnvelopeStage(signal: AsyncStream<Void>.Continuation) async throws {
         let mailboxes = try await backlogMailboxes()
-        guard !mailboxes.isEmpty else { return }
-        await setState(.envelopes)
+        if !mailboxes.isEmpty {
+            await setState(.envelopes)
+            var inboxId = mailboxes.first { $0.specialRole?.lowercased() == "inbox" }?.id
+            // An inbox enumerated by an earlier run may still be waiting for its bodies.
+            if inboxId == nil { startBodies(signal) }
 
-        await withTaskGroup(of: Void.self) { group in
-            var remaining = mailboxes[...]
-            for _ in 0..<max(1, configuration.mailboxConcurrency) {
-                guard let next = remaining.popFirst() else { break }
-                group.addTask(priority: .utility) { await self.mirrorMailbox(next) }
+            await withTaskGroup(of: Int64.self) { group in
+                var remaining = mailboxes[...]
+                for _ in 0..<max(1, configuration.mailboxConcurrency) {
+                    guard let next = remaining.popFirst() else { break }
+                    group.addTask(priority: .utility) { await self.mirrorMailbox(next) }
+                }
+                // One mailbox in, one mailbox out, so a slow folder holds one slot rather than
+                // the account. `local-mirror.md`: one slow mailbox never blocks the account.
+                while let finished = await group.next() {
+                    if finished == inboxId { inboxId = nil }
+                    if inboxId == nil { startBodies(signal) }
+                    guard !Task.isCancelled, let next = remaining.popFirst() else { continue }
+                    group.addTask(priority: .utility) { await self.mirrorMailbox(next) }
+                }
             }
-            // One mailbox in, one mailbox out, so a slow folder holds one slot rather than
-            // the account. `local-mirror.md`: one slow mailbox never blocks the account.
-            while await group.next() != nil {
-                guard !Task.isCancelled, let next = remaining.popFirst() else { continue }
-                group.addTask(priority: .utility) { await self.mirrorMailbox(next) }
-            }
+            try Task.checkCancellation()
         }
-        try Task.checkCancellation()
+        if bodyPauseReason == nil { await setState(.bodies) }
+        startBodies(signal)
     }
 
-    private func mirrorMailbox(_ mailbox: MailboxRecord) async {
+    private func startBodies(_ signal: AsyncStream<Void>.Continuation) {
+        bodiesReady = signal
+        signal.yield()
+    }
+
+    /// A metered network or Low Power Mode ended the body pass and left the enumeration
+    /// running. Without this the bodies would wait for the next folder to finish.
+    private func resumeBodies() {
+        if bodyPauseReason == nil { bodiesReady?.yield() }
+    }
+
+    /// - Returns: the mailbox's id, whether or not it could be finished.
+    private func mirrorMailbox(_ mailbox: MailboxRecord) async -> Int64 {
         do {
             if mailbox.lastPrimedAt == nil {
                 try await prime(mailbox)
@@ -460,9 +519,15 @@ public actor MirrorCoordinator {
             )
             try? await store.recordSyncFailure(mailboxId: mailbox.id, message: describe(error))
         }
+        return mailbox.id
     }
 
-    /// Stage 0. `POST /mailboxes/{id}/sync {"ids": [], "init": true}`.
+    /// Stage 0. `POST /mailboxes/{id}/sync {"ids": [0], "init": true}`.
+    ///
+    /// The id is one no message has. With an empty `ids`, every released server answers with
+    /// the whole mailbox in one unpaginated response, and stage 1 then downloads all of it
+    /// again in pages. Claiming to know a message, even one that does not exist, makes it
+    /// answer with next to nothing (ADR-0220).
     ///
     /// The server refuses to enumerate a mailbox its own IMAP cache has not seen, so this
     /// is mandatory and not an optimisation. A 202 means it accepted the work and is still
@@ -476,11 +541,14 @@ public actor MirrorCoordinator {
             }
             try Task.checkCancellation()
             do {
-                let response = try await client.post(
+                _ = try await client.post(
                     .sync(mailboxId: Int(mailbox.remoteId)),
-                    body: SyncRequest(ids: [], initialise: true)
+                    body: SyncRequest(ids: [0], initialise: true)
                 )
-                try await storePrimed(response, mailbox: mailbox)
+                // `lastPrimedAt` is mirror bookkeeping, so `MailboxWrite` deliberately omits
+                // it (ADR-0023) and a folder refresh cannot roll it back.
+                try await store.setLastPrimedAt(configuration.now(), mailboxId: mailboxId)
+                MirrorLog.mirror.info("mailbox \(mailboxId, privacy: .public) primed")
                 return
             } catch MailError.syncInProgress {
                 MirrorLog.mirror.debug(
@@ -495,40 +563,6 @@ public actor MirrorCoordinator {
         throw MirrorError.primingDidNotFinish(mailboxId: mailboxId)
     }
 
-    /// The priming response carries envelopes, free: with an empty `ids` the server answers
-    /// from `findAllIds` rather than the thread-head self-join that makes `newMessages`
-    /// lossy elsewhere, so every one of them is real and none is a thread head standing in
-    /// for its replies. Measured against the live server: mailbox 5, 95 messages, 95
-    /// envelopes back.
-    ///
-    /// The cursor is deliberately not advanced from them. Stage 1 still starts at its
-    /// stored cursor and re-reads its first page, which costs one cheap database read on
-    /// the server and removes the need to trust that "all" means all on a mailbox large
-    /// enough for the server to decide otherwise.
-    private func storePrimed(_ response: SyncResponse, mailbox: MailboxRecord) async throws {
-        let mailboxId = mailbox.id
-        let syncedAt = configuration.now()
-        let writes = try response.newMessages.map {
-            try MirrorMapping.envelopeWrite(
-                $0,
-                accountId: accountId,
-                mailboxId: mailboxId,
-                syncedAt: syncedAt
-            )
-        }
-        if !writes.isEmpty {
-            try await store.upsert(envelopes: writes)
-        }
-        // `lastPrimedAt` is mirror bookkeeping, so `MailboxWrite` deliberately omits it
-        // (ADR-0023) and a folder refresh cannot roll it back. WS-03 added the DAO this
-        // asked for.
-        try await store.setLastPrimedAt(syncedAt, mailboxId: mailboxId)
-        MirrorLog.mirror.info(
-            "mailbox \(mailboxId, privacy: .public) primed, \(writes.count, privacy: .public) envelopes free"
-        )
-        await publishProgress()
-    }
-
     /// Stage 1. Pages of a hundred envelopes until a short page, walking whichever way the
     /// account's ``sortOrder`` makes `GET /messages` walk.
     ///
@@ -536,15 +570,38 @@ public actor MirrorCoordinator {
     /// crash in between re-fetches one page, whose upserts land identically. The reverse
     /// order would advance past messages that were never stored, and nothing downstream
     /// would ever notice the hole. See ADR-0030.
+    ///
+    /// A server that has forgotten the mailbox is primed once more, and the walk starts over:
+    /// it numbers the messages afresh, so the pages already stored carry ids that no longer
+    /// mean anything.
     private func enumerate(_ mailbox: MailboxRecord) async throws {
         var cursor = mailbox.envelopeCursor
+        var hasReprimed = false
         let limit = configuration.envelopePageSize
 
         while true {
             try Task.checkCancellation()
             if conditions.stopsEverything { return }
 
-            let page = try await fetchEnvelopePage(mailbox, cursor: cursor)
+            let page: [RawBacked<Envelope>]
+            do {
+                page = try await client.get(
+                    .messages(mailboxId: Int(mailbox.remoteId), cursor: cursor.map(Int.init), limit: limit)
+                )
+            } catch MailError.mailboxNotCached where !hasReprimed {
+                MirrorLog.mirror.info(
+                    "mailbox \(mailbox.id, privacy: .public) fell out of the server cache mid-walk; starting over"
+                )
+                hasReprimed = true
+                // Stored before anything else can fail. A later run that resumed from the old
+                // cursor would skip every message newer than it.
+                cursor = nil
+                try await store.setEnvelopeCursor(
+                    nil, complete: false, mailboxId: mailbox.id, lastSyncAt: configuration.now()
+                )
+                try await prime(mailbox)
+                continue
+            }
             let syncedAt = configuration.now()
             let writes = try page.map {
                 try MirrorMapping.envelopeWrite(
@@ -592,24 +649,6 @@ public actor MirrorCoordinator {
                 return
             }
             await Task.yield()
-        }
-    }
-
-    /// One page, re-priming once if the server has forgotten the mailbox mid-enumeration.
-    private func fetchEnvelopePage(_ mailbox: MailboxRecord, cursor: Int64?) async throws -> [RawBacked<Envelope>] {
-        let endpoint = Endpoint.messages(
-            mailboxId: Int(mailbox.remoteId),
-            cursor: cursor.map(Int.init),
-            limit: configuration.envelopePageSize
-        )
-        do {
-            return try await client.get(endpoint)
-        } catch MailError.mailboxNotCached {
-            MirrorLog.mirror.info(
-                "mailbox \(mailbox.id, privacy: .public) fell out of the server cache mid-page; re-priming"
-            )
-            try await prime(mailbox)
-            return try await client.get(endpoint)
         }
     }
 

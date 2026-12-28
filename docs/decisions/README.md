@@ -145,6 +145,8 @@ old one stays.*
 | [0161](0161-one-zoom-and-one-undo-target.md) | One zoom for every message body; Edit ▸ Undo acts on the focused text or the list, and is grey when there is nothing to undo | Accepted — refines 0051 |
 | [0162](0162-blocked-images-show-their-alt-text.md) | A blocked image shows its alt text, which counts as link text | Accepted — extends 0106 |
 | [0163](0163-the-toolbar-replies-to-the-open-message.md) | The toolbar's Reply, Reply all and Forward act on the open message, not the selection | Accepted |
+| [0220](0220-the-first-mirror-asks-for-everything-once.md) | The first mirror asks for everything once, and stores bodies together | Accepted |
+| [0221](0221-a-sync-pass-does-only-what-changed.md) | A sync pass does only what changed | Accepted |
 
 ## Which ones matter most
 

@@ -7,7 +7,7 @@ internal import Foundation
 /// server a number and keep it.
 ///
 /// `local-mirror.md` makes bounded concurrency rule 1 of four, and the bound is two figures
-/// rather than one: two body fetches per account *and* four across every account. A task
+/// rather than one: a number of body fetches per account *and* four across every account. A task
 /// group gives the first for free; the second needs something the accounts share, which is
 /// what ``shared`` is. An actor rather than a lock, per
 /// `docs/architecture/concurrency.md` rule 3.
@@ -36,6 +36,7 @@ actor MirrorBudget {
 
     var currentLimit: Int { limit }
     var currentInUse: Int { inUse }
+    var waiterCount: Int { waiters.count }
 
     func acquire() async {
         // Already cancelled: take the fast path rather than register a waiter that the
@@ -65,7 +66,10 @@ actor MirrorBudget {
     }
 
     func release() {
-        if waiters.isEmpty {
+        // Over the limit — it was lowered, or a fetch preempted — the slot is given up rather
+        // than handed over. Handing it over would keep the old concurrency for as long as
+        // anyone is waiting.
+        if waiters.isEmpty || inUse > limit {
             inUse = max(0, inUse - 1)
         } else {
             // Handed straight over: `inUse` does not move, so a released slot cannot be

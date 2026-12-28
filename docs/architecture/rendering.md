@@ -27,8 +27,8 @@ that point is shown, unlinked.
 
 ## What the mirror stores
 
-`messageBody.html` is the **sanitised fragment** from
-`GET /api/messages/{id}/html?plain=true` — HTMLPurifier output, no `<html>` wrapper, no
+`messageBody.html` is the **sanitised fragment** in the `body` of
+`GET /api/messages/{id}/body` — HTMLPurifier output, no `<html>` wrapper, no
 iframe-resizer script ([ADR-0009](../decisions/0009-sanitised-html-not-raw-mime.md)).
 
 The server has already done the dangerous part, and one of its transformations shapes

@@ -378,6 +378,10 @@ attachment of message 66 reports `"messageId": 48`. It is not a key to look a me
 
 ## Message HTML
 
+The mirror does not call this route: for an HTML message, `body` in the `/body` response is
+the same string. Both come from `IMAPMessage::getHtmlBody`, in every version read from 4.3 to
+6.1, and 98 of 98 messages on the live server compared equal byte for byte.
+
 `GET /api/messages/{id}/html?plain=true` → `text/html`, **not JSON**.
 
 With `plain=true` the server returns the sanitised fragment alone. Without it, the fragment

@@ -56,6 +56,25 @@ struct MirrorBudgetTests {
         #expect(await budget.currentLimit == 2)
     }
 
+    @Test("a lowered limit takes effect even while others are waiting for a slot")
+    func loweringTheLimitIsNotUndoneByWaiters() async throws {
+        let budget = MirrorBudget(limit: 2)
+        await budget.acquire()
+        await budget.acquire()
+        await budget.setLimit(1)
+
+        let waiting = Task { await budget.acquire() }
+        while await budget.waiterCount == 0 { await Task.yield() }
+        // Two are out and one is allowed: the first to come back is not replaced.
+        await budget.release()
+        #expect(await budget.currentInUse == 1)
+        #expect(await budget.waiterCount == 1)
+        // The second is.
+        await budget.release()
+        await waiting.value
+        #expect(await budget.currentInUse == 1)
+    }
+
     @Test("the limit never falls below one, so halving cannot stop the backfill outright")
     func theLimitHasAFloor() async throws {
         let budget = MirrorBudget(limit: 2)

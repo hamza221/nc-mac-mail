@@ -2116,6 +2116,9 @@ The resize handles are drawn by an `NSView`, so the representable resolves
 and hands over an `NSColor` for that one appearance. What would have helped: an `NSColor`
 from `NCDynamicColor` with a dynamic provider, which follows the view's own appearance.
 
+### Faster first sync and sync passes (issue #29): nothing new
+Database and network code only; no component was touched.
+
 ### Counts, chips and note cards cannot be given the words they need
 **Workstream:** accessibility audit (issue #47) · **Component:** `NCNavigationItem`, `NCCounterBubble`, `NCChip`, `NCNoteCard`, `NCListItem`, `NCKeyboardShortcutGlyphs` · **Severity:** friction
 **Where:** NextcloudMail/Views/Sidebar/SidebarRowAccessibility.swift, NextcloudMail/Views/Composer/RecipientField.swift, NextcloudMail/Views/AccountSetup/AccountSetupSheet.swift, NextcloudMail/Commands/SpokenShortcut.swift

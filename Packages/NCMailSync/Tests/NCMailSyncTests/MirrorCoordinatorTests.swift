@@ -145,8 +145,8 @@ struct MirrorCoordinatorTests {
 
     // MARK: - Stage 0
 
-    @Test("priming stores the envelopes it gets free, and stamps lastPrimedAt")
-    func primingStoresItsEnvelopes() async throws {
+    @Test("priming asks for no envelopes, stores none it gets anyway, and stamps lastPrimedAt")
+    func primingAsksForNothing() async throws {
         let inboxRemote = try MirrorTest.recordedMailboxes().inbox
         let store = try MailStore.inMemory()
         _ = try await MirrorTest.mirroredAccount(store)
@@ -156,8 +156,7 @@ struct MirrorCoordinatorTests {
         try await MirrorTest.stubQuietMailboxes(transport, except: inboxRemote)
         await transport.stub(MirrorTest.syncRoute(mailboxId: inboxRemote), with: try .fixture("sync-initial.json"))
         await transport.stub(
-            MirrorTest.messagesRoute(mailboxId: inboxRemote), with: try .fixture("messages-inbox-page1.json"))
-        await transport.stub(MirrorTest.bodyRoute, with: .status(404))
+            MirrorTest.messagesRoute(mailboxId: inboxRemote), with: try .fixture("messages-inbox-page2.json"))
 
         let coordinator = MirrorCoordinator(
             store: store,
@@ -170,10 +169,16 @@ struct MirrorCoordinatorTests {
 
         let inbox = try #require(try await store.mailbox(remoteId: Int64(inboxRemote)))
         #expect(inbox.lastPrimedAt == clock.now)
-        // Measured on the live server and reproduced here: with an empty `ids` the sync
-        // route answers from `findAllIds`, so all 95 come back rather than 87 thread heads.
-        let recorded = try MirrorTest.recordedInbox()
-        #expect(try await store.counts().totalMessages == recorded.count)
+        // An empty `ids` is answered with the whole mailbox by every released server, which
+        // stage 1 would then download a second time.
+        let request = try #require(
+            await transport.requests.first { $0.url?.path.hasSuffix("/mailboxes/\(inboxRemote)/sync") == true }
+        )
+        let body = try #require(request.httpBody)
+        let sent = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+        #expect(sent["ids"] as? [Int] == [0])
+        #expect(sent["init"] as? Bool == true)
+        #expect(try await store.counts().totalMessages == 0, "only the page walk writes envelopes")
     }
 
     @Test("a 202 that resolves on the third try is invisible to everything downstream")
@@ -516,6 +521,151 @@ struct MirrorCoordinatorTests {
         #expect(inbox.syncFailureCount == 0)
     }
 
+    @Test("a mailbox forgotten half way through is walked again from the start, because its ids are new")
+    func aForgottenMailboxIsWalkedFromTheStart() async throws {
+        let inboxRemote = try MirrorTest.recordedMailboxes().inbox
+        let store = try MailStore.inMemory()
+        _ = try await MirrorTest.mirroredAccount(store)
+        let transport = FakeTransport()
+        let recorded = try MirrorTest.recordedInbox()
+        try await MirrorTest.stubBootstrap(transport)
+        try await MirrorTest.stubQuietMailboxes(transport, except: inboxRemote)
+        await transport.stub(MirrorTest.syncRoute(mailboxId: inboxRemote), with: try .fixture("sync-incremental.json"))
+        await transport.stubSequence(
+            MirrorTest.messagesRoute(mailboxId: inboxRemote),
+            [
+                try .fixture("messages-inbox-page1.json"), .status(428),
+                try .fixture("messages-inbox-page1.json"), try .fixture("messages-inbox-page2.json"),
+            ]
+        )
+        await transport.stub(MirrorTest.bodyRoute, with: .status(404))
+
+        let coordinator = MirrorCoordinator(
+            store: store,
+            client: try MirrorTest.client(transport),
+            accountId: 1,
+            configuration: MirrorTest.configuration(envelopePageSize: recorded.count)
+        )
+        await coordinator.start()
+        await coordinator.awaitCurrentRun()
+
+        let hasCursor = await transport.requestURLs
+            .filter { $0.contains("mailboxId=\(inboxRemote)&") }
+            .map { $0.contains("cursor=") }
+        #expect(hasCursor == [false, true, false, true])
+        #expect(try await store.mailbox(remoteId: Int64(inboxRemote))?.envelopesComplete == true)
+    }
+
+    @Test("a run that fails right after a re-prime starts the walk over next time")
+    func aFailureAfterARePrimeDoesNotResumeTheOldWalk() async throws {
+        let inboxRemote = try MirrorTest.recordedMailboxes().inbox
+        let store = try MailStore.inMemory()
+        _ = try await MirrorTest.mirroredAccount(store)
+        let transport = FakeTransport()
+        let recorded = try MirrorTest.recordedInbox()
+        try await MirrorTest.stubBootstrap(transport)
+        try await MirrorTest.stubQuietMailboxes(transport, except: inboxRemote)
+        await transport.stub(MirrorTest.syncRoute(mailboxId: inboxRemote), with: try .fixture("sync-incremental.json"))
+        await transport.stubSequence(
+            MirrorTest.messagesRoute(mailboxId: inboxRemote),
+            [
+                try .fixture("messages-inbox-page1.json"), .status(428), .status(500),
+                try .fixture("messages-inbox-page2.json"),
+            ]
+        )
+        await transport.stub(MirrorTest.bodyRoute, with: .status(404))
+
+        for _ in 0..<2 {
+            let coordinator = MirrorCoordinator(
+                store: store,
+                client: try MirrorTest.client(transport),
+                accountId: 1,
+                configuration: MirrorTest.configuration(envelopePageSize: recorded.count)
+            )
+            await coordinator.start()
+            await coordinator.awaitCurrentRun()
+        }
+
+        let hasCursor = await transport.requestURLs
+            .filter { $0.contains("mailboxId=\(inboxRemote)&") }
+            .map { $0.contains("cursor=") }
+        #expect(hasCursor == [false, true, false, false])
+    }
+
+    @Test("bodies held by a metered network resume with it, not with the next finished folder")
+    func bodiesResumeWhileAFolderIsStillEnumerating() async throws {
+        let mailboxes = try MirrorTest.recordedMailboxes()
+        let slow = try #require(mailboxes.others.first, "the test needs a second mirrored mailbox")
+        let store = try MailStore.inMemory()
+        _ = try await MirrorTest.mirroredAccount(store)
+        let transport = FakeTransport()
+        let recorded = try MirrorTest.recordedInbox()
+        try await MirrorTest.stubBootstrap(transport)
+        try await MirrorTest.stubQuietMailboxes(transport, except: mailboxes.inbox)
+        await transport.stub(
+            MirrorTest.syncRoute(mailboxId: mailboxes.inbox), with: try .fixture("sync-incremental.json"))
+        await transport.stub(
+            MirrorTest.messagesRoute(mailboxId: mailboxes.inbox), with: try .fixture("messages-inbox-page1.json"))
+        await transport.stub(MirrorTest.bodyRoute, with: try .fixture("message-body.json"))
+        async let stalled = transport.stall(MirrorTest.messagesRoute(mailboxId: slow))
+        await Task.yield()
+
+        let coordinator = MirrorCoordinator(
+            store: store,
+            client: try MirrorTest.client(transport),
+            accountId: 1,
+            configuration: MirrorTest.configuration()
+        )
+        await coordinator.apply(conditions: MirrorConditions(isExpensive: true))
+        let request = await stalled
+        #expect(try await store.counts().bodiesPresent == 0)
+
+        await coordinator.apply(conditions: MirrorConditions())
+        for await progress in coordinator.progress where progress.bodiesPresent == recorded.count { break }
+        request.resume()
+        await coordinator.awaitCurrentRun()
+    }
+
+    @Test("bodies start once the inbox is enumerated, while other folders still are not")
+    func bodiesDoNotWaitForEveryFolder() async throws {
+        let mailboxes = try MirrorTest.recordedMailboxes()
+        let slow = try #require(mailboxes.others.first, "the test needs a second mirrored mailbox")
+        let store = try MailStore.inMemory()
+        _ = try await MirrorTest.mirroredAccount(store)
+        let transport = FakeTransport()
+        let recorded = try MirrorTest.recordedInbox()
+        try await MirrorTest.stubBootstrap(transport)
+        for mailbox in mailboxes.mirrored where mailbox != mailboxes.inbox {
+            await transport.stub(
+                MirrorTest.syncRoute(mailboxId: mailbox), with: try .fixture("sync-incremental.json"))
+            await transport.stub(
+                MirrorTest.messagesRoute(mailboxId: mailbox), with: try .fixture("messages-inbox-page2.json"))
+        }
+        await transport.stub(
+            MirrorTest.syncRoute(mailboxId: mailboxes.inbox), with: try .fixture("sync-incremental.json"))
+        await transport.stub(
+            MirrorTest.messagesRoute(mailboxId: mailboxes.inbox), with: try .fixture("messages-inbox-page1.json"))
+        await transport.stub(MirrorTest.bodyRoute, with: try .fixture("message-body.json"))
+        async let stalled = transport.stall(MirrorTest.messagesRoute(mailboxId: slow))
+        await Task.yield()
+
+        let coordinator = MirrorCoordinator(
+            store: store,
+            client: try MirrorTest.client(transport),
+            accountId: 1,
+            configuration: MirrorTest.configuration()
+        )
+        await coordinator.start()
+        let request = await stalled
+        // The slow folder has not answered. Every inbox body arrives regardless.
+        for await progress in coordinator.progress where progress.bodiesPresent == recorded.count { break }
+        #expect(try await store.counts().mailboxesRemaining > 0)
+
+        request.resume()
+        await coordinator.awaitCurrentRun()
+        #expect(try await store.counts().isComplete)
+    }
+
     // MARK: - Pausing
 
     @Test("pause persists, and a coordinator built afterwards does not start on its own")
@@ -624,7 +774,7 @@ struct MirrorCoordinatorTests {
         try await MirrorTest.stubQuietMailboxes(transport, except: inboxRemote)
         await transport.stub(MirrorTest.syncRoute(mailboxId: inboxRemote), with: try .fixture("sync-initial.json"))
         await transport.stub(
-            MirrorTest.messagesRoute(mailboxId: inboxRemote), with: try .fixture("messages-inbox-page2.json"))
+            MirrorTest.messagesRoute(mailboxId: inboxRemote), with: try .fixture("messages-inbox-page1.json"))
         await transport.stub(MirrorTest.bodyRoute, with: .status(404))
 
         let coordinator = MirrorCoordinator(

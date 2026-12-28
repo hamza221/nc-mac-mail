@@ -16,7 +16,7 @@ public import NCMailStore
 /// `EnvelopeWrite`, never a `MessageRecord`: the record carries `bodyState`, so re-syncing
 /// an envelope through it would reset every already-downloaded body to `missing` and the
 /// mirror would re-fetch bodies forever without anything failing. Likewise
-/// ``mailboxWrite(_:accountId:)`` does not set `isMirrored` and ``bodyWrite(_:html:fetchedAt:)`` does
+/// ``mailboxWrite(_:accountId:)`` does not set `isMirrored` and ``bodyWrite(_:fetchedAt:)`` does
 /// not set `byteSize`; the store owns both.
 public enum MirrorMapping {
     // MARK: - Account
@@ -195,21 +195,14 @@ public enum MirrorMapping {
 
     // MARK: - Body
 
-    /// - Parameter html: the sanitised fragment from `GET /messages/{id}/html?plain=true`,
-    ///   or nil when the message has no HTML part and the second request was skipped. When
-    ///   it is nil and the message does have an HTML part — the fragment 404'd while the
-    ///   body did not — `body.body` is stored instead, because a message that renders from a
-    ///   slightly staler copy beats a message that never renders.
-    public static func bodyWrite(
-        _ body: RawBacked<MessageBody>,
-        html: String?,
-        fetchedAt: Int64
-    ) throws -> MessageBodyWrite {
+    /// The text is the response's own `body`: for an HTML message the server fills it from
+    /// the same `getHtmlBody` that `/html?plain=true` answers with (ADR-0220).
+    public static func bodyWrite(_ body: RawBacked<MessageBody>, fetchedAt: Int64) throws -> MessageBodyWrite {
         let value = body.value
         return MessageBodyWrite(
             fetchedAt: fetchedAt,
             hasHtmlBody: value.hasHtmlBody,
-            html: value.hasHtmlBody ? (html ?? value.body) : nil,
+            html: value.hasHtmlBody ? value.body : nil,
             plainBody: value.hasHtmlBody ? nil : value.body,
             signature: value.signature,
             isSenderTrusted: value.isSenderTrusted,
