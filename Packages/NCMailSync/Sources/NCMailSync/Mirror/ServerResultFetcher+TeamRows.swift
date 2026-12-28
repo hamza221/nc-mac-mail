@@ -44,10 +44,23 @@ public struct TeamResourceItem: Codable, Sendable, Hashable, Identifiable {
     public var providerName: String
 
     public var id: String { "\(provider)/\(itemId)" }
+
+    public init(
+        itemId: String, name: String, url: String? = nil, emoji: String? = nil, provider: String, providerName: String
+    ) {
+        self.itemId = itemId
+        self.name = name
+        self.url = url
+        self.emoji = emoji
+        self.provider = provider
+        self.providerName = providerName
+    }
 }
 
 public struct TeamPicture: Codable, Sendable, Equatable {
     public var data: Data
+
+    public init(data: Data) { self.data = data }
 
     /// The web client sends up to 512 pixels a side. A picture beyond this is not worth a database row.
     static let maximumBytes = 5 * 1_024 * 1_024
@@ -73,11 +86,24 @@ public struct RelatedItems: Codable, Sendable, Equatable {
         public var title: String
         public var detail: String?
         public var url: String?
+
+        public init(id: String, title: String, detail: String? = nil, url: String? = nil) {
+            self.id = id
+            self.title = title
+            self.detail = detail
+            self.url = url
+        }
     }
 
     public var talk: [Item] = []
     public var calendar: [Item] = []
     public var deck: [Item] = []
+
+    public init(talk: [Item] = [], calendar: [Item] = [], deck: [Item] = []) {
+        self.talk = talk
+        self.calendar = calendar
+        self.deck = deck
+    }
 }
 
 extension ServerResultFetcher {

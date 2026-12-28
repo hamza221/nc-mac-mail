@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import Foundation
+import NCMailNet
 import NCMailStore
 import NCMailSync
 import OSLog
@@ -20,6 +21,8 @@ final class TeamsModel {
     let sessionId: String
     private(set) var isAvailable = false
     private(set) var teams: [TeamSummary] = []
+    /// The groups an administrator put the login in, by name.
+    private(set) var groups: [UserGroup] = []
     private(set) var loginId: Int64?
 
     let store: MailStore
@@ -42,21 +45,45 @@ final class TeamsModel {
             await withTaskGroup(of: Void.self) { group in
                 group.addTask { await self?.requestWhenEngineRuns() }
                 group.addTask { await self?.observe(loginId: login.loginId) }
+                group.addTask { await self?.observeGroups(loginId: login.loginId) }
             }
         }
     }
 
+    func group(_ id: String) -> UserGroup? { groups.first { $0.id == id } }
+
     /// Asks for a fresh list (subject to the five-minute expiry unless forced).
     func refresh(force: Bool = false) {
         guard let fetcher = fetcher() else { return }
-        Task { await fetcher.request(kind: .teams, key: ServerResultKind.teamsKey, force: force) }
+        Task { await Self.request(fetcher, force: force) }
     }
 
-    /// Asks the server which users and groups match `term`; the answer is the `sharees`
-    /// row the add-member sheet observes.
-    func requestSharees(_ term: String) {
-        guard let fetcher = fetcher() else { return }
-        Task { await fetcher.request(kind: .sharees, key: term) }
+    private static func request(_ fetcher: ServerResultFetcher, force: Bool = false) async {
+        await fetcher.request(kind: .teams, key: ServerResultKind.teamsKey, force: force)
+        await fetcher.request(kind: .userGroups, key: ServerResultKind.teamsKey, force: force)
+    }
+
+    /// Asks for one row and hands on whatever it holds, for as long as the calling task lives. Nil is no
+    /// row yet.
+    func follow(
+        _ kind: ServerResultKind, key: String, _ apply: @MainActor (ServerResultRecord?) -> Void
+    ) async {
+        guard let loginId else { return }
+        await fetcher()?.request(kind: kind, key: key)
+        do {
+            for try await row in store.observeServerResult(kind: kind.rawValue, key: key, loginId: loginId) {
+                apply(row)
+            }
+        } catch {
+            Self.logger.error("team row observation ended: \(String(describing: type(of: error)), privacy: .public)")
+        }
+    }
+
+    /// The new team's id, or the sentence to show.
+    func create(name: String, isLocal: Bool) async -> (id: String?, failure: String?) {
+        let before = Set(teams.map(\.remoteId))
+        if let failure = await perform(.create(name: name, isLocal: isLocal)) { return (nil, failure) }
+        return (teams.first { !before.contains($0.remoteId) && $0.myLevel > 0 }?.remoteId, nil)
     }
 
     /// Runs one edit; nil when it worked, else the sentence to show.
@@ -65,11 +92,32 @@ final class TeamsModel {
             return String(localized: "Teams cannot be changed while this account is signed out.")
         }
         let outcome = await fetcher.run(command)
-        guard case .failure(let error) = outcome else { return nil }
+        guard case .failure(let error) = outcome else {
+            // The rows are written; the observation may bring them a moment later.
+            if isAvailable, let loginId { teams = await load(loginId: loginId) }
+            return nil
+        }
         Self.logger.info("team edit refused: \(error.description, privacy: .public)")
-        if let message = outcome.serverMessage, !message.isEmpty { return message }
-        if case .transport = error {
+        return Self.sentence(for: error, after: command)
+    }
+
+    nonisolated static func sentence(for error: MailError, after command: TeamCommand) -> String {
+        switch error {
+        case .transport:
             return String(localized: "The server could not be reached. Try again when online.")
+        case .forbidden:
+            return String(localized: "The server does not let you do this. Your role in the team may have changed.")
+        case .rateLimited:
+            return String(localized: "The server allows only a few of these at a time. Try again in a minute.")
+        case .server(405, _):
+            if case .make(.folder(let name), _) = command {
+                return String(localized: "There is already something called “\(name)” in your files.")
+            }
+        case .server(_, let message?):
+            // An unexpected failure has the server's name for it on the first line.
+            if let words = message.split(whereSeparator: \.isNewline).last { return String(words) }
+        default:
+            break
         }
         return String(localized: "The server refused the change.")
     }
@@ -79,7 +127,7 @@ final class TeamsModel {
     private func requestWhenEngineRuns() async {
         for _ in 0..<60 {
             if let fetcher = fetcher() {
-                await fetcher.request(kind: .teams, key: ServerResultKind.teamsKey)
+                await Self.request(fetcher)
                 return
             }
             try? await Task.sleep(for: .seconds(1))
@@ -103,6 +151,19 @@ final class TeamsModel {
         }
     }
 
+    private func observeGroups(loginId: Int64) async {
+        do {
+            for try await row in store.observeServerResult(
+                kind: ServerResultKind.userGroups.rawValue, key: ServerResultKind.teamsKey, loginId: loginId)
+            {
+                groups = (row?.answer(as: [UserGroup].self) ?? [])
+                    .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            }
+        } catch {
+            Self.logger.error("groups observation ended: \(String(describing: type(of: error)), privacy: .public)")
+        }
+    }
+
     private func load(loginId: Int64) async -> [TeamSummary] {
         do {
             var summaries: [TeamSummary] = []
@@ -110,7 +171,7 @@ final class TeamsModel {
                 guard let id = record.id else { continue }
                 summaries.append(TeamSummary(record: record, members: try await store.teamMembers(teamId: id)))
             }
-            return summaries
+            return summaries.sorted(by: TeamSummary.precedes)
         } catch {
             Self.logger.error("teams read failed: \(String(describing: type(of: error)), privacy: .public)")
             return teams
