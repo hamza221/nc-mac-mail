@@ -14,6 +14,8 @@ import SwiftUI
 /// are disabled.
 struct ComposerCommandActions {
     var send: @MainActor () -> Void
+    /// Sends at once, dropping a scheduled time, as the toolbar's Send now does.
+    let sendNow: @MainActor () -> Void
     var saveDraft: @MainActor () -> Void
     /// False while there is no recipient or a send is already running.
     var canSend: Bool
@@ -104,7 +106,8 @@ struct ComposerMenuItems: View {
     private func run(_ command: ComposerCommand) {
         guard let composer else { return }
         switch command {
-        case .send, .sendNow: composer.send()
+        case .send: composer.send()
+        case .sendNow: composer.sendNow()
         case .saveDraft: composer.saveDraft()
         case .heading1, .heading2, .heading3:
             if let level = command.headingLevel { composer.heading?(level) }

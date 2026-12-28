@@ -9,6 +9,14 @@ import SwiftUI
 enum SettingsStatus: Equatable {
     case success(String)
     case failure(String)
+
+    /// Speaks the line, for a status that appears away from the focused control.
+    func announce() {
+        switch self {
+        case .success(let text): Announcer.announce(text)
+        case .failure(let text): Announcer.announce(text, urgent: true)
+        }
+    }
 }
 
 struct SettingsStatusLine: View {
@@ -22,6 +30,21 @@ struct SettingsStatusLine: View {
             NCNoteCard(.error) { Text(text).textSelection(.enabled) }
         case nil:
             EmptyView()
+        }
+    }
+}
+
+/// Why the Save under it is disabled; nothing while the form is complete.
+struct FormProblemLine: View {
+    let problem: String?
+
+    @Environment(\.ncTheme) private var theme
+
+    var body: some View {
+        if let problem {
+            Text(problem)
+                .font(.callout)
+                .foregroundStyle(theme.colors.error.element)
         }
     }
 }

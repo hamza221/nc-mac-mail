@@ -16,6 +16,11 @@ extension MessageViewModel {
 
     var isFollowUp: Bool { tags.contains { $0.imapLabel == Self.followUpLabel } }
 
+    /// What the primary reply button does, and so what it is called wherever it is drawn.
+    var primaryReplyMode: ReplyMode {
+        .primary(severalRecipients: header?.hasSeveralRecipients == true, isFollowUp: isFollowUp)
+    }
+
     /// Smart replies, per the web's gates: not where free prompt is known off, not in Trash
     /// or Junk, and not on a follow-up, which is answered with "Follow up" instead.
     var offersSmartReplies: Bool {

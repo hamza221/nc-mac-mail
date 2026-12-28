@@ -33,6 +33,11 @@ struct InvitationCard: View {
             if state == .invited || state == .uninvited {
                 if showsMoreOptions { moreOptions }
                 actions
+                if let missing = model.missingEventCalendar {
+                    Text(verbatim: missing.reason).font(.caption)
+                    Text(MissingEventCalendar.recovery).font(.caption).foregroundStyle(.secondary)
+                    OpenCalendarButton(server: model.services.server).buttonStyle(.tertiary)
+                }
             } else if state == .past || state == .uninvitedPast {
                 hint("This message has an attached invitation but the invitation dates are in the past")
             } else if state == .notAttendee {
@@ -124,6 +129,17 @@ struct InvitationCard: View {
         case .updated: "This event was updated"
         case .cancelled: "This event was cancelled"
         }
+    }
+}
+
+/// The way out of ``MissingEventCalendar``: calendars are made in Nextcloud Calendar.
+struct OpenCalendarButton: View {
+    let server: URL
+
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Button("Open Nextcloud Calendar") { openURL(CalendarObjects.webURL(server: server)) }
     }
 }
 

@@ -35,7 +35,9 @@ struct TriageCommandsTests {
         for action in bound {
             #expect(rows.contains { $0.id == action.rawValue })
         }
-        #expect(rows.count == bound.count + ComposerCommand.allCases.count + 1 + KeyboardShortcutRow.platform.count)
+        #expect(
+            rows.count == bound.count + ComposerCommand.allCases.count + ZoomCommand.allCases.count + 1
+                + KeyboardShortcutRow.platform.count)
         #expect(rows.contains { $0.id == ShortcutCommand.toggleSidebar.id && $0.keys == "⌃⌘S" })
         // The composer's keys (§2.6 and the brief) are listed too.
         let composerKeys = Set(
@@ -230,5 +232,19 @@ struct TriageCommandsTests {
         #expect(await context.primaryReplyMode(for: single) == .sender)
         #expect(await context.primaryReplyMode(for: several) == .all)
         #expect(await context.primaryReplyMode(for: followUp) == .followUp)
+    }
+
+    @Test("a pane that goes after its replacement came leaves the toolbar's message alone")
+    func onlyTheLatestPaneWithdrawsItsMessage() async throws {
+        let context = TriageContext(store: try await TriageMirror.seed().store)
+        let (old, new) = (NSObject(), NSObject())
+        let message = TriageContext.OpenMessage(messageId: 1, hasSeveralRecipients: true, isFollowUp: false)
+        context.show(message, from: old)
+        context.show(message, from: new)
+
+        context.withdraw(from: old)
+        #expect(context.openMessage == message)
+        context.withdraw(from: new)
+        #expect(context.openMessage == nil)
     }
 }

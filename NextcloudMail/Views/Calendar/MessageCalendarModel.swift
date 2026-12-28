@@ -33,6 +33,8 @@ final class MessageCalendarModel {
     /// object, whose card is the way to put that event in a calendar.
     private(set) var calendarAttachments: [AttachmentRecord] = []
     private(set) var calendars: [CalendarRecord] = []
+    /// Whether ``calendars`` is the mirror's answer yet, rather than the empty start.
+    private(set) var hasLoadedCalendars = false
     /// The login's account and alias addresses, lowercased: who "me" is on an invitation.
     private(set) var addresses: Set<String> = []
     /// Who answers an invitation that lists none of `addresses`: the account the message
@@ -62,6 +64,11 @@ final class MessageCalendarModel {
 
     var eventCalendars: [CalendarRecord] { CalendarObjects.eventCalendars(calendars) }
     var taskCalendars: [CalendarRecord] { CalendarObjects.taskCalendars(calendars) }
+
+    /// Why nothing can be answered or created, once the calendars are read.
+    var missingEventCalendar: MissingEventCalendar? {
+        hasLoadedCalendars ? CalendarObjects.missingEventCalendar(in: calendars) : nil
+    }
 
     /// Where an invitation answer goes, as "More options" shows it.
     enum AnswerTarget: Equatable {
@@ -117,6 +124,7 @@ final class MessageCalendarModel {
         invitations = []
         itinerary = []
         calendarAttachments = []
+        hasLoadedCalendars = false
         guest = nil
         answers = [:]
         imported = [:]
@@ -164,6 +172,7 @@ final class MessageCalendarModel {
             for try await rows in services.store.observeCalendars(loginId: context.loginId) {
                 guard self.context == context else { return }
                 calendars = rows
+                hasLoadedCalendars = true
             }
         } catch {
             calendarLog.error("calendar observation stopped: \(RenderFailure.label(error), privacy: .public)")

@@ -15,10 +15,12 @@ struct MessageHeaderView<Menu: View>: View {
     let security: MessageSecurityInfo
     /// The message's mailbox, beside the sender as in the collapsed rows; nil hides it.
     let mailbox: ThreadMailboxBadge?
-    /// False in a conversation of one, which has nothing to collapse into.
-    let canCollapse: Bool
-    let collapse: () -> Void
-    /// Nil is the primary reply: Reply all, Reply or Follow up, as the message calls for.
+    /// Nil in a conversation of one, which has nothing to collapse into.
+    let collapse: (() -> Void)?
+    let collapseFocus: ThreadDisclosureFocus
+    /// Reply all, Reply or Follow up, as the message calls for.
+    let primaryReplyMode: ReplyMode
+    /// Nil is the primary reply.
     let reply: (ReplyMode?) -> Void
     let forward: () -> Void
     @ViewBuilder let menu: () -> Menu
@@ -45,6 +47,15 @@ struct MessageHeaderView<Menu: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: theme.metrics.spacing.standard) {
             HStack(alignment: .center, spacing: theme.metrics.spacing.standard) {
+                if let collapse {
+                    Button(action: collapse) {
+                        MailSymbol.expand.view(size: .small, label: .text("Collapse message"))
+                    }
+                    .buttonStyle(.icon)
+                    .help("Collapse message")
+                    .accessibilityValue(Text("Expanded"))
+                    .modifier(collapseFocus)
+                }
                 if let mailbox { ThreadMailboxIcon(badge: mailbox) }
                 if let sender = header.sender {
                     RecipientBubble(email: sender.email ?? "", label: sender.label, accountId: header.accountId)
@@ -83,8 +94,8 @@ struct MessageHeaderView<Menu: View>: View {
                 actionBar
             }
             .contentShape(Rectangle())
-            .onTapGesture { if canCollapse { collapse() } }
-            .accessibilityAction(named: Text("Collapse message")) { if canCollapse { collapse() } }
+            // The whole header for a pointer; the keyboard and VoiceOver have the button.
+            .gesture(TapGesture().onEnded { collapse?() }, isEnabled: collapse != nil)
 
             if !recipients.isEmpty {
                 recipientRow
@@ -114,11 +125,10 @@ struct MessageHeaderView<Menu: View>: View {
             Button {
                 reply(nil)
             } label: {
-                (header.hasSeveralRecipients ? MailSymbol.replyAll : MailSymbol.answered)
-                    .view(size: .small, label: .text(header.hasSeveralRecipients ? "Reply all" : "Reply"))
+                primaryReplyMode.symbol.view(size: .small, label: .content(primaryReplyMode.title))
             }
             .buttonStyle(.icon)
-            .help(header.hasSeveralRecipients ? "Reply all" : "Reply")
+            .help(Text(verbatim: primaryReplyMode.title))
             Button(action: forward) {
                 MailSymbol.forward.view(size: .small, label: .text("Forward"))
             }

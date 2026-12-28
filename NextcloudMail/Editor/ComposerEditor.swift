@@ -21,6 +21,8 @@ struct ComposerEditor: View {
     var scrollsToolbar = false
     /// Shown while the document is empty.
     var placeholder: String?
+    /// What VoiceOver calls the text area. It must not depend on what is written in it.
+    var editorLabel = String(localized: "Message body")
     /// Set where images can come from Nextcloud Files; the toolbar then offers both sources.
     var onInsertImageFromFiles: (() -> Void)?
 
@@ -46,10 +48,21 @@ struct ComposerEditor: View {
             } else {
                 // A text view draws one document's storage for life, so another document
                 // needs another view.
-                RichTextEditor(document: document, onFileDrop: onFileDrop)
+                RichTextEditor(document: document, label: editorLabel, onFileDrop: onFileDrop)
                     .id(ObjectIdentifier(document))
                     .overlay(alignment: .topLeading) { placeholderText }
                     .overlay { GeometryReader { triggerSuggestions(in: $0.size) } }
+                    .popover(
+                        isPresented: Binding(
+                            get: { document.imageDescriptionAnchor != nil },
+                            set: { if !$0 { document.imageDescriptionAnchor = nil } }),
+                        attachmentAnchor: .rect(.rect(document.imageDescriptionAnchor ?? .zero))
+                    ) {
+                        ImageDescriptionEditor(alt: document.selection.imageAlt) { alt in
+                            document.setImageAlt(alt)
+                            document.imageDescriptionAnchor = nil
+                        }
+                    }
             }
         }
         .onChange(of: showingSource) { _, showing in

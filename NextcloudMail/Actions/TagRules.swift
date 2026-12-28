@@ -40,6 +40,12 @@ enum TagRules {
         return tag.displayName
     }
 
+    /// The spoken name of a tag's Set/Unset button, whose visible title does not say which tag.
+    static func toggleLabel(of tag: TagRecord, isSet: Bool) -> String {
+        let name = displayName(of: tag)
+        return isSet ? String(localized: "Unset tag \(name)") : String(localized: "Set tag \(name)")
+    }
+
     /// Defaults first, then the tags every envelope already has, then alphabetical.
     ///
     /// The web sorts defaults *descending* by name (its comparator returns 1 when `a < b`),

@@ -21,6 +21,13 @@ import Observation
 @MainActor
 @Observable
 final class TriageContext {
+    /// What the toolbar needs to know about the message the pane has open.
+    struct OpenMessage: Equatable {
+        let messageId: Int64
+        let hasSeveralRecipients: Bool
+        let isFollowUp: Bool
+    }
+
     let actions: MessageActions
 
     /// The middle column, for the selection and for the rows that give it an order.
@@ -52,8 +59,19 @@ final class TriageContext {
     /// bar, the toolbar and the context menu alike; presented by `.triagePresentations`.
     var presentation: TriagePresentation?
 
+    /// The message open in the main window's pane, for the toolbar's Reply, Reply all and
+    /// Forward. Not the selection: in a conversation the pane can have another message expanded.
+    private(set) var openMessage: OpenMessage?
+    @ObservationIgnored private weak var openMessageOwner: AnyObject?
+
     /// The window that shows the message list. Set by `RootSplitView`.
     weak var listWindow: NSWindow?
+    /// What Edit ▸ Undo and Redo act on.
+    @ObservationIgnored private(set) lazy var editHistory = EditHistory { [weak self] in
+        self.flatMap {
+            TypingUndo.target(in: NSApp.keyWindow, listWindow: $0.listWindow, mail: $0.actions.undoManager)
+        }
+    }
     /// Whether the caret is in the list's search field. Set by `SearchableMessageList`.
     var isSearchFieldFocused = false
 
@@ -105,10 +123,13 @@ final class TriageContext {
     /// observation window and therefore misses a row that newly arrived mail has pushed past
     /// the window's end.
     var selection: Selection {
-        guard let listStore else { return Selection(messageIds: []) }
-        return Selection(
-            ids: listStore.selection,
-            orderedBy: listStore.rows,
+        listStore.map { selection(of: $0.selection) } ?? Selection(messageIds: [])
+    }
+
+    private func selection(of ids: Set<Int64>) -> Selection {
+        Selection(
+            ids: ids,
+            orderedBy: listStore?.rows ?? [],
             scope: Selection.scope(for: navigation?.listView ?? .threaded)
         )
     }
@@ -143,10 +164,21 @@ final class TriageContext {
             && navigation?.selection.flatMap { MessageListSource($0) } != nil
     }
 
-    /// Junk's menu title, which follows the web's toggle: "Mark Not Junk" when every selected
-    /// message is already junk.
-    var junkTitle: String {
-        actions.selectionIsJunk ? String(localized: "Mark Not Junk") : TriageAction.junk.title
+    /// The action as its controls name it: a toggle says what it is about to do.
+    ///
+    /// - Parameter ids: the rows a right-click landed on; nil is the selection. Rows outside the
+    ///   selection are named from the list until the menu has made them the selection.
+    func title(of action: TriageAction, on ids: Set<Int64>? = nil) -> String {
+        let selected = listStore?.selection ?? []
+        let acted = ids.map { $0.isSubset(of: selected) ? selected : $0 } ?? selected
+        if let exact = actions.selectionToggles, exact.ids == acted { return exact.title(of: action) }
+        let rows = listStore?.rows.filter { acted.contains($0.id) } ?? []
+        return TriageToggles(rows: rows)?.title(of: action) ?? action.title
+    }
+
+    /// What the toggles will do to rows that are not the selection, for the hover buttons.
+    func toggles(on ids: Set<Int64>) async -> TriageToggles? {
+        try? await actions.toggles(for: selection(of: ids))
     }
 
     /// Runs one action. The single entry point the toolbar, the context menu and the menu bar
@@ -158,12 +190,7 @@ final class TriageContext {
     /// The same, on rows that are not the selection — the list's hover buttons act on the
     /// row under the pointer without selecting it (which would open it and mark it read).
     func perform(_ action: TriageAction, on ids: Set<Int64>) async {
-        let rows = listStore?.rows ?? []
-        await perform(
-            action,
-            selection: Selection(
-                ids: ids, orderedBy: rows, scope: Selection.scope(for: navigation?.listView ?? .threaded))
-        )
+        await perform(action, selection: selection(of: ids))
     }
 
     /// The mode the hover Reply takes for one row (nextcloud/mail#13310), read from the
@@ -180,6 +207,19 @@ final class TriageContext {
     /// Opens a reply to one row without selecting it, as the other hover actions do.
     func reply(to messageId: Int64, mode: ReplyMode) {
         openComposer?(.reply(messageId: messageId, mode: mode))
+    }
+
+    /// The pane says what it has open. `owner` is the pane's model: a layout or account change
+    /// builds the new pane before the old one goes, and only the latest may clear the value.
+    func show(_ message: OpenMessage?, from owner: AnyObject) {
+        openMessage = message
+        openMessageOwner = owner
+    }
+
+    func withdraw(from owner: AnyObject) {
+        guard openMessageOwner === owner else { return }
+        openMessage = nil
+        openMessageOwner = nil
     }
 
     private func perform(_ action: TriageAction, selection: Selection) async {

@@ -12,7 +12,7 @@ import Observation
 final class KeyWindow {
     static let shared = KeyWindow()
 
-    private var key: ObjectIdentifier?
+    private(set) var key: ObjectIdentifier?
     @ObservationIgnored private var observers: [any NSObjectProtocol] = []
 
     /// - Parameter center: a test passes its own.

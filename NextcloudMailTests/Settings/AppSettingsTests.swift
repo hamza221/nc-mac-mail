@@ -431,9 +431,9 @@ struct AppSettingsModelTests {
         defer { model.stop() }
         #expect(await settled { !model.logins.isEmpty })
 
-        #expect(!(await model.addInternalAddress("not an address")))
-        #expect(await model.addInternalAddress("@Corp.example"))
-        #expect(await model.addInternalAddress("boss@else.example"))
+        #expect(await model.addInternalAddress("not an address") != nil)
+        #expect(await model.addInternalAddress("@Corp.example") == nil)
+        #expect(await model.addInternalAddress("boss@else.example") == nil)
         #expect(await settled { model.internalAddresses.map(\.address) == ["corp.example", "boss@else.example"] })
         if let domain = model.internalAddresses.first {
             await model.removeInternalAddress(domain)
@@ -448,22 +448,22 @@ struct AppSettingsModelTests {
         defer { model.stop() }
         #expect(await settled { !model.logins.isEmpty })
 
-        #expect(await model.createTextBlock(title: "Greeting", content: "<p>Hello</p>"))
+        #expect(await model.createTextBlock(title: "Greeting", content: "<p>Hello</p>") == nil)
         #expect(await settled { model.ownTextBlocks.map(\.title) == ["Greeting"] })
         let block = try #require(model.ownTextBlocks.first)
         #expect(block.remoteId < 0)
 
         let bob = ShareeSuggestion(shareWith: "bob", type: "user", displayName: "Bob")
         let team = ShareeSuggestion(shareWith: "team", type: "group", displayName: "Team")
-        #expect(await model.share(block, with: team))
-        #expect(await model.share(block, with: bob))
+        #expect(await model.share(block, with: team) == nil)
+        #expect(await model.share(block, with: bob) == nil)
         #expect(await settled { model.shares(of: block).map(\.shareWith) == ["bob", "team"] })
 
         let bobShare = try #require(model.shares(of: block).first)
-        #expect(await model.unshare(block, share: bobShare))
+        #expect(await model.unshare(block, share: bobShare) == nil)
         #expect(await settled { model.shares(of: block).map(\.shareWith) == ["team"] })
 
-        #expect(await model.updateTextBlock(block, title: "Hi", content: "<p>Hi</p>"))
+        #expect(await model.updateTextBlock(block, title: "Hi", content: "<p>Hi</p>") == nil)
         #expect(await settled { model.ownTextBlocks.first?.title == "Hi" })
         await model.deleteTextBlock(try #require(model.ownTextBlocks.first))
         #expect(await settled { model.ownTextBlocks.isEmpty })

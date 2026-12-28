@@ -2122,3 +2122,23 @@ from `NCDynamicColor` with a dynamic provider, which follows the view's own appe
 
 ### Faster first sync and sync passes (issue #29): nothing new
 Database and network code only; no component was touched.
+
+### Counts, chips and note cards cannot be given the words they need
+**Workstream:** accessibility audit (issue #47) · **Component:** `NCNavigationItem`, `NCCounterBubble`, `NCChip`, `NCNoteCard`, `NCListItem`, `NCKeyboardShortcutGlyphs` · **Severity:** friction
+**Where:** NextcloudMail/Views/Sidebar/SidebarRowAccessibility.swift, NextcloudMail/Views/Composer/RecipientField.swift, NextcloudMail/Views/AccountSetup/AccountSetupSheet.swift, NextcloudMail/Commands/SpokenShortcut.swift
+- `NCNavigationItem` speaks every count as "N unread", contacts and outgoing messages too, and
+  the bubble's label cannot be passed through it. It has no slot for a status glyph. The app
+  replaces the row's accessibility. Wanted: `countLabel:` and a trailing status slot.
+- `NCChip` takes its accessible name and its remove action's name from the visible text, shows
+  its role by colour only and has no selected state. Wanted: `accessibilityLabel:`,
+  `removeLabel:`, `isSelected:` with a checkmark.
+- `NCNoteCard` neither announces itself nor takes focus, so every inline error adds both by
+  hand. Wanted: `announces:`.
+- `NCListItem` cuts its subtitle at one line, which can hide the part that tells two people
+  apart, and merges its children, so a button in a row has to become a row action.
+- `NCKeyboardShortcutGlyphs.accessibilityDescription` ends in the raw glyph (⌫, ←, ↩).
+### Reply buttons in the toolbar: nothing new
+`NCButtonStyle.icon` and the existing symbols covered it.
+
+### Composer text in dark mode: nothing new
+The default colour is AppKit's own `NSColor.textColor`; no component was involved.

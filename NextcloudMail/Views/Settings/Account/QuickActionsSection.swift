@@ -79,17 +79,20 @@ struct QuickActionEditor: View {
     let model: AccountSettingsModel
     let account: AccountRecord
 
+    /// What the server holds, so Save writes only what changed. Nothing, a removed step
+    /// included, is written before Save, so Cancel leaves the action as it was.
+    let original: QuickActionDraft?
+
     @State private var draft: QuickActionDraft
-    /// What the server holds, so Save writes only changed steps.
-    @State private var original: QuickActionDraft?
+    @State private var saving = SettingsSheetSave()
     @Environment(\.dismiss) private var dismiss
     @Environment(AppSession.self) private var session
 
     init(model: AccountSettingsModel, account: AccountRecord, draft: QuickActionDraft, original: QuickActionDraft?) {
         self.model = model
         self.account = account
+        self.original = original
         _draft = State(initialValue: draft)
-        _original = State(initialValue: original)
     }
 
     var body: some View {
@@ -114,17 +117,27 @@ struct QuickActionEditor: View {
             }
             .formStyle(.grouped)
             Divider()
-            HStack {
-                Spacer()
-                Button(String(localized: "Cancel"), role: .cancel) { dismiss() }
-                BusyButton(title: String(localized: "Save"), isDisabled: !draft.canSave) {
-                    if await model.save(draft, original: original) { dismiss() }
+            VStack(alignment: .leading) {
+                SettingsStatusLine(status: saving.status)
+                HStack {
+                    Spacer()
+                    Button(String(localized: "Cancel"), role: .cancel) { dismiss() }
+                    BusyButton(title: String(localized: "Save"), isDisabled: !draft.canSave) {
+                        if await saving.run(save) { dismiss() }
+                    }
+                    .keyboardShortcut(.defaultAction)
                 }
-                .keyboardShortcut(.defaultAction)
             }
             .padding()
         }
         .frame(minWidth: 520, minHeight: 420)
+    }
+
+    private func save() async -> String? {
+        var saved = draft
+        let failure = await model.save(&saved, original: original)
+        draft = saved
+        return failure
     }
 
     private func stepRow(_ step: Binding<QuickActionDraft.Step>) -> some View {
@@ -134,7 +147,7 @@ struct QuickActionEditor: View {
                 .frame(minWidth: 140, alignment: .leading)
             switch step.wrappedValue.name {
             case QuickActionStep.applyTag:
-                Picker(String(localized: "Tag"), selection: step.tagRemoteId) {
+                Picker(draft.label(of: .tag, for: id), selection: step.tagRemoteId) {
                     Text("Select a tag").tag(Int64?.none)
                     ForEach(tags, id: \.remoteId) { tag in
                         Text(TagRules.displayName(of: tag)).tag(Int64?.some(tag.remoteId))
@@ -143,7 +156,7 @@ struct QuickActionEditor: View {
                 .labelsHidden()
             case QuickActionStep.moveThread:
                 InlineMailboxPicker(
-                    title: String(localized: "Folder"),
+                    title: draft.label(of: .folder, for: id),
                     accountId: account.id,
                     store: session.store,
                     selection: Binding(
@@ -161,33 +174,24 @@ struct QuickActionEditor: View {
             Button("↑") { draft.move(id, by: -1) }
                 .disabled(!draft.canMove(id, by: -1))
                 .help(String(localized: "Move up"))
-                .accessibilityLabel(String(localized: "Move up"))
+                .accessibilityLabel(draft.label(of: .moveUp, for: id))
             Button("↓") { draft.move(id, by: 1) }
                 .disabled(!draft.canMove(id, by: 1))
                 .help(String(localized: "Move down"))
-                .accessibilityLabel(String(localized: "Move down"))
+                .accessibilityLabel(draft.label(of: .moveDown, for: id))
             Button(role: .destructive) {
-                remove(id)
+                draft.remove(id)
             } label: {
                 MailSymbol.remove.view(size: .small)
             }
             .buttonStyle(.borderless)
             .help(String(localized: "Remove"))
-            .accessibilityLabel(String(localized: "Remove"))
+            .accessibilityLabel(draft.label(of: .remove, for: id))
         }
     }
 
     /// The tags a step may apply: not Important, not the hidden system labels.
     private var tags: [TagRecord] {
         model.tags.filter(TagRules.isListed)
-    }
-
-    /// The web deletes a saved step as soon as its ✕ is pressed; the original forgets it so
-    /// Save does not try to write it again.
-    private func remove(_ id: QuickActionDraft.Step.ID) {
-        guard let step = draft.remove(id) else { return }
-        guard step.remoteId != nil else { return }
-        original?.steps.removeAll { $0.remoteId == step.remoteId }
-        Task { await model.deleteStep(step, of: draft.remoteId) }
     }
 }

@@ -77,19 +77,18 @@ struct FiltersSection: View {
         .onTapGesture { editing = filter }
     }
 
-    /// Replaces the edited filter, or appends a new one, and sends the list.
-    private func save(_ filter: MailFilterDraft) async -> Bool {
+    /// Replaces the edited filter, or appends a new one, and sends the list. Nil on success,
+    /// else the message for the editor to show: this page's own status is behind its sheet.
+    private func save(_ filter: MailFilterDraft) async -> String? {
         var filters = model.filters ?? []
         if let index = filters.firstIndex(where: { $0.serverId != nil && $0.serverId == filter.serverId }) {
             filters[index] = filter
         } else {
             filters.append(filter)
         }
-        let outcome = await model.saveFilters(filters)
-        status =
-            outcome.isSuccess
-            ? .success(String(localized: "Filter saved")) : .failure(String(localized: "Could not save filter"))
-        return outcome.isSuccess
+        guard await model.saveFilters(filters).isSuccess else { return String(localized: "Could not save filter") }
+        status = .success(String(localized: "Filter saved"))
+        return nil
     }
 
     private func delete(_ filter: MailFilterDraft) async {
@@ -105,16 +104,18 @@ struct FiltersSection: View {
 struct MailFilterEditor: View {
     let model: AccountSettingsModel
     let account: AccountRecord
-    let save: (MailFilterDraft) async -> Bool
+    /// Nil on success, else the message to show.
+    let save: (MailFilterDraft) async -> String?
 
     @State private var draft: MailFilterDraft
     @State private var showingHelp = false
+    @State private var saving = SettingsSheetSave()
     @Environment(\.dismiss) private var dismiss
     @Environment(AppSession.self) private var session
 
     init(
         model: AccountSettingsModel, account: AccountRecord, filter: MailFilterDraft,
-        save: @escaping (MailFilterDraft) async -> Bool
+        save: @escaping (MailFilterDraft) async -> String?
     ) {
         self.model = model
         self.account = account
@@ -178,13 +179,16 @@ struct MailFilterEditor: View {
             }
             .formStyle(.grouped)
             Divider()
-            HStack {
-                Spacer()
-                Button(String(localized: "Cancel"), role: .cancel) { dismiss() }
-                BusyButton(title: String(localized: "Save filter"), isDisabled: !draft.isValid) {
-                    if await save(draft.forSaving) { dismiss() }
+            VStack(alignment: .leading) {
+                SettingsStatusLine(status: saving.status)
+                HStack {
+                    Spacer()
+                    Button(String(localized: "Cancel"), role: .cancel) { dismiss() }
+                    BusyButton(title: String(localized: "Save filter"), isDisabled: !draft.isValid) {
+                        if await saving.run({ await save(draft.forSaving) }) { dismiss() }
+                    }
+                    .keyboardShortcut(.defaultAction)
                 }
-                .keyboardShortcut(.defaultAction)
             }
             .padding()
         }
