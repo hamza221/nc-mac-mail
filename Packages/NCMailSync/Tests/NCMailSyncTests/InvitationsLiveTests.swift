@@ -57,7 +57,7 @@ struct InvitationsLiveTests {
         }
 
         func syncedContacts() async throws -> [ContactRecord] {
-            _ = await contacts.syncNow()
+            _ = try #require(await contacts.syncNow(), "the contacts sync failed")
             for try await rows in store.observeContacts(loginId: id) { return rows }
             return []
         }
