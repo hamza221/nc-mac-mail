@@ -118,6 +118,11 @@ STANDING          WS-43 feedback v2 (∞)   WS-44 parity audit (lands last)
 | [WS-43](briefs/WS-43-feedback-v2.md) | Feedback v2 | all | `docs/feedback/**` | S |
 | [WS-44](briefs/WS-44-parity-audit.md) | Parity audit | all | `docs/product/parity.md` status column | M |
 
+## v3 workstreams
+
+WS-45 to WS-61 deliver the calendar. Their table, dependencies and ownership are in
+[v3-calendar-plan.md](v3-calendar-plan.md#workstreams); the rules below apply to them too.
+
 ## File ownership
 
 One rule: **an agent edits only what its workstream owns.** Anything else is a request to

@@ -67,6 +67,10 @@ Every brief has the same shape:
 | [WS-42](WS-42-system-integration.md) | System integration: default mail app, mailto, Spotlight, widgets, Share extension, Services | 5 |
 | [WS-43](WS-43-feedback-v2.md) | Feedback v2 | ∞ |
 | [WS-44](WS-44-parity-audit.md) | Parity audit | end |
+| [WS-45](WS-45-calendar-engine.md) | iCalendar engine | v3, 1 |
+| [WS-46](WS-46-caldav-surface.md) | CalDAV and Calendar app API surface | v3, 1 |
+| [WS-47](WS-47-calendar-store.md) | Calendar store | v3, 1 |
+| [WS-48](WS-48-calendar-grid.md) | Calendar grid | v3, 1 |
 
 ## Rules that apply to every brief
 
