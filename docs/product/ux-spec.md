@@ -50,7 +50,7 @@ One selection drives the content and detail columns. It is a `SidebarSelection`:
 | `.priorityInbox` | Important, follow-ups, then the rest | the message | WS-28 / WS-29 |
 | `.favorites(inboxId:)` | the starred messages of that Inbox | the message | WS-28 / WS-29 |
 | `.outbox` | the server outbox: scheduled and failed sends | the outbox message | WS-27 |
-| `.contacts(sessionId:, scope:)` | the contact list of one login, `scope` = All, Favorites, one address book, one group, one team, Recently contacted ([ADR-0070](../decisions/0070-contacts-sidebar-section.md)) | the contact card | WS-35 |
+| `.contacts(sessionId:, scope:)` | the contact list of one login, `scope` = All, Favorites, one address book, one group, one team, Recently contacted, External invitations ([ADR-0070](../decisions/0070-contacts-sidebar-section.md)) | the contact card | WS-35 |
 
 Every selection now has its view — Contacts last, with WS-35 ([Contacts](#contacts-ws-35)); the
 placeholder the shell showed until then is gone. The sync engine keeps running underneath
@@ -1697,6 +1697,49 @@ Contacts' `X-MANAGERSNAME;UID=` (also what the server writes from a user profile
 field), looked up in the card's own address book. A manager that is not in the book is said
 so ("Manager *name* is not in this address book") and the card heads its own chart; a
 reporting loop is cut at its alphabetically first member, which says so.
+
+## External invitations (WS-68)
+
+Inviting somebody on another server, so that each of you gets the other as a contact with a
+Federated Cloud ID ([ADR-0157](../decisions/0157-external-invitations-are-online-commands.md)). The
+list is read from the mirror. Everything else asks the server at once and shows its answer.
+
+**The gate.** Nothing shows until the server has answered the list, which needs its Contacts app
+and an administrator who switched invitations on. If that is taken back, the row goes, and a
+window that was showing it goes to All contacts. A failed request keeps the last list.
+
+**Sidebar**, after the teams: **External invitations**, with the number that are still open.
+
+**List** (content column, in place of the contacts): **Invite…** and **Accept invitation…** on
+top, then the open invitations, newest first. A row is the address it was sent to, or "Link
+only", and "Expires *date*". With none: "No open invitations" and one line on what they are for.
+
+**Invitation** (detail column): who it is for, **Sent to**, **Created**, **Expires**, and
+
+- **Resend email** for one with an address, **Send by email…** for one without;
+- **Copy link** and **Copy code**, which say "Link copied" or "Code copied" for a moment. Neither
+  is ever shown on screen;
+- **Revoke…**, after a question: "The link and the code stop working."
+
+An error appears under the buttons, in the server's words when it sent any. An invitation that is
+no longer open says so and leaves the list.
+
+**Invite** sheet: one line on what happens, **Email address (optional)**, **Personal message
+(optional)**, which needs an address. The button says **Send invitation** with an address and
+**Create invitation** without, and then a line says to copy the link or the code and pass it on.
+Some servers insist on an address; their message appears under the fields. The new invitation is
+selected when the sheet closes. **Send by email…** opens the same sheet with the address required.
+
+**Accept invitation** sheet, in two steps:
+
+1. **Invitation link or code**: paste either. Anything that is neither is refused here, before a
+   request.
+2. **The server** it comes from, then **What is sent there**: your Federated Cloud ID, name and
+   email address, with their values. **Accept** sends them; **Back** and **Cancel** send nothing.
+   An account without an email address cannot accept, and the sheet says so.
+
+After accepting, the contacts are synced and the list says "Accepted. *Server* is now in your
+contacts" with the new contact's name.
 
 ## Calendar grid (WS-48)
 

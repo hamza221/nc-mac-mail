@@ -83,7 +83,7 @@ second.
 | WS-65 | Contact writes: move, clone, shares, social setting | 46, 50, 62 | `NCMailSync/Contacts/**`, contact kinds in `NCMailSync/Operations/**` | M |
 | WS-66 | Address books, import, merge | 65 | `Views/Contacts/AddressBooks/**` | L |
 | WS-67 | Teams, user groups, organisation chart, shared items | 46 | `Views/Contacts/Teams/**`, `ServerResultFetcher+Teams.swift` | L |
-| WS-68 | External invitations | 46 | `Views/Contacts/Invitations/**`, `NCMailNet/Endpoints/Endpoints+Invitations.swift` | M |
+| [WS-68](briefs/WS-68-external-invitations.md) | External invitations | 46 | `Views/Contacts/Invitations/**`, `NCMailNet/Endpoints/Endpoints+Invitations.swift` | M |
 | WS-69 | Contacts parity audit, also on an older server and one without Teams or the Contacts app | all | Status column of C14 to C45 | S |
 
 WS-46 already plans `MOVE` and unshare for calendars. Both must take any DAV collection, so
