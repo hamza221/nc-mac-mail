@@ -15,7 +15,8 @@ public struct MutationQueueConfiguration: Sendable {
     /// The last entry repeats, which is `offline-queue.md`'s "then every ten minutes".
     public var backoffSeconds: [Int64]
     /// How many attempts an operation makes before it becomes visible. Under this, retrying
-    /// is normal and silence is correct.
+    /// is normal and silence is correct. Also how many times a signature save may be answered
+    /// with a 500 before it counts as refused (ADR-0130).
     public var visibleAfterAttempts: Int
     /// Unix seconds.
     public var now: @Sendable () -> Int64
@@ -25,7 +26,8 @@ public struct MutationQueueConfiguration: Sendable {
     /// A closure and not a `SyncScheduler` because the scheduler already holds the drainer,
     /// and a type that holds its holder is a retain cycle with extra steps.
     public var forceSync: (@Sendable (Int64) async -> Void)?
-    /// Asks for one account to be re-read, for the 403 branch.
+    /// Asks for one account to be re-read, after a pass in which the server refused an
+    /// operation (403) or a signature.
     public var refreshAccount: (@Sendable (Int64) async -> Void)?
     /// Applies, sends and reverts the contact and calendar kinds — the contacts sync
     /// (WS-24). Without one, those kinds cannot be queued.

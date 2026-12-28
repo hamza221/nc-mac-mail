@@ -15,6 +15,7 @@ struct PlainTextBodyView: View {
     let content: PlainTextBody
     let onLink: (URL) -> Void
 
+    private let zoom = MessageZoom.shared
     @Environment(\.ncTheme) private var theme
 
     var body: some View {
@@ -31,8 +32,10 @@ struct PlainTextBodyView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
+            .font(.body.scaled(by: zoom.scale))
             .padding(theme.metrics.spacing.loose)
         }
+        .background(MessageZoomReader(zoom: zoom))
         // Every link in a message goes through the same confirmation, whichever renderer
         // drew it.
         .environment(

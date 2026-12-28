@@ -76,6 +76,9 @@ Comments explain **why**. The diff already shows what.
 Branch `claude/ws-NN-short-slug` off `main`. One pull request per workstream, titled
 `WS-NN: <title>`, body following the report template in `docs/delivery/workstreams.md`.
 
+When opening a pull request that changes any UI, include screenshots of the changed
+surfaces in its body: before and after when the surface already existed.
+
 ## Blocked?
 
 Do everything that is not blocked. Then put the question in your pull request body with

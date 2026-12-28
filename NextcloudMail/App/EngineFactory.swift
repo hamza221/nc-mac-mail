@@ -93,7 +93,8 @@ nonisolated struct LoginEngines: Sendable {
     /// In start order. Stopped in reverse.
     var parts: [any EnginePart]
     /// Carries the login's `ContactWriteHandler`, so every queue and drainer of its accounts
-    /// can apply and send the contact and calendar kinds.
+    /// can apply and send the contact and calendar kinds, and the re-read of the accounts a
+    /// refused operation asks for.
     var queueConfiguration = MutationQueueConfiguration()
     /// The scheduler's deep-reconcile trigger and the outbox engine's `refreshOutbox` hook.
     var serverState: ServerStateMirror?
@@ -112,6 +113,7 @@ nonisolated struct AccountEngines: Sendable {
     var outbox: OutboxSender?
     var setSelectedMailbox: @Sendable (Int64?) async -> Void = { _ in }
     var syncNow: @Sendable (Int64?) async -> Void = { _ in }
+    var searchServer: @Sendable (SearchQuery, Int64) async -> Void = { _, _ in }
     var retryFailed: @Sendable () async -> Void = {}
     var wakeDrainer: @Sendable () async -> Void = {}
 }
@@ -171,7 +173,10 @@ struct EngineFactory {
             let notices = ServerNotificationPoller(store: store, client: session.client, identity: session.identity)
             return LoginEngines(
                 parts: [calendars, contacts, results, files, serverState, notices],
-                queueConfiguration: MutationQueueConfiguration(dav: handler),
+                queueConfiguration: MutationQueueConfiguration(
+                    refreshAccount: { _ in await serverState.refreshAccounts() },
+                    dav: handler
+                ),
                 serverState: serverState,
                 results: results,
                 files: files
@@ -213,6 +218,7 @@ struct EngineFactory {
                 outbox: outbox,
                 setSelectedMailbox: { await scheduler.setSelectedMailbox($0) },
                 syncNow: { await scheduler.syncNow(mailboxId: $0) },
+                searchServer: { await mirror.searchServer($0, mailboxId: $1) },
                 retryFailed: { await drainer.retryAll() },
                 wakeDrainer: { await drainer.wake() }
             )

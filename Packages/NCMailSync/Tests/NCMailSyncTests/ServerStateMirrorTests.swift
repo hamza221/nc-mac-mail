@@ -193,6 +193,27 @@ struct ServerStateMirrorTests {
         #expect(write.isDelegated == (raw["isDelegated"] as? Bool))
     }
 
+    /// The recorded payloads predate nextcloud/mail#13997 and carry no `saveSentCopy`; such a
+    /// server always copies, so the column must read true. The same payload with the field
+    /// set to false (the shape `MailAccount::toJson` gives it) must read false.
+    @Test("saveSentCopy reads true when the payload lacks it, and the value when it carries it")
+    func saveSentCopyFromPayload() throws {
+        var raw = try #require((try ServerStateTest.json("accounts-signatures.json") as? [[String: Any]])?.first)
+        try #require(raw["saveSentCopy"] == nil, "the fixture must stay an older server's payload")
+
+        func write(_ object: [String: Any]) throws -> AccountWrite {
+            let data = try JSONSerialization.data(withJSONObject: [object])
+            let account = try #require(try JSONDecoder().decode([RawBacked<Account>].self, from: data).first)
+            return try MirrorMapping.accountWrite(account, identity: MirrorTest.identity)
+        }
+
+        #expect(try write(raw).saveSentCopy)
+        raw["saveSentCopy"] = false
+        #expect(try !write(raw).saveSentCopy)
+        raw["saveSentCopy"] = true
+        #expect(try write(raw).saveSentCopy)
+    }
+
     // MARK: - Outbox poll
 
     @Test("the outbox is re-read every 60 s while non-empty and the poll stops once it is empty")

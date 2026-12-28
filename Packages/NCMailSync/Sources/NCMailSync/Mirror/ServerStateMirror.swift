@@ -72,8 +72,9 @@ public struct ServerStateConfiguration: Sendable {
     /// Requests in flight during a refresh (`networking.md` § concurrency budget).
     public var concurrency: Int
     /// The `GET /api/preferences/{key}` keys mirrored — the ones the web client's page
-    /// state carries (`PageController::index`, Mail 5.12), minus the instance values that
-    /// are not user preferences (ADR-0078 covers those).
+    /// state carries (`PageController::index`, Mail 5.12, plus `thread-order` from
+    /// nextcloud/mail#12510 and `always-show-external-images` from nextcloud/mail#13947),
+    /// minus the instance values that are not user preferences (ADR-0078 covers those).
     public var preferenceKeys: [String]
     public var now: @Sendable () -> Int64
     public var sleep: @Sendable (Duration) async throws -> Void
@@ -82,7 +83,8 @@ public struct ServerStateConfiguration: Sendable {
         "sort-order", "layout-mode", "layout-message-view", "reply-mode", "external-avatars",
         "collect-data", "search-priority-body", "start-mailbox-id", "follow-up-reminders",
         "sort-favorites", "compact-mode", "auto-mark-as-read", "internal-addresses",
-        "smime-sign-aliases", "account-settings", "index-context-chat",
+        "smime-sign-aliases", "account-settings", "index-context-chat", "thread-order",
+        "always-show-external-images",
     ]
 
     public init(
@@ -167,6 +169,15 @@ public actor ServerStateMirror {
         running = nil
         lastReport = report
         return report
+    }
+
+    /// Re-reads the accounts, their settings and their aliases now, and nothing else. The
+    /// operation queue asks after the server refused a change, to learn what it holds instead.
+    public func refreshAccounts() async {
+        guard !conditions.isOffline else { return }
+        // `mirrorAccounts` wants a report to write into; nobody reads this one.
+        var report = ServerStateRefreshReport(trigger: .launch)
+        _ = await mirrorAccounts(into: &report)
     }
 
     /// Re-reads the outbox now. The outbox engine (WS-23) calls this after it enqueues,
@@ -342,15 +353,17 @@ public actor ServerStateMirror {
     private func mirrorAccounts(into report: inout ServerStateRefreshReport) async -> [AccountRecord] {
         var records: [AccountRecord] = []
         await attempt(.accounts, into: &report) {
+            let mark = store.settingsReadMark()
             let payload = try await get(.accounts)
             records = try await store.upsert(
-                accounts: try payload.map { try MirrorMapping.accountWrite($0, identity: identity) }
+                accounts: try payload.map { try MirrorMapping.accountWrite($0, identity: identity) }, readAt: mark
             )
             let byRemote = Dictionary(records.map { ($0.remoteId, $0.id) }, uniquingKeysWith: { first, _ in first })
             for account in payload {
                 guard let accountId = byRemote[Int64(account.value.id)] else { continue }
                 try await store.replaceAliases(
-                    try MirrorMapping.aliasRecords(account, accountId: accountId), accountId: accountId)
+                    try MirrorMapping.aliasRecords(account, accountId: accountId), accountId: accountId,
+                    readAt: mark)
             }
         }
         if records.isEmpty {

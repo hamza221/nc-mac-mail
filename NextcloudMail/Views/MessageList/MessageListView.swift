@@ -26,6 +26,8 @@ struct MessageListView: View {
     @Environment(MessageListPreferenceStore.self) private var preferenceStore: MessageListPreferenceStore?
     @Environment(\.openWindow) private var openWindow
     @Environment(\.ncTheme) private var theme
+    /// Taken back by Close message, so the keyboard carries on in the list.
+    @FocusState private var isListFocused: Bool
 
     /// Everything that decides which queries are open. `.task(id:)` restarts on any change,
     /// which is what replaces the observations rather than adding to them.
@@ -50,6 +52,29 @@ struct MessageListView: View {
     }
 
     var body: some View {
+        ScrollViewReader { proxy in
+            list
+                .focused($isListFocused)
+                .onChange(of: model.focusReturnId) { _, id in
+                    guard let id else { return }
+                    isListFocused = true
+                    proxy.scrollTo(id)
+                    model.focusReturnId = nil
+                }
+                // Only the first plain arrow after Close message: `List` would start from its
+                // top. Every other press stays with the list (ADR-0049).
+                .onKeyPress(keys: [.upArrow, .downArrow]) { press in
+                    guard model.closedMessageId != nil,
+                        press.modifiers.isDisjoint(with: [.command, .option, .control, .shift])
+                    else { return .ignored }
+                    model.step(press.key == .downArrow ? 1 : -1)
+                    if let id = model.focusedMessageId { proxy.scrollTo(id) }
+                    return .handled
+                }
+        }
+    }
+
+    private var list: some View {
         List(selection: $model.selection) {
             ForEach(model.sections) { section in
                 Section {
@@ -215,7 +240,7 @@ private struct MessageListCell: View {
     }
 }
 
-/// Star, read/unread, archive, delete and "…", for the row under the pointer only.
+/// Reply, star, read/unread, archive, delete and "…", for the row under the pointer only.
 ///
 /// They act on that row without selecting it: selecting would open it and mark it read,
 /// which is not what pointing at a star and clicking it asks for.
@@ -224,16 +249,24 @@ private struct MessageHoverActions: View {
     let triage: TriageContext
     let openInWindow: (Int64) -> Void
 
+    /// Nil until the mirror has answered, so the button never shows Reply for a message
+    /// that turns out to want Reply all.
+    @State private var replyMode: ReplyMode?
+    /// Read from the whole thread, which the row's own flags do not speak for.
+    @State private var toggles: TriageToggles?
     @Environment(\.ncTheme) private var theme
 
     var body: some View {
         HStack(spacing: theme.metrics.spacing.hairline) {
-            button(.star, label: row.isFlagged ? String(localized: "Unstar") : String(localized: "Star"))
-            button(
-                .unread,
-                label: row.isSeen ? String(localized: "Mark as unread") : String(localized: "Mark as read"))
-            button(.archive, label: TriageAction.archive.title)
-            button(.delete, label: TriageAction.delete.title)
+            // The web puts Reply first, then "Reply to sender only" when Reply means all.
+            if triage.openComposer != nil, let replyMode {
+                replyButton(replyMode)
+                if replyMode == .all { replyButton(.sender, label: String(localized: "Reply to sender only")) }
+            }
+            button(.star)
+            button(.unread)
+            button(.archive)
+            button(.delete)
             Menu {
                 TriageContextMenu(context: triage, targetIds: [row.id])
                 Divider()
@@ -251,11 +284,35 @@ private struct MessageHoverActions: View {
         }
         .padding(theme.metrics.spacing.tight)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: theme.metrics.radius.small))
+        .task(id: row.id) { replyMode = await triage.primaryReplyMode(for: row.id) }
+        .task(id: row) { toggles = await triage.toggles(on: [row.id]) }
     }
 
-    private func button(_ action: TriageAction, label: String) -> some View {
-        Button {
-            Task { await triage.perform(action, on: [row.id]) }
+    private func replyButton(_ mode: ReplyMode, label: String? = nil) -> some View {
+        let title: String =
+            if let label { label } else {
+                switch mode {
+                case .followUp: String(localized: "Follow up")
+                case .all: String(localized: "Reply all")
+                case .sender: String(localized: "Reply")
+                }
+            }
+        return Button {
+            triage.reply(to: row.id, mode: mode)
+        } label: {
+            (mode == .all ? MailSymbol.replyAll : MailSymbol.answered).view(size: .small, label: .content(title))
+        }
+        .buttonStyle(.borderless)
+        .help(Text(verbatim: title))
+    }
+
+    private func button(_ action: TriageAction) -> some View {
+        let label = (toggles ?? TriageToggles(rows: [row]))?.title(of: action) ?? action.title
+        return Button {
+            Task {
+                await triage.perform(action, on: [row.id])
+                toggles = await triage.toggles(on: [row.id])
+            }
         } label: {
             (action.symbol ?? .more).view(size: .small, label: .content(label))
         }
@@ -295,17 +352,18 @@ private struct BulkSelectionHeader: View {
     }
 
     private func action(_ action: TriageAction, triage: TriageContext) -> some View {
-        Button {
+        let title = triage.title(of: action)
+        return Button {
             Task { await triage.perform(action) }
         } label: {
             if let symbol = action.symbol ?? (action == .important ? .important : nil) {
-                symbol.view(size: .small, label: .text(action.label))
+                symbol.view(size: .small, label: .content(title))
             } else {
-                Text(action.label)
+                Text(verbatim: title)
             }
         }
         .disabled(!triage.isEnabled(action))
-        .help(Text(action.label))
+        .help(Text(verbatim: title))
     }
 }
 

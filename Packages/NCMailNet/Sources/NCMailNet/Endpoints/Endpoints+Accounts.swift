@@ -181,6 +181,19 @@ extension Endpoint where Response == JSONEnvelope<Bool?> {
     }
 }
 
+extension Endpoint where Response == [DiscoveryEvent] {
+    /// `POST /api/discovery`, body `{"email": …}` — the unified IMAP/JMAP discovery
+    /// (nextcloud/mail#14215, Mail 6.0). Answers newline-delimited JSON, so it goes through
+    /// `MailClient.postLines`. Rate limited 10 per 10 minutes per user; 403 when the admin
+    /// switched off new accounts, 422 for an address it cannot use. A server without the
+    /// route answers 404, which is how the account form learns to fall back (ADR-0125).
+    /// Shape read from `DiscoveryController` and `src/service/DiscoveryService.ts`, not
+    /// recorded.
+    public static var discovery: Endpoint<[DiscoveryEvent]> {
+        Endpoint(name: "discovery", method: .post, encodedPath: "discovery", isRetryable: false)
+    }
+}
+
 // MARK: - Delegation
 
 extension Endpoint where Response == [AccountDelegate] {

@@ -47,6 +47,19 @@ struct OutboxSenderTests {
         #expect(try OutboxTest.body(last)["subject"] as? String == "Edited")
     }
 
+    /// The timer of this fixture never ends on its own, so only a save that skips it arrives.
+    @Test func saveDraftNowDoesNotWaitForTheDebounce() async throws {
+        let fixture = try await OutboxTest.make(sleepsForReal: true)
+        try await OutboxTest.stubHappyPath(fixture.transport)
+        let id = try await fixture.makeDraft()
+
+        await fixture.sender.saveDraft(id)
+        await fixture.sender.saveDraftNow(id)
+
+        #expect(await fixture.paths() == ["POST /index.php/apps/mail/api/drafts"])
+        #expect(try await fixture.draft(id)?.remoteId == 52)
+    }
+
     @Test func aDraftTheServerMovedToIMAPIsRecreated() async throws {
         let fixture = try await OutboxTest.make()
         await fixture.transport.stub(OutboxTest.updateDraft, with: .json(#"{"status":"fail","data":[]}"#, status: 404))
@@ -479,6 +492,31 @@ struct OutboxSenderTests {
 
         await fixture.sender.apply(conditions: MirrorConditions(isOffline: true))
         await #expect(throws: OutboxError.offline) { try await fixture.sender.sendNow(outboxId: local) }
+    }
+
+    /// With "Save a copy of sent messages" off the server would drop the message uncopied,
+    /// so the retry is refused before anything is sent (nextcloud/mail#13997).
+    @Test func copyToSentIsNotAttemptedWhenTheAccountSavesNoCopy() async throws {
+        let fixture = try await OutboxTest.make()
+        try await OutboxTest.stubHappyPath(fixture.transport)
+        try await fixture.store.finish(
+            ids: [],
+            applying: [
+                LocalEffect(
+                    messageIds: [],
+                    rows: [.setAccountColumns(accountId: fixture.accountId, [.saveSentCopy: .flag(false)])])
+            ])
+        try await fixture.store.replaceOutbox(
+            [OutboxMessageRecord(accountId: fixture.accountId, remoteId: 52, failed: true, syncedAt: 0)],
+            accountId: fixture.accountId
+        )
+        let local = try #require(try await fixture.store.outboxMessages().first?.id)
+
+        await #expect(throws: OutboxError.sentCopyOff) { try await fixture.sender.copyToSent(outboxId: local) }
+
+        #expect(await fixture.paths().isEmpty)
+        #expect(fixture.outboxRefreshes.all.isEmpty)
+        #expect(try await fixture.store.outboxMessages().map(\.remoteId) == [52])
     }
 
     // MARK: - Request body

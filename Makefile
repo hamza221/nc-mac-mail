@@ -25,6 +25,21 @@ XCODEFLAGS := -project NextcloudMail.xcodeproj -scheme NextcloudMail \
 FORMAT_PATHS := Packages/*/Package.swift Packages/*/Sources Packages/*/Tests NextcloudMail NextcloudMailTests \
 	NextcloudMailShared NextcloudMailWidgets NextcloudMailShare
 
+# The local dev server (nextcloud-docker-dev): `make dev` signs a Debug build straight into it,
+# and the live-test targets point every suite at it. Override on the command line, e.g.
+# `make dev DEV_SERVER=http://nextcloud2.local`. ADR-0110.
+DEV_SERVER ?= http://nextcloud.local
+DEV_USER ?= admin
+DEV_PASSWORD ?= admin
+DEV_SETTINGS := NCMAIL_DEV_SERVER=$(DEV_SERVER) NCMAIL_DEV_USER=$(DEV_USER) \
+	NCMAIL_DEV_PASSWORD=$(DEV_PASSWORD)
+
+# Every NCMAIL_LIVE_* switch that takes the server, plus the login they share. Live suites
+# open sockets and write to the server (definition-of-done.md), so they only run on request.
+LIVE_SERVER_VARS := DAV MIRROR SYNC SHELL NOTIFY COMPOSER PEOPLE CONTACTS CALENDAR
+LIVE_ENV := $(foreach v,$(LIVE_SERVER_VARS),NCMAIL_LIVE_$(v)=$(DEV_SERVER)) \
+	NCMAIL_LIVE_USER=$(DEV_USER) NCMAIL_LIVE_PASSWORD=$(DEV_PASSWORD)
+
 # Swift 6.3's default build system links NCMailNetTests with NCMailNet.o twice
 # (the target is reached both directly and through NCMailTestSupport) and the
 # link fails with duplicate symbols. The classic build system links it once.
@@ -69,6 +84,21 @@ test-app: ## Run the app target's unit tests with xcodebuild
 app: build-app ## Build the app and launch it
 	open "$$(xcodebuild $(XCODEFLAGS) -showBuildSettings 2>/dev/null \
 		| awk -F' = ' '/ BUILT_PRODUCTS_DIR =/ {print $$2}' | head -1)/NextcloudMail.app"
+
+.PHONY: dev
+dev: ## Build Debug signed into DEV_SERVER (default http://nextcloud.local) and launch it
+	xcodebuild $(XCODEFLAGS) -configuration Debug $(DEV_SETTINGS) build
+	open "$$(xcodebuild $(XCODEFLAGS) -configuration Debug -showBuildSettings 2>/dev/null \
+		| awk -F' = ' '/ BUILT_PRODUCTS_DIR =/ {print $$2}' | head -1)/NextcloudMail.app"
+
+.PHONY: test-live
+test-live: ## Run every package's live tests against DEV_SERVER (writes to the server)
+	@for p in $(PACKAGES); do echo "== $$p"; \
+		(cd Packages/$$p && env $(LIVE_ENV) swift test $(BUILDSYS) $(SWIFTFLAGS)) || exit 1; done
+
+.PHONY: test-app-live
+test-app-live: ## Run the app target's live tests against DEV_SERVER (writes to the server)
+	env $(addprefix TEST_RUNNER_,$(LIVE_ENV)) xcodebuild $(XCODEFLAGS) test
 
 .PHONY: lint
 lint: lint-format lint-swiftlint ## Run every lint check

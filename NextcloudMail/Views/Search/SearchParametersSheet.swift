@@ -10,7 +10,8 @@ import SwiftUI
 /// four toggles. [ux-spec.md](../../../docs/product/ux-spec.md#search-filters-ws-32).
 ///
 /// Edits a draft, not the model: nothing reaches the list until Search is pressed, so a
-/// half-typed address never runs as a query, and Cancel really does cancel.
+/// half-typed address never runs as a query, and Cancel really does cancel. Search takes in the
+/// addresses still being typed, and stays on the sheet when one of them is not an address.
 struct SearchParametersSheet: View {
     let model: SearchModel
 
@@ -21,6 +22,8 @@ struct SearchParametersSheet: View {
     @State private var startDay: Date
     @State private var endDay: Date
     @State private var tags: [SearchTagOption] = []
+    @State private var entries = SearchAddressEntries()
+    @FocusState private var focusedAddress: SearchAddressKind?
 
     @Environment(\.ncTheme) private var theme
 
@@ -56,10 +59,10 @@ struct SearchParametersSheet: View {
                     }
                 }
                 Section("People") {
-                    SearchAddressField(title: String(localized: "From"), addresses: fromBinding, limit: 1, model: model)
-                    SearchAddressField(title: String(localized: "To"), addresses: $draft.to, limit: nil, model: model)
-                    SearchAddressField(title: String(localized: "Cc"), addresses: $draft.cc, limit: nil, model: model)
-                    SearchAddressField(title: String(localized: "Bcc"), addresses: $draft.bcc, limit: nil, model: model)
+                    ForEach(SearchAddressKind.allCases, id: \.self) { kind in
+                        SearchAddressField(
+                            kind: kind, parameters: $draft, entries: $entries, focus: $focusedAddress, model: model)
+                    }
                 }
                 if !tags.isEmpty {
                     Section("Tags") {
@@ -102,15 +105,6 @@ struct SearchParametersSheet: View {
 
     // MARK: - Bindings
 
-    /// From is one address at most, kept as an optional in the query and as a list of zero
-    /// or one here so it shares the address field.
-    private var fromBinding: Binding<[String]> {
-        Binding(
-            get: { draft.from.map { [$0] } ?? [] },
-            set: { draft.from = $0.last }
-        )
-    }
-
     private func tagBinding(_ label: String) -> Binding<Bool> {
         Binding(
             get: { draft.tags.contains(label) },
@@ -125,6 +119,14 @@ struct SearchParametersSheet: View {
 
     private func apply() {
         var parameters = draft
+        let refused = entries.commitAll(into: &parameters)
+        draft = parameters
+        if let first = refused.first {
+            focusedAddress = first
+            Announcer.announce(
+                refused.map { "\($0.title): \($0.errorMessage)" }.joined(separator: " "), urgent: true)
+            return
+        }
         let range = SearchDayRange(start: hasStart ? startDay : nil, end: hasEnd ? endDay : nil)
         parameters.sentAfter = range.sentAfter
         parameters.sentBefore = range.sentBefore
@@ -133,6 +135,7 @@ struct SearchParametersSheet: View {
 
     private func reset() {
         draft = SearchQuery.Parameters()
+        entries = SearchAddressEntries()
         flags.importantOnly = false
         flags.starredOnly = false
         flags.withAttachmentsOnly = false
@@ -143,33 +146,48 @@ struct SearchParametersSheet: View {
 }
 
 /// A list of addresses: chips for what is entered, a field to add one, and suggestions
-/// from mirrored mail while typing. `limit: 1` makes a new entry replace the old one.
+/// from mirrored mail while typing.
 struct SearchAddressField: View {
-    let title: String
-    @Binding var addresses: [String]
-    let limit: Int?
+    let kind: SearchAddressKind
+    @Binding var parameters: SearchQuery.Parameters
+    @Binding var entries: SearchAddressEntries
+    let focus: FocusState<SearchAddressKind?>.Binding
     let model: SearchModel
 
-    @State private var entry = ""
     @State private var suggestions: [SearchAddressSuggestion] = []
 
     @Environment(\.ncTheme) private var theme
 
+    private var isInvalid: Bool { entries.invalid.contains(kind) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: theme.metrics.spacing.tight) {
-            TextField(title, text: $entry, prompt: Text("name@example.com"))
-                .onSubmit { add(entry) }
-                .accessibilityLabel(Text(title))
-            if !addresses.isEmpty {
+            TextField(kind.title, text: $entries[kind], prompt: Text("name@example.com"))
+                .focused(focus, equals: kind)
+                .onSubmit(commit)
+                .accessibilityLabel(Text(kind.title))
+                .accessibilityHint(Text(verbatim: isInvalid ? kind.errorMessage : ""))
+            if isInvalid {
+                Label {
+                    Text(verbatim: kind.errorMessage)
+                } icon: {
+                    MailSymbol.warning.view(size: .small, label: .decorative)
+                }
+                .font(.callout)
+                .foregroundStyle(theme.colors.error.element)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            if !parameters[kind].isEmpty {
                 HStack(spacing: theme.metrics.spacing.tight) {
-                    ForEach(addresses, id: \.self) { address in
-                        NCChip(address, onRemove: { addresses.removeAll { $0 == address } })
+                    ForEach(parameters[kind], id: \.self) { address in
+                        NCChip(address, onRemove: { parameters[kind].removeAll { $0 == address } })
                     }
                 }
             }
             ForEach(suggestions) { suggestion in
                 Button {
-                    add(suggestion.email)
+                    entries[kind] = ""
+                    parameters.add(suggestion.email, to: kind)
                 } label: {
                     Text(suggestion.label.map { "\($0) <\(suggestion.email)>" } ?? suggestion.email)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -179,25 +197,17 @@ struct SearchAddressField: View {
                 .accessibilityLabel(Text("Add \(suggestion.email)"))
             }
         }
-        .task(id: entry) {
-            suggestions = await model.addressSuggestions(for: entry)
+        .task(id: entries[kind]) {
+            suggestions = await model.addressSuggestions(for: entries[kind])
                 .filter { suggestion in
-                    !addresses.contains { $0.caseInsensitiveCompare(suggestion.email) == .orderedSame }
+                    !parameters[kind].contains { $0.caseInsensitiveCompare(suggestion.email) == .orderedSame }
                 }
         }
     }
 
-    private func add(_ raw: String) {
-        let address = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        entry = ""
-        guard !address.isEmpty,
-            !addresses.contains(where: { $0.caseInsensitiveCompare(address) == .orderedSame })
-        else { return }
-        if limit == 1 {
-            addresses = [address]
-        } else {
-            addresses.append(address)
-        }
+    private func commit() {
+        guard !entries.commit(kind, into: &parameters) else { return }
+        Announcer.announce(kind.errorMessage, urgent: true)
     }
 }
 

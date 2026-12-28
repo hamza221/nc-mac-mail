@@ -28,6 +28,7 @@ struct FilesPicker: View {
     @State private var unavailable = false
     @State private var filter: FilesTypeFilter = .all
     @State private var selection = Set<String>()
+    @FocusState private var isListFocused: Bool
 
     init(accountId: Int64, mode: Mode, onChoose: @escaping @MainActor (FilesPickerChoice) -> Void) {
         self.accountId = accountId
@@ -130,22 +131,24 @@ struct FilesPicker: View {
                         .disabled(session.status.isOffline)
                 }
             case .entries(let entries):
-                listing(entries.filter(filter.matches))
+                listing(entries.filter(filter.matches), in: model)
             }
         } else {
             ProgressView()
         }
     }
 
-    private func listing(_ entries: [FilesEntry]) -> some View {
+    private func listing(_ entries: [FilesEntry], in model: FilesPickerModel) -> some View {
         List(selection: $selection) {
             ForEach(entries) { entry in
                 row(entry)
                     .tag(entry.path)
-                    .selectionDisabled(!isSelectable(entry))
+                    .selectionDisabled(!mode.isSelectable(entry, filter: filter))
             }
         }
         .listStyle(.inset)
+        .focused($isListFocused)
+        .accessibilityLabel(Text(verbatim: model.breadcrumbs.last?.title ?? ""))
         .contextMenu(forSelectionType: String.self) { _ in
         } primaryAction: { paths in
             guard paths.count == 1, let path = paths.first, let entry = entries.first(where: { $0.path == path })
@@ -158,13 +161,22 @@ struct FilesPicker: View {
                     .foregroundStyle(.secondary)
             }
         }
+        // A new list per folder, focused as it appears: opening a folder replaces the rows the
+        // keyboard was on, and arrows have to keep working in the folder just opened.
+        .id(model.path)
+        .onAppear { isListFocused = true }
     }
 
     private func row(_ entry: FilesEntry) -> some View {
         NCListItem(entry.name, subtitle: subtitle(entry)) {
             icon(for: entry)
         }
-        .opacity(isSelectable(entry) || entry.isFolder ? 1 : 0.5)
+        .opacity(mode.isSelectable(entry, filter: filter) ? 1 : 0.5)
+        .accessibilityActions {
+            if entry.isFolder {
+                Button("Open Folder") { navigate(to: entry.path) }
+            }
+        }
     }
 
     private func icon(for entry: FilesEntry) -> some View {
@@ -188,27 +200,49 @@ struct FilesPicker: View {
     // MARK: - Footer
 
     private var footer: some View {
-        HStack {
+        // A selected folder takes Return in file mode, where it can only be opened; in folder
+        // mode it is a valid choice, so Return stays with the primary button.
+        let returnOpensFolder = mode != .folder && openableFolder != nil
+        return HStack {
+            Button("Open Folder") {
+                if let openableFolder { navigate(to: openableFolder.path) }
+            }
+            .keyboardShortcut(returnOpensFolder ? .defaultAction : nil)
+            .buttonStyle(NCButtonStyle.secondary)
+            .disabled(openableFolder == nil)
+            if mode.leavesOutFolders(entries, selection: selection, filter: filter) {
+                Text("Selected folders are not included.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             Spacer()
             Button("Cancel", role: .cancel) { dismiss() }
                 .keyboardShortcut(.cancelAction)
                 .buttonStyle(NCButtonStyle.secondary)
             Button(chooseTitle) { choose() }
-                .keyboardShortcut(.defaultAction)
+                .keyboardShortcut(returnOpensFolder ? nil : .defaultAction)
                 .buttonStyle(NCButtonStyle.primary)
                 .disabled(!canChoose)
         }
     }
 
-    private var chosenEntries: [FilesEntry] {
+    private var entries: [FilesEntry] {
         guard let model, case .entries(let entries) = model.content else { return [] }
-        return entries.filter { selection.contains($0.path) && isSelectable($0) }
+        return entries
+    }
+
+    private var chosenEntries: [FilesEntry] {
+        mode.choice(from: entries, selection: selection, filter: filter)
+    }
+
+    private var openableFolder: FilesEntry? {
+        FilesPicker.Mode.openableFolder(in: entries, selection: selection)
     }
 
     /// In folder mode: the selected subfolder, else the folder being shown.
     private var chosenFolder: String? {
         guard let model else { return nil }
-        if let folder = chosenEntries.first(where: \.isFolder) { return folder.path }
+        if let folder = chosenEntries.first { return folder.path }
         return model.path
     }
 
@@ -237,13 +271,6 @@ struct FilesPicker: View {
         return false
     }
 
-    private func isSelectable(_ entry: FilesEntry) -> Bool {
-        switch mode {
-        case .folder: entry.isFolder
-        case .files: !entry.isFolder && filter.matches(entry)
-        }
-    }
-
     private func start() async {
         guard model == nil else { return }
         guard let context = await FilesContext.resolve(accountId: accountId, session: session) else {
@@ -264,7 +291,7 @@ struct FilesPicker: View {
     private func open(_ entry: FilesEntry) {
         if entry.isFolder {
             navigate(to: entry.path)
-        } else if isSelectable(entry), case .files = mode {
+        } else if mode.isChoosable(entry, filter: filter) {
             selection = [entry.path]
             choose()
         }

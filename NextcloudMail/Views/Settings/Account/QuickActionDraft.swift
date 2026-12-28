@@ -45,6 +45,9 @@ struct QuickActionDraft: Equatable, Sendable {
     var remoteId: Int64?
     var name: String
     var steps: [Step]
+    /// The steps a save that then failed did create, so one removed before the next try is
+    /// still deleted.
+    var createdStepIds: [Int64] = []
 
     init(remoteId: Int64? = nil, name: String = "", steps: [Step] = []) {
         self.remoteId = remoteId
@@ -66,15 +69,16 @@ struct QuickActionDraft: Equatable, Sendable {
 
     /// The "Add another action" menu, in the web's order.
     static let allStepNames = [
-        QuickActionStep.markAsSpam, QuickActionStep.applyTag, QuickActionStep.moveThread,
-        QuickActionStep.deleteThread, QuickActionStep.markAsRead, QuickActionStep.markAsUnread,
-        QuickActionStep.markAsImportant, QuickActionStep.markAsFavorite,
+        QuickActionStep.markAsSpam, QuickActionStep.applyTag, QuickActionStep.removeTags,
+        QuickActionStep.moveThread, QuickActionStep.deleteThread, QuickActionStep.markAsRead,
+        QuickActionStep.markAsUnread, QuickActionStep.markAsImportant, QuickActionStep.markAsFavorite,
     ]
 
     static func title(of name: String) -> String {
         switch name {
         case QuickActionStep.markAsSpam: String(localized: "Mark as spam")
         case QuickActionStep.applyTag: String(localized: "Tag")
+        case QuickActionStep.removeTags: String(localized: "Remove tags")
         case QuickActionStep.moveThread: String(localized: "Move thread")
         case QuickActionStep.deleteThread: String(localized: "Delete thread")
         case QuickActionStep.markAsRead: String(localized: "Mark as read")
@@ -91,6 +95,13 @@ struct QuickActionDraft: Equatable, Sendable {
     /// terminal one is in place.
     var addableStepNames: [String] {
         hasTerminalStep ? Self.allStepNames.filter { !QuickActionStep.isTerminal($0) } : Self.allStepNames
+    }
+
+    /// ``addableStepNames`` less what the server would refuse: Mail before 6.0 has no
+    /// `removeTags` in `AVAILABLE_ACTION_STEPS`, and the refusal arrives from the queue after
+    /// the editor has closed as if it had saved.
+    func offeredStepNames(hasMail6: Bool) -> [String] {
+        addableStepNames.filter { $0 != QuickActionStep.removeTags || hasMail6 }
     }
 
     /// Appends, or inserts before the terminal step. A second terminal step is refused.
@@ -125,9 +136,39 @@ struct QuickActionDraft: Equatable, Sendable {
         return steps.remove(at: index)
     }
 
+    /// The editor's controls that repeat on every step.
+    enum StepControl {
+        case moveUp
+        case moveDown
+        case remove
+        case tag
+        case folder
+    }
+
+    /// The accessible name of one step's control: heard away from its row, "Remove" alone
+    /// would not say what it removes, and two steps may share a title.
+    func label(of control: StepControl, for id: Step.ID) -> String {
+        guard let index = steps.firstIndex(where: { $0.id == id }) else { return "" }
+        let title = Self.title(of: steps[index].name)
+        let position = index + 1
+        return switch control {
+        case .moveUp: String(localized: "Move up: \(title), step \(position) of \(steps.count)")
+        case .moveDown: String(localized: "Move down: \(title), step \(position) of \(steps.count)")
+        case .remove: String(localized: "Remove: \(title), step \(position) of \(steps.count)")
+        case .tag: String(localized: "Tag for step \(position) of \(steps.count)")
+        case .folder: String(localized: "Folder for step \(position) of \(steps.count)")
+        }
+    }
+
     /// Save is disabled until a name, one step, and every tag and folder chosen.
     var canSave: Bool {
         !name.trimmingCharacters(in: .whitespaces).isEmpty && !steps.isEmpty && steps.allSatisfy(\.isComplete)
+    }
+
+    /// The ids of the queued or saved steps this draft no longer has.
+    func removedStepIds(comparedTo saved: QuickActionDraft?) -> [Int64] {
+        let kept = Set(steps.compactMap(\.remoteId))
+        return ((saved?.steps ?? []).compactMap(\.remoteId) + createdStepIds).filter { !kept.contains($0) }
     }
 
     /// The steps whose server row must be written: new ones, and saved ones whose order,

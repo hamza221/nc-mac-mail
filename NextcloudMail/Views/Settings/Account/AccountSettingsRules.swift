@@ -22,8 +22,23 @@ enum ConnectionSecurity: String, CaseIterable, Sendable {
     }
 }
 
+/// The reason a server form's Save is disabled when a field it needs is blank.
+enum RequiredField {
+    static func problem(_ fields: [(title: String, value: String)]) -> String? {
+        fields.first { $0.value.trimmingCharacters(in: .whitespaces).isEmpty }
+            .map { String(format: String(localized: "%@ is required."), $0.title) }
+    }
+}
+
 /// The Mail server form (§8): prefilled from the account, saved through `updateMailServer`.
+///
+/// A JMAP account has no IMAP or SMTP server: the form shows its JMAP server, user and
+/// password instead (nextcloud/mail#14216 replaced #14130's hiding of the section with
+/// that), stored in the account's `imap*` fields and `path`.
 struct MailServerDraft: Equatable, Sendable {
+    let mailProtocol: MailProtocol
+    /// The JMAP server as one URL, ``JMAPServerLocation``'s format. Empty for IMAP.
+    var jmapServer: String
     var imapHost: String
     var imapPort: Int
     var imapSecurity: ConnectionSecurity
@@ -40,6 +55,13 @@ struct MailServerDraft: Equatable, Sendable {
 
     init(account: AccountRecord) {
         let facts = AccountFacts(account)
+        mailProtocol = account.mailProtocol
+        jmapServer =
+            account.mailProtocol == .jmap
+            ? JMAPServerLocation(
+                host: facts.imapHost, port: facts.imapPort, usesTLS: facts.imapSslMode == "yes",
+                path: facts.path ?? ""
+            ).formatted : ""
         accountName = account.name
         emailAddress = account.emailAddress
         authMethod = facts.authMethod
@@ -53,17 +75,48 @@ struct MailServerDraft: Equatable, Sendable {
         smtpUser = facts.smtpUser
     }
 
-    var isValid: Bool {
-        ![imapHost, imapUser, smtpHost, smtpUser].contains { $0.trimmingCharacters(in: .whitespaces).isEmpty }
-            && (1...65_535).contains(imapPort) && (1...65_535).contains(smtpPort)
+    var isJMAP: Bool { mailProtocol == .jmap }
+
+    /// The first field that keeps the form from saving, for the line above Save. A port is
+    /// not among them: ``ServerPortField`` shows its own reason.
+    var problem: String? {
+        if isJMAP {
+            return JMAPServerLocation.problem(in: jmapServer)
+                ?? RequiredField.problem([(String(localized: "JMAP User"), imapUser)])
+        }
+        return RequiredField.problem([
+            (String(localized: "IMAP Host"), imapHost), (String(localized: "IMAP User"), imapUser),
+            (String(localized: "SMTP Host"), smtpHost), (String(localized: "SMTP User"), smtpUser),
+        ])
     }
 
-    /// An OAuth account (Google, Microsoft) signs in with a token; it has no password to change.
+    var isValid: Bool {
+        problem == nil && (isJMAP || (ServerPort.isValid(imapPort) && ServerPort.isValid(smtpPort)))
+    }
+
+    /// An OAuth account (Google, Microsoft, OIDC) signs in with a token; it has no password
+    /// to change.
     var usesOAuth: Bool { authMethod == "xoauth2" }
 
-    /// A blank password is sent as nil: the server then keeps the one it has.
+    /// A blank password is sent as nil: the server then keeps the one it has. A JMAP account
+    /// sends its endpoint, `protocol` and `path`, and no SMTP fields, as the web form does.
     var request: AccountRequest {
-        AccountRequest(
+        if isJMAP {
+            let location = JMAPServerLocation(jmapServer) ?? .empty
+            return AccountRequest(
+                accountName: accountName,
+                emailAddress: emailAddress,
+                imapHost: location.host,
+                imapPort: location.port,
+                imapSslMode: location.sslMode,
+                imapUser: imapUser,
+                imapPassword: imapPassword.isEmpty ? nil : imapPassword,
+                authMethod: "password",
+                protocol: MailProtocol.jmap.rawValue,
+                path: location.path.isEmpty ? nil : location.path
+            )
+        }
+        return AccountRequest(
             accountName: accountName,
             emailAddress: emailAddress,
             imapHost: imapHost.trimmingCharacters(in: .whitespaces),
@@ -105,11 +158,15 @@ struct SieveServerDraft: Equatable, Sendable {
         customCredentials = !user.isEmpty && user != facts.imapUser
     }
 
-    var isValid: Bool {
-        guard enabled else { return true }
-        return !host.trimmingCharacters(in: .whitespaces).isEmpty && (1...65_535).contains(port)
-            && (!customCredentials || !user.trimmingCharacters(in: .whitespaces).isEmpty)
+    /// As ``MailServerDraft/problem``.
+    var problem: String? {
+        guard enabled else { return nil }
+        var fields = [(title: String(localized: "Sieve host"), value: host)]
+        if customCredentials { fields.append((String(localized: "Sieve User"), user)) }
+        return RequiredField.problem(fields)
     }
+
+    var isValid: Bool { problem == nil && (!enabled || ServerPort.isValid(port)) }
 
     /// Empty user and password tell the server to reuse the IMAP credentials.
     var request: SieveAccountRequest {

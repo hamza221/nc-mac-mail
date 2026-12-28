@@ -112,7 +112,7 @@ struct CalendarLiveTests {
         ])
         let id = try #require(ids.first)
         let body = try await live.client.get(.messageBody(id: envelope.value.id))
-        try await live.store.upsert(body: try MirrorMapping.bodyWrite(body, html: nil, fetchedAt: 1), for: id)
+        try await live.store.upsert(body: try MirrorMapping.bodyWrite(body, fetchedAt: 1), for: id)
         return (id, Int64(envelope.value.id))
     }
 

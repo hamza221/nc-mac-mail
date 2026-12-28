@@ -90,6 +90,8 @@ struct MessageListRow: View {
         // replaces the lot, in the order the specification asks VoiceOver to read.
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text(spokenDescription))
+        // A value, not more label: the names come after everything that identifies the row.
+        .accessibilityValue(Text(verbatim: spokenAttachments ?? ""))
         .help(Text(verbatim: senderNameAndAddress))
     }
 
@@ -167,10 +169,18 @@ struct MessageListRow: View {
     }
 
     /// "Unread, from Sookie St. James <sookie@dragonfly.example>, The Dragonfly opening menu,
-    /// 3 minutes ago."
-    private var spokenDescription: String {
+    /// 3 minutes ago." A thread says how many of its messages are unread, as its bubble does.
+    var spokenDescription: String {
         var parts: [String] = []
-        if isUnread { parts.append(String(localized: "Unread")) }
+        if isUnread {
+            if row.threadCount <= 1 {
+                parts.append(String(localized: "Unread"))
+            } else if row.threadUnreadCount == 1 {
+                parts.append(String(localized: "1 unread message"))
+            } else {
+                parts.append(String(localized: "\(row.threadUnreadCount) unread messages"))
+            }
+        }
         if row.isDraft { parts.append(String(localized: "Draft")) }
         parts.append(String(localized: "from \(senderNameAndAddress)"))
         parts.append(subject)
@@ -187,5 +197,16 @@ struct MessageListRow: View {
         }
         parts.append(sentAt.formatted(date: .abbreviated, time: .shortened))
         return parts.joined(separator: ", ")
+    }
+
+    /// The attachment chips in words: the names the row draws, and how many it does not. Nil
+    /// when it draws none.
+    var spokenAttachments: String? {
+        guard !isCompact, !adornments.attachments.isEmpty else { return nil }
+        let names = adornments.attachments.prefix(Self.attachmentChipLimit).map(\.fileName)
+        let remaining = adornments.attachments.count - names.count
+        let list = names.joined(separator: ", ")
+        if remaining > 0 { return String(localized: "Attachments: \(list) and \(remaining) more") }
+        return names.count == 1 ? String(localized: "Attachment: \(list)") : String(localized: "Attachments: \(list)")
     }
 }

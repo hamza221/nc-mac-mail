@@ -216,6 +216,97 @@ struct SettingsCommandsTests {
         #expect(try await row(fixture, kind: SettingsCommands.autoconfigMXKind, key: "user@example.com") == nil)
     }
 
+    /// A discovery stream in `DiscoveryController`'s framing, its lines in the shape of
+    /// `DiscoveryEvent::jsonSerialize` (nextcloud/mail main; no server to record it from).
+    private static func discoveryStream(end: Bool = true) -> String {
+        let jmap =
+            #"{"type":"candidate","protocol":"jmap","source":"well-known","config":{"jmap":{"endpoint":"#
+            + #"{"username":"user@example.com","host":"mail.example.com","port":443,"security":"ssl"},"#
+            + #""path":"/.well-known/jmap","authentication":["password"]}}}"#
+        let imap =
+            #"{"type":"candidate","protocol":"imap","source":"srv","config":{"imap":{"incoming":"#
+            + #"{"username":"user@example.com","host":"imap.example.com","port":993,"security":"ssl"},"#
+            + #""outgoing":null}}}"#
+        let lines = [
+            #"{"type":"control","disposition":"start"}"#,
+            #"{"type":"probe","protocol":"imap","step":"autoconfig","status":"running"}"#,
+            #"{"type":"probe","protocol":"jmap","step":"autoconfig","status":"running"}"#,
+            jmap,
+            #"{"type":"complete","protocol":"jmap","found":true}"#,
+            imap,
+            #"{"type":"complete","protocol":"imap","found":true}"#,
+        ]
+        return (lines + (end ? [#"{"type":"control","disposition":"end"}"#] : [])).joined(separator: "\n") + "\n"
+    }
+
+    @Test func aDiscoveryIsARowOfItsCandidatesInTheServersOrder() async throws {
+        let (fixture, commands) = try await make()
+        await fixture.transport.stub(
+            Self.route("POST") { $0.hasSuffix("/api/discovery") }, with: .json(Self.discoveryStream()))
+
+        #expect(await commands.run(.discover(email: "user@example.com")).isSuccess)
+
+        let body = try #require(await fixture.transport.requests.first?.httpBody)
+        #expect(try JSONDecoder().decode([String: String].self, from: body) == ["email": "user@example.com"])
+        guard
+            case .ready(let data) = try await row(
+                fixture, kind: SettingsCommands.discoveryKind, key: "user@example.com"),
+            case .array(let candidates)? = data.objectValue?["candidates"]
+        else {
+            Issue.record("expected a ready row with candidates")
+            return
+        }
+        #expect(candidates.map { $0.objectValue?.string("protocol") } == ["jmap", "imap"])
+        #expect(candidates.map { $0.objectValue?.string("source") } == ["well-known", "srv"])
+        let jmap = candidates.first?.objectValue?["config"]?.objectValue?["jmap"]?.objectValue
+        #expect(jmap?.string("path") == "/.well-known/jmap")
+        #expect(jmap?["endpoint"]?.objectValue?["port"] == .int(443))
+        #expect(jmap?["authentication"] == .array([.string("password")]))
+        let imap = candidates.last?.objectValue?["config"]?.objectValue?["imap"]?.objectValue
+        #expect(imap?["incoming"]?.objectValue?.string("host") == "imap.example.com")
+        // No SMTP server found: the key is left out, which the account form reads as "none".
+        #expect(imap?["outgoing"] == nil)
+    }
+
+    @Test func aDiscoveryWithoutItsEndEventIsAFailureAndWritesNoRow() async throws {
+        let (fixture, commands) = try await make()
+        await fixture.transport.stub(
+            Self.route("POST") { $0.hasSuffix("/api/discovery") }, with: .json(Self.discoveryStream(end: false)))
+
+        guard case .failure(.transport) = await commands.run(.discover(email: "user@example.com")) else {
+            Issue.record("expected a transport failure")
+            return
+        }
+        #expect(try await row(fixture, kind: SettingsCommands.discoveryKind, key: "user@example.com") == nil)
+    }
+
+    /// What a server before Mail 6.0 answers: the route does not exist.
+    @Test func aServerWithoutDiscoveryIsNotFoundAndWritesNoRow() async throws {
+        let (fixture, commands) = try await make()
+        await fixture.transport.stub(Self.route("POST") { $0.hasSuffix("/api/discovery") }, with: .status(404))
+
+        guard case .failure(.notFound) = await commands.run(.discover(email: "user@example.com")) else {
+            Issue.record("expected notFound")
+            return
+        }
+        #expect(try await row(fixture, kind: SettingsCommands.discoveryKind, key: "user@example.com") == nil)
+    }
+
+    @Test func aDiscoveryThatFindsNothingIsAnEmptyRow() async throws {
+        let (fixture, commands) = try await make()
+        let stream = [
+            #"{"type":"control","disposition":"start"}"#,
+            #"{"type":"complete","protocol":"jmap","found":false}"#,
+            #"{"type":"complete","protocol":"imap","found":false}"#,
+            #"{"type":"control","disposition":"end"}"#,
+        ].joined(separator: "\n")
+        await fixture.transport.stub(Self.route("POST") { $0.hasSuffix("/api/discovery") }, with: .json(stream))
+
+        #expect(await commands.run(.discover(email: "user@example.com")).isSuccess)
+
+        #expect(try await row(fixture, kind: SettingsCommands.discoveryKind, key: "user@example.com") == .empty)
+    }
+
     @Test func aRefusedCreateIsConnectFailedAndWritesNoAccount() async throws {
         let (fixture, commands) = try await make()
         await fixture.transport.stub(

@@ -121,18 +121,33 @@ old one stays.*
 | [0107](0107-the-message-web-view-strips-loading-menu-items.md) | The message web view strips the context-menu items that start a load | Accepted |
 | [0108](0108-in-app-updates-use-sparkle-outside-ncmailnet.md) | In-app updates use Sparkle 2, outside NCMailNet, with a stable and a beta channel | Accepted |
 | [0109](0109-the-horizontal-split-is-a-proportional-swiftui-split.md) | The horizontal split is a proportional SwiftUI split (half and half, kept on resize, remembered per Mac), not `VSplitView` | Accepted |
-| [0140](0140-v3-calendar-parity-scope.md) | v3 is every signed-in feature of the Nextcloud Calendar web client, integrated with mail and contacts | Accepted |
-| [0141](0141-calendar-lives-in-mail-and-opens-full-from-a-button.md) | Calendar lives in mail as an agenda panel and a card that knows the calendar; a toolbar button opens the full view and returns to the same message | Proposed |
-| [0142](0142-calendar-objects-are-mirrored-whole-and-expanded-on-read.md) | Calendar objects are mirrored whole; occurrences are computed on read | Proposed |
-| [0143](0143-our-own-recurrence-engine-tested-against-the-server.md) | Recurrence is our own code, tested against the server's expansion | Proposed |
-| [0144](0144-a-calendar-conflict-merges-details-and-stops-on-time.md) | A calendar 412 merges details, and asks when both sides moved the event | Proposed |
-| [0145](0145-the-calendar-grid-is-ours.md) | The calendar grid is our own component, with no mail or store types | Proposed |
-| [0146](0146-calendar-preferences-are-local-and-written-through.md) | Calendar preferences live on this Mac and are written through, because the server's cannot be read | Proposed |
-| [0147](0147-reminders-are-scheduled-from-the-mirror.md) | Reminders are scheduled on this Mac from the mirror | Proposed |
-| [0148](0148-calendar-integrations-suggest-and-never-act.md) | Calendar integrations read the mirror, suggest, and never act on their own | Proposed |
-| [0149](0149-calendar-and-contact-writes-belong-to-the-login.md) | Calendar and contact writes belong to the Nextcloud login, not to a mail account | Accepted |
+| [0110](0110-debug-builds-sign-into-the-dev-server.md) | Debug builds can sign themselves into the local dev server | Accepted |
+| [0111](0111-date-group-weeks-start-on-the-macs-first-weekday.md) | Date-group weeks (This week, Last week) start on the Mac's first weekday, not the Nextcloud locale's | Accepted |
+| [0114](0114-always-show-images-reads-the-messages-login.md) | "Always show images" is read from the open message's login and lifts the block the way Show images does | Accepted — narrows 0091 for the reader |
+| [0115](0115-thread-order-reorders-rows-not-expansion.md) | Thread order reorders the thread's rows and printout; the selection stays expanded and the title stays the first subject | Accepted — extends 0085 and 0091 |
+| [0116](0116-account-fold-lives-in-the-account-settings-preference.md) | An account's fold lives in the server's `account-settings` preference, behind a leading disclosure | Accepted |
+| [0117](0117-the-thread-mailbox-icon-shows-on-every-message.md) | The thread view's mailbox icon shows on every message; the thread stays one mailbox | Accepted |
+| [0118](0118-close-message-has-no-shortcut.md) | Close message is a button in the splits' message pane with no shortcut and no menu item; Esc and ⌘W keep their meanings | Accepted |
+| [0120](0120-all-incoming-filters-hide-conditions-and-drop-them-on-save.md) | "All incoming messages" filters hide their conditions and drop them on save; unknown filter operators are kept raw | Accepted |
+| [0121](0121-the-sent-copy-switch-needs-the-field-and-gates-copy-to-sent.md) | The sent-copy switch is a column, shown only where the server has it, and off means no Copy to Sent | Accepted |
+| [0122](0122-image-alignment-is-a-figure-paragraph.md) | An aligned image is an image alone in its paragraph, serialised as the web's `figure.image`; extends ADR-0073's tag set | Accepted |
+| [0123](0123-an-uninvited-recipient-answers-as-the-receiving-account.md) | Someone an invitation does not list answers it as the mail account it arrived in, added as ATTENDEE to every VEVENT; "Send a reply" off is `Schedule-Reply: F` on the queued put | Accepted |
+| [0124](0124-oidc-accounts-are-set-up-in-the-browser-until-mail-exposes-its-providers.md) | OIDC accounts are set up and reconnected in the browser until Mail exposes its provider list; the native OIDC flow is built and tested | Accepted |
+| [0125](0125-unified-discovery-is-gated-on-the-routes-own-404.md) | Unified IMAP/JMAP discovery and JMAP account creation are gated on the discovery route's own 404, not on a version or the payload's `protocol` | Accepted |
+| [0130](0130-queued-settings-are-column-changes-and-a-refused-signature-is-reported.md) | Queued account and alias changes are column changes the store re-applies over a refresh; a signature the server refuses is put back and reported | Accepted |
+| [0131](0131-draft-rows-keep-the-signature-and-quote-apart.md) | Draft rows keep the signature and quote apart from the editor, and reopened bodies are taken apart by their markers | Accepted — amends 0089 |
+| [0132](0132-the-signature-editor-never-loses-text-silently.md) | The signature editor never loses text silently, and ⌘Z belongs to text | Accepted |
+| [0133](0133-the-signature-editor-speaks-the-web-editors-html.md) | The signature editor speaks the web editor's HTML: tables, remote images and CSS values as written | Accepted — extends 0065 and 0073 |
+| [0134](0134-images-resize-by-an-overlay-and-one-width.md) | Images resize through an overlay of corner handles, and a resize is one change of `width` | Accepted |
 | [0150](0150-stable-from-prod-beta-from-main.md) | Stable versions are released from `prod`, betas from `main`; the feed stays on `main`, and version order must match build order | Accepted — refines 0108 |
-| [0151](0151-server-features-come-from-the-version-and-the-app-list.md) | A feature the server lacks is hidden: minimum versions are in code, read from release tags; both are read at setup, at every launch and on request; plain CalDAV needs neither | Accepted |
+| [0159](0159-shortcuts-are-configurable-and-unique.md) | Shortcuts are configurable, kept per Mac, and never shared by two commands | Accepted — extends 0049 |
+| [0160](0160-typed-text-is-never-dropped.md) | A send, search or save takes in the text still in a field, or stops and says why; Undo ends with the sender's deadline | Accepted — refines 0066 |
+| [0161](0161-one-zoom-and-one-undo-target.md) | One zoom for every message body; Edit ▸ Undo acts on the focused text or the list, and is grey when there is nothing to undo | Accepted — refines 0051 |
+| [0162](0162-blocked-images-show-their-alt-text.md) | A blocked image shows its alt text, which counts as link text | Accepted — extends 0106 |
+| [0163](0163-the-toolbar-replies-to-the-open-message.md) | The toolbar's Reply, Reply all and Forward act on the open message, not the selection | Accepted |
+| [0164](0164-search-asks-the-server-while-a-mailbox-is-incomplete.md) | Search asks the server while the current mailbox is incomplete, without body search; the hits are written to the mirror | Accepted — narrows 0003 |
+| [0220](0220-the-first-mirror-asks-for-everything-once.md) | The first mirror asks for everything once, and stores bodies together | Accepted |
+| [0221](0221-a-sync-pass-does-only-what-changed.md) | A sync pass does only what changed | Accepted |
 
 ## Which ones matter most
 

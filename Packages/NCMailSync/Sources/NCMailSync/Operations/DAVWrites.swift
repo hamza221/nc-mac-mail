@@ -17,7 +17,7 @@ public import NCMailStore
 /// | `addressBookUpdate` | `href`, `displayName`, `color` |
 /// | `addressBookDelete` | `href` |
 /// | `addressBookShare` | `href`, `sharee`, `shareReadOnly` |
-/// | `calendarPut` | `href`, `body` (the iCalendar object), `etag` |
+/// | `calendarPut` | `href`, `body` (the iCalendar object), `etag`, `scheduleReply` |
 /// | `contactFavorite` | `contactId`, `href`, `enabled` (the new favourite state), `before.isFavorite` |
 /// | `contactSocialAvatar` | `href`, `collectionHref`, `contactUID`, `socialNetwork` |
 ///
@@ -49,6 +49,10 @@ public struct DAVWritePayload: Codable, Sendable, Equatable {
     public var socialNetwork: String?
     /// The card's vCard `UID`, which the Contacts app's social route names a card by.
     public var contactUID: String?
+    /// `false` puts a calendar object with `Schedule-Reply: F`, so the server stores the
+    /// user's invitation answer without mailing the organiser. Nil — every row queued before
+    /// the field existed, and every write that is not an answer — leaves scheduling alone.
+    public var scheduleReply: Bool?
     public var before: DAVWriteSnapshot
 
     public init(
@@ -68,6 +72,7 @@ public struct DAVWritePayload: Codable, Sendable, Equatable {
         enabled: Bool? = nil,
         socialNetwork: String? = nil,
         contactUID: String? = nil,
+        scheduleReply: Bool? = nil,
         before: DAVWriteSnapshot = DAVWriteSnapshot()
     ) {
         self.loginId = loginId
@@ -86,6 +91,7 @@ public struct DAVWritePayload: Codable, Sendable, Equatable {
         self.enabled = enabled
         self.socialNetwork = socialNetwork
         self.contactUID = contactUID
+        self.scheduleReply = scheduleReply
         self.before = before
     }
 
@@ -226,7 +232,8 @@ public struct DAVWriteSender: Sendable {
                 url,
                 data: Data((payload.body ?? "").utf8),
                 contentType: "text/calendar; charset=utf-8",
-                ifMatch: payload.etag
+                ifMatch: payload.etag,
+                scheduleReply: payload.scheduleReply ?? true
             )
         case .contactDelete, .addressBookDelete:
             try await client.delete(url, ifMatch: payload.etag)

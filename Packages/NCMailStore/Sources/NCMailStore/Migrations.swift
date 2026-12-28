@@ -15,7 +15,7 @@ import GRDB
 /// once, by the identity fix in ADR-0033, and only because nothing had shipped: there was
 /// no installed mirror anywhere for a `v2` to migrate.
 enum MailStoreMigrations {
-    static let currentVersion = "v4"
+    static let currentVersion = "v6"
 
     static var migrator: DatabaseMigrator {
         var migrator = DatabaseMigrator()
@@ -31,12 +31,22 @@ enum MailStoreMigrations {
         migrator.registerMigration("v4") { db in
             try db.execute(sql: v4)
         }
-        // Named for what it does rather than `v5`: it changes no object, so the schema stays
-        // v4 and `schema.sql` describes it unchanged. GRDB runs every registered identifier a
-        // mirror has not applied, in registration order, so it runs once on every mirror,
-        // after `v4` has created `contactSearch`.
+        // Named for what it does rather than numbered: it changes no object, so `schema.sql`
+        // describes it unchanged. GRDB runs every registered identifier a mirror has not
+        // applied, in registration order, so it runs once on every mirror, after `v4` has
+        // created `contactSearch`; `v5` follows it.
         migrator.registerMigration("purgeRemovedSearchPostings") { db in
             try purgeRemovedPostings(db)
+        }
+        migrator.registerMigration("v5") { db in
+            try db.execute(sql: v5)
+        }
+        migrator.registerMigration("v6") { db in
+            try db.execute(sql: v6)
+        }
+        // Named rather than numbered so it cannot collide with a version another branch takes.
+        migrator.registerMigration("draftSignatureAndQuote") { db in
+            try db.execute(sql: draftSignatureAndQuote)
         }
         return migrator
     }
@@ -710,6 +720,19 @@ enum MailStoreMigrations {
         ALTER TABLE draft ADD COLUMN replacesMessageId INTEGER;
         """
 
+    /// The pieces of a message the composer keeps outside its editor (ADR-0131), all nullable
+    /// ALTER TABLE columns, which `schema.sql` lists after v3's. Existing rows keep NULL in
+    /// `signatureFollowsFrom`, which is how the composer knows their `editorBody` is the whole
+    /// composed body.
+    private static let draftSignatureAndQuote = """
+        ALTER TABLE draft ADD COLUMN signature TEXT;
+        ALTER TABLE draft ADD COLUMN quoteHtml TEXT;
+        ALTER TABLE draft ADD COLUMN quotePlain TEXT;
+        ALTER TABLE draft ADD COLUMN signatureFollowsFrom INTEGER;
+        ALTER TABLE draft ADD COLUMN signatureAboveQuote INTEGER;
+        ALTER TABLE draft ADD COLUMN replyBelowQuote INTEGER;
+        """
+
     /// Everything v4 adds, for the contacts and calendar mirror, all ALTER TABLE columns — so
     /// `schema.sql` lists them after each table's last v1 column, where SQLite renders them:
     ///
@@ -721,5 +744,34 @@ enum MailStoreMigrations {
     private static let v4 = """
         ALTER TABLE addressBook ADD COLUMN sharedBy TEXT;
         ALTER TABLE calendar ADD COLUMN isDefaultSchedule INTEGER NOT NULL DEFAULT 0;
+        """
+
+    /// `account.saveSentCopy`, Mail's per-account switch for filing a copy of each sent
+    /// message in Sent (nextcloud/mail#13997). The default is 1 because that is what every
+    /// server did before the setting existed, and what its own column defaults to; the next
+    /// accounts refresh writes the real value.
+    ///
+    /// A queued account or signature change carries the whole `AccountRecord` it replaced, for
+    /// Discard. One queued before this version has no `saveSentCopy` in it, would not decode,
+    /// and the drainer would drop the change unsent. So every new column of `account` that is
+    /// not optional has to be added to those snapshots too.
+    private static let v5 = """
+        ALTER TABLE account ADD COLUMN saveSentCopy INTEGER NOT NULL DEFAULT 1;
+
+        UPDATE pendingOperation
+           SET payloadJSON = json_set(payloadJSON, '$.before.rows.account.saveSentCopy', json('true'))
+         WHERE json_type(payloadJSON, '$.before.rows.account') = 'object';
+        """
+
+    /// v6: `account.mailProtocol`, the payload's `protocol` (`imap` or `jmap`, Mail 5.11). A
+    /// row a mirror already holds is rewritten with the real value by the next account sync;
+    /// until then IMAP is what every row was read as. Queued account snapshots get it too, for
+    /// the reason `v5` gives.
+    private static let v6 = """
+        ALTER TABLE account ADD COLUMN mailProtocol TEXT NOT NULL DEFAULT 'imap';
+
+        UPDATE pendingOperation
+           SET payloadJSON = json_set(payloadJSON, '$.before.rows.account.mailProtocol', 'imap')
+         WHERE json_type(payloadJSON, '$.before.rows.account') = 'object';
         """
 }

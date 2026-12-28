@@ -234,6 +234,15 @@ final class AccountEngine {
         }
     }
 
+    /// Asks the server for the hits an incompletely mirrored mailbox is still missing, which
+    /// land in the mirror (ADR-0164). Returns when they have. Every account is asked, as in
+    /// ``refresh(mailboxId:accountId:)``; one that does not own the mailbox does nothing.
+    func searchServer(_ query: SearchQuery, mailboxId: Int64) async {
+        for search in running.values.map(\.engines.searchServer) {
+            await search(query, mailboxId)
+        }
+    }
+
     /// The footer's Retry: every account's drainer clears its backoff and takes everything
     /// at once.
     func retryFailedActions() {

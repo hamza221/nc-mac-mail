@@ -124,7 +124,8 @@ struct ComposerLiveTests {
         /// Opens a reply-all on `original` and checks the quote is built from the mirrored body
         /// the composer waited for, not the preview fallback: the body is in the store, and an
         /// HTML original is quoted as its server-sanitised HTML verbatim inside
-        /// `<blockquote type="cite">`, a plain one as its text with every line prefixed "> ".
+        /// `<blockquote type="cite">`, a plain one as its text, escaped in the HTML and with every line prefixed "> "
+        /// in the plain part.
         ///
         /// - Parameter expectHTML: the original was sent rich, so its HTML must be quoted.
         func openReplyExpectingQuotedBody(_ original: MessageRow, expectHTML: Bool) async throws -> ComposerModel {
@@ -138,7 +139,7 @@ struct ComposerLiveTests {
                 #expect(reply.quoteHTML?.contains("<blockquote type=\"cite\">\(html)</blockquote>") == true)
             } else {
                 #expect(!expectHTML, "the original was sent rich but its mirrored body has no HTML")
-                #expect(reply.quoteHTML == nil)
+                #expect(reply.quoteHTML?.contains("<blockquote type=\"cite\">") == true)
                 let firstLine = try #require(stored.body.plainBody?.split(separator: "\n").first)
                 #expect(reply.quotePlain?.contains("> \(firstLine)") == true)
             }
@@ -386,7 +387,7 @@ struct ComposerLiveTests {
         let scheduled = try #require(
             try await live.session.store.outboxMessages().first { $0.subject == "\(token) later" })
         #expect(scheduled.sendAt == Int64(when.timeIntervalSince1970))
-        let items = try await live.session.store.outboxMessages().map(OutboxItem.init)
+        let items = try await live.session.store.outboxMessages().map { OutboxItem($0) }
         #expect(items.first { $0.subject == "\(token) later" }?.status == .pending)
 
         let edit = await live.model(.outbox(outboxId: try #require(scheduled.id)))

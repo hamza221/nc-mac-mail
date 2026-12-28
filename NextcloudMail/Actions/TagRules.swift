@@ -14,16 +14,23 @@ enum TagRules {
     /// The server's default tags besides Important: Work, Personal, To Do, Later.
     static let defaultLabels: Set<String> = ["$label2", "$label3", "$label4", "$label5"]
 
-    /// `components/tags.js`'s `hiddenTags`, matched against the lowercased display name.
+    /// `components/tags.js`'s `hiddenTags`, matched against the lowercased display name. A
+    /// JMAP account's server names a keyword's tag after the keyword itself, so its
+    /// attachment keywords arrive as `$hasattachment` and `$hasnoattachment`
+    /// (nextcloud/mail#14213).
     static let hiddenNames: Set<String> = [
         "forwarded", "hasattachment", "has_cal", "has cal", "hasnoattachment", "notjunk",
-        "loadremoteimages", "unsubscribe newsletter",
+        "loadremoteimages", "unsubscribe newsletter", "$hasattachment", "$hasnoattachment",
     ]
 
     static func isDefault(_ tag: TagRecord) -> Bool { defaultLabels.contains(tag.imapLabel) }
 
+    /// The web's `isExposedTag` (`util/tag.js`): a tag the user sees, applies and removes.
+    /// Not Important, not a hidden system label, and not one without a keyword, which no
+    /// message could carry.
     static func isListed(_ tag: TagRecord) -> Bool {
-        tag.imapLabel != importantLabel && !hiddenNames.contains(tag.displayName.lowercased())
+        !tag.imapLabel.isEmpty && tag.imapLabel != importantLabel
+            && !hiddenNames.contains(tag.displayName.lowercased())
     }
 
     static func displayName(of tag: TagRecord) -> String {
@@ -31,6 +38,12 @@ enum TagRules {
             return String(localized: "Follow up")
         }
         return tag.displayName
+    }
+
+    /// The spoken name of a tag's Set/Unset button, whose visible title does not say which tag.
+    static func toggleLabel(of tag: TagRecord, isSet: Bool) -> String {
+        let name = displayName(of: tag)
+        return isSet ? String(localized: "Unset tag \(name)") : String(localized: "Set tag \(name)")
     }
 
     /// Defaults first, then the tags every envelope already has, then alphabetical.

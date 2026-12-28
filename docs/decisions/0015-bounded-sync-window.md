@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # ADR-0015: Bounded sync window plus periodic deep reconcile
 
-**Status:** Accepted
+**Status:** Accepted — [ADR-0221](0221-a-sync-pass-does-only-what-changed.md) says when the tail scan runs and which window a folder gets
 **Date:** 2026-09-21
 **Decided by:** Architecture, from reading `SyncService::getDatabaseSyncChanges`
 

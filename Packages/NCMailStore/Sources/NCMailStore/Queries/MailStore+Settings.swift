@@ -6,21 +6,31 @@ internal import GRDB
 // MARK: - Aliases
 
 extension MailStore {
-    /// Replaces one account's aliases with the listing the server just returned.
+    /// Makes one account's aliases the listing the server just returned, with the user's
+    /// queued alias changes replayed on it: an alias whose create is queued stays, one whose
+    /// delete is queued stays deleted, and edited fields keep the user's value (ADR-0130).
     ///
-    /// Replace rather than upsert, here and in every settings list below: the server owns
-    /// every column, the lists are tens of rows, and a row deleted on the server must
-    /// disappear here. Where a child table hangs off the list (text block shares, quick
-    /// action steps), the call answers with the inserted rows so the caller has the local
-    /// ids the children need.
-    public func replaceAliases(_ aliases: [AliasRecord], accountId: Int64) async throws {
-        try await dbQueue.write { db in
-            try db.execute(sql: "DELETE FROM alias WHERE accountId = ?", arguments: [accountId])
-            for alias in aliases {
-                var row = alias
-                row.id = nil
-                row.accountId = accountId
-                try row.insert(db)
+    /// An alias listed under a `remoteId` already here keeps its local id, which drafts and
+    /// Settings hold on to.
+    ///
+    /// - Parameter readAt: ``settingsReadMark()`` from before the request was sent. Aliases a
+    ///   queued change settled for since then also stay as they are here.
+    public func replaceAliases(
+        _ aliases: [AliasRecord], accountId: Int64, readAt: SettingsReadMark? = nil
+    ) async throws {
+        try await dbQueue.write { [settledSettings] db in
+            let local = Dictionary(
+                try AliasRecord.fetchAll(db, sql: "SELECT * FROM alias WHERE accountId = ?", arguments: [accountId])
+                    .map { ($0.remoteId, $0) },
+                uniquingKeysWith: { first, _ in first }
+            )
+            let settled = readAt.map(settledSettings.targets(since:)) ?? []
+            let rows = try Self.mergedAliases(aliases, local: local, accountId: accountId, settled: settled, in: db)
+            for (remoteId, row) in local where rows[remoteId] == nil {
+                try db.execute(sql: "DELETE FROM alias WHERE id = ?", arguments: [row.id])
+            }
+            for (remoteId, var row) in rows.sorted(by: { $0.key < $1.key }) where row != local[remoteId] {
+                try row.save(db)
             }
         }
     }
@@ -83,6 +93,10 @@ extension MailStore {
 extension MailStore {
     /// Replaces one login's text blocks — own and shared-with-me — and answers with the rows,
     /// because shares reference their block by local id.
+    ///
+    /// Replace rather than upsert, here and in every settings list below: the server owns
+    /// every column, the lists are tens of rows, and a row deleted on the server must
+    /// disappear here.
     @discardableResult
     public func replaceTextBlocks(_ blocks: [TextBlockRecord], loginId: Int64) async throws -> [TextBlockRecord] {
         try await dbQueue.write { db in

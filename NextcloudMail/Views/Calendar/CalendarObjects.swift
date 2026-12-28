@@ -9,6 +9,9 @@ import NCMailStore
 /// Naming, shaping and choosing calendars for the objects the message view writes through
 /// `calendarPut`. Values only: nothing here reads the store or the network.
 enum CalendarObjects {
+    /// Nextcloud Calendar in the browser, where calendars are created and shared.
+    static func webURL(server: URL) -> URL { server.appending(path: "index.php/apps/calendar/") }
+
     /// The host-relative path of a calendar collection, slash-terminated, as a multistatus
     /// spells it.
     static func collectionPath(calendarURL: String) -> String? {
@@ -116,6 +119,12 @@ enum CalendarObjects {
         calendars.first(where: \.isDefaultSchedule) ?? calendars.first
     }
 
+    /// Why an answer or a meeting has nowhere to go, or nil when it has.
+    static func missingEventCalendar(in calendars: [CalendarRecord]) -> MissingEventCalendar? {
+        if calendars.isEmpty { return .noCalendars }
+        return eventCalendars(calendars).isEmpty ? .noneWritable : nil
+    }
+
     // MARK: - Attachments
 
     /// An attachment the user can import: the server's `isCalendarEvent`, a calendar MIME
@@ -125,5 +134,28 @@ enum CalendarObjects {
         let mime = attachment.mime?.lowercased() ?? ""
         if mime.hasPrefix("text/calendar") || mime.hasPrefix("application/ics") { return true }
         return attachment.fileName?.lowercased().hasSuffix(".ics") == true
+    }
+}
+
+/// No calendar of the login takes events.
+nonisolated enum MissingEventCalendar: Equatable, Sendable {
+    /// The mirror holds none at all: the account has none, or they were never listed.
+    case noCalendars
+    /// Read-only calendars and task lists only.
+    case noneWritable
+
+    var reason: String {
+        switch self {
+        case .noCalendars: String(localized: "No calendars were found for this account")
+        case .noneWritable: String(localized: "None of your calendars can take new events")
+        }
+    }
+
+    /// The wait is `CalendarListSync.interval`.
+    static var recovery: String {
+        String(
+            localized:
+                "Create a calendar in Nextcloud Calendar, or ask for edit access to a shared one. It can take ten minutes to appear here."
+        )
     }
 }
