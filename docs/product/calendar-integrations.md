@@ -49,7 +49,7 @@ with evidence, as in the parity matrix.
 
 | # | Integration | What the user gets | Hook | Workstream | Milestone | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| I18 | Next and last meeting on the contact card | With "Schedule meeting" under them | `ContactCardPopover`, `ContactDetailView`; `calendarAttendee` | WS-56 | M19 | Done: `EventFromMessageTests.contactMeetings` |
+| I18 | Next and last meeting on the contact card | With "Schedule Meeting" under them | `ContactCardPopover`, `ContactDetailView`; `calendarAttendee` | WS-56 | M19 | Done: `EventFromMessageTests.contactMeetings` |
 | I19 | Meet with a team | New event with every member invited | `TeamDetailView` | WS-61 | M20 | Done: `EventAndMailHostedTests.team`, `CalendarHintsLogicTests.team` |
 | I20 | Birthdays | A birthday in the agenda opens the contact, with "Write" | Birthday calendar joined to `contact` | WS-61 | M20 | Done: `EventAndMailHostedTests.birthday` |
 

@@ -2069,7 +2069,7 @@ the mirror, so it works offline. Nothing is created, answered or sent without a 
 the calendar in mail** off ([ADR-0219](../decisions/0219-one-switch-hides-the-calendar-in-mail.md))
 the same is true, and the full calendar stays. The invitation card is part of mail and is there
 either way; only what it says about the user's other events goes. **Create event**, **Reply with
-meeting** and **Schedule meeting** stay in their menus.
+meeting** and **Schedule Meeting** stay in their menus.
 
 ### Invitation card
 
@@ -2172,12 +2172,12 @@ calendar, and are not there without.
   comes back replaces those two unless the user has changed them.
 - **Dropping a message** on the agenda or the grid: Create event, at the time it was dropped on. Of
   several messages the first one counts.
-- Composer ▸ … ▸ **Schedule meeting**: the subject, and To and Cc as attendees.
+- Composer ▸ … ▸ **Schedule Meeting**: the subject, and To and Cc as attendees.
 
 ### Contact card
 
 On the popover and in the contact's details: "Next meeting" and "Last meeting" with this person, each
-with title and when, a year either way. Clicking one opens the panel on that day. **Schedule meeting**
+with title and when, a year either way. Clicking one opens the panel on that day. **Schedule Meeting**
 opens the editor with the person invited. The lines are not there when there is no such meeting.
 
 ## Calendar-aware mail (WS-61)
