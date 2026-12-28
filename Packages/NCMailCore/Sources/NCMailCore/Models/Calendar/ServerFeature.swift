@@ -50,6 +50,15 @@ public enum ServerFeature: String, Sendable, Hashable, CaseIterable {
     /// Inviting people on other servers. The list says 403 where an administrator left it off, so
     /// this only says whether asking makes sense.
     case externalInvitations
+    /// Making a collective for a team.
+    case collectives
+    /// Making a calendar for a team, which the web offers with its Calendar app only.
+    case teamCalendar
+    /// Keeping a team from the other servers of a global scale.
+    case localTeam
+    /// Talk conversations, calendar events and Deck cards shared with a user. The app that knows them has
+    /// neither a capability nor a navigation entry, so this only says whether asking makes sense.
+    case relatedItems
 
     /// Whether to show it. With no snapshot yet only plain DAV shows, so the answer is no.
     public func isAvailable(on snapshot: ServerSnapshot?) -> Bool {
@@ -66,7 +75,9 @@ public enum ServerFeature: String, Sendable, Hashable, CaseIterable {
             return snapshot.capability("spreed") != nil
         case .talkRoomCreation:
             return snapshot.capability("spreed", "config", "conversations", "can-create") == .bool(true)
-        case .teams, .teamResources, .teamPicture:
+        case .localTeam:
+            return snapshot.capability("circles", "status", "globalScale") == .bool(true)
+        case .teams, .teamResources, .teamPicture, .relatedItems:
             return snapshot.capability("circles") != nil
         default:
             return true
@@ -87,7 +98,8 @@ public enum ServerFeature: String, Sendable, Hashable, CaseIterable {
         // Calendar 6.4.0 brought them and needs Nextcloud 32.
         case .eventLinks: ServerVersion(32)
         case .appointments, .savedSettings, .publicCalendarPages, .publicLinkEmail, .talk, .talkRoomCreation, .teams,
-            .openInTasks, .openInDeck, .socialPictureSetting, .externalInvitations:
+            .openInTasks, .openInDeck, .socialPictureSetting, .externalInvitations, .collectives, .teamCalendar,
+            .localTeam, .relatedItems:
             nil
         }
     }
@@ -95,10 +107,13 @@ public enum ServerFeature: String, Sendable, Hashable, CaseIterable {
     /// The app that has to be in the user's app list.
     var app: String? {
         switch self {
-        case .appointments, .proposals, .savedSettings, .publicCalendarPages, .publicLinkEmail, .eventLinks: "calendar"
+        case .appointments, .proposals, .savedSettings, .publicCalendarPages, .publicLinkEmail, .eventLinks,
+            .teamCalendar:
+            "calendar"
         case .openInTasks: "tasks"
         case .openInDeck: "deck"
         case .socialPictureSetting, .externalInvitations: "contacts"
+        case .collectives: "collectives"
         default: nil
         }
     }

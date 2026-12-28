@@ -69,7 +69,7 @@ scrub_identity() {
 
 scrub() {
     scrub_identity | sed -E \
-        -e 's#"(appPassword|token|hmac|requesttoken)":[[:space:]]*"[^"]*"#"\1":"REDACTED"#g' \
+        -e 's#"(appPassword|token|hmac|requesttoken|password_single|invitationCode)":[[:space:]]*"[^"]*"#"\1":"REDACTED"#g' \
         -e 's#(hmac=)[A-Za-z0-9%+/=_-]+#\1REDACTED#g' \
         -e 's#https?://[^/"]*:[^@"]*@#https://REDACTED@#g' \
         -e 's#[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}#user@example.com#g' \
@@ -750,6 +750,96 @@ record_attendees() {
 
 if [ "${NCMAIL_FIXTURES_ONLY:-}" = attendees ]; then
     record_attendees
+    echo "done"
+    exit 0
+fi
+
+# --- Teams (WS-67) -----------------------------------------------------------
+# Joining, passwords, the picture, what belongs to a team, groups and the member search. Needs an
+# administrator: a second person and a group are made for it, and everything is deleted at the end.
+#
+#   NCMAIL_FIXTURES_ONLY=teams Scripts/record-fixtures.sh http://… user password
+
+record_teams() {
+    local api="$SERVER/ocs/v2.php" teams="$SERVER/ocs/v2.php/apps/circles/circles" me="$LOGIN" mine="$PASSWORD"
+    local guest="ncmail-ws67-guest" secret group='ncmail ws67 A+B %/x' team folder collective name
+    local types='shareType%5B%5D=0&shareType%5B%5D=1&shareType%5B%5D=4&shareType%5B%5D=6&shareType%5B%5D=7'
+    secret="$(uuidgen)"
+    echo "-- Teams"
+    # Lists hold the account's own teams as well: only the scratch one is kept.
+    only_scratch() {
+        jq '.ocs.data |= map(select(.name | startswith("ncmail-ws67")))' "$OUT/$1" > "$OUT/$1.tmp" && mv "$OUT/$1.tmp" "$OUT/$1"
+    }
+    as_guest() { LOGIN="$guest" PASSWORD="$secret" "$@"; }
+
+    quiet POST "$api/cloud/users" "{\"userid\":\"$guest\",\"password\":\"$secret\"}"
+    quiet POST "$api/cloud/groups" "{\"groupid\":\"$group\",\"displayname\":\"Crew\"}"
+    quiet POST "$api/cloud/users/$guest/groups" "{\"groupid\":\"$group\"}"
+
+    req POST team-name-short-ws67.json "$teams" '{"name":"ab","personal":false,"local":false}'
+    req POST team-local-refused-ws67.json "$teams" '{"name":"ncmail-ws67 local","personal":false,"local":true}'
+    req POST team-created-ws67.json "$teams" '{"name":"ncmail-ws67 crew","personal":false,"local":false}'
+    team="$(jq -r '.ocs.data.id' < "$LAST_RAW")"
+
+    quiet PUT "$teams/$team/config" '{"value":88}'
+    as_guest fetch teams-visible-ws67.json "$teams"; only_scratch teams-visible-ws67.json
+    as_guest fetch team-members-refused-ws67.json "$teams/$team/members"
+    as_guest req PUT team-join-ws67.json "$teams/$team/join"
+    as_guest fetch teams-pending-ws67.json "$teams"; only_scratch teams-pending-ws67.json
+    as_guest req PUT team-join-again-ws67.json "$teams/$team/join"
+    as_guest req PUT team-request-withdrawn-ws67.json "$teams/$team/leave"
+
+    req POST team-members-added-ws67.json "$teams/$team/members/multi" \
+        "{\"members\":[{\"id\":\"$guest\",\"type\":1},{\"id\":\"nobody-ws67\",\"type\":1},{\"id\":\"$group\",\"type\":2},{\"id\":\"sookie@dragonfly.example.org\",\"type\":4}]}"
+    fetch team-members-ws67.json "$teams/$team/members"
+    req PUT team-setting-ws67.json "$teams/$team/setting" '{"setting":"enforce_password","value":"true"}'
+    quiet PUT "$teams/$team/setting" "{\"setting\":\"password_single\",\"value\":\"$(uuidgen)\"}"
+    quiet PUT "$teams/$team/setting" '{"setting":"password_single_enabled","value":"true"}'
+    fetch teams-own-ws67.json "$teams"; only_scratch teams-own-ws67.json
+
+    fetch team-picture-none-ws67.json "$teams/$team/avatar"
+    post_multipart team-picture-invalid-ws67.json "$teams/$team/avatar" -F 'file=no picture;filename=picture.jpg'
+    # One pixel.
+    base64 -d <<< 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==' > "$LAST_RAW.png"
+    post_multipart team-picture-set-ws67.json "$teams/$team/avatar" -F "file=@$LAST_RAW.png;type=image/png;filename=picture.png"
+    fetch team-picture-ws67.png "$teams/$team/avatar" bin
+    req DELETE team-picture-removed-ws67.json "$teams/$team/avatar"
+    rm -f "$LAST_RAW.png"
+
+    folder="$SERVER/remote.php/dav/files/$LOGIN/ncmail-ws67%20plans"
+    dav_headers dav-folder-created-ws67.txt MKCOL "$folder"
+    dav dav-folder-exists-ws67.xml MKCOL "$folder"
+    req POST team-share-ws67.json "$api/apps/files_sharing/api/v1/shares" \
+        "{\"path\":\"/ncmail-ws67 plans\",\"shareType\":7,\"shareWith\":\"$team\",\"permissions\":31}"
+    req POST team-share-refused-ws67.json "$api/apps/files_sharing/api/v1/shares" \
+        '{"path":"/ncmail-ws67 plans","shareType":7,"shareWith":"nobody","permissions":31}'
+    req POST team-collective-ws67.json "$api/apps/collectives/api/v1.0/collectives" '{"name":"ncmail-ws67 crew"}'
+    collective="$(jq -r '.ocs.data.collective.id // empty' < "$LAST_RAW")"
+    req POST team-collective-again-ws67.json "$api/apps/collectives/api/v1.0/collectives" '{"name":"ncmail-ws67 crew"}'
+    fetch team-resources-ws67.json "$api/teams/$team/resources"
+    fetch team-resources-none-ws67.json "$api/teams/nobody/resources"
+
+    as_guest fetch current-user-ws67.json "$api/cloud/user"
+    as_guest fetch user-groups-ws67.json "$api/cloud/users/$guest/groups/details"
+    name="$(urlencode "$(urlencode "$group")")"
+    fetch group-members-ws67.json "$api/cloud/groups/$name/users"
+    as_guest fetch group-members-refused-ws67.json "$api/cloud/groups/admin/users"
+
+    fetch team-candidates-ws67.json "$api/apps/files_sharing/api/v1/sharees?format=json&itemType=teams&search=ncmail-ws67&perPage=25&lookup=false&$types"
+    fetch team-candidates-remote-ws67.json "$api/apps/files_sharing/api/v1/sharees?format=json&itemType=teams&search=sookie%40dragonfly.example.org&perPage=25&lookup=false&$types"
+    fetch team-candidates-recommended-ws67.json "$api/apps/files_sharing/api/v1/sharees_recommended?format=json&itemType=contacts&$types"
+    fetch related-missing-ws67.json "$api/apps/related_resources/related/account?itemId=$guest&resourceType=talk&limit=5"
+
+    [ -z "$collective" ] || quiet DELETE "$api/apps/collectives/api/v1.0/collectives/$collective"
+    [ -z "$collective" ] || quiet DELETE "$api/apps/collectives/api/v1.0/collectives/trash/$collective"
+    rawdav DELETE "$folder" >/dev/null
+    quiet DELETE "$teams/$team"
+    LOGIN="$me" PASSWORD="$mine" quiet DELETE "$api/cloud/users/$guest"
+    quiet DELETE "$api/cloud/groups/$name"
+}
+
+if [ "${NCMAIL_FIXTURES_ONLY:-}" = teams ]; then
+    record_teams
     echo "done"
     exit 0
 fi
@@ -1674,6 +1764,7 @@ record_calendar
 record_calendar_mirror
 record_calendar_management
 record_calendar_sharees
+record_teams
 
 # WS-61: somebody who is away and somebody who is not. Needs an administrator, because the person who
 # is away is made for it and deleted again. Their id in the fixture is "fixture-away".

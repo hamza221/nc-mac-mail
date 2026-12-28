@@ -1,0 +1,10 @@
+{
+  "ocs": {
+    "meta": {
+      "status": "failure",
+      "statuscode": 123,
+      "message": "Already requesting to join the team"
+    },
+    "data": []
+  }
+}

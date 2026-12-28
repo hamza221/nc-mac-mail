@@ -1,0 +1,32 @@
+{
+  "ocs": {
+    "meta": {
+      "status": "ok",
+      "statuscode": 200,
+      "message": "OK"
+    },
+    "data": {
+      "exact": {
+        "users": [
+          {
+            "count": 1,
+            "label": "bob",
+            "value": {
+              "shareType": 0,
+              "shareWith": "bob"
+            }
+          }
+        ],
+        "groups": [],
+        "remotes": [],
+        "remote_groups": [],
+        "emails": []
+      },
+      "users": [],
+      "groups": [],
+      "remotes": [],
+      "remote_groups": [],
+      "emails": []
+    }
+  }
+}

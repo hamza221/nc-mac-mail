@@ -16,6 +16,7 @@ public struct Endpoint<Response>: Sendable {
         case put = "PUT"
         case delete = "DELETE"
         case patch = "PATCH"
+        case mkcol = "MKCOL"
     }
 
     /// Which prefix the path hangs off.
