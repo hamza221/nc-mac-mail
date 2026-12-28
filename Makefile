@@ -77,8 +77,11 @@ build-app: ## Build the app target with xcodebuild
 	xcodebuild $(XCODEFLAGS) build
 
 .PHONY: test-app
+# One at a time: hundreds of suites that all need the main actor starve each other, and then tests with
+# windows and waits miss their limits. Measured with 1,276 tests: 100 s and a few failures in parallel,
+# 340 s and none like this.
 test-app: ## Run the app target's unit tests with xcodebuild
-	xcodebuild $(XCODEFLAGS) test
+	xcodebuild $(XCODEFLAGS) -parallel-testing-enabled NO test
 
 .PHONY: app
 app: build-app ## Build the app and launch it

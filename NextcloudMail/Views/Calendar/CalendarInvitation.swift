@@ -4,9 +4,15 @@
 import Foundation
 import NCMailCore
 
+/// The mail account that received an invitation.
+nonisolated struct MeetingAttendee: Equatable, Sendable {
+    let name: String?
+    let email: String
+}
+
 /// One iMIP object the server found in a message (`messageBody.schedulingJSON`, the web's
 /// `scheduling` array), and everything the card decides from it. Values only.
-struct CalendarInvitation: Equatable, Identifiable {
+nonisolated struct CalendarInvitation: Equatable, Identifiable {
     enum Method: Equatable {
         case request
         case reply
@@ -27,8 +33,8 @@ struct CalendarInvitation: Equatable, Identifiable {
     enum State: Equatable {
         /// REQUEST, the user is an attendee, no answer yet, and the event is ahead.
         case invited
-        /// REQUEST the user answered: from this app (queued or sent), or already carried by
-        /// the attached copy.
+        /// REQUEST the user answered: on the event in their calendar, or already carried by the
+        /// attached copy.
         case answered(ICalPartstat)
         /// REQUEST whose dates are behind us.
         case past
@@ -46,7 +52,8 @@ struct CalendarInvitation: Equatable, Identifiable {
         /// REPLY with zero or several attendees ("This event was updated").
         case updated
         case cancelled
-        /// A method the card does not handle (PUBLISH, COUNTER…): details only.
+        /// A method the card does not handle (PUBLISH, COUNTER…), or an event the user organises:
+        /// details only.
         case informational
     }
 
@@ -86,11 +93,17 @@ struct CalendarInvitation: Equatable, Identifiable {
     /// ORGANIZER. The web searches ORGANIZER first, but only among the principal's own
     /// addresses. Here `addresses` holds every account of the login, so one account inviting
     /// another would answer as the organiser (ADR-0123).
-    static func me(on event: ICalEvent, addresses: Set<String>, receivedBy guest: MeetingAttendee?) -> ICalAttendee? {
+    static func me(
+        on event: ICalEvent, addresses: Set<String>, receivedBy guest: MeetingAttendee? = nil
+    ) -> ICalAttendee? {
         let isMine = { (line: ICalAttendee) in line.email.map(addresses.contains) ?? false }
-        let mine = event.attendees.filter(isMine)
-        let receiver = guest?.email.lowercased()
-        return mine.first { $0.email == receiver } ?? mine.first ?? event.organizer.flatMap { isMine($0) ? $0 : nil }
+        let attendees = event.attendees
+        if let receiver = guest?.email.lowercased(), addresses.contains(receiver),
+            let line = attendees.first(where: { $0.email == receiver })
+        {
+            return line
+        }
+        return attendees.first(where: isMine) ?? event.organizer.flatMap { isMine($0) ? $0 : nil }
     }
 
     func me(in addresses: Set<String>, receivedBy guest: MeetingAttendee? = nil) -> ICalAttendee? {
@@ -126,11 +139,11 @@ struct CalendarInvitation: Equatable, Identifiable {
         case .request:
             guard let me = me(in: addresses, receivedBy: guest) else {
                 guard admitsUninvited(guest) else { return .notAttendee }
-                if let answered { return .answered(answered) }
+                if let answered, answered != .needsAction { return .answered(answered) }
                 return isInFuture(now: now) ? .uninvited : .uninvitedPast
             }
-            if let answered { return .answered(answered) }
-            if let partstat = me.partstat, partstat != .needsAction { return .answered(partstat) }
+            guard let address = me.email, event.attendee(matching: address) != nil else { return .informational }
+            if let partstat = answered ?? me.partstat, partstat != .needsAction { return .answered(partstat) }
             return isInFuture(now: now) ? .invited : .past
         case .reply:
             let attendees = event.attendees
@@ -143,65 +156,34 @@ struct CalendarInvitation: Equatable, Identifiable {
         }
     }
 
-    /// The web's `eventIsInFuture`. A recurring event counts as ahead unless its `UNTIL` is
-    /// behind us — the web asks a recurrence engine for the next occurrence, which this
-    /// app does not carry; a series with occurrences left is the case that matters.
+    /// Whether any date of it is still to come or going on. An invitation without a time is ahead.
     func isInFuture(now: Date) -> Bool {
-        if let rule = event.recurrenceRule {
-            guard let until = Self.until(in: rule) else { return true }
-            return until > now
-        }
-        guard let start = event.start?.date else { return true }
-        return start > now
+        guard let bounds = calendar.bounds(), let last = bounds.lastEnd else { return true }
+        return last > now
     }
 
-    private static func until(in rule: String) -> Date? {
-        let parts = rule.split(separator: ";").map { $0.split(separator: "=", maxSplits: 1) }
-        guard let value = parts.first(where: { $0.first?.uppercased() == "UNTIL" })?.last else { return nil }
-        // Read through a DTSTART so NCMailCore's three date shapes apply to UNTIL as well.
-        var component = ICalComponent(name: "VEVENT")
-        component.addProperty(DirectoryProperty(name: "DTSTART", value: String(value)))
-        return ICalEvent(component: component).start?.date
-    }
-
-    /// The object to `calendarPut` for the user's answer: the attached copy without METHOD,
-    /// the user's PARTSTAT on their ATTENDEE line in every VEVENT of the object (a series
-    /// and its overrides), RSVP cleared, and the comment as `X-RESPONSE-COMMENT` plus
-    /// COMMENT — what the web card writes.
-    ///
-    /// When no line is the user's and the invitation admits `guest`, the guest is added as
-    /// `ATTENDEE;CN=<name>:mailto:<address>` first — the web's `addAttendeeFromNameAndEMail`,
-    /// so no ROLE or RSVP — and answered like any attendee. Nil when the user is not on the
-    /// invitation and may not join it.
-    func answer(
-        _ partstat: ICalPartstat, comment: String?, addresses: Set<String>, guest: MeetingAttendee? = nil
-    ) -> ICalendar? {
-        let joining: MeetingAttendee?
-        let email: String
-        if let mine = me(in: addresses, receivedBy: guest)?.email {
-            joining = nil
-            email = mine
-        } else if let guest, admitsUninvited(guest) {
-            joining = guest
-            email = guest.email.lowercased()
-        } else {
-            return nil
+    /// Prepare just the attendee line. CalendarWriter merges the latest copy and sets participation
+    /// on the requested dates, including when an answer is changed offline.
+    func response(
+        addresses: Set<String>, guest: MeetingAttendee?
+    ) -> (calendar: ICalendar, address: String, joining: Bool)? {
+        guard method == .request else { return nil }
+        if let address = me(in: addresses, receivedBy: guest)?.email {
+            guard event.attendee(matching: address) != nil else { return nil }
+            return (calendar, address, false)
         }
-        let trimmed = comment?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let note = (trimmed?.isEmpty ?? true) ? nil : trimmed
-        var answered = CalendarObjects.storable(calendar)
-        for index in answered.root.components.indices
-        where answered.root.components[index].name.caseInsensitiveCompare("VEVENT") == .orderedSame {
-            var event = ICalEvent(component: answered.root.components[index])
-            // Every VEVENT, as for an attendee: an override without the user would read as
-            // the user not taking part in that occurrence.
-            if let joining, event.attendee(matching: email) == nil {
-                event.component.addProperty(Self.attendeeLine(joining))
-            }
-            event.setParticipation(of: email, to: partstat, comment: note)
-            answered.root.components[index] = event.component
+        guard let guest, admitsUninvited(guest) else { return nil }
+        let address = guest.email.lowercased()
+        let line = Self.attendeeLine(guest)
+        var copy = calendar
+        for index in copy.root.components.indices {
+            let component = copy.root.components[index]
+            guard component.name.caseInsensitiveCompare("VEVENT") == .orderedSame,
+                ICalEvent(component: component).attendee(matching: address) == nil
+            else { continue }
+            copy.root.components[index].addProperty(line)
         }
-        return answered
+        return (copy, address, true)
     }
 
     private static func attendeeLine(_ guest: MeetingAttendee) -> DirectoryProperty {

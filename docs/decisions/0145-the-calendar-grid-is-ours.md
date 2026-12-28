@@ -5,9 +5,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # ADR-0145: The calendar grid is our own component, with no mail or store types in it
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-24
-**Decided by:** v3 calendar plan, to be confirmed by WS-48
+**Decided by:** v3 calendar plan, confirmed by WS-48 ([ADR-0186](0186-the-grid-stays-in-swiftui.md))
 
 ## Context
 

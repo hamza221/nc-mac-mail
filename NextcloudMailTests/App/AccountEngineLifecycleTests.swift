@@ -67,7 +67,7 @@ struct AccountEngineLifecycleTests {
         // The login is built before any account: the scheduler and the outbox call into its
         // server-state mirror and the drainer sends through its contact handler.
         #expect(builds.names == ["login", "account \(account.id)"])
-        #expect(engine.contactsQueue(sessionId: session.id) != nil)
+        #expect(engine.loginQueue(sessionId: session.id) != nil)
         #expect(engine.settingsCommands(sessionId: session.id) != nil)
     }
 
@@ -102,7 +102,7 @@ struct AccountEngineLifecycleTests {
         #expect(stops == expected)
         #expect(engine.account(id: account.id) == nil)
         #expect(engine.serverResults(sessionId: session.id) == nil)
-        #expect(engine.contactsQueue(sessionId: session.id) == nil)
+        #expect(engine.loginQueue(sessionId: session.id) == nil)
         #expect(engine.settingsCommands(sessionId: session.id) == nil)
     }
 
@@ -188,6 +188,37 @@ struct AccountEngineLifecycleTests {
         try await log.waitUntil { events in offline.allSatisfy(events.contains) }
         try await log.waitUntil { events in Self.loginParts.allSatisfy { events.contains("login:\($0) wake") } }
         #expect(await !log.events.contains { $0.hasPrefix("\(account.id):") && $0.hasSuffix(" wake") })
+    }
+
+    /// ADR-0149: contacts and calendars need no mail account, and what waits for them shows.
+    @Test("a login without a mail account queues, and its failures reach the footer")
+    func aLoginAloneQueuesAndShowsFailures() async throws {
+        let status = AppStatus()
+        let store = store
+        let factory = EngineFactory(
+            discover: { _, _ in },
+            login: { _, _, loginId, _ in
+                // No handler to send with, which fails like a server that is down.
+                let drainer = OperationDrainer(
+                    store: store, loginId: loginId,
+                    configuration: MutationQueueConfiguration(visibleAfterAttempts: 1))
+                return LoginEngines(parts: [drainer], drainer: drainer)
+            },
+            account: { _, _, _, _ in AccountEngines(parts: []) })
+        let engine = AccountEngine(store: store, status: status, factory: factory)
+        engine.start(accounts: [session])
+        while engine.loginQueue(sessionId: session.id) == nil { await Task.yield() }
+
+        let loginId = try #require(try await store.login(for: session.identity)?.id)
+        let queue = try #require(engine.loginQueue(sessionId: session.id))
+        try await queue.calendar.createCalendar(CalendarChange(name: "New"), loginId: loginId)
+        while status.pendingFailures == 0 { await Task.yield() }
+        #expect(status.display == .pendingFailures(1))
+
+        await engine.loginDrainer(sessionId: session.id)?.discardAll()
+        while status.pendingFailures > 0 { await Task.yield() }
+        #expect(try await store.calendars(loginId: loginId).isEmpty)
+        await engine.stopAll().value
     }
 
     // MARK: - Fakes

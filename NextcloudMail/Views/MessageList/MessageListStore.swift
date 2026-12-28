@@ -97,6 +97,11 @@ final class MessageListStore {
     private(set) var attachments: [Int64: [AttachmentChip]] = [:]
     /// Cached AI thread summaries (`serverResult` kind `threadSummary`) for visible rows.
     private(set) var summaries: [Int64: String] = [:]
+    /// Every row on screen, a section after the other, for what is read about all of them at once.
+    /// Empty while nothing shows the list.
+    private(set) var visibleIds: [Int64] = []
+    /// What the calendar says about the rows, kept by ``InvitationFollower``.
+    let invitations = ListInvitations()
     /// Follow-up rows whose reply has arrived; hidden before the tag removal lands.
     private(set) var followedUp: Set<Int64> = []
 
@@ -151,7 +156,6 @@ final class MessageListStore {
     private var mailboxObservation: Task<Void, Never>?
     private var inboxObservation: Task<Void, Never>?
     private var adornmentObservations: [Task<Void, Never>] = []
-    private var adornedIds: [Int64] = []
     private var checkedFollowUps: Set<Int64> = []
     /// Views showing this list right now; see ``attach()``.
     private var attachedViews = 0
@@ -282,7 +286,8 @@ final class MessageListStore {
             tags: visibleTags(for: row),
             attachments: attachments[row.id] ?? [],
             preview: preview?.text,
-            previewIsSummary: preview?.isSummary ?? false
+            previewIsSummary: preview?.isSummary ?? false,
+            invitation: invitations.chip(row.id)
         )
     }
 
@@ -383,7 +388,7 @@ final class MessageListStore {
         inboxObservation = nil
         adornmentObservations.forEach { $0.cancel() }
         adornmentObservations = []
-        adornedIds = []
+        visibleIds = []
     }
 
     // MARK: - Observation
@@ -518,8 +523,8 @@ final class MessageListStore {
     /// screen, each as one batch query that follows the window.
     private func observeAdornments() {
         let ids = plans.flatMap { $0.rows.map(\.id) }
-        guard isRunning, ids != adornedIds else { return }
-        adornedIds = ids
+        guard isRunning, ids != visibleIds else { return }
+        visibleIds = ids
         adornmentObservations.forEach { $0.cancel() }
         adornmentObservations = []
         guard !ids.isEmpty else {

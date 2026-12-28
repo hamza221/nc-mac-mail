@@ -39,7 +39,7 @@ done" but "here, watch this".*
 
 Calendar inside mail first, then the full Nextcloud Calendar one button away. Milestones,
 workstreams WS-45 to WS-61, measurements and open questions are in
-[v3-calendar-plan.md](v3-calendar-plan.md) while it is a draft.
+[v3-calendar-plan.md](v3-calendar-plan.md).
 
 ## Order, and what it buys
 

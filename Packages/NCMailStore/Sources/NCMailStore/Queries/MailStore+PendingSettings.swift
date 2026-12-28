@@ -148,11 +148,15 @@ extension MailStore {
     static func settingsChanges(ids: [Int64], in db: Database) throws -> [(accountId: Int64, change: SettingsChange)] {
         try PendingOperationRecord.fetchAll(
             db,
-            sql: "SELECT * FROM pendingOperation WHERE id IN \(databaseQuestionMarks(count: ids.count))",
+            sql: """
+                SELECT * FROM pendingOperation
+                 WHERE id IN \(databaseQuestionMarks(count: ids.count)) AND accountId IS NOT NULL
+                """,
             arguments: StatementArguments(ids)
         )
         .compactMap { row in
-            SettingsChange(kind: row.kind, payloadJSON: row.payloadJSON).map { (row.accountId, $0) }
+            guard let accountId = row.accountId else { return nil }
+            return SettingsChange(kind: row.kind, payloadJSON: row.payloadJSON).map { (accountId, $0) }
         }
     }
 

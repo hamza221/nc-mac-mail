@@ -37,11 +37,12 @@ in the Xcode project. A sixth package, `NCMailTestSupport`, holds the fake trans
 recorded fixtures; it ships nothing and the app never depends on it. The split exists so that everything except the views is testable
 without a GUI, and so that workstreams own directories rather than fighting over files.
 
-The app embeds two extensions (WS-42, [ADR-0100](../decisions/0100-app-group-and-extension-targets.md)):
-`NextcloudMailWidgets` (WidgetKit) and `NextcloudMailShare` (Share). Neither links a package
-or opens the mirror; they exchange files with the app through the app group — the widget
+The app embeds three extensions (WS-42, [ADR-0100](../decisions/0100-app-group-and-extension-targets.md)):
+`NextcloudMailWidgets` (WidgetKit), `NextcloudMailShare` (Share) and `NextcloudMailShareEvent`, the
+same Share code for events ([ADR-0223](../decisions/0223-a-share-extension-of-its-own-for-events.md)).
+None links a package or opens the mirror; they exchange files with the app through the app group — the widget
 snapshot ([ADR-0071](../decisions/0071-widgets-read-snapshot.md)) and the Share inbox — using
-the few types in `NextcloudMailShared/`, which all three targets compile.
+the few types in `NextcloudMailShared/`, which all four targets compile.
 
 ```
                     ┌───────────────────────┐
@@ -73,11 +74,11 @@ the few types in `NextcloudMailShared/`, which all three targets compile.
 
 | Module | Owns | Must not |
 | --- | --- | --- |
-| `NCMailCore` | Value types for every server payload, their `Decodable` conformances, the mailbox tree builder, thread grouping rules, the filter-string builder, pure formatting | Import `Foundation.URLSession`, GRDB, or SwiftUI |
-| `NCMailNet` | `MailClient`, `LoginFlow`, `Keychain`, endpoint definitions, the error envelope, retry and backoff policy | Know that a database exists; know what a view is |
+| `NCMailCore` | Value types for every server payload, their `Decodable` conformances, the mailbox tree builder, thread grouping rules, the filter-string builder, the iCalendar engine (parsing, recurrence, time zones, edit scopes), pure formatting | Import `Foundation.URLSession`, GRDB, or SwiftUI |
+| `NCMailNet` | `MailClient`, `DAVClient`, `LoginFlow`, `Keychain`, endpoint definitions, the error envelope, retry and backoff policy | Know that a database exists; know what a view is |
 | `NCMailStore` | The GRDB stack, migrations, records, every query, the `StoreObservation` sequences, the storage-size accounting | Make a network request; contain product logic ("archive means move to…"); name a GRDB type in a public signature |
-| `NCMailSync` | Mirror state machine, backfill scheduler, incremental sync, deep reconcile, the mutation queue and its drainer, conflict rules | Import SwiftUI; hold a reference to a view |
-| `NextcloudMail` | Scenes, views, `@Observable` stores, the WKWebView host and scheme handler, keyboard commands, Settings | Make a network request outside `NCMailNet` (the one exception is the Sparkle updater, ADR-0108); read a JSON payload directly |
+| `NCMailSync` | Mirror state machine, backfill scheduler, incremental sync, deep reconcile, the mutation queue and its drainers, conflict rules; the calendar and contact mirrors | Import SwiftUI; hold a reference to a view |
+| `NextcloudMail` | Scenes, views, `@Observable` stores, the WKWebView host and scheme handler, the calendar grid, reminders, keyboard commands, Settings | Make a network request outside `NCMailNet` (the one exception is the Sparkle updater, ADR-0108); read a JSON payload directly |
 
 Dependencies point downward only. `NCMailStore` does not know `NCMailNet` exists; the sync
 module is where the two meet. This is what makes "the network only writes to the database"
@@ -164,6 +165,18 @@ MirrorCoordinator
 Both stages are resumable because their progress is a column, not a variable. Full detail
 in [local-mirror.md](local-mirror.md).
 
+### The calendar
+
+Calendars belong to the Nextcloud login, not to a mail account
+([ADR-0149](../decisions/0149-calendar-and-contact-writes-belong-to-the-login.md)), and follow the same three paths.
+
+- **Filling.** `CalendarSync` stores each object whole, by sync token or ETag. Repeats are expanded when they
+  are read, never stored ([ADR-0142](../decisions/0142-calendar-objects-are-mirrored-whole-and-expanded-on-read.md)).
+- **Reading.** The grid, the agenda, the invitation card, reminders and the widget observe the same rows.
+- **Writing.** An edit is a changed row and a queue row; the login's drainer sends it.
+- **Asking.** Free/busy, absences, the trash bin and rooms are `serverResult` rows. Sharing, publishing,
+  appointments and proposals are commands that need a connection.
+
 ## Where things run
 
 See [concurrency.md](concurrency.md) for the rules. The short version:
@@ -174,8 +187,9 @@ See [concurrency.md](concurrency.md) for the rules. The short version:
   UI arrive as `ValueObservation` on the main actor.
 - `NCMailSync` is a set of actors that each own their state and talk to each other with
   messages, not locks. `AccountEngine` (app target) is the only place one is started, at two
-  levels: per Nextcloud login `CalendarListSync`, `ContactsSync`, `ServerResultFetcher` and
-  `ServerStateMirror`; then per mail account row `MirrorCoordinator`, `SyncScheduler` (with
+  levels: per Nextcloud login `ServerFeatureCheck`, `CalendarSync`, `ContactsSync`,
+  `ServerResultFetcher`, `SchedulingSync`, `BookingSync`, `CalendarManager`, `ServerStateMirror` and the
+  login's own `OperationDrainer`; then per mail account row `MirrorCoordinator`, `SyncScheduler` (with
   its `OperationDrainer`), `AvatarFetcher` and `OutboxSender`. Sign-out stops them in reverse
   ([ADR-0084](../decisions/0084-the-shell-starts-logins-before-accounts.md));
   `SettingsCommands` is built per use, never running.

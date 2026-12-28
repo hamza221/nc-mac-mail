@@ -62,6 +62,7 @@ enum SchemaDump {
     static func isGenerated(_ name: String) -> Bool {
         name.hasPrefix("sqlite_") || name.hasPrefix("grdb_")
             || name.hasPrefix("messageSearch_") || name.hasPrefix("contactSearch_")
+            || name.hasPrefix("calendarSearch_")
     }
 
     /// The projection happens inside the read closure on purpose. GRDB marks `Row: Sendable`

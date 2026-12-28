@@ -1,0 +1,41 @@
+<?xml version="1.0"?>
+<d:multistatus xmlns:d="DAV:" xmlns:s="http://sabredav.org/ns" xmlns:cal="urn:ietf:params:xml:ns:caldav" xmlns:cs="http://calendarserver.org/ns/" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns"><d:response><d:href>/remote.php/dav/calendars/user/ncmail-ws49-sub/afb67d7b-d83e-4bf8-bad6-2d692211fedb.ics</d:href><d:propstat><d:prop><d:getetag>&quot;dc040cfc2cb1cc7c31a94fb696b2b50a&quot;</d:getetag><cal:calendar-data>BEGIN:VCALENDAR
+BEGIN:VEVENT
+UID:ws49-allday
+DTSTAMP:20261224T100000Z
+DTSTART;VALUE=DATE:20270120
+DTEND;VALUE=DATE:20270121
+SUMMARY:WS49 all day
+ORGANIZER:mailto:admin@example.net
+ATTENDEE;PARTSTAT=ACCEPTED:mailto:admin@example.net
+END:VEVENT
+END:VCALENDAR
+</cal:calendar-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response><d:response><d:href>/remote.php/dav/calendars/user/ncmail-ws49-sub/9598b972-d458-4344-9681-0b26156c6a4e.ics</d:href><d:propstat><d:prop><d:getetag>&quot;1e4ccca1039a2cc0f9a3c315d85dbc32&quot;</d:getetag><cal:calendar-data>BEGIN:VCALENDAR
+BEGIN:VEVENT
+UID:ws49-series
+DTSTAMP:20261224T100000Z
+DTSTART:20270104T080000Z
+DTEND:20270104T083000Z
+RRULE:FREQ=WEEKLY;COUNT=10
+SUMMARY:WS49 series
+END:VEVENT
+BEGIN:VEVENT
+UID:ws49-series
+RECURRENCE-ID:20270111T080000Z
+DTSTAMP:20261224T100000Z
+DTSTART:20270111T120000Z
+DTEND:20270111T123000Z
+SUMMARY:WS49 series, moved once
+END:VEVENT
+END:VCALENDAR
+</cal:calendar-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response><d:response><d:href>/remote.php/dav/calendars/user/ncmail-ws49-sub/8921027e-e340-4043-99cc-5edcb491be5f.ics</d:href><d:propstat><d:prop><d:getetag>&quot;36faa4e197f6372a68922fcb304aed30&quot;</d:getetag><cal:calendar-data>BEGIN:VCALENDAR
+BEGIN:VEVENT
+UID:ws49-single
+DTSTAMP:20261224T100000Z
+DTSTART:20270114T090000Z
+DTEND:20270114T100000Z
+SUMMARY:WS49 single
+LOCATION:Room 1
+END:VEVENT
+END:VCALENDAR
+</cal:calendar-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>

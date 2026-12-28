@@ -10,8 +10,7 @@ import Testing
 
 @testable import NextcloudMail
 
-/// The calendar writes with no drainer — offline: each one waits in the queue as one
-/// `calendarPut` row, and the cards read their own answer back from it.
+/// The calendar writes with no drainer — offline: each one waits in the queue as one row.
 @Suite("Calendar writes, offline")
 @MainActor
 struct CalendarActionsTests {
@@ -32,11 +31,11 @@ struct CalendarActionsTests {
     private func fixture() async throws -> Fixture {
         let store = try MailStore.inMemory()
         let loginId = try #require(try await store.ensureLogin(Self.identity).id)
-        _ = try await store.upsert(accounts: [
+        let accounts = try await store.upsert(accounts: [
             AccountWrite(
                 identity: Self.identity, remoteId: 1, name: "Me", emailAddress: "user@example.com", rawJSON: "{}")
         ])
-        try await store.replaceCalendars(
+        try await store.syncCalendars(
             [
                 CalendarRecord(
                     loginId: loginId, url: Self.base + "personal/", displayName: "Personal", isDefaultSchedule: true,
@@ -50,19 +49,13 @@ struct CalendarActionsTests {
             ],
             loginId: loginId)
         let calendars = try await store.calendars(loginId: loginId)
-        let client = DAVClient(
-            server: try #require(URL(string: "https://cal.example.invalid/")),
-            credentials: BasicCredentials(loginName: "me", appPassword: "x"))
-        let queue = MutationQueue(
-            store: store,
-            configuration: MutationQueueConfiguration(dav: ContactWriteHandler(store: store, client: client)))
-        let accountId = try await queue.queueAccountId(loginId: loginId)
+        let queue = MutationQueue(store: store)
         return Fixture(
             store: store, queue: queue, actions: CalendarActions(loginId: loginId, queue: queue),
             personal: try #require(calendars.first { $0.displayName == "Personal" }),
             readOnly: try #require(calendars.first { !$0.isWritable }),
             tasks: try #require(calendars.first { $0.supportsTasks }),
-            loginId: loginId, accountId: accountId)
+            loginId: loginId, accountId: try #require(accounts.first).id)
     }
 
     @Test func calendarChoicesFollowTheMirror() async throws {
@@ -73,17 +66,24 @@ struct CalendarActionsTests {
         #expect(CalendarObjects.preferred(CalendarObjects.eventCalendars(all))?.isDefaultSchedule == true)
     }
 
+    @Test func aMissingEventCalendarHasItsReason() async throws {
+        let f = try await fixture()
+        #expect(CalendarObjects.missingEventCalendar(in: []) == .noCalendars)
+        #expect(CalendarObjects.missingEventCalendar(in: [f.readOnly, f.tasks]) == .noneWritable)
+        #expect(CalendarObjects.missingEventCalendar(in: [f.readOnly, f.tasks, f.personal]) == nil)
+    }
+
     @Test func anAnswerIsOneQueuedPutInTheChosenCalendar() async throws {
         let f = try await fixture()
         let invitation = try #require(
             CalendarInvitation.invitations(schedulingJSON: try CalendarInvitationTests.recordedSchedulingJSON()).first)
         try await f.actions.answer(
-            invitation, .accepted, comment: "Yes", addresses: CalendarInvitationTests.me, in: f.personal)
+            invitation, .accepted, comment: "  See you there ", addresses: CalendarInvitationTests.me, in: f.personal)
 
         let writes = try await f.queue.pendingDAVWrites(loginId: f.loginId)
         let write = try #require(writes.first)
         #expect(writes.count == 1)
-        #expect(write.kind == .calendarPut)
+        #expect(write.kind == .calendarAnswer)
         #expect(write.payload.calendarId == f.personal.id)
         #expect(write.payload.collectionHref == "/remote.php/dav/calendars/me/personal/")
         #expect(write.payload.href?.hasPrefix("/remote.php/dav/calendars/me/personal/") == true)
@@ -93,13 +93,14 @@ struct CalendarActionsTests {
         #expect(!body.contains("METHOD"))
         let event = try #require(try ICalendar.parse(body).events.first)
         #expect(event.uid == invitation.uid)
-        #expect(event.attendee(matching: "user@example.com")?.partstat == .accepted)
-
-        // A reopened card reads the waiting answer back from the queue.
-        let pending = await f.actions.pendingAnswer(
-            uid: try #require(invitation.uid), addresses: CalendarInvitationTests.me)
-        #expect(pending == .accepted)
-        #expect(await f.actions.pendingAnswer(uid: "other", addresses: CalendarInvitationTests.me) == nil)
+        // The user's line only, with the comment in both places the web writes it.
+        let mine = try #require(event.attendee(matching: "user@example.com"))
+        #expect(mine.partstat == .accepted)
+        #expect(!mine.rsvp)
+        #expect(mine.responseComment == "See you there")
+        #expect(event.comment == "See you there")
+        #expect(event.attendee(matching: "alice@example.net")?.role == "CHAIR")
+        #expect(try await f.store.calendarObjects(uid: try #require(event.uid), loginId: f.loginId).count == 1)
     }
 
     /// "Send a reply to the organizer" off (nextcloud/mail#14578): the answer is still one
@@ -115,7 +116,7 @@ struct CalendarActionsTests {
         let writes = try await f.queue.pendingDAVWrites(loginId: f.loginId)
         let write = try #require(writes.first)
         #expect(writes.count == 1)
-        #expect(write.kind == .calendarPut)
+        #expect(write.kind == .calendarAnswer)
         #expect(write.payload.scheduleReply == false)
         let body = try #require(write.payload.body)
         let event = try #require(try ICalendar.parse(body).events.first)
@@ -158,7 +159,7 @@ struct CalendarActionsTests {
         let f = try await fixture()
         var empty = ICalendar()
         empty.root.components = []
-        await #expect(throws: CalendarActions.Failure.readOnly) {
+        await #expect(throws: CalendarWriteError.readOnly) {
             try await f.actions.put(empty, into: f.readOnly)
         }
         await #expect(throws: CalendarActions.Failure.nothingToImport) {
@@ -191,7 +192,8 @@ struct CalendarActionsTests {
                     server: try #require(URL(string: "https://cal.example.invalid/")),
                     credentials: BasicCredentials(loginName: "me", appPassword: "x"), clientVersion: "test"),
                 server: try #require(URL(string: "https://cal.example.invalid/")),
-                queue: f.queue))
+                queue: f.queue),
+            now: { CalendarInvitationTests.before })
         let mailboxes = try await f.store.upsert(
             mailboxes: [MailboxWrite(accountId: f.accountId, remoteId: 1, name: "INBOX", displayName: "Inbox")],
             accountId: f.accountId)
@@ -204,7 +206,7 @@ struct CalendarActionsTests {
                 .init(messageId: messageId, remoteId: 263, accountId: f.accountId, loginId: f.loginId))
         }
         try await CalendarTestSupport.until {
-            !model.invitations.isEmpty && !model.calendars.isEmpty && model.guest != nil
+            !model.readings.isEmpty && !model.calendars.isEmpty && model.guest != nil
         }
         return (model, task)
     }
@@ -219,11 +221,11 @@ struct CalendarActionsTests {
         let invitation = try #require(model.invitations.first)
         #expect(model.calendarAttachments.isEmpty)
         #expect(model.addresses.contains("user@example.com"))
-        #expect(model.state(of: invitation, now: CalendarInvitationTests.before) == .invited)
+        #expect(model.readings[invitation.id]?.state == .invited)
 
         await model.answer(invitation, .tentative, comment: nil, in: model.eventCalendars.first)
         #expect(model.failure == nil)
-        #expect(model.state(of: invitation, now: CalendarInvitationTests.before) == .answered(.tentative))
+        try await CalendarTestSupport.until { model.readings[invitation.id]?.state == .answered(.tentative) }
         #expect(try await f.queue.pendingDAVWrites(loginId: f.loginId).count == 1)
     }
 
@@ -241,7 +243,7 @@ struct CalendarActionsTests {
 
     /// nextcloud/mail#14578 end to end over the mirror: a forwarded invitation that lists
     /// someone else offers the buttons, the answer is queued with the account added as
-    /// ATTENDEE, and the reopened card reads it back from the queue.
+    /// ATTENDEE, and the reopened card reads it back from the mirror.
     @Test func modelLetsAnUninvitedRecipientAnswer() async throws {
         let f = try await fixture()
         let scheduling = try CalendarInvitationTests.scheduling(
@@ -252,21 +254,28 @@ struct CalendarActionsTests {
 
         let invitation = try #require(model.invitations.first)
         #expect(model.guest == MeetingAttendee(name: "Me", email: "user@example.com"))
-        #expect(model.state(of: invitation, now: CalendarInvitationTests.before) == .uninvited)
+        #expect(model.readings[invitation.id]?.state == .uninvited)
 
-        await model.answer(invitation, .accepted, comment: nil, in: model.answerCalendar(selected: nil))
+        await model.answer(invitation, .accepted, comment: "Can I join?", in: model.answerCalendar(selected: nil))
         #expect(model.failure == nil)
-        #expect(model.state(of: invitation, now: CalendarInvitationTests.before) == .answered(.accepted))
+        try await CalendarTestSupport.until { model.readings[invitation.id]?.state == .answered(.accepted) }
         let write = try #require(try await f.queue.pendingDAVWrites(loginId: f.loginId).first)
         let body = try #require(write.payload.body)
         let event = try #require(try ICalendar.parse(body).events.first)
         let mine = try #require(event.attendee(matching: "user@example.com"))
         #expect(mine.commonName == "Me")
+        #expect(mine.responseComment == "Can I join?")
+        #expect(mine.role == nil)
+        #expect(!body.contains("METHOD"))
         #expect(mine.partstat == .accepted)
         #expect(!mine.rsvp)
         #expect(event.attendee(matching: "bob@example.net")?.partstat == .needsAction)
         #expect(write.payload.scheduleReply == nil)
-        let pending = await f.actions.pendingAnswer(uid: "card-1", addresses: model.addresses)
-        #expect(pending == .accepted)
+        let context = try #require(model.context)
+        task.cancel()
+        let reopened = MessageCalendarModel(services: model.services, now: { CalendarInvitationTests.before })
+        let again = Task { await reopened.run(context) }
+        defer { again.cancel() }
+        try await CalendarTestSupport.until { reopened.readings[invitation.id]?.state == .answered(.accepted) }
     }
 }

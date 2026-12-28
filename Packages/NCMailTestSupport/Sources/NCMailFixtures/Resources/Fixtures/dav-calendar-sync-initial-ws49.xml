@@ -1,0 +1,40 @@
+<?xml version="1.0"?>
+<d:multistatus xmlns:d="DAV:" xmlns:s="http://sabredav.org/ns" xmlns:cal="urn:ietf:params:xml:ns:caldav" xmlns:cs="http://calendarserver.org/ns/" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns">
+ <d:response>
+  <d:href>/remote.php/dav/calendars/user/ncmail-ws49-a/allday.ics</d:href>
+  <d:propstat>
+   <d:prop>
+    <d:getetag>&quot;101c3d9c19c117f0e0ccbd0bf48f9297&quot;</d:getetag>
+   </d:prop>
+   <d:status>HTTP/1.1 200 OK</d:status>
+  </d:propstat>
+ </d:response>
+ <d:response>
+  <d:href>/remote.php/dav/calendars/user/ncmail-ws49-a/series.ics</d:href>
+  <d:propstat>
+   <d:prop>
+    <d:getetag>&quot;d7512399b7bb7d4b877f5223224ac65a&quot;</d:getetag>
+   </d:prop>
+   <d:status>HTTP/1.1 200 OK</d:status>
+  </d:propstat>
+ </d:response>
+ <d:response>
+  <d:href>/remote.php/dav/calendars/user/ncmail-ws49-a/single.ics</d:href>
+  <d:propstat>
+   <d:prop>
+    <d:getetag>&quot;208ae8d987500120a21b616730f7c30b&quot;</d:getetag>
+   </d:prop>
+   <d:status>HTTP/1.1 200 OK</d:status>
+  </d:propstat>
+ </d:response>
+ <d:response>
+  <d:href>/remote.php/dav/calendars/user/ncmail-ws49-a/task.ics</d:href>
+  <d:propstat>
+   <d:prop>
+    <d:getetag>&quot;c7f777792764bf09ed97b43a63bfe846&quot;</d:getetag>
+   </d:prop>
+   <d:status>HTTP/1.1 200 OK</d:status>
+  </d:propstat>
+ </d:response>
+ <d:sync-token>http://sabre.io/ns/sync/5</d:sync-token>
+</d:multistatus>

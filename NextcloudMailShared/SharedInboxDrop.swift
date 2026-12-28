@@ -28,6 +28,13 @@ nonisolated enum SharedInboxDrop {
         var text: String?
         var urls: [String]
         var files: [File]
+        /// Set by the extension that makes events. Nil is a message, as in version 1's first items.
+        var purpose: Purpose?
+    }
+
+    /// What the user chose in the share menu.
+    enum Purpose: String, Codable, Sendable {
+        case event
     }
 
     /// One shared file, already readable by this process.
@@ -57,6 +64,7 @@ nonisolated enum SharedInboxDrop {
         text: String? = nil,
         urls: [URL] = [],
         files: [SharedFile] = [],
+        purpose: Purpose? = nil,
         inbox: URL,
         now: Date = Date()
     ) throws -> String {
@@ -77,7 +85,8 @@ nonisolated enum SharedInboxDrop {
                 subject: subject,
                 text: text,
                 urls: urls.map(\.absoluteString),
-                files: entries
+                files: entries,
+                purpose: purpose
             )
             try JSONEncoder().encode(manifest).write(
                 to: directory.appendingPathComponent("item.json"), options: [.atomic])
@@ -105,6 +114,19 @@ nonisolated enum SharedInboxDrop {
             }
             .sorted { $0.1 < $1.1 }
             .map(\.0)
+    }
+
+    /// The link that opens an item, which says what it is to become. Nil when it cannot be read.
+    static func link(itemId: String, inbox: URL) -> SystemLink? {
+        let file = inbox.appendingPathComponent(itemId, isDirectory: true).appendingPathComponent("item.json")
+        guard let data = try? Data(contentsOf: file),
+            let manifest = try? JSONDecoder().decode(Manifest.self, from: data)
+        else { return nil }
+        return link(itemId: itemId, purpose: manifest.purpose)
+    }
+
+    static func link(itemId: String, purpose: Purpose?) -> SystemLink {
+        purpose == .event ? .sharedEvent(inboxItemId: itemId) : .shared(inboxItemId: itemId)
     }
 
     /// A name safe as one path component and unique within the item.

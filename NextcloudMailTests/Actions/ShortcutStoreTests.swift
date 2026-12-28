@@ -77,6 +77,21 @@ struct ShortcutStoreTests {
         #expect(store.set(NCKeyboardShortcut("k", modifiers: [.shift]), for: .triage(.move)) == nil)
     }
 
+    @Test("a calendar letter can be reused in mail but not by a command available in both")
+    func calendarKeys() throws {
+        let store = ShortcutStore(defaults: defaults)
+        let week = try #require(CalendarCommand.week.shortcut)
+        let taken = ShortcutRejection.taken(by: CalendarCommand.week.title(in: nil))
+        #expect(store.set(week, for: .triage(.search)) == taken)
+        #expect(store.set(week, for: .toggleSidebar) == taken)
+        #expect(store.set(week, for: .triage(.move)) == nil)
+        #expect(store.set(CalendarCommand.toggleShortcut, for: .triage(.move)) == .reserved)
+
+        defaults.set(["search": "0:w"], forKey: ShortcutStore.defaultsKey)
+        let upgraded = ShortcutStore(defaults: defaults)
+        #expect(upgraded.shortcut(for: .triage(.search)) == TriageAction.search.defaultShortcut)
+    }
+
     @Test("the defaults obey the rules the user's keys do")
     func defaultsAreValid() {
         let store = ShortcutStore(defaults: defaults)

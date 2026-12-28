@@ -45,6 +45,9 @@ public enum ServerResultKind: String, Sendable, CaseIterable {
     /// system card's UID); data `[{"id", "name", "path", "itemType", "mimeType",
     /// "fileId", "time", "direction": "incoming"|"outgoing"}]`, newest first.
     case sharedItems
+    /// Whether one user of the server is away right now: `GET …/outOfOffice/{userId}/now`. Key: the user
+    /// id; data a `CurrentAbsence`. `empty` means that they are not away.
+    case absence
 
     /// How long a `ready` row answers a request without asking again, in seconds. Each
     /// kind's owner set it from how often the answer can change. An `empty` row is capped
@@ -55,7 +58,7 @@ public enum ServerResultKind: String, Sendable, CaseIterable {
         case .smartReply: 86_400
         // A body never changes once delivered, so neither does what it says.
         case .translation, .itinerary, .messageSource: 30 * 86_400
-        case .autoComplete, .quota, .sharees: 3_600
+        case .autoComplete, .quota, .sharees, .absence: 3_600
         // A team or a share changed in the web client should show up the next time the
         // section is opened, not an hour later.
         case .teams, .sharedItems: 300

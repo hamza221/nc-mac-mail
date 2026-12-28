@@ -32,6 +32,8 @@ path = [
     "NextcloudMailWidgets/Info.plist",
     "NextcloudMailShare/*.entitlements",
     "NextcloudMailShare/Info.plist",
+    "NextcloudMailShareEvent/*.entitlements",
+    "NextcloudMailShareEvent/Info.plist",
 ]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "Hamza Mahjoubi"
@@ -70,3 +72,11 @@ path = "site/icon.png"
 precedence = "aggregate"
 SPDX-FileCopyrightText = ["2018-2026 Google LLC", "Hamza Mahjoubi"]
 SPDX-License-Identifier = "Apache-2.0"
+
+# The holiday calendars the Calendar web app offers, its src/resources/holiday_calendars.json
+# unchanged (nextcloud/calendar at c5844405a, ADR-0233). JSON carries no comment.
+[[annotations]]
+path = "NextcloudMail/Views/CalendarManagement/holiday_calendars.json"
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2023 Nextcloud GmbH and Nextcloud contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"

@@ -9,7 +9,7 @@ internal import Foundation
 /// The grammar it understands is RFC 4918's: `multistatus > response >
 /// (href, status | propstat > (prop, status))`, plus RFC 6578's top-level
 /// `sync-token`. Properties keep whatever shape they had: text, `href`
-/// children, or named child elements.
+/// children, or the tree of named child elements.
 final class DAVMultistatusParser: NSObject, XMLParserDelegate {
     private var stack: [DAVQualifiedName] = []
 
@@ -27,11 +27,11 @@ final class DAVMultistatusParser: NSObject, XMLParserDelegate {
 
     // Current property inside prop
     private var propertyName: DAVQualifiedName?
-    private var propertyDepth = 0
     private var propertyText = ""
     private var propertyHrefs: [String] = []
     private var propertyElements: [DAVElement] = []
-    private var insideDirectHref = false
+    /// Elements inside the property that have not closed yet, outermost first.
+    private var openElements: [DAVElement] = []
 
     // Plain text accumulators for href/status/sync-token
     private var textBuffer = ""
@@ -70,34 +70,25 @@ final class DAVMultistatusParser: NSObject, XMLParserDelegate {
         } else if isDAV(name, "propstat"), depth == 3 {
             propstatStatus = nil
             propstatProperties = [:]
-        } else if propertyName != nil, depth == propertyDepth + 1 {
-            // A direct child of the property being captured.
-            if isDAV(name, "href") {
-                insideDirectHref = true
-            } else {
-                propertyElements.append(DAVElement(name: name, attributes: attributes))
-            }
-        } else if propertyName == DAVQualifiedName.currentUserPrivilegeSet, depth == propertyDepth + 2,
-            isDAV(stack[stack.count - 2], "privilege")
-        {
-            // RFC 3744 nests the privilege one level down (`privilege > write`); the
-            // privilege's name is the only thing worth keeping, so it is lifted up.
-            propertyElements.append(DAVElement(name: name, attributes: attributes))
-        } else if stack.count >= 2, propertyName == nil, isInsideProp() {
+        } else if propertyName != nil {
+            openElements.append(DAVElement(name, attributes: attributes))
+        } else if isInsideProp() {
             // A property element directly inside prop.
             propertyName = name
-            propertyDepth = depth
             propertyText = ""
             propertyHrefs = []
             propertyElements = []
-            insideDirectHref = false
+            openElements = []
         }
     }
 
     func parser(_ parser: XMLParser, foundCharacters string: String) {
-        textBuffer += string
-        if propertyName != nil, stack.count == propertyDepth {
+        if propertyName == nil {
+            textBuffer += string
+        } else if openElements.isEmpty {
             propertyText += string
+        } else {
+            openElements[openElements.count - 1].text += string
         }
     }
 
@@ -112,15 +103,17 @@ final class DAVMultistatusParser: NSObject, XMLParserDelegate {
         defer { stack.removeLast() }
 
         if let currentProperty = propertyName {
-            if depth == propertyDepth + 1, isDAV(name, "href"), insideDirectHref {
-                propertyHrefs.append(textBuffer.trimmingCharacters(in: .whitespacesAndNewlines))
-                insideDirectHref = false
-                return
-            }
-            if depth == propertyDepth, name == currentProperty {
+            if let element = openElements.popLast() {
+                if !openElements.isEmpty {
+                    openElements[openElements.count - 1].children.append(element)
+                } else if isDAV(name, "href") {
+                    propertyHrefs.append(element.trimmedText)
+                } else {
+                    propertyElements.append(element)
+                }
+            } else {
                 propstatProperties[currentProperty] = resolvedPropertyValue()
                 propertyName = nil
-                return
             }
             return
         }

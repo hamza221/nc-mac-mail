@@ -6,51 +6,31 @@ import NCMailCore
 import NCMailStore
 import NCMailSync
 
-/// Every calendar write the message view makes, as queued `calendarPut` rows. No HTTP here:
-/// the drainer sends each one when there is a network, so answering, importing and creating
-/// all work offline. The handler re-targets a write whose UID the calendar already holds
-/// onto the server's copy (ADR-0093) — which is what makes an invitation answer update the
-/// copy scheduling delivered, and a second import of one itinerary update the first.
+/// The calendar writes the message view makes, through the queue's `CalendarWriter`. No HTTP
+/// here: the login's drainer sends each one when there is a network, so answering, importing and
+/// creating all work offline.
 @MainActor
 struct CalendarActions {
     enum Failure: Error, Equatable {
         /// The login's engine is not running: signed out, or not started yet.
         case noQueue
-        case readOnly
-        case badCalendarURL
         case nothingToImport
     }
 
     let loginId: Int64
     let queue: MutationQueue?
 
-    /// Queues `object` as a new resource in `calendar`. Answers the href it was queued at.
-    /// `scheduleReply: false` has the server store it without mailing the organiser.
+    /// Adds `object` to `calendar`, or updates the copy it has: importing one itinerary twice
+    /// leaves one event. Answers the href.
     @discardableResult
-    func put(_ object: ICalendar, into calendar: CalendarRecord, scheduleReply: Bool = true) async throws -> String {
-        guard let queue else { throw Failure.noQueue }
-        guard calendar.isWritable else { throw Failure.readOnly }
-        guard let collection = CalendarObjects.collectionPath(calendarURL: calendar.url),
-            let href = CalendarObjects.newHref(calendarURL: calendar.url)
-        else { throw Failure.badCalendarURL }
-        let body = String(decoding: CalendarObjects.storable(object).serialize(), as: UTF8.self)
-        let payload = DAVWritePayload(
-            loginId: loginId,
-            calendarId: calendar.id,
-            collectionHref: collection,
-            href: href,
-            body: body,
-            etag: nil,
-            scheduleReply: scheduleReply ? nil : false,
-            before: DAVWriteSnapshot(existed: false)
-        )
-        try await queue.perform(.calendarPut(payload), loginId: loginId)
-        return href
+    func put(_ object: ICalendar, into calendar: CalendarRecord) async throws -> String {
+        try await writer().create(object, in: try id(of: calendar), replacingSameUID: true)
     }
 
-    /// The user's answer to an invitation, written into `calendar` — as `guest` when no line
-    /// is the user's. With `sendReply` off the web stores the answer without a REPLY
-    /// (`Schedule-Reply: F`) and drops the comment, which only the organiser would read.
+    /// The user's answer to an invitation. It goes onto the event if a calendar has it already,
+    /// and into `calendar` otherwise.
+    ///
+    /// - Parameter date: answers only this date of a series.
     func answer(
         _ invitation: CalendarInvitation,
         _ partstat: ICalPartstat,
@@ -58,13 +38,30 @@ struct CalendarActions {
         addresses: Set<String>,
         guest: MeetingAttendee? = nil,
         sendReply: Bool = true,
+        on date: ICalRecurrenceID? = nil,
         in calendar: CalendarRecord
     ) async throws {
-        guard
-            let object = invitation.answer(
-                partstat, comment: sendReply ? comment : nil, addresses: addresses, guest: guest)
-        else { return }
-        try await put(object, into: calendar, scheduleReply: sendReply)
+        guard let response = invitation.response(addresses: addresses, guest: guest) else {
+            throw CalendarWriteError.notInvited
+        }
+        try await writer().answer(
+            response.calendar, as: partstat, comment: comment, addresses: [response.address], on: date,
+            sendReply: sendReply, joining: response.joining, in: try id(of: calendar))
+    }
+
+    /// Ends a write the server did not take: tries again, or gives up.
+    func resolve(_ conflict: CalendarConflict, keeping choice: CalendarConflict.Choice) async throws {
+        try await writer().resolve(conflict.id, loginId: loginId, keeping: choice)
+    }
+
+    private func writer() throws -> CalendarWriter {
+        guard let queue else { throw Failure.noQueue }
+        return queue.calendar
+    }
+
+    private func id(of calendar: CalendarRecord) throws -> Int64 {
+        guard let id = calendar.id else { throw CalendarWriteError.noSuchCalendar }
+        return id
     }
 
     /// An `.ics` file split into one object per UID (the web's `importCalendarEvent`), each
@@ -78,22 +75,5 @@ struct CalendarActions {
             try await put(object, into: calendar)
         }
         return objects.count
-    }
-
-    /// The partstat of a queued answer to `uid` that has not reached the server yet, so a
-    /// reopened card says "You accepted" while the row waits. Reads the queue, not the
-    /// network.
-    func pendingAnswer(
-        uid: String, addresses: Set<String>, receivedBy guest: MeetingAttendee? = nil
-    ) async -> ICalPartstat? {
-        guard let queue, let writes = try? await queue.pendingDAVWrites(loginId: loginId) else { return nil }
-        for write in writes.reversed() where write.kind == .calendarPut {
-            guard let body = write.payload.body, body.contains(uid),
-                let event = (try? ICalendar.parse(body))?.events.first, event.uid == uid
-            else { continue }
-            let mine = CalendarInvitation.me(on: event, addresses: addresses, receivedBy: guest)
-            if let partstat = mine?.partstat, partstat != .needsAction { return partstat }
-        }
-        return nil
     }
 }

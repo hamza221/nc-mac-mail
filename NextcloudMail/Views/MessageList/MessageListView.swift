@@ -128,6 +128,7 @@ struct MessageListView: View {
         .task(id: query) {
             model.show(query.source, view: query.view, filter: query.filter, preferences: query.preferences)
         }
+        .modifier(InvitationFollower(model: model))
         .onChange(of: isOffline, initial: true) { _, newValue in model.isOffline = newValue }
         // A layout change swaps this view for a new one, possibly appearing before this one
         // goes; the model counts views and stops only when the last has gone.

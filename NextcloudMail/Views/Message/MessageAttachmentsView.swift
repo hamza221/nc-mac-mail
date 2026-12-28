@@ -11,13 +11,15 @@ import UniformTypeIdentifiers
 ///
 /// The view holds no bytes and makes no request: preview and download go through the view
 /// model to the mirror or `MessageExporter`, Save to Files through the queue.
-struct MessageAttachmentsView: View {
+struct MessageAttachmentsView<EventButton: View>: View {
     let attachments: [AttachmentRecord]
     let preview: (AttachmentRecord) -> Void
     let download: (AttachmentRecord) -> Void
     /// Attachment ids to save to Files, after the picker.
     let saveToFiles: ([String?]) -> Void
     let downloadZip: () -> Void
+    /// The button for these files, short in a menu. It draws nothing while no event is known.
+    @ViewBuilder let attachToEvent: ([AttachmentRecord], _ isShort: Bool) -> EventButton
 
     @Environment(\.ncTheme) private var theme
     @State private var showsAll = false
@@ -41,29 +43,34 @@ struct MessageAttachmentsView: View {
                 .padding(.horizontal, theme.metrics.spacing.loose)
                 .padding(.vertical, theme.metrics.spacing.standard)
             }
-            if attachments.count > 1 {
-                HStack(spacing: theme.metrics.spacing.standard) {
-                    Button {
-                        saveToFiles(attachments.map(\.attachmentId))
-                    } label: {
-                        Label {
-                            Text("Save all to Files")
-                        } icon: {
-                            MailSymbol.saveToFiles.view(size: .small, label: .decorative)
+            Group {
+                if attachments.count > 1 {
+                    HStack(spacing: theme.metrics.spacing.standard) {
+                        Button {
+                            saveToFiles(attachments.map(\.attachmentId))
+                        } label: {
+                            Label {
+                                Text("Save all to Files")
+                            } icon: {
+                                MailSymbol.saveToFiles.view(size: .small, label: .decorative)
+                            }
                         }
-                    }
-                    Button(action: downloadZip) {
-                        Label {
-                            Text("Download Zip")
-                        } icon: {
-                            MailSymbol.download.view(size: .small, label: .decorative)
+                        Button(action: downloadZip) {
+                            Label {
+                                Text("Download Zip")
+                            } icon: {
+                                MailSymbol.download.view(size: .small, label: .decorative)
+                            }
                         }
+                        attachToEvent(attachments, false)
                     }
+                } else {
+                    attachToEvent(attachments, false)
                 }
-                .buttonStyle(.tertiary)
-                .padding(.horizontal, theme.metrics.spacing.loose)
-                .padding(.bottom, theme.metrics.spacing.standard)
             }
+            .buttonStyle(.tertiary)
+            .padding(.horizontal, theme.metrics.spacing.loose)
+            .padding(.bottom, theme.metrics.spacing.standard)
         }
     }
 
@@ -92,6 +99,7 @@ struct MessageAttachmentsView: View {
             Button("Preview") { preview(attachment) }
             Button("Download") { download(attachment) }
             Button("Save to Files") { saveToFiles([attachment.attachmentId]) }
+            attachToEvent([attachment], true)
         }
     }
 

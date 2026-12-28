@@ -112,7 +112,7 @@ old one stays.*
 | [0098](0098-new-mail-notifications-gate-on-the-inbox-enumeration.md) | New-mail banners: per inbox, the gate is `envelopesComplete` and the watermark the highest local id at that moment; more than five at once become one summary; suppressed when the key main window shows that inbox; Mail-app Nextcloud notifications are shown once each and never deleted on the server | Accepted |
 | [0099](0099-spotlight-indexes-the-newest-window-of-the-mirror.md) | Spotlight mirrors the newest 5 000 messages and every contact card, diffed from store observations; envelope fields only | Accepted |
 | [0100](0100-app-group-and-extension-targets.md) | Team-prefixed app group `$(TeamIdentifierPrefix)com.nextcloud.mail.macos` (no profile under ad-hoc signing); extensions signed ad hoc like the app and embedded by it; `NextcloudMailShared/` compiled into all three | Accepted |
-| [0101](0101-an-answered-invitation-shows-its-buttons-again-once-sent.md) | An invitation answered here shows its answer while it is queued and Accept/Decline again once sent, because calendar objects are not mirrored; mirroring them is the revisit trigger | Accepted |
+| [0101](0101-an-answered-invitation-shows-its-buttons-again-once-sent.md) | An invitation answered here shows its answer while it is queued and Accept/Decline again once sent, because calendar objects are not mirrored; mirroring them is the revisit trigger | Superseded by 0215 |
 | [0102](0102-no-not-grouped-contacts-entry.md) | The Contacts sidebar has no "Not grouped" entry; a `ContactsScope.notGrouped` case is the revisit trigger | Accepted |
 | [0103](0103-the-test-host-launches-inert.md) | A hosted test run launches inert: in-memory mirror, no `AppSession.start()`, so no Keychain consent prompt and no real engines under the suites | Accepted |
 | [0104](0104-one-fold-for-the-avatar-key.md) | The avatar key is SQLite's `lower()` of the address, computed by SQLite | Accepted |
@@ -140,14 +140,14 @@ old one stays.*
 | [0133](0133-the-signature-editor-speaks-the-web-editors-html.md) | The signature editor speaks the web editor's HTML: tables, remote images and CSS values as written | Accepted — extends 0065 and 0073 |
 | [0134](0134-images-resize-by-an-overlay-and-one-width.md) | Images resize through an overlay of corner handles, and a resize is one change of `width` | Accepted |
 | [0140](0140-v3-calendar-parity-scope.md) | v3 is every signed-in feature of the Nextcloud Calendar web client, integrated with mail and contacts | Accepted |
-| [0141](0141-calendar-lives-in-mail-and-opens-full-from-a-button.md) | Calendar lives in mail as an agenda panel and a card that knows the calendar; a toolbar button opens the full view and returns to the same message | Proposed |
-| [0142](0142-calendar-objects-are-mirrored-whole-and-expanded-on-read.md) | Calendar objects are mirrored whole; occurrences are computed on read | Proposed |
-| [0143](0143-our-own-recurrence-engine-tested-against-the-server.md) | Recurrence is our own code, tested against the server's expansion | Proposed |
-| [0144](0144-a-calendar-conflict-merges-details-and-stops-on-time.md) | A calendar 412 merges details, and asks when both sides moved the event | Proposed |
-| [0145](0145-the-calendar-grid-is-ours.md) | The calendar grid is our own component, with no mail or store types | Proposed |
-| [0146](0146-calendar-preferences-are-local-and-written-through.md) | Calendar preferences live on this Mac and are written through, because the server's cannot be read | Proposed |
-| [0147](0147-reminders-are-scheduled-from-the-mirror.md) | Reminders are scheduled on this Mac from the mirror | Proposed |
-| [0148](0148-calendar-integrations-suggest-and-never-act.md) | Calendar integrations read the mirror, suggest, and never act on their own | Proposed |
+| [0141](0141-calendar-lives-in-mail-and-opens-full-from-a-button.md) | Calendar lives in mail as an agenda panel and a card that knows the calendar; a toolbar button opens the full view and returns to the same message | Accepted |
+| [0142](0142-calendar-objects-are-mirrored-whole-and-expanded-on-read.md) | Calendar objects are mirrored whole; occurrences are computed on read | Accepted |
+| [0143](0143-our-own-recurrence-engine-tested-against-the-server.md) | Recurrence is our own code, tested against the server's expansion | Accepted, refined by 0170 |
+| [0144](0144-a-calendar-conflict-merges-details-and-stops-on-time.md) | A calendar 412 merges details, and asks when both sides moved the event | Accepted |
+| [0145](0145-the-calendar-grid-is-ours.md) | The calendar grid is our own component, with no mail or store types | Accepted |
+| [0146](0146-calendar-preferences-are-local-and-written-through.md) | Calendar preferences live on this Mac and are written through, because the server's cannot be read | Accepted |
+| [0147](0147-reminders-are-scheduled-from-the-mirror.md) | Reminders are scheduled on this Mac from the mirror | Accepted — confirmed by 0252 |
+| [0148](0148-calendar-integrations-suggest-and-never-act.md) | Calendar integrations read the mirror, suggest, and never act on their own | Accepted |
 | [0149](0149-calendar-and-contact-writes-belong-to-the-login.md) | Calendar and contact writes belong to the Nextcloud login, not to a mail account | Accepted |
 | [0150](0150-stable-from-prod-beta-from-main.md) | Stable versions are released from `prod`, betas from `main`; the feed stays on `main`, and version order must match build order | Accepted — refines 0108 |
 | [0151](0151-server-features-come-from-the-version-and-the-app-list.md) | A feature the server lacks is hidden: minimum versions are in code, read from release tags; both are read at setup, at every launch and on request; plain CalDAV needs neither | Accepted |
@@ -157,8 +157,72 @@ old one stays.*
 | [0162](0162-blocked-images-show-their-alt-text.md) | A blocked image shows its alt text, which counts as link text | Accepted — extends 0106 |
 | [0163](0163-the-toolbar-replies-to-the-open-message.md) | The toolbar's Reply, Reply all and Forward act on the open message, not the selection | Accepted |
 | [0164](0164-search-asks-the-server-while-a-mailbox-is-incomplete.md) | Search asks the server while the current mailbox is incomplete, without body search; the hits are written to the mirror | Accepted — narrows 0003 |
+| [0170](0170-the-rfc-wins-where-the-server-drops-part-of-a-series.md) | Recurrence follows the server where the RFC is silent, and the RFC where the server drops part of a series | Accepted, refines 0143 |
+| [0171](0171-this-and-future-keeps-deleted-dates.md) | "This and future" keeps deleted dates deleted, and starts over on changed ones | Accepted |
+| [0172](0172-only-a-new-time-asks-people-again.md) | Only a new time asks people again; a new text only raises `SEQUENCE` | Accepted |
+| [0175](0175-a-rate-limited-route-carries-its-window.md) | A 429 has no retry time, so the route carries its window; it surfaces at once and is an upper bound | Accepted |
+| [0176](0176-the-calendar-home-is-read-twice.md) | The calendar home is read with and without the webcal header and joined; a property answered 404 is nil and never means "not supported" | Accepted |
+| [0180](0180-the-invitation-uid-is-a-message-column.md) | The invitation's UID is a column on `message`, written with the body | Accepted |
+| [0181](0181-the-first-mail-account-drains-the-logins-rows.md) | Until the login has a drainer, its first mail account's drainer sends its contact and calendar rows | Superseded by 0195 |
+| [0182](0182-a-calendar-object-counts-its-versions.md) | A calendar object counts its own versions; with its id that is the expansion cache key | Accepted |
+| [0185](0185-the-time-axis-is-the-wall-clock.md) | The calendar's time axis is the wall clock, 24 rows on every day; a timed event of a day or more is an all-day bar | Accepted |
+| [0186](0186-the-grid-stays-in-swiftui.md) | The calendar grid stays in SwiftUI, measured, with one gesture per surface and pure hit testing | Accepted — confirms 0145 |
+| [0190](0190-the-calendar-token-waits-for-what-was-held.md) | A calendar's sync token does not move past a change a waiting write held back; a discard reads the calendar again | Accepted |
+| [0191](0191-the-change-log-is-not-always-believed.md) | Subscriptions, and tokens older than 7 days or from another calendar, are compared by ETag instead of trusting `sync-collection` | Accepted |
+| [0192](0192-a-delegators-home-is-mirrored-without-our-own-calendars.md) | A delegator's home is mirrored without the calendars the login owns | Accepted |
+| [0195](0195-a-logins-drainer-runs-by-itself.md) | A login's drainer is an engine of its own, and offline it does not try | Accepted — supersedes 0181 |
+| [0196](0196-one-shape-for-every-change-of-a-calendar-object.md) | Every change of a calendar object is one shape; folding adds them up, and every step can be repeated | Accepted |
+| [0197](0197-a-deleted-calendar-is-hidden-until-the-server-agrees.md) | A deleted calendar is hidden, not removed, until the server agrees | Accepted |
+| [0198](0198-a-refused-calendar-write-waits-for-the-user.md) | A calendar write the server refuses is parked with a reason, never dropped | Accepted |
+| [0199](0199-an-answer-goes-onto-the-event-the-calendar-has.md) | An answer goes onto the event the calendar has, part by part | Accepted — amends 0093 |
+| [0200](0200-the-full-calendar-covers-mail.md) | The full calendar covers mail, which stays in the window underneath, so going back has nothing to restore | Accepted |
+| [0201](0201-the-panel-docks-while-the-message-keeps-its-width.md) | The agenda panel stands beside the message while that keeps 420 points, and slides over it otherwise | Accepted, corrects 0141 |
+| [0202](0202-a-key-follows-what-the-window-shows.md) | One menu follows the window, and what a key does is decided when it is pressed | Accepted |
+| [0203](0203-a-source-per-surface-over-one-expander.md) | Each calendar surface has its own events source, over one shared expander | Accepted |
+| [0204](0204-a-day-is-a-date-and-today-moves.md) | A remembered day is a date without a time; "today" moves at midnight and is where a relaunch opens | Accepted |
+| [0205](0205-a-dragged-series-moves-as-a-whole.md) | "All events" moves every date as far as the one that was dragged, and the rule with it; what cannot follow is not offered | Accepted |
+| [0206](0206-a-drag-asks-only-when-others-notice.md) | A drag asks when it repeats or people are emailed; undo writes the old time back, on the stack of what the window shows | Accepted |
+| [0207](0207-the-calendar-finds-any-word-anywhere.md) | Any word, any part of it, as on the web, for the grid and for a list of every match on this Mac | Accepted |
+| [0208](0208-a-conflict-shows-both-times.md) | A parked calendar write shows both times, on the event and in the footer | Accepted |
+| [0210](0210-the-editor-writes-only-what-changed.md) | The event editor writes only what changed; a time is a clock reading with a zone | Accepted |
+| [0211](0211-a-vtimezone-is-read-off-the-system-zone.md) | A missing `VTIMEZONE` is read off the system's zone, as a yearly rule where there is one | Accepted |
+| [0212](0212-the-repeat-rule-follows-the-event.md) | The repeat rule follows the event to its new day, and the last day belongs to the series | Accepted |
+| [0213](0213-one-editor-session-that-outlives-its-view.md) | One event is open in the editor; it outlives its view and asks before changes are lost | Accepted |
+| [0214](0214-event-files-are-uploaded-first-and-shared-when-saving.md) | A local file is uploaded when attached, and shared with guests when the event is saved | Accepted |
+| [0215](0215-the-card-shows-the-event-the-calendar-has.md) | The invitation card shows the event as the calendar has it, with the answer given on any device | Accepted, supersedes 0101 |
+| [0216](0216-busy-is-what-the-server-calls-busy.md) | "Overlaps" and "free" follow the server's rule for busy, over every login, without hidden calendars | Accepted |
+| [0217](0217-a-date-is-shown-only-when-there-is-one.md) | A message's date is shown only when it names exactly one, counted from the day it was sent | Accepted |
+| [0218](0218-an-event-from-a-message-starts-in-the-editor.md) | Every way from mail to an event makes one seed and ends in the editor | Accepted |
+| [0219](0219-one-switch-hides-the-calendar-in-mail.md) | One switch hides what the calendar says in mail; the invitation card and the full view stay | Accepted |
 | [0220](0220-the-first-mirror-asks-for-everything-once.md) | The first mirror asks for everything once, and stores bodies together | Accepted |
 | [0221](0221-a-sync-pass-does-only-what-changed.md) | A sync pass does only what changed | Accepted |
+| [0222](0222-calendar-files-and-links-are-reviewed-first.md) | Calendar files and `webcal:` links are reviewed in a window; a known UID starts unselected; the app is never made the default | Accepted |
+| [0223](0223-a-share-extension-of-its-own-for-events.md) | "Nextcloud Event" is a Share extension of its own, from the same code | Accepted — extends 0100 |
+| [0224](0224-the-widget-snapshot-carries-two-weeks-of-events.md) | The widget snapshot has 20 events and the widget drops what is over; Spotlight has one item per event | Accepted — extends 0071, 0099 |
+| [0225](0225-in-a-delegated-calendar-the-user-is-its-owner.md) | In a delegated calendar the user acts as its owner | Accepted |
+| [0226](0226-the-events-own-time-is-not-busy.md) | The event's own time is not busy, and unknown is not free | Accepted |
+| [0227](0227-suggested-times-stay-in-the-day.md) | Suggested times stay in the day, and nothing moves by itself | Accepted |
+| [0228](0228-talk-participants-wait-in-a-row.md) | Whoever is to join a Talk conversation waits in a row | Accepted |
+| [0230](0230-the-order-of-delegated-calendars-is-not-ours.md) | The order of delegated calendars is not ours to change | Accepted |
+| [0231](0231-a-deleted-calendar-waits-ten-seconds.md) | A deleted calendar waits ten seconds in the queue | Accepted |
+| [0232](0232-a-calendar-is-exported-from-the-mirror.md) | A calendar is exported from the mirror | Accepted |
+| [0233](0233-holiday-calendars-are-the-web-apps-list.md) | The holiday calendars are the web app's list, and the administrator's own list is left out | Accepted |
+| [0234](0234-a-share-counts-when-the-server-lists-it.md) | A share counts when the server lists it | Accepted |
+| [0235](0235-booking-lists-are-read-when-the-calendar-opens.md) | Appointments and proposals are rows read when the calendar opens; a change is written from the server's answer | Accepted — extends 0067, 0068, 0175 |
+| [0236](0236-the-appointment-form-says-what-the-server-does.md) | The appointment form shows hours in their own time zone, and the first and last day the web leaves out | Accepted |
+| [0237](0237-the-server-makes-the-meeting-of-a-proposal.md) | The server makes the meeting of a proposal in one step, not our calendar queue | Accepted |
+| [0238](0238-a-proposals-own-times-are-not-busy.md) | The times a proposal holds do not make its people busy | Accepted, extends 0226 |
+| [0240](0240-calendar-choices-wait-in-the-logins-queue.md) | A Calendar app setting, the default calendar and the birthday calendar are rows of the login's queue | Accepted |
+| [0241](0241-the-chosen-time-zone-is-the-whole-calendars.md) | A chosen time zone applies to everything of the calendar, reminders and widgets included, and has its own midnight | Accepted, extends 0204 |
+| [0245](0245-the-list-reads-its-invitations-at-once.md) | The message list reads its invitations at once, by the card's rules | Accepted — extends 0215 |
+| [0246](0246-free-time-is-a-working-day-without-events.md) | Free time is a working day without events, and is for oneself | Accepted — extends 0216 |
+| [0247](0247-a-recipients-absence-is-asked-by-their-account.md) | A recipient's absence is asked by their account on the server | Accepted — extends 0067 |
+| [0248](0248-the-composer-has-a-day-of-its-own.md) | The composer has a day of its own, and its hints cannot stop a message | Accepted — extends 0148, 0217 |
+| [0249](0249-away-is-offered-both-ways-and-never-set.md) | An absence is offered both ways and never set | Accepted — extends 0148 |
+| [0250](0250-an-absence-is-its-days.md) | An absence is its days, from one route | Accepted — supersedes the route in 0247 |
+| [0251](0251-a-new-schedule-starts-with-the-working-hours.md) | A new appointment schedule starts with the working hours, and does not wait for them | Accepted — extends 0067 |
+| [0252](0252-reminders-ring-for-whom-the-server-rings.md) | Reminders ring for the calendars the server rings for, 64 at most; a new plan is compared with what macOS holds | Accepted — confirms 0147 |
+| [0253](0253-only-a-meeting-you-are-in-holds-mail-back.md) | New-mail banners wait only for a meeting the user is in, and come as one summary | Accepted |
 
 ## Which ones matter most
 

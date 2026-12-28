@@ -288,6 +288,35 @@ Behaviour, as measured against Nextcloud 36 (sabre/dav):
   on a guess. Failures map to `DAVError`, which parses sabre's `d:error`
   (`s:exception`/`s:message`) body when one is present.
 
+### Calendar (WS-46)
+
+Same client, in `DAV/DAVClient+Calendar.swift`, `+Principals.swift` and `+FreeBusy.swift`.
+Models are in `NCMailCore/Models/Calendar`. Measured on Nextcloud 36:
+
+- **`calendarHome`** reads the home twice, with and without `X-NC-CalDAV-Webcal-Caching`, and
+  joins the answers ([ADR-0176](../decisions/0176-the-calendar-home-is-read-twice.md)).
+  Requests inside a calendar always carry the header.
+- **Never send `sync-collection` to a subscription.** The server looks up the change log of the
+  calendar that has the same number: 403 `InvalidSyncToken` when there is none, another calendar's
+  file names when there is. The token it lists is right; its members have to be listed by PROPFIND
+  ([ADR-0191](../decisions/0191-the-change-log-is-not-always-believed.md)).
+- **`put(createOnly:)`** sends `If-None-Match: *`; **`move`** sends `Overwrite: F`. Both answer an
+  occupied name with `preconditionFailed`. MOVE sends no ETag back.
+- **Publishing** answers 202 with no address; `publish` asks for `cs:publish-url` afterwards. It
+  also adds the owner to `oc:invite` with write access, which `RemoteCalendar.shares` leaves out.
+- **Trash:** a deleted object has a new address under `trashbin/objects/`, and a REPORT is the only
+  way to list them. A deleted calendar keeps its address and its place in the home, with the
+  resource type `deleted-calendar`. Both are restored by MOVE to `trashbin/restore/file`. Deleting
+  a calendar for good needs `delete(permanently: true)`.
+- **Delegation:** `group-member-set` on `calendar-proxy-read` and `-write` is replaced whole.
+  `group-membership` is answered for the login itself and is 403 for anyone else.
+- **Free/busy** answers a `schedule-response`, not a multistatus, with a status per attendee.
+- **Limits:** ten new calendars or subscriptions an hour, then 429 (`DAVError.server`).
+
+The Calendar app's and Talk's routes are in `Endpoints/Endpoints+Calendar.swift`. The app answers
+429 without `Retry-After`, so those endpoints carry their window
+([ADR-0175](../decisions/0175-a-rate-limited-route-carries-its-window.md)).
+
 Fixtures for all of this are recorded from a live server by `Scripts/record-fixtures.sh`
-(the `dav-*.xml`, `contact-*.vcf` and `*.ics` files); the vCard and iCalendar bytes are
+(`NCMAIL_FIXTURES_ONLY=calendar` for the calendar alone; the `dav-*.xml`, `contact-*.vcf` and `*.ics` files); the vCard and iCalendar bytes are
 stored verbatim because the format round-trip tests compare bytes.

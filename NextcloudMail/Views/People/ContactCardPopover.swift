@@ -29,7 +29,7 @@ struct ContactCardPopover: View {
         ContactCardContent(
             model: ContactCardModel(
                 email: email, label: label, accountId: accountId, store: session.store,
-                queue: { [engine = session.engine] in engine.contactsQueue(sessionId: $0) }),
+                queue: { [engine = session.engine] in engine.loginQueue(sessionId: $0) }),
             avatar: session.store.avatarLoader(for: email)
         )
         // A new address is a new card: the model's observation is of one address.
@@ -66,7 +66,8 @@ private struct ContactCardContent: View {
                 if mode == .card { actions }
             }
             switch mode {
-            case .card: EmptyView()
+            case .card:
+                ContactMeetings(addresses: [model.email], name: model.displayName, accountId: model.accountId)
             case .add: addToContact
             case .create: newContact
             }

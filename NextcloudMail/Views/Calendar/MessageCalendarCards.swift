@@ -8,22 +8,31 @@ import NCMailSync
 import NextcloudUI
 import SwiftUI
 
-/// The calendar cards below the expanded message's banners (§5.9): the iMIP card, the
-/// itinerary cards and `.ics` attachment import, each only when it applies; and the
-/// host of the "Reply with meeting" and "Create task" sheets the ⋯ menu asks for.
-/// See [ux-spec.md](../../../docs/product/ux-spec.md#calendar-in-the-message-view-ws-34).
+/// The calendar in the expanded message (§5.9): the date it names, the iMIP card, the itinerary
+/// cards and `.ics` attachment import, each only when it applies. It tells the agenda panel what the
+/// message is about, and opens the sheet for a new task.
+/// See [ux-spec.md](../../../docs/product/ux-spec.md#calendar-in-mail-ws-56).
 struct MessageCalendarCards: View {
     let model: MessageViewModel
 
     @Environment(\.ncTheme) private var theme
+    /// Not there in a test that shows only a message.
+    @Environment(AppSession.self) private var session: AppSession?
     @State private var calendar: MessageCalendarModel?
-    @State private var request: CalendarRequest?
+    @State private var isCreatingTask = false
+
+    /// Nil when mail says nothing about the calendar.
+    private var shell: CalendarShell? { session.map(\.calendar).flatMap { $0.isInMail ? $0 : nil } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: theme.metrics.spacing.standard) {
             if let calendar {
+                if let shell, let date = calendar.foundDate, let header = model.header {
+                    MessageDateChip(
+                        date: date, clashes: calendar.clashes?.first, messageId: header.messageId, shell: shell)
+                }
                 ForEach(calendar.invitations) { invitation in
-                    InvitationCard(invitation: invitation, model: calendar)
+                    InvitationCard(invitation: invitation, model: calendar, shell: shell)
                 }
                 if !calendar.itinerary.isEmpty {
                     ItineraryCards(entries: calendar.itinerary, model: calendar)
@@ -44,79 +53,101 @@ struct MessageCalendarCards: View {
         }
         .task(id: contextKey) {
             guard let context = currentContext else { return }
-            let calendar = self.calendar ?? MessageCalendarModel(services: model.services)
+            let calendar =
+                self.calendar.flatMap { $0.timeZone == timeZone ? $0 : nil }
+                ?? MessageCalendarModel(services: model.services, timeZone: timeZone)
             self.calendar = calendar
             await calendar.run(context)
         }
-        .onReceive(NotificationCenter.default.publisher(for: CalendarRequest.notification)) { note in
-            guard let asked = CalendarRequest(note), asked.messageId == model.header?.messageId else { return }
-            request = asked
-        }
-        .sheet(item: $request) { asked in
-            if let calendar {
-                switch asked.kind {
-                case .meeting: MeetingSheet(message: model, calendar: calendar)
-                case .task: TaskSheet(message: model, calendar: calendar)
-                }
+        .task(id: busyQuery) {
+            guard let calendar, let shell, let busyQuery else {
+                calendar?.set(clashes: nil)
+                return
             }
+            await shell.followBusy(busyQuery) { calendar.set(clashes: $0) }
+        }
+        .onChange(of: focus, initial: true) {
+            guard let calendar, let focus, let shell = session?.calendar else { return }
+            calendar.publish(to: shell.focus, openMessage: focus.openMessage)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: TaskRequest.notification)) { note in
+            if let asked = TaskRequest(note), asked.messageId == model.header?.messageId { isCreatingTask = true }
+        }
+        .sheet(isPresented: $isCreatingTask) {
+            if let calendar { TaskSheet(message: model, calendar: calendar) }
         }
     }
+
+    /// The calendar's, also where a message only names a date.
+    private var timeZone: TimeZone { session?.calendar.clock.timeZone ?? .current }
 
     private var currentContext: MessageCalendarModel.Context? {
         guard let header = model.header, let loginId = model.resolvedLoginId else { return nil }
         return MessageCalendarModel.Context(
-            messageId: header.messageId, remoteId: header.remoteId, accountId: header.accountId, loginId: loginId)
+            messageId: header.messageId, remoteId: header.remoteId, accountId: header.accountId, loginId: loginId,
+            subject: header.subject, sentAt: header.sentAt)
     }
 
-    /// Restarts the observations when the expanded message changes or its login resolves.
+    /// Restarts the observations when the expanded message changes, its login resolves, or the
+    /// calendar's time zone is another.
     private var contextKey: String {
-        "\(model.header?.messageId ?? -1)|\(model.resolvedLoginId ?? -1)"
+        "\(model.header?.messageId ?? -1)|\(model.resolvedLoginId ?? -1)|\(timeZone.identifier)"
+    }
+
+    private var busyQuery: CalendarBusyQuery? {
+        guard let shell, let calendar, !calendar.busyTimes.isEmpty else { return nil }
+        return CalendarBusyQuery(
+            times: calendar.busyTimes, uid: calendar.busyUID, logins: shell.catalog.logins,
+            timeZone: shell.clock.timeZone)
+    }
+
+    private struct Focus: Equatable {
+        /// What the list has open. Another message of its thread may be the expanded one.
+        let openMessage: Int64
+        let day: Date?
+        let time: DateInterval?
+        let proposal: CalendarGridItem?
+    }
+
+    private var focus: Focus? {
+        guard let calendar, let openMessage = model.selectedId else { return nil }
+        return Focus(openMessage: openMessage, day: calendar.day, time: calendar.time, proposal: calendar.proposal)
     }
 }
 
-/// "Reply with meeting" or "Create task" for one message, asked for by the ⋯ menu and
-/// presented by that message's `MessageCalendarCards`. A notification rather than a
-/// binding: the menu and the cards are siblings in a view WS-30 owns, and each takes one
-/// line there.
-struct CalendarRequest: Identifiable, Equatable {
-    enum Kind: String {
-        case meeting
-        case task
-    }
-
-    static let notification = Notification.Name("com.nextcloud.mail.calendarRequest")
+/// "Create task" for one message, asked for by the ⋯ menu and done by that message's
+/// `MessageCalendarCards`. A notification rather than a binding: the menu and the cards are siblings
+/// in a view WS-30 owns, and each takes one line there.
+struct TaskRequest: Equatable {
+    static let notification = Notification.Name("com.nextcloud.mail.taskRequest")
 
     var messageId: Int64
-    var kind: Kind
 
-    var id: String { "\(messageId)|\(kind.rawValue)" }
-
-    init(messageId: Int64, kind: Kind) {
-        self.messageId = messageId
-        self.kind = kind
-    }
+    init(messageId: Int64) { self.messageId = messageId }
 
     init?(_ note: Notification) {
-        guard let messageId = note.userInfo?["messageId"] as? Int64,
-            let raw = note.userInfo?["kind"] as? String, let kind = Kind(rawValue: raw)
-        else { return nil }
-        self.init(messageId: messageId, kind: kind)
+        guard let messageId = note.userInfo?["messageId"] as? Int64 else { return nil }
+        self.init(messageId: messageId)
     }
 
     func post() {
-        NotificationCenter.default.post(
-            name: Self.notification, object: nil, userInfo: ["messageId": messageId, "kind": kind.rawValue])
+        NotificationCenter.default.post(name: Self.notification, object: nil, userInfo: ["messageId": messageId])
     }
 }
 
-/// The ⋯ menu's calendar entries, in the web's place and wording: after "Edit as new
-/// message".
+/// The ⋯ menu's calendar entries, in the web's place: after "Edit as new message". The first two
+/// need an editor to open.
 struct CalendarMenuItems: View {
     let messageId: Int64
 
+    @Environment(AppSession.self) private var session: AppSession?
+
     var body: some View {
-        Button("Reply with meeting") { CalendarRequest(messageId: messageId, kind: .meeting).post() }
-        Button("Create task") { CalendarRequest(messageId: messageId, kind: .task).post() }
+        if let shell = session?.calendar, shell.canCreateEvents {
+            Button("Create event") { shell.createEvent(from: messageId) }
+            Button("Reply with meeting") { shell.createEvent(from: messageId, isMeeting: true) }
+        }
+        Button("Create task") { TaskRequest(messageId: messageId).post() }
     }
 }
 

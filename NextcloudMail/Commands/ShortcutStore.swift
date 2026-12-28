@@ -47,14 +47,17 @@ final class ShortcutStore {
 
     init(defaults: UserDefaults?) {
         self.defaults = defaults
-        let known = Set(ShortcutCommand.all.map(\.id))
-        let stored = defaults?.dictionary(forKey: Self.defaultsKey) as? [String: String] ?? [:]
-        custom = stored.reduce(into: [:]) { result, entry in
-            guard known.contains(entry.key) else { return }
-            if entry.value.isEmpty {
-                result.updateValue(nil, forKey: entry.key)
-            } else if let shortcut = Self.decode(entry.value) {
-                result.updateValue(shortcut, forKey: entry.key)
+        guard let stored = defaults?.dictionary(forKey: Self.defaultsKey) as? [String: String], !stored.isEmpty else {
+            custom = [:]
+            return
+        }
+        custom = ShortcutCommand.all.reduce(into: [:]) { result, command in
+            guard let value = stored[command.id] else { return }
+            if value.isEmpty {
+                result.updateValue(nil, forKey: command.id)
+            } else if let shortcut = Self.decode(value), Self.rejection(of: shortcut, for: command) == nil {
+                // Older versions could assign keys now reserved by the calendar.
+                result.updateValue(shortcut, forKey: command.id)
             }
         }
     }
@@ -123,8 +126,8 @@ final class ShortcutStore {
         NCKeyboardShortcut("z"), NCKeyboardShortcut("z", modifiers: [.shift, .command]),
         NCKeyboardShortcut("x"), NCKeyboardShortcut("c"), NCKeyboardShortcut("v"),
         NCKeyboardShortcut("v", modifiers: [.option, .shift, .command]), NCKeyboardShortcut("a"),
-        // Back to the list, in the list layout
-        NCKeyboardShortcut("["),
+        // Back to the list, and switching between mail and the calendar
+        NCKeyboardShortcut("["), CalendarCommand.toggleShortcut,
     ]
 
     /// Keys the list, the message body and keyboard navigation need for themselves (ADR-0049).
@@ -140,6 +143,12 @@ final class ShortcutStore {
         guard named.contains(shortcut.character) || isPrintable(shortcut.character) else { return .unsupportedKey }
         let needsModifier = command.isUsedWhileTyping || navigation.contains(shortcut.character)
         if needsModifier, shortcut.modifiers.isDisjoint(with: [.command, .control]) { return .needsCommandOrControl }
+        // Mail and calendar can share letters, but these two commands stay live in both.
+        if command == .toggleSidebar || command == .triage(.search),
+            let owner = CalendarCommand.allCases.first(where: { $0.shortcut == shortcut })
+        {
+            return .taken(by: owner.title(in: nil))
+        }
         return reserved.contains(shortcut) ? .reserved : nil
     }
 

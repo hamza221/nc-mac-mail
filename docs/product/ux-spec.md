@@ -972,11 +972,12 @@ such line when there are none.
 
 Parity with the web client's §5.9 (`Imip.vue`, `Itinerary.vue`, `EventModal.vue`,
 `TaskModal.vue`, the attachment's "Import into calendar"). `MessageCalendarCards` sits under
-the banners of the expanded message; the ⋯ menu gains **Reply with meeting** and **Create
-task** right after "Edit as new message", as on the web. Everything reads the mirror — the
+the banners of the expanded message; the ⋯ menu gains **Create task** right after "Edit as new
+message", as on the web, and with it **Create event** and **Reply with meeting**, which open the event
+editor since [WS-56](#from-a-message-to-an-event). Everything reads the mirror — the
 body row's `schedulingJSON` and attachments, the login's `calendar` rows, the account's
 `imipCreate`, the login's account and alias addresses, and the `itinerary`/`eventData`
-server results — and every write is a queued `calendarPut`, so answering, importing and
+server results — and every write is queued by `queue.calendar`, so answering, importing and
 creating work offline and say so ("Your answer will be sent to the organizer.").
 
 **Calendar choices.** "Save to" and "Import into" offer writable calendars that take
@@ -989,12 +990,12 @@ and description; buttons sit beside the card, not in it.
 
 | Method / situation | Card title | Below the card |
 | --- | --- | --- |
-| REQUEST, the user is an attendee, no answer, ahead | {address} has been invited to this event (the address as the invitation spells it) | **Accept** · Decline · Tentatively accept · More options / Fewer options |
-| REQUEST, no ORGANIZER/ATTENDEE matches an account or alias address, the organiser allows forwarding (no `X-NC-INVITATION-FORWARDING:FALSE`), no answer, ahead | You are not on the guest list. Your response is mailed to the organizer, whose calendar decides whether to add you. | **Accept** · Decline · Tentatively accept · More options / Fewer options |
-| REQUEST, answered here (queued or sent) or already answered in the attached copy | You accepted / tentatively accepted / declined this invitation (else "You already reacted to this invitation") | — |
+| REQUEST, the user is an attendee, no answer, ahead | {address} has been invited to this event (the address as the invitation spells it) | **Accept** · Maybe · Decline · More options / Fewer options |
+| REQUEST, no ORGANIZER/ATTENDEE matches an account or alias address, the organiser allows forwarding (no `X-NC-INVITATION-FORWARDING:FALSE`), no answer, ahead | You are not on the guest list. Your response is mailed to the organizer, whose calendar decides whether to add you. | **Accept** · Maybe · Decline · More options / Fewer options |
+| REQUEST, answered on the event in the calendar or in the attached copy | You accepted / answered “Maybe” to / declined this invitation (else "You already reacted to this invitation") | Change answer |
 | REQUEST, dates behind us (a series: its `UNTIL`) | The attendee or not-on-the-guest-list title above | "This message has an attached invitation but the invitation dates are in the past" |
 | REQUEST, no ORGANIZER/ATTENDEE matches an account or alias address and the organiser forbids forwarding | Calendar event | "…does not contain a participant that matches any configured mail account address" |
-| REPLY from one attendee | {name} accepted / tentatively accepted / declined / reacted to your invitation | — |
+| REPLY from one attendee | {name} accepted / answered “Maybe” to / declined / reacted to your invitation | — |
 | REPLY with zero or several attendees | This event was updated | — |
 | CANCEL | This event was cancelled (error card) | — |
 
@@ -1011,10 +1012,10 @@ the account the message arrived in
 ([ADR-0123](../decisions/0123-an-uninvited-recipient-answers-as-the-receiving-account.md)).
 Nextcloud's scheduling sends the organiser the REPLY. With the switch off, the put goes out
 with `Schedule-Reply: F`, carries no comment, and the pane says "Your answer will be saved to
-your calendar." When the calendar already holds the UID, the write lands on that copy
-(ADR-0093). A reopened card shows an answer still waiting in the queue; once sent, it shows
-the buttons again, because calendar objects are not mirrored
-([ADR-0101](../decisions/0101-an-answered-invitation-shows-its-buttons-again-once-sent.md)).
+your calendar." When the calendar already holds the UID, the answer goes onto that event
+([ADR-0199](../decisions/0199-an-answer-goes-onto-the-event-the-calendar-has.md)). What the card says
+once the event is in a calendar, was changed or was answered elsewhere is in
+[Calendar in mail](#invitation-card).
 
 **Itinerary cards** — the `itinerary` server result for the message (kept 30 days), one card
 per reservation, de-duplicated by UID: flights ("Flight LH123 from TXL to MUC", times,
@@ -1028,18 +1029,6 @@ supported yet". **Import into calendar** is a menu of calendars; afterwards it r
 type, or `.ics`), not shown when the message carries an iMIP object: name and **Import into
 calendar**. The file is split into one object per UID with its VTIMEZONEs, as the web does;
 the bytes come from the mirror or the one-shot exporter.
-
-**Reply with meeting** (sheet): Title, All day, From, To (not before From), Calendar,
-Attendees (the sender and the To recipients minus the user's own addresses; remove each, add
-by address with **Add** or Return; **Create** first takes in a typed address, and stops at an
-invalid or duplicate one with the reason under the field), Description (the body's opening, 255 characters). It opens on the next full hour
-for an hour — the web opens on "now". When the instance has an LLM (`llmSummariesAvailable`
-not false), "Generating event details…" shows while the `eventData` result is asked for, and
-its title and description (plus "This description was generated by AI.") replace the
-prefilled ones the reader has not changed — a field still holding what the form put there,
-not one a focused field merely wrote back. With attendees, ORGANIZER is the account the
-message arrived in. **Create** queues the event and closes; "Event created". With no writable
-calendar the sheet, like the invitation card, says so and offers to open Nextcloud Calendar.
 
 **Create task** (sheet): Title, Task list, All day (on), optional Start and Due, Note. A
 VTODO with CREATED, DESCRIPTION, DTSTART/DUE and `X-OC-HIDESUBTASKS:0`. With no task list
@@ -1893,6 +1882,597 @@ field), looked up in the card's own address book. A manager that is not in the b
 so ("Manager *name* is not in this address book") and the card heads its own chart; a
 reporting loop is cut at its alphabetically first member, which says so.
 
+## Calendar grid (WS-48)
+
+One component, `CalendarGridView`, draws every calendar surface: the full calendar, the agenda
+panel's day, and the times of a meeting proposal. It takes values and answers with intents
+([ADR-0145](../decisions/0145-the-calendar-grid-is-ours.md)): it never reads the store, moves an
+event itself or asks a question. What an event drop means (scope of a series, who is told) is
+the caller's.
+
+**Views.**
+
+| View | Shows | Web name |
+| --- | --- | --- |
+| Day | One day on a time axis, all-day area on top | `timeGridDay` |
+| Week | The week holding the date, seven columns, or the working days without weekends | `timeGridWeek` |
+| Month | The weeks touching the month, days outside it dimmed | `dayGridMonth` |
+| Year | Twelve small months; up to three marks under a day, one per event, in the event's colour | `multiMonthYear` |
+| List | Days with events, a month at a time | `listMonth` |
+| Year list | The same list over the twelve months starting with the date's month | `listRollingYear` |
+| Compact day | The day view at 260 points, without a date header, for the agenda panel | — |
+
+**Settings it obeys.** First weekday, week numbering, 12 or 24 hours and time zone come from the
+`Calendar` and locale it is given, which are the system's unless the caller says otherwise.
+Weekends can be hidden in week and month; day, compact day, year and lists always show them.
+Week numbers are optional. Density is the length of one row of the time axis: 5, 10, 15, 20, 30
+or 60 minutes. It sets the hour's height and the step a drag snaps to. A day always fills the
+window, so a coarse density never leaves a gap below midnight. With the event limit off, month
+rows grow to show everything and the month scrolls.
+
+**Placing events.**
+
+- Events that overlap share the day's width in columns; one with free space beside it widens
+  into it. Two events that only touch (10:00 and 10:00) do not overlap.
+- An event crossing midnight is drawn in both days, without a rounded corner or a resize handle
+  where it continues.
+- All-day events, and timed events of 24 hours or more, go in the all-day area, as bars over the
+  days they cover ([ADR-0185](../decisions/0185-the-time-axis-is-the-wall-clock.md)).
+- A bar that crosses the end of a week continues in the next row. Over a hidden weekend it runs
+  from Friday and continues on Monday. An event only on a hidden day is not drawn.
+- More events than fit in a month cell or the all-day area (five rows, three in compact day)
+  become **+N more**, which opens a popover listing that whole day.
+- On a daylight-saving day the axis keeps its 24 hours. The hour that does not exist is hatched;
+  the hour that happens twice is drawn once.
+- The current time is a red line with a dot in today's column. It moves every minute, and today
+  moves at midnight.
+
+**Event styles.** The web's legend, and what tells each apart without colour:
+
+| Style | Look | Spoken |
+| --- | --- | --- |
+| Busy, accepted | Tinted fill, solid leading bar | — |
+| Free | Hollow leading bar | "free" |
+| Tentative | Diagonal stripes and a question mark | "tentative" |
+| Invited, not answered | Outline without fill | "invitation, not answered" |
+| Proposed (compact day beside a message) | Dashed outline without fill | "proposed" |
+| Declined | Outline without fill, title struck through | "declined" |
+| All declined | Outline without fill, warning triangle | "all participants declined" |
+| Cancelled | Tinted fill, title struck through | "cancelled" |
+| With attendees | People glyph | "with attendees" |
+| Task, completed task | Empty or ticked box; completed is struck through | "task", "completed task" |
+| Past | Fainter fill, title in regular weight | — (the date is read) |
+
+A timed event that crosses midnight is a bar over both days in a month. One within a day has a marker instead of a fill: a solid dot, a hollow bar
+for free, a ring for the outlined styles, a dashed ring for proposed. With Increase Contrast every
+event gets a full border in its colour, darkened or lightened until it reaches 3:1 against the
+page, and the fill gets paler; the bars, outlines and glyphs stay, so the styles are still told
+apart. The web drops the stripes there and loses "tentative".
+`CalendarGridLegend` shows the same list for Settings.
+
+**States.** Loading and errors belong to the caller, since the grid reads what is already on
+this Mac. An empty day, week, month or year is an empty grid. An empty list says "No events" /
+"Create a new event or change the visible time range". An event without a title says "Untitled
+event" or "Untitled task".
+
+**Pointer.**
+
+| Gesture | Where | Result |
+| --- | --- | --- |
+| Click | Event | Selects it |
+| Double-click | Event | Open |
+| Click | Empty slot or day | Puts the keyboard cursor there |
+| Double-click | Empty slot or day | Create: one hour, or all-day in the all-day area and month. In the year: show that day |
+| Drag | Empty slots or days | Create over the range, either direction; in month and year all-day |
+| Drag | Event | Move. Keeps its length and its offset from the step. Between the all-day area and the axis only if the item allows it: it becomes one hour, or one day |
+| Drag | Either end of an event | Resize that end, never shorter than one step or one day |
+| Drop | From outside, on a slot or a day | Drop, with the range under the pointer |
+| Click | Day name or number; week number | Show that day; that week |
+
+While dragging, the original dims and an outlined copy with its new time follows the pointer. Near
+the top or bottom edge the time axis scrolls. **Escape cancels** and nothing is sent. A drag that
+ends where it started sends nothing. An item that cannot be moved has no handles.
+
+**Keyboard.** The grid takes focus as one control and draws its own cursor.
+
+| Key | Time axis | Month and year | Lists |
+| --- | --- | --- | --- |
+| `↑` `↓` | One step; above midnight is the all-day area | One week | Previous, next event |
+| `←` `→` | Previous, next day | Previous, next day | — |
+| `⇧` + arrow | Extends the range | Extends the range | — |
+| `⇥` `⇧⇥` | Next, previous event in time order; leaves the grid after the last | Same | Same |
+| `↩` | Opens the selected event, or creates in the range | Same; in the year with a single day: shows that day | Opens |
+| `⎋` | Cancels a drag, then clears the selection | Same | Clears |
+
+Moving past the visible days asks the caller to show that day. The arrows follow the reading
+direction. These keys are not menu commands: they are selection inside a control, like a list's.
+
+**VoiceOver.** Each day is a group named by its date and number of events, followed by its events
+in time order, each read as title, times, then its style, place and calendar. The default action opens an event. Moving the keyboard cursor announces the range. "+N more" is a button that names its day.
+
+**Right to left.** Days run from the right, the time axis is on the right, and bars, handles and
+arrows mirror.
+
+**Playground.** Debug builds have Window ▸ Calendar Grid Playground: every view over a generated
+busy year, with each setting above and a log of the intents. It is not in a release build.
+
+## Calendar beside mail and in full (WS-51)
+
+Nothing in this section shows until a login has a calendar. Until then mail looks as it always did:
+no button, no panel, and the menu items are disabled.
+
+### Agenda panel
+
+A column on the trailing edge of the window, 260 to 400 points wide, closed at first. A toolbar
+button and **View ▸ Show Agenda** open and close it. Whether it is open, and its width, are
+remembered.
+
+```
+┌────────────────────────────┐
+│ Agenda                 [×] │
+│ (waiting invitations)      │
+│ ‹  January 2027         ›  │
+│ M  T  W  T  F  S  S        │
+│ 11 12 13 14 15 16 17  …    │
+│ ‹  Thu 14 January  Today › │
+│ all day ▐ Fair             │
+│ 10 ┌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┐   │
+│    ╎ Menu tasting      ╎   │
+│ 11 └╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┘   │
+└────────────────────────────┘
+```
+
+**Which day.** Today, unless the open message has a day of its own (WS-56). A day the user picks in
+the mini month or with the arrows stays until another message is opened. **Today** goes back to
+today. What the day is shown for, such as the message's invitation or the event in the editor, is
+scrolled into view. At midnight a panel on today moves on; a picked day does not.
+
+**The open message's invitation**, when it is not in a calendar yet, is drawn dashed among the
+real events.
+
+**Beside or over.** The panel stands beside the message as long as the message keeps the 420 points
+it needs. Otherwise it slides over the trailing edge of the message, with a shadow, and nothing
+behind it changes size. That depends on the layout and on how wide the other columns are, so there
+is no fixed window width: with the default columns it is 1,260 points in three columns and 940 in
+two ([ADR-0201](../decisions/0201-the-panel-docks-while-the-message-keeps-its-width.md)).
+
+**Clicking an event**, or Return on it, opens the [quick editor](#event-editor-ws-53), for reading
+first. A task, a card, the open message's invitation, and an event whose change needs a decision only
+show a summary: title, when, whether it repeats, place, calendar, the people and their answers, the
+description. Escape or a click elsewhere closes either.
+
+### Full calendar
+
+**The Calendar button** is in the toolbar above the sidebar, beside the button that hides the
+sidebar, in every layout. **View ▸ Calendar** (`⌘⌥C`) does the same. It opens the full calendar in
+the same window, on the day the panel shows, in the view used last. The button then reads **Mail**
+and goes back.
+
+- The sidebar shows the mini month and the calendars. The status footer stays.
+- The rest of the window is the grid. The toolbar has the view (Day, Week, Month, Year, List,
+  List of a Year), previous, today and next, and the title says what is on screen: "11 – 17 January 2027".
+- The first time it opens in the month view, which is the server's default.
+- Clicking a day name or a week number goes there. What else can be done is in
+  [Working in the calendar](#working-in-the-calendar-ws-52).
+
+**Going back changes nothing in mail.** Mail stays where it is underneath: the mailbox, the message,
+both scroll positions, the open thread and a half-typed search
+([ADR-0200](../decisions/0200-the-full-calendar-covers-mail.md)). Anything that asks for a mailbox or
+a message, such as a clicked notification, goes back to mail by itself.
+
+**In its own window:** option-click the button, or **File ▸ New Calendar Window**. Each window has
+its own day and view. There is no Calendar button in it.
+
+**After a relaunch** the window comes back in the calendar if it was left there, in the same view,
+on today ([ADR-0204](../decisions/0204-a-day-is-a-date-and-today-moves.md)).
+
+**No calendars** in the full view, for example after signing out: "No calendars", with **Back to
+Mail**.
+
+### Calendar list
+
+Under the mini month, grouped **My calendars**, **Shared with me**, **Delegated by {name}** and
+**Subscriptions**, in the server's order. With more than one login each heading names its login.
+Empty groups are not shown, except **My calendars**, whose heading has the button for a new one. What
+one does with a calendar is in [Managing calendars](#managing-calendars-ws-55).
+
+A row is a checkbox in the calendar's colour and its name. Clearing it hides the calendar here and
+on the web (`oc:calendar-enabled`). The tooltip and VoiceOver add who owns a shared calendar. Where
+the change cannot be written, the row is not a control: it shows the colour, and a hidden calendar
+says so.
+
+### What an event looks like
+
+The styles are the [grid's](#calendar-grid-ws-48). What decides them, as on the web:
+
+| Style | When |
+| --- | --- |
+| Invited, declined, tentative | The answer of the user's own attendee line, for that occurrence |
+| All declined | The user organises it and every attendee declined |
+| Cancelled, tentative | `STATUS` |
+| Free | `TRANSP:TRANSPARENT` |
+| With attendees | One attendee or more, and not a task |
+| Task | Its box, and "(40%)" after the title. With a due time only, half an hour long |
+| Colour | The event's own `COLOR`, else the calendar's, else one made from its name |
+
+Declined events and completed tasks are shown, which is the web's default, until
+[Settings](#calendar-settings-ws-59) says otherwise.
+All-day and floating times follow the clock of this Mac.
+
+**A series that is not complete** says so: "Stand-up repeats in a way this app cannot show. Only its
+first date is here.", or "Not every date of Stand-up could be worked out." It is a line under the
+grid and in the event's summary.
+
+### Keys
+
+The third menu is **Message** while mail shows and **Calendar** while a calendar does. A key means
+one thing at a time ([ADR-0202](../decisions/0202-a-key-follows-what-the-window-shows.md)):
+
+| Key | In mail | In the calendar |
+| --- | --- | --- |
+| `C` | New Message | New Event |
+| `J` | Junk | Next day, week, month or year |
+| `K` | — | Previous |
+| `T` | — | Today |
+| `D` `W` `M` `Y` `L` | — | Day, week, month, year, list |
+| `⌘⌥C` | Calendar | Mail |
+| `⌘N` | New Message | New Message |
+
+While the full calendar covers mail, no mail key works: `⌫` cannot delete a message nobody sees.
+The keys inside the grid are the grid's, once it was clicked or reached with Tab.
+
+## Event editor (WS-53)
+
+One editor for every event, whoever opens it. It has two sizes. Nothing is sent before **Save**.
+
+### Where it opens
+
+| Asked from | Quick editor |
+| --- | --- |
+| A click, or Return, on an event | A popover pointing at the event |
+| New Event in the full calendar | A popover at the new event, drawn dashed in the grid while it is edited |
+| Anywhere while mail shows: a message, a contact, a link | Inside the agenda panel, which opens if it was closed. The day stays under the editor, with the event drawn dashed in it |
+
+**More Details** opens all of it as a sheet on the same window, with what was typed so far. **Always
+Open All Details**, in the ⋯ menu of both sizes, skips the quick editor from then on; it is remembered
+on this Mac.
+
+```
+┌ quick, reading ───────────────┐   ┌ quick, editing ───────────────┐
+│ ▐ Supplier meeting            │   │ Supplier meeting              │
+│ Thu 14 January, 10:00 – 11:30 │   │ ● Dragonfly Inn            ▾  │
+│ Every 2 weeks on Thursday     │   │ ☐ All day                     │
+│ Library                       │   │ Starts  14/01/2027  10:00     │
+│ Bring the price list.         │   │ Ends    14/01/2027  11:30     │
+│ Sookie St. James   Accepted   │   │ Repeat  Every 2 weeks …    ▾  │
+│ ⏰ 15 minutes before           │   │ Library                       │
+│ [Accept] [Maybe] [Decline]    │   │ Bring the price list.         │
+│ ⋯        [More Details][Edit] │   │ Sookie will get an email.     │
+└───────────────────────────────┘   │ ⋯   [More Details]  [Update ▾]│
+                                    └───────────────────────────────┘
+```
+
+An event that exists opens for reading, as on the web, and **Edit** makes it editable. A new one is
+editable at once. The sheet is always editable, where the user may edit.
+
+### All details
+
+Two columns: on the leading side title, time, repeat, place, description, reminders and attachments;
+on the trailing side calendar, status, visibility, free or busy, categories, colour and people.
+
+- **Calendar.** Writable calendars that take events, grouped by login. Changing it moves the event.
+  Another login's calendars cannot be chosen for an event with attendees, and the picker says why. A
+  later date of a series cannot be moved on its own.
+- **Time.** Start and end, each with a time zone of its own; the zones show when they are not the
+  Mac's, or when asked for. A new start keeps the length. An end before the start pulls the start
+  along; an end time earlier on the same day means the next day. New events start at the next full
+  hour and last an hour. From all-day to a time: 10:00 to 11:00. Whether an event of a series is
+  all-day can only be changed by whoever ends the series first, as on the web.
+- **Repeat.** Never, or every *n* days, weeks, months or years; the weekdays; days of the month or
+  "on the second Wednesday"; the months; until a date or for a number of times. The row says it in
+  words: "Every 2 weeks on Wednesday, Friday until 30/06/2027". A rule this editor cannot show in
+  full is kept as it is, with the notice "This event repeats in a way that cannot be shown here in
+  full. If you change it, some dates may be lost."
+- **Reminders.** Several. The web's list to choose from, then the kind (notification, email; sound
+  where the event has it), and the time: an amount before the start, for an all-day event a number of
+  days before at a time of day, or a fixed date. A kind this app does not know stays and is called
+  "Other reminder". A calendar's default reminder is added to new events when the server has that
+  feature, and follows a change of calendar.
+- **Place and description.** Links in them can be opened. Typing a place suggests the addresses of
+  contacts.
+- **Categories.** The web's fifteen, those already used by the event, and new ones by typing.
+- **Colour.** The calendar's, or one of the named colours an event can have. Picking any other colour
+  takes the nearest of them, as on the web.
+- **Attachments.** From Files, with the picker, or from this Mac, which uploads the file to the
+  folder `/Calendar` first. Both need a connection. If other people are invited, saving asks once:
+  "These people need access to the files", with **Share and Save**, **Save Without Sharing** and
+  **Cancel**.
+
+### Saving
+
+The button says what it will do. New: **Save**. One event: **Update**. A date of a series: a menu with
+**Update Entire Series**, **Update This and Future Dates**, **Update This Date**, or a button with the
+only one that is possible:
+
+| The user is on | Update and delete offer |
+| --- | --- |
+| The first date of a series | Entire series |
+| A later date | All three |
+| A later date, with a new repeat rule | This and future |
+| A date that was already changed on its own | This date |
+| Any date, as an attendee | Entire series |
+
+Changing the time of a later date and choosing the entire series asks first: the series keeps its
+time, because the web does the same.
+
+**Who hears of it** is one line above the buttons, only when somebody does: "Sookie and Michel will get
+an email.", and with a new time "… and are asked to answer again." Reminders, colour and categories
+tell nobody. Deleting names them in the question.
+
+**Changed meanwhile.** If the event got another time while it was being edited, or a waiting change
+collides with the server's, the editor shows both: what differs, **Yours** and **In the calendar**, and
+the buttons **Keep Mine**, **Use the Other** and **Go On Editing**. If it was deleted there: **Create It
+Again** or **Close**.
+
+**Closing** with changes asks "Discard your changes?", for Escape, a click elsewhere, Cancel, the
+panel, the window, quitting, and opening another event alike. Nothing typed is lost without that
+question. An editor without changes just closes.
+
+### Who may do what
+
+| State | What the user sees |
+| --- | --- |
+| Read-only calendar | Everything to read, no Edit. Export, copy link and Duplicate stay; the copy goes to the first calendar that can be written |
+| Attendee | Title, time, repeat, place and visibility are the organiser's and cannot be changed. Description, status, free or busy, categories, colour, reminders and attachments can. The notice "Changes are not sent to the organiser." Accept, Maybe and Decline |
+| Cancelled | "This event was cancelled", the title struck through, no answer buttons |
+| A series this app cannot expand | The notice under Repeat |
+
+⋯ has **Copy Link** (the web calendar's link; hidden without the Calendar app), **Export…** (the whole
+event as `.ics`), **Duplicate**, and **Delete** with the same choice as saving. An event made from a
+message has **Show Message**.
+
+**Files** open from the event as it is read and from the editor. One on another server asks first.
+
+**People** are listed with their answers, and are edited [as described below](#people-free-times-rooms-and-talk-ws-54). The
+menu of a person has **Email…** and **Copy Address**.
+
+### Keys
+
+`C` New Event. While an editor is open: `⌘↩` Save, `⌘D` Duplicate, `⌘⌫` Delete, which deletes to the
+start of the line while a text field has the caret, and Escape closes. `⌘↩` saves only where there is
+one thing it can mean; otherwise it opens the menu's question. All are in the menu **Calendar** or
+**Message**.
+
+## Calendar in mail (WS-56)
+
+What the calendar adds to a message, and the message to the calendar. Everything here is read from
+the mirror, so it works offline. Nothing is created, answered or sent without a click
+([ADR-0148](../decisions/0148-calendar-integrations-suggest-and-never-act.md)).
+
+**When none of it shows.** Without a calendar in any login, mail looks as it always did. With **Show
+the calendar in mail** off ([ADR-0219](../decisions/0219-one-switch-hides-the-calendar-in-mail.md))
+the same is true, and the full calendar stays. The invitation card is part of mail and is there
+either way; only what it says about the user's other events goes. **Create event**, **Reply with
+meeting** and **Schedule Meeting** stay in their menus.
+
+### Invitation card
+
+The card of [WS-34](#calendar-in-the-message-view-ws-34), which now looks the event up in the login's
+calendars by its UID ([ADR-0215](../decisions/0215-the-card-shows-the-event-the-calendar-has.md)).
+
+```
+┌──────────────────────────────────────────────┐
+│ ⓘ sam@example.org has been invited to this event │
+│   Menu tasting                               │
+│   Thu, 14 Jan 2027, 10:00 – 11:00            │
+│   Kitchen                                    │
+│   Organizer: Sookie St. James                │
+│   3 attendees: 1 accepted, 2 have not answered│
+└──────────────────────────────────────────────┘
+ ⚠ Overlaps “Supplier meeting”
+ Answer for [All dates ▾]
+ [Accept]  Maybe  Decline  More options
+```
+
+| Situation | What the card says |
+| --- | --- |
+| Not answered, ahead | The invited address or the guest-list notice, the buttons, and "You are free then" or "Overlaps …" |
+| Answered, here, on the web or on a phone | "You accepted / answered “Maybe” to / declined this invitation". **Change answer** brings the buttons back |
+| This message has a newer version than the last one | "An event you are invited to has changed". The old time or place is struck through beside the new one |
+| The calendar has a newer version than this message | The event as it is now, with this message's time struck through, and "This message is out of date. The event has changed since." An answer is for the event as it is now |
+| Cancelled, by this message or a later one | "This event was cancelled", no buttons |
+| The new time is not in the calendar yet, and an answer was given to the old one | Not answered: an answer to 10:00 is not an answer to 15:00 |
+| The dates are over | The past-dates line of WS-34, no buttons |
+| The server refused the answer | The card in the warning colour, and "Your answer could not be saved." with **Try again** and **Discard** in place of the other buttons |
+
+**Overlaps** names what the user has at that time in any login: at most two titles, then "and 2
+more". Not counted: the event itself, declined, cancelled and free events, tasks, hidden calendars,
+calendars set to never show the user as busy, subscriptions, and calendars of people who delegated
+to the user ([ADR-0216](../decisions/0216-busy-is-what-the-server-calls-busy.md)). For a series the next
+ten dates are looked at: "3 of the next 10 dates overlap, first “Supplier meeting” on Thu 21 Jan".
+
+**Answer for** shows for a series only: **All dates**, or one of the next ten. A date that was
+answered on its own is listed under the event: "Thu 21 Jan: declined".
+
+**Save to** shows only while no calendar has the event. Afterwards the answer goes onto the event
+where it is.
+
+**Who has answered** counts the people on the event. A REPLY message counts for somebody who has no
+answer there yet.
+
+### The panel follows the message
+
+- An invitation, an update, a cancellation or a reply moves the panel to its day: the next date of a
+  series, or the last one when all are over.
+- Otherwise the one date the message names moves it there.
+- An unanswered invitation that no calendar has is drawn dashed among the events of the day.
+- The day is scrolled to the time, so that the event is on screen.
+- A day the user picked stays until another message is opened. Opening another message of the same
+  thread is not that.
+
+### Date chip
+
+One line under the header, above the message, when the text names one date and the message carries no
+invitation:
+
+`▦ Thu 14 Jan at 10:00 · You are free            Create event`
+
+Clicking the date opens the panel on that day. After the dot: "You are free", "Overlaps “Supplier
+meeting”", or for a day without a time "Nothing planned" or "2 events". **Create event** is there when
+there is an editor. No chip for a date that is over.
+
+**Which date** ([ADR-0217](../decisions/0217-a-date-is-shown-only-when-there-is-one.md)). The subject and
+the sender's own words: not quoted text, not the signature, not links. "Tomorrow" and "Thursday" are
+counted from the day the message was sent. "Until 14 January" names the 14th. Dates that are still to come are preferred. If two are
+left there is no chip, and also for "03/04/2027", which is two dates.
+
+### Waiting for your answer
+
+On top of the agenda panel, for every login, also for invitations that never arrived by mail: title,
+when, who invites, the login where there is more than one, and what it overlaps with. **Accept**,
+**Maybe**, **Decline**. Clicking the title moves the panel there. The next one first; two are shown,
+because the day below is what the panel is for, and **Show all** the rest. Not there when nothing waits. A row goes when it is answered, wherever that
+was.
+
+### Thread and event
+
+- A conversation of more than one message whose invitation is in a calendar has a line under its
+  subject: "▦ Menu tasting, tomorrow at 10:00". Clicking it opens the panel on that day.
+- The event, open for reading in the [quick editor](#event-editor-ws-53) or in a summary, lists the
+  messages about it, newest first, five at most. Clicking one opens it. When a reply only came by mail,
+  the count of answers is above them.
+
+### From a message to an event
+
+All of these open the [event editor](#event-editor-ws-53), beside the message. They need it and a
+calendar, and are not there without.
+
+- ⋯ ▸ **Create event**: title from the subject without "Re:", the sender and the To recipients
+  without the user, the date found, and the message it came from. Nobody is invited from a mailing
+  list or a no-reply address
+  ([ADR-0218](../decisions/0218-an-event-from-a-message-starts-in-the-editor.md)).
+- ⋯ ▸ **Reply with meeting**: the same with the opening of the message as description. Where the
+  instance has an LLM, the editor says "Asking the server for a title and a description…", and what
+  comes back replaces those two unless the user has changed them.
+- **Dropping a message** on the agenda or the grid: Create event, at the time it was dropped on. Of
+  several messages the first one counts.
+- Composer ▸ … ▸ **Schedule Meeting**: the subject, and To and Cc as attendees.
+
+### Contact card
+
+On the popover and in the contact's details: "Next meeting" and "Last meeting" with this person, each
+with title and when, a year either way. Clicking one opens the panel on that day. **Schedule Meeting**
+opens the editor with the person invited. The lines are not there when there is no such meeting.
+
+## Calendar-aware mail (WS-61)
+
+What mail says and offers because it knows the calendar. Everything is read from the mirror; the one
+thing that needs the server, a recipient's absence, is a row like any other. Nothing is created, sent or
+changed without a click, and what is not known is not said
+([ADR-0148](../decisions/0148-calendar-integrations-suggest-and-never-act.md)).
+
+**When none of it shows.** All of this section goes with **Show the calendar in mail**
+([ADR-0219](../decisions/0219-one-switch-hides-the-calendar-in-mail.md)), and without a calendar in any
+login. What opens the editor is not there without one.
+
+### Invitations in the message list
+
+A message that carries an invitation has a chip on a line of its own, above its tags:
+
+```
+ (S) Sookie St. James                 09:12
+     Menu tasting
+     Shall we try the new menu?
+     [▦ Thu 14 Jan, 10:00 · Needs answer]
+```
+
+| Chip ends in | When |
+| --- | --- |
+| Needs answer | The user is invited, has not answered, and it is ahead |
+| Overlaps | The same, and something is in the way ([ADR-0216](../decisions/0216-busy-is-what-the-server-calls-busy.md)). In the warning colour. The tooltip and VoiceOver say what it is |
+| Accepted, Maybe, Declined | The answer on the event, wherever it was given |
+| Cancelled | By this message or a later one |
+
+It follows the rules of the [invitation card](#invitation-card), so the two never disagree. No chip when
+it is over, for answers and other people's events, and in compact mode, which has no line for it. In
+threads it is about the message the row shows. Beyond a year ahead only the answer is said, not what it overlaps with.
+
+**Accept**, **Maybe** and **Decline** are on top of the row's ⋯ menu and its context menu while the event
+is ahead and the user is on the guest list. A forwarded invitation must be answered on the card,
+where the user sees the guest-list notice. The answer from the row goes onto every date of a series;
+single dates are answered on the card.
+
+### Snooze and plan
+
+- *Snooze ▸* has, under its presets, "After “Board meeting” – 15:00" for the next two events of today
+  that make the user busy and have a time, and for one invitation "The morning of the event – Thu 08:00".
+- *Plan Time for This Message* opens the editor at the next free half hour on a working day between
+  9:00 and 17:00, on the quarter hour, within two weeks. Title and link are the message's, as when it is
+  dropped on the agenda. Nobody is invited: it is time for oneself. Only for one message.
+
+### Files of a message and its event
+
+Under the attachments: **Attach to “Menu tasting”**, when the conversation's invitation is in a calendar
+that can be written, or an event was made from this message. It opens the event in the editor and uploads
+the files; saving asks as always who may open them. A file's own menu has **Attach to Event** for that file alone. It needs
+a connection.
+
+### The day beside the composer
+
+The Agenda button in the composer's toolbar opens the day beside the text: the mini month, the day and the
+user's events. The day is the composer's own and does not move the main window's.
+
+- Dragging over empty time, or the key for a new range, picks a time. It is drawn dashed and can be dragged.
+  The picked times are listed under the day, each with a button that takes it away.
+- **Insert 2 Times** writes the picked times at the caret, **Insert Free Times** without any picked writes
+  the free times of the day between 9:00 and 17:00 that are half an hour or longer:
+
+  > I am free at these times (Berlin, GMT+1):
+  > - Thu, 14 Jan 2027, 10:00 – 11:00
+
+  The zone is always there. When the clocks change between two of them, each has its own.
+- Clicking an event shows what it is.
+
+### While writing
+
+One line each under the subject. None of them stops a message from being sent.
+
+- **A clash.** When the text names one time and something is there: "⚠ Thu 14 Jan, 10:00: you have
+  “Supplier meeting” then". Clicking it opens the day. The rules for the date are
+  [those of the chip](#date-chip), counted from now. Nothing is said when the user is free.
+- **Somebody is away.** "Sookie is away until 12 January. Luke takes over." for each recipient with an account on the same
+  server who has set an absence that is on now. Three are named, the others counted. The server is asked at
+  most once an hour about somebody who is away, and every quarter of an hour about somebody who is not
+  ([ADR-0247](../decisions/0247-a-recipients-absence-is-asked-by-their-account.md)). The last day is the one they
+  chose, in every time zone ([ADR-0250](../decisions/0250-an-absence-is-its-days.md)).
+
+In the composer's … menu:
+
+- **Insert Booking Link ▸** the login's appointment schedules by name, with their length. The link goes in at the caret.
+- **Propose Meeting Times…** starts a proposal with To and Cc in the main window.
+
+Both are only there where the server has them and there is something to insert.
+
+**Send later** has "Before your meeting with Sookie – Thu 09:00", an hour before it starts, and "After …"
+when it ends, for the next meeting within two weeks that a recipient is in.
+
+### People
+
+- A team has **Schedule Meeting**: the editor with every member whose address is known. Under it, how many
+  are left out because it is not. The user, and people who have not joined yet, are not counted.
+- A birthday opened in the agenda or the calendar has **Show Contact** and **Write**. Only when the contact
+  is on this Mac, and Write only when it has an address.
+
+### Away
+
+- An all-day event of the user's own whose title says that they are away ("Vacation", "Out of office",
+  "Urlaub", "Congés", …) has **Set Autoresponder…** when opened: the autoresponder's settings for the same days, switched on. The
+  words are the user's to write, and nothing is saved before **Save autoresponder**. Not offered for an account
+  without an autoresponder, one that follows the system's absence, one already set for these days, and when
+  the event is over.
+- After saving an autoresponder with a last day: **Add to Calendar…**, the editor with an all-day event of the
+  same days. Not offered when the calendar has such an event.
+
 ## Notifications and the Dock badge (WS-41)
 
 Notification Center banners for new mail and for the Mail app's Nextcloud notifications, and
@@ -1940,7 +2520,8 @@ shows next to each inbox, added up. No badge at zero.
 ## System integration (WS-42)
 
 Nothing here draws its own window: every integration ends in a composer or a selection the
-user already knows.
+user already knows. The calendar's share is in
+[a section of its own](#event-reminders-and-the-calendar-in-macos-ws-58), with two small windows.
 
 **Links the app opens.** The app registers `mailto:` and `ncmail:` (Info.plist).
 
@@ -1976,3 +2557,623 @@ link is lost, the composer opens on the next launch.
 
 **Services.** Services ▸ "New Nextcloud Mail message with selection": a new composer with the
 selected text as the body. With nothing selected macOS greys the item out.
+
+## Event reminders and the calendar in macOS (WS-58)
+
+### Reminders
+
+Every reminder of the next 48 hours is handed to macOS, so it comes on time, offline, and after the
+app has quit. At most 64 at once, the earliest first; the rest follow as those pass
+([ADR-0252](../decisions/0252-reminders-ring-for-whom-the-server-rings.md)).
+
+```
+┌──────────────────────────────────────────────┐
+│ ▦  Menu tasting                        now   │
+│    10:00 – 11:00 · Kitchen                   │
+│                                  [Options ▾] │
+└──────────────────────────────────────────────┘
+      Join · Snooze for 10 Minutes · Open · Open Thread · Running Late
+```
+
+- **Title:** the event's. **Text:** when, and where. The day is added when it is not the day the
+  reminder comes. With "Show previews" off, macOS shows "Event reminder".
+- **Join** when the event has a call link. It opens in the browser.
+- **Snooze** rings again after 10 minutes (an option: 5, 10, 15, 30 or 60).
+- **Open**, or clicking the reminder, opens the event.
+- **Open Thread** when a mirrored message carries the event's invitation, or the event was made from
+  a message.
+- **Running Late** when there are other people and the login has a mail account: a new composer to
+  everybody but the user, "Re: Menu tasting", "I am running late and will join as soon as I can."
+  Nothing is sent by itself.
+
+**What does not ring:** a declined or cancelled event, a completed or cancelled task, a muted
+calendar, an email alarm, and calendars the server does not ring for either: subscriptions, a
+delegator's, and those shared without the right to edit. A hidden calendar does ring, as on the web.
+An event in two calendars rings once. The server's own reminder notifications are not shown.
+
+**When the plan changes:** after a sync or an edit that touched an event with a reminder, on waking,
+in another time zone, and every day. An event that moved takes its snoozed reminder away. Signing
+out removes that login's reminders, also the ones already in Notification Centre.
+
+**Off** is an option. It removes what is planned.
+
+### Quiet during meetings
+
+An option, off at first. While an event is running, new mail shows no banner. When it ends there is
+one: "While you were busy", "7 new messages". Meetings back to back count as one. Mail that was read
+or moved in the meantime is not counted, and if nothing is left there is no banner. The Dock badge
+goes on counting.
+
+What makes the user busy: an event with a time, in a shown calendar of their own, or one they
+accepted. Not all-day events, not events shown as free, tentative, declined or unanswered, not
+tasks ([ADR-0253](../decisions/0253-only-a-meeting-you-are-in-holds-mail-back.md)).
+
+### Widgets
+
+Beside Important and Unread:
+
+| Widget | Shows |
+| --- | --- |
+| **Upcoming Events** | The next events of two weeks: a bar in the calendar's colour, title, when. Small 2, medium 3, large 7. "No upcoming events" |
+| **Today** | The next event with its place, then the number of unread messages and the newest ones. Small and medium; small shows the event and the number. "Nothing else today" when the next event is on another day, with that event under it |
+
+An event leaves the widget when it ends, also when the app is not running. Cancelled and declined
+events, tasks and hidden calendars are not there. Clicking an event opens it. macOS hides titles and
+senders in both the old and the new widgets where it hides private content, such as on a locked Mac.
+
+### Spotlight
+
+Events of shown calendars, a year back and a year ahead, by title, place and people. A result opens
+the event. Hiding a calendar or signing out takes its events out of Spotlight.
+
+### Opening an event from outside
+
+From a reminder, a widget, Spotlight or a link: the full calendar opens on the event's day, and the
+event opens as if it had been clicked. A link that names a series without a date opens the next one.
+
+**The web calendar's links** (`…/apps/calendar/edit/…`, `…/apps/calendar/object/…`) in a message open
+the event here when the link is to a signed-in server and the event is on this Mac. Otherwise the
+browser opens, as before.
+
+### Opening a calendar file
+
+`.ics` files can be opened with the app: Finder ▸ Open With, a drop on the Dock icon, or Share. The
+app never makes itself the default for them.
+
+```
+┌ Import Events ───────────────────────────────────────┐
+│ holidays.ics                                         │
+│ Import into  [● Personal                          ▾] │
+│ ──────────────────────────────────────────────────── │
+│ [x] New Year's Day              Fri 1 Jan 2027       │
+│ [x] Stand-up                    Mon 4 Jan, 09:30     │
+│     Repeats                                          │
+│ [ ] Menu tasting                Thu 14 Jan, 10:00    │
+│     Already in this calendar. Importing replaces it. │
+│ ──────────────────────────────────────────────────── │
+│ 2 of 3 selected              [Cancel]   [Import 2]   │
+└──────────────────────────────────────────────────────┘
+```
+
+- An event whose UID a calendar of that login already has starts unselected and says where it is.
+  In the chosen calendar it would be replaced, elsewhere there would be a second copy. The user
+  decides per event.
+- A task needs a calendar that takes tasks; in another one it cannot be selected and says so.
+- "2 of these events have attendees. Your server may send them invitations." when that is so.
+- Importing shows progress, can be stopped, and works offline.
+- A file that is not a calendar, is empty, is larger than 10 MB or holds more than 5,000 events says
+  so and imports nothing.
+
+### Subscribing from a link
+
+A `webcal:` or `webcals:` link opens a window with the address, a name (the host, to change) and,
+with several logins, the account. **Subscribe** adds it; nothing happens before that. A link that is
+already subscribed to says so.
+
+### New event from any app
+
+- **Services ▸ New Nextcloud Event with Selection**, for selected text, and for files in Finder.
+- **Share ▸ Nextcloud Event**, for text, a web page or a file.
+
+Text gives the title (its first line), the notes, and the first date found in it. A web page gives
+the title and its address. A `.ics` file opens the import window; another file gives its name, and
+its text if it is a text file. All of it goes to the event editor, and nothing is created before the
+user saves ([ADR-0223](../decisions/0223-a-share-extension-of-its-own-for-events.md)).
+
+## Working in the calendar (WS-52)
+
+The same in the full calendar and in the agenda panel's day, except where it says so.
+
+### Changing events with the pointer
+
+Dragging an event moves it, dragging an end changes its length, dragging over empty time makes a new
+one. The grid's own rules are [above](#calendar-grid-ws-48); this is what happens after the drop.
+
+**Who may.** The web's rule. An event moves when its calendar can be written and the user organises it,
+or nobody does. In a calendar somebody delegated, that person's events move too. Everything else has no
+handles and the pointer does not change: an invitation, a subscription, birthdays, and a series this
+app cannot expand.
+
+**At once, or after a question.** An event nobody else is in, and that does not repeat, moves at once.
+Otherwise a question stands between the drop and the change, and the event is already drawn in its new
+place behind it:
+
+```
+        Move “Menu tasting”?
+  Thursday 14 January, 11:00 to 12:00
+  Sookie St. James and Luke will be emailed,
+  and asked to answer again.
+
+  [ This Event ] [ This and All Future Events ] [ All Events ]   [ Cancel ]
+```
+
+- The scopes are the ones `ICalendar.scopes` offers. The first date of a series offers only all of
+  them, and the question says why. A date that was changed on its own is asked nothing about scope.
+- **All Events** moves every date by the same distance, also when a later date was dragged. A weekly
+  meeting dragged from Monday to Tuesday is on Tuesdays afterwards
+  ([ADR-0205](../decisions/0205-a-dragged-series-moves-as-a-whole.md)).
+- A repetition that cannot follow, such as "the first working day", offers this event alone. On its
+  first date that is nothing, and the app says that it cannot be dragged.
+- Who is emailed: the other attendees by name, up to three, then "and 4 others". Nobody when the event
+  is over, because the server does not write then. An event that does not repeat has **Move** in place of
+  the scopes. Return is the first button, the answer that changes least.
+- Cancel and Escape put the event back.
+
+**Undo.** A line at the bottom of the grid says what happened, “Stand-up” moved to Thu 14 Jan, 10:00,
+with **Undo**, for ten seconds. `⌘Z` and `⇧⌘Z` do the same while the calendar is in front; a change
+made in the agenda panel is on mail's stack
+([ADR-0206](../decisions/0206-a-drag-asks-only-when-others-notice.md)). Undoing "this and future" joins
+the series again. What somebody else changed in between stays.
+
+**When it cannot be saved**, an alert says so and the event is where it was.
+
+**Creating** opens the event editor on the range. While there is no editor nothing opens, and the range
+stays selected.
+
+**Dropping from outside.** A message makes a new event with its subject, its people and a link to it.
+Text makes one with its first line as the title and the rest as notes. A task from the panel gets that
+time as its due time, or that day in the month, the year and the all-day area.
+
+### Tasks
+
+Tasks with a date are among the events, with a box. Completed ones are ticked and struck through.
+They move like events.
+
+**A click** opens the task in the Tasks app in the browser, where the server has it. Return does the
+same. Without it, a click shows the summary.
+
+**Unscheduled tasks.** When there are open tasks without a date, the toolbar has a button for them. It
+opens a panel at the trailing edge of the grid: each task with its calendar's colour, by calendar, then
+by title. Dragging one onto the grid gives it that time and it leaves the panel. The panel closes with
+the last one.
+
+### Deck cards
+
+A Deck board is a calendar and its cards are tasks. A click shows the card: title, due date, board,
+labels, description, and **Open in Deck** and **Show Board** where the server has Deck.
+
+### Searching the calendar
+
+A field in the toolbar, `⌘F` while the calendar is in front. While something is in it:
+
+- the grid shows only what matches, as on the web: **any** of the words, anywhere in the title, place,
+  description, organiser or attendees, whatever the case or accents;
+- a panel at the trailing edge lists every match on this Mac, whatever its date: the next ones first,
+  then the past ones, newest first. A click goes to that day and shows the event.
+
+Tasks without a date that match are between the two. Escape clears the field and gives the keyboard back
+to the grid.
+
+**From mail.** Searching **All Mail** (`⌘⇧F`) also lists up to three events above the messages, with
+their next date, and **Show All in Calendar** when there are more. A click opens the calendar there.
+
+### When two changes collide
+
+An event whose change is waiting for the user has a warning sign in the grid and says "Needs your
+decision" to VoiceOver. Its summary has **Choose…**. The footer says "1 calendar change needs your
+decision" with **Review…**, before anything else it could say, and that lists all of them.
+
+| What happened | Shown | Choices |
+| --- | --- | --- |
+| Moved here and elsewhere | Both times, "Yours" and "On the server" | Keep Mine, Use the Server’s |
+| Changed here, deleted elsewhere | Yours | Create Again, Delete |
+| Changed again while saving | Both times | Keep Mine, Use the Server’s |
+| The calendar has this event already | Both times | Update It, Discard Mine |
+| Refused | Yours | Try Again, Discard |
+
+Nothing is chosen by closing the sheet.
+
+### The keyboard
+
+The grid has the keyboard as soon as the full calendar opens, so the arrows work without a click.
+Opening the agenda panel leaves the keyboard in the message list.
+
+### What the styles mean
+
+A button in the toolbar shows the legend of the event styles.
+
+## Appointments and meeting proposals (WS-57)
+
+Two ways to let others pick the time. Both belong to a Nextcloud login, are kept by the server and are
+shown only where its Calendar app has them.
+
+### In the calendar's sidebar
+
+Under the calendars, for each login:
+
+- **Appointment schedules**, by name. A click opens the form. The menu of a row (right click, or the
+  button that appears with the pointer) has Preview, Copy Link, Duplicate, Edit… and Delete….
+- **Meeting proposals**, with how many of the people answered ("2/5"), and a tick once all did. A click
+  shows the answers. The menu has Show Answers, Edit… and Delete….
+
+The heading of each has a **+**. With nothing in it, the section says so in one line. The toolbar has a
+**New** button with New Event, New Appointment Schedule… and New Meeting Proposal…, by account where
+there are several.
+
+The server uses the login's email address to invite. Without one the section has one line that opens the
+personal settings in the browser.
+
+### Appointment schedule
+
+A sheet with one column of fields, in the web's order.
+
+| Field | Notes |
+| --- | --- |
+| Name | Needed |
+| Location | Disabled while a Talk conversation is made for each booking |
+| Create a Talk conversation | Only with Talk |
+| Description | |
+| Duration, and a start every | Minutes, at least 1; 5 minutes to an hour |
+| Booking calendar | Writable ones for events. If the chosen one is gone, the first one |
+| Also busy when | Other calendars whose events block a time. The booking calendar always does |
+| Who can find it | "Private – only with the link", or "Public – on your profile page" |
+| Weekly hours | Any number of stretches a day, in the time zone shown under them. A new schedule starts with the working hours from the personal settings, or Monday to Friday, 9 to 17 ([ADR-0251](../decisions/0251-a-new-schedule-starts-with-the-working-hours.md)) |
+| Time before and after | Off, or 5 minutes to an hour |
+| Shortest notice | None to a week |
+| Most bookings per day | Empty is no limit |
+| How far ahead | Off, or a week to a year |
+| First and last day | Off, or a date. The server knows them, the web's form does not show them |
+
+**Save** creates it, **Update** changes it. Afterwards the sheet says so and offers **Preview** and
+**Copy Link**. Deleting asks first, because the link stops working at once.
+
+### Meeting proposal
+
+**The answers.** Title, description, place, length, "2 of 5 people answered", and a table: the times in
+rows, by day, the people in columns, and in each cell Yes, Maybe, No or nothing yet, as a symbol with a
+name for VoiceOver. At the end of each row **Create Meeting…** asks once more and then makes the event in
+the default calendar, invites everybody and ends the proposal.
+
+**The form.** Leading: title, description, place or a Talk conversation, length, "Notify me when people
+answer", people with required or optional (until it is sent: the server keeps that), the times. Trailing: a week or a day of the user's calendar.
+A drag or a double click adds a time of the chosen length, a time can be dragged elsewhere. A date field
+does the same for the keyboard. Times in the past are refused.
+
+**People** are found as [in an event](#who-is-invited): contacts, users, teams, contact groups, any
+address. A group or team is added as its members. Whoever has no email address cannot be chosen.
+
+**When they are busy** stands in the calendar beside the user's own events, and in words in the form:
+
+| | In the calendar | Under the person | Under each time |
+| --- | --- | --- | --- |
+| Busy, maybe, away | The stretch, with the name and the word | "Busy at times" | "Sookie is busy at this time." |
+| Free | Nothing | "Free on the days shown" | "Everyone is free at this time." |
+| Asking | A bar over the days shown, "Rory: Asking…" | "Asking…" | "Asking when everybody is free…" |
+| Not known | A bar over the days shown, "Luke: Times not known" | "Times not known" | "Times not known: Luke" |
+
+Not known is never shown as free. Only the week in the calendar and the one after it are asked about; a
+time on another day says "Show it in the calendar to see who is free." The times the server holds for the
+proposal itself do not count ([ADR-0238](../decisions/0238-a-proposals-own-times-are-not-busy.md)).
+
+It needs a title, a length, one person and one time. The line above the buttons says who gets an email.
+The server refuses HTML in the texts, so the form does too.
+
+### No connection, and too many requests
+
+Lists and answers stay readable. The forms are disabled and say "You are offline"; what was typed stays.
+Where the server's limit is reached (ten changes a minute, ten new schedules in twenty minutes), the form
+stays open and says until when.
+
+## Managing calendars (WS-55)
+
+Everything here starts in the calendar list, and is in the menu bar as well.
+
+### Where to find it
+
+```
+┌ My calendars                [+] ┐      ┌ + ───────────────────────────┐
+│ ☑ Personal               ♪  … │      │ New Calendar…                │
+│ ☑ Dragonfly Inn          ⚭  … │      │ New Subscription…            │
+│ Shared with me                  │      │ Public Holidays…             │
+│ ☑ Kitchen                   … │      ├──────────────────────────────┤
+│ Subscriptions                   │      │ Import Events…               │
+│ ☑ School holidays           … │      └──────────────────────────────┘
+│                                 │
+│ 🗑 Trash Bin                    │
+│ ⚇ Delegates                     │
+└─────────────────────────────────┘
+```
+
+- Every calendar has a `…` button, and the same menu on a right click: **Edit…**, **Share…**, **Copy
+  Public Link**, **Copy Internal Link**, **Export…**, **Import Events…**, **Move Up**, **Move Down**, and
+  **Delete…**, **Unsubscribe…** or **Leave…**. What does not apply is not there.
+- A small sign before the button: a crossed bell for muted reminders, else a share sign when it is
+  shared or published. Both are in the tooltip and in what VoiceOver says.
+- Dragging a calendar changes its place within its group. Every device follows. Delegated calendars
+  cannot be moved: their order is the delegator's ([ADR-0230](../decisions/0230-the-order-of-delegated-calendars-is-not-ours.md)).
+- **Trash Bin** is missing where the server has it switched off, **Delegates** where the server has no
+  delegation.
+- **File ▸** New Calendar…, New Calendar Subscription…, Import Events…, Export Calendar ▸. **Calendar ▸**
+  Trash Bin…, Delegates…. They are for the calendar window in front.
+
+### New calendar
+
+Name, colour, "Also holds tasks", and the account when there are several. Whether it holds tasks cannot
+be changed later, and the sheet says so. The colour follows the name, as on the web, until one is
+picked. Works offline.
+
+### New subscription
+
+An address, `http:`, `https:`, `webcal:` or `webcals:`. **Continue** opens the same review as
+[clicking such a link](#subscribing-from-a-link). Anything else says what an address looks like.
+
+**Public holidays** is the web app's list, with a filter field. Each has **Subscribe**, or says that it
+is there already. Under the list: who provides it, and that the server gets it from thunderbird.net.
+
+### Editing
+
+```
+┌ Edit “Dragonfly Inn” ────────────────────────────────┐
+│ Name    [Dragonfly Inn                             ] │
+│ Colour  ● ● ● ● ● ● ● ●   Other colour [▢]           │
+│ [ ] Never show me as busy                            │
+│ [ ] Mute reminders                                   │
+│ Default reminder   [15 minutes before             ▾] │
+│ For all-day events [1 day before at 09:00         ▾] │
+│ New events in this calendar get these reminders.     │
+│                                 [Cancel]   [Save]    │
+└──────────────────────────────────────────────────────┘
+```
+
+Only what was changed is written, and it works offline. "Never show me as busy" is only for the user's own
+calendars, "Mute reminders" and the default reminders only where the server has them. A calendar that
+somebody shared is renamed and recoloured for the user alone; one that somebody delegated is changed for
+the delegator too, and the sheet says so.
+
+### Sharing
+
+```
+┌ Share “Dragonfly Inn” ───────────────────────────────┐
+│ [Search for people, groups or teams                ] │
+│   Sookie St. James  sookie@example.com      [Share]  │
+│ ──────────────────────────────────────────────────── │
+│ Michel Gerard              [Can view ▾]  [Remove]    │
+│ Front desk (group)         [Can edit ▾]  [Remove]    │
+│ Who can edit also sees confidential events.          │
+│ ──────────────────────────────────────────────────── │
+│ Public link                                          │
+│ Anyone with the link can see this calendar.          │
+│ [Copy Link] [Copy Subscription Link] [Copy Embed Code]│
+│ [Email Link…]                  [Delete Public Link…] │
+│ ──────────────────────────────────────────────────── │
+│ Internal link, for other calendar apps  [Copy]       │
+│                                             [Done]   │
+└──────────────────────────────────────────────────────┘
+```
+
+- Each change goes to the server at once. While one is on its way its row waits; when it fails the
+  sheet says so and shows what the server has. Offline the sheet says that sharing needs a connection,
+  and its controls are off.
+- A new share can view. Read-only calendars can only be shared for viewing.
+- People on other servers are found by their whole address. Teams and other servers are only offered
+  where the server has them.
+- **Email Link…** has the server send it where the Calendar app is there. Without it, and without its
+  public page, a new message with the subscription link opens.
+- Deleting the public link asks first: it stops working for everybody who has it, and a new one will be a
+  different one.
+
+### Deleting, unsubscribing, leaving
+
+Always asks, and says what is lost and for whom:
+
+| Calendar | What it says |
+| --- | --- |
+| Own | How many events go, on every device; who else loses it; that the public link stops; how long it can be restored, or that it cannot |
+| Subscription | Its events go from here. The original calendar does not change |
+| Birthdays | The contacts stay |
+| Shared by somebody | Nothing changes for the owner and the others. Only the owner can share it again |
+
+After the answer it is gone from the list, and a line at the bottom of the list has **Undo** for ten seconds.
+Until then nothing was sent, also when the app quits in between
+([ADR-0231](../decisions/0231-a-deleted-calendar-waits-ten-seconds.md)). A delegated calendar cannot be
+deleted here: it is somebody else's.
+
+### Trash bin
+
+Deleted calendars and events, the last deleted first: name, calendar, date, when it was deleted.
+**Restore** and **Delete…** on each, **Empty Trash Bin…** for all. Both kinds of deletion ask. It says after
+how many days the server deletes what is in it. What came from a calendar the user may only read has no
+buttons, and a line says why. The list is the last one the server gave; offline it can be read and not
+changed.
+
+### Delegates
+
+Who may act for the user: name, address, **Viewer** or **Editor**, **Revoke…**. A search field adds
+somebody as a viewer or an editor. It says what a delegate can do: see every calendar of the user, and
+as an editor also change events and answer invitations in their name.
+
+### Import and export
+
+**Import Events…** asks for one or more `.ics` files and opens
+[the import window](#opening-a-calendar-file) for each, so every file has its own target. From a calendar's menu that calendar is chosen already.
+
+**Export…** writes the calendar as it is on this Mac, so it works offline and holds changes that have not been
+sent ([ADR-0232](../decisions/0232-a-calendar-is-exported-from-the-mirror.md)). A calendar that was not read yet says so.
+
+## Calendar settings (WS-59)
+
+A **Calendar** tab in the Settings window, after Messages, in the look of the other tabs. A change is
+there at once, in every window. Closing the window saves nothing, because everything is saved already.
+
+```
+  GENERAL
+  Time zone            [ Automatic (Europe/Berlin)          ⌄ ]
+  Show the calendar beside mail                          (●)
+
+  APPEARANCE
+  Weekends                                               (●)
+  Week numbers                                           ( )
+  Limit the number of events shown in month view         (●)
+  Declined events                                        (●)
+  Density in day and week view               [ 30 minutes  ⌄ ]
+
+  TASKS
+  Tasks in the calendar                                  (●)
+  Completed tasks                                        (●)
+
+  EDITING
+  Simple event editor                                    (●)
+  Default reminder                           [ None        ⌄ ]
+  Default reminder for all-day events        [ None        ⌄ ]
+  Attachments folder            /Calendar          [ Choose… ]
+    These choices are also saved for Nextcloud Calendar in the
+    browser. Changes made there do not appear here.
+
+  REMINDERS ON THIS MAC
+  Show event reminders                                   (●)
+  Snooze for                                 [ 10 minutes  ⌄ ]
+  Hold back new-mail banners during meetings             ( )
+
+  LORELAI ON CLOUD.EXAMPLE.COM
+  Default calendar for invitations           [ ● Personal  ⌄ ]
+  Birthday calendar                                      (●)
+  Availability                           [ Open in Browser… ]
+  CalDAV address                                     [ Copy ]
+  Server address for iOS and macOS                   [ Copy ]
+  Nextcloud 36.0.0, checked 3 minutes ago
+                                    [ Check Server Features ]
+
+  WHAT THE STYLES MEAN
+  (the legend)                       [ Keyboard shortcuts: Show… ]
+```
+
+**Time zone.** Automatic is the Mac's, and follows it. A fixed one applies to everything that belongs to
+the calendar: every view, the agenda panel, the editor and the zone of a new event, the invitation card
+and the date found in a message, reminders, quiet during meetings, and the widgets. "Today" changes at
+that zone's midnight. Mail's own dates, Send later and Snooze stay on the Mac's clock, and so does
+Spotlight, which writes its dates itself.
+
+**Completed tasks** is there only while tasks are shown. **Snooze for** needs reminders to be on.
+
+**Default reminder.** A calendar's own default wins, as on the web.
+
+**Attachments folder.** The Files picker, on the first login. The path is used for every login and is
+made when it is missing.
+
+**One section per login.** Default calendar: the login's own calendars that take events. Birthday
+calendar: switching it off deletes the calendar, as on the web, and switching it on makes the server
+write it again from the contacts. Both work offline and are sent later. Copy says "Copied" for a moment.
+
+**Check Server Features** asks the server again what it can do. It turns while it asks, and is off while
+offline. When there is no answer the line beside it says so and nothing changes.
+
+**What is missing.** A login without a calendar app, or whose server was not checked yet, is not told
+about the web's options. When no login has the app, the note says "Kept on this Mac." Without any
+calendar, only the login sections are there: switching on the birthday calendar works then as well.
+
+## People, free times, rooms and Talk (WS-54)
+
+Part of the event editor. The quick editor has the people and their times; everything else is in all
+details.
+
+### Who is invited
+
+```
+ People                                              ⋯
+ [ Add a person, team or address                      ]
+   ✕ Luke Danes is busy at this time.
+   ? Times not known: Taylor
+   Suggested  [ Thu 14 Jan, 14:00 – 15:00 ]
+              [ Fri 15 Jan, 9:00 – 10:00 ]
+   [ Find a Time… ]
+   Lorelai Gilmore
+   Organizer   ✓ Free
+   Sookie St. James                                 ⋯
+   sookie@example.com
+   ✓ Accepted   ✓ Free
+   Luke Danes                                       ⋯
+   – Will be invited   ✕ Busy
+   ▸ Kitchen (4 members)                            ✕
+```
+
+- **Finding people.** Contacts, contact groups and addresses from mail come from this Mac while typing;
+  users of the server follow. Teams are listed where the server has them. A complete address that nobody
+  has is offered as it is. Return adds the first one, the arrows choose another, Escape closes the list.
+  Whoever is invited already is not listed. A user of the server without an email address is listed and
+  cannot be chosen, with the reason: the server can only invite addresses.
+- **Groups and teams** are added with their members, as on the web, and shown folded. Removing one
+  removes the members nobody else brought.
+- **The ⋯ of a person:** chairperson, required, optional, not taking part; request a reply; remove.
+- **The ⋯ of the section:** Email Attendees, which opens our composer, and Copy Attendees, a table for a
+  spreadsheet.
+- **The answer** has a sign and words: accepted, maybe, declined, delegated, no answer yet, will be
+  invited, could not be delivered.
+- **The organiser** is shown as soon as somebody is invited. In a delegated calendar that is the person
+  who delegated it ([ADR-0225](../decisions/0225-in-a-delegated-calendar-the-user-is-its-owner.md)). In
+  a shared calendar the user can choose between themselves and the owner, and whether the other one
+  attends.
+- When the organiser has no email address, nobody can be invited, and the section says so.
+- An invitation from somebody else shows the people and offers no change.
+
+### Whether the time suits them
+
+Between the field and the people, who may be more than there is room for. For the time in the editor. Three
+states, each with its own sign and words, never by
+colour alone: **free**, **busy**, and **not known**. Not known is everybody outside this server, and
+everybody while offline. An answer from before is shown until a new one comes. Somebody who told the
+server they are away has a line: "Sookie is away, 10 to 17 January", and their replacement.
+
+Suggested times are when everybody who is known is free: up to three, within a week, between 8:00 and
+20:00 ([ADR-0227](../decisions/0227-suggested-times-stay-in-the-day.md)). A click changes the event's
+time. Nothing moves by itself.
+
+### Find a Time
+
+A sheet with the calendar's grid, day or week.
+
+```
+ [ Today ] ‹ ›   11 – 17 January 2027                    [ Day | Week ]
+ ┌───────────────────┬───────────────────────────────────────────────┐
+ │ Suggested times   │        Mon 11  Tue 12  Wed 13  Thu 14  Fri 15 │
+ │  Thu 14, 14:00    │ all-day ? Taylor: not known                   │
+ │  Fri 15, 09:00    │ 09                              Sookie        │
+ │ People            │ 10     Luke                    ┌ your time ┐  │
+ │  ✓ Sookie   Free  │ 11     Luke                    └           ┘  │
+ │  ✕ Luke     Busy  │                                               │
+ │  ? Taylor   …     │                                               │
+ └───────────────────┴───────────────────────────────────────────────┘
+ Thursday 14 January, 10:00 to 11:00              [ Cancel ] [ Use This Time ]
+```
+
+- Every busy stretch has the person's name and says "busy", "maybe" or "away".
+- The event is the dashed block. It is dragged and resized like any other, or dragged out anew.
+- Whoever is not known is a bar over all the days that are shown, not an empty column.
+- People can be added here too.
+
+### Rooms and resources
+
+Only where the server has any. The rooms of the event are listed with what is known: available, already
+booked, will be booked when saved. While there is none, up to three free rooms with enough seats are
+suggested. **Choose a Room…** opens the list: search, building, floor, seats and equipment, by building,
+the free ones first, each marked free, booked or not known. The first room gives its address to an event
+without a place.
+
+### Talk
+
+**Add Talk Conversation…** only where the server has Talk. It lists the conversations the user moderates
+and offers a new one, public or private. The link goes into the place, or under the description when
+there is a place already. After saving, the attendees are added to the conversation.
+
+### Forwarding
+
+**Allow forwarding**: Anyone, or Invited people, from Nextcloud 34, for events with attendees.

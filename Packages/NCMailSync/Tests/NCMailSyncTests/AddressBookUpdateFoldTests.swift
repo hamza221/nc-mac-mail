@@ -18,12 +18,6 @@ struct AddressBookUpdateFoldTests {
 
     private func drainedBodies(_ operations: (Int64) -> [MailOperation]) async throws -> [String] {
         let harness = try await ContactsHarness()
-        let identity = ServerIdentity(serverURL: "https://cloud.example.com", loginName: "user")
-        let accounts = try await harness.store.upsert(accounts: [
-            AccountWrite(
-                identity: identity, remoteId: 1, name: "User", emailAddress: "user@example.invalid", rawJSON: "{}")
-        ])
-        let accountId = try #require(accounts.first?.id)
         _ = try await harness.store.syncAddressBooks(
             [AddressBookRecord(loginId: harness.loginId, url: ContactsHarness.contactsBook, displayName: "Contacts")],
             loginId: harness.loginId)
@@ -34,11 +28,7 @@ struct AddressBookUpdateFoldTests {
             try await queue.perform(operation, loginId: harness.loginId)
         }
         await harness.transport.stub(.proppatch, with: try .fixture("dav-proppatch.xml", status: 207))
-        let client = MailClient(
-            server: try #require(URL(string: "https://cloud.example.com")),
-            credentials: BasicCredentials(loginName: "user", appPassword: "secret"),
-            transport: harness.transport, retryPolicy: .none, clientVersion: "test")
-        await OperationDrainer(store: harness.store, client: client, accountId: accountId, configuration: configuration)
+        await OperationDrainer(store: harness.store, loginId: harness.loginId, configuration: configuration)
             .drain()
         #expect(try await queue.pendingDAVWrites(loginId: harness.loginId).isEmpty)
         return await harness.transport.requests.filter { $0.httpMethod == "PROPPATCH" }

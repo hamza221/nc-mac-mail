@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # ADR-0141: Calendar lives inside mail, and a button opens the full view
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-24
 **Decided by:** product owner for the mail-first shape and the button (2026-12-24); the details are proposed by the v3 calendar plan
 
@@ -53,8 +53,9 @@ follows.
   app.
 - The panel and the full view share the grid component, the store observation and the quick
   editor. There is one of each.
-- A fourth column needs room. Under 1,100 points the panel slides over the message instead of
-  squeezing it; WS-51 checks the threshold against real windows.
+- A fourth column needs room. Where the message would get less than 420 points, the panel slides
+  over it instead of squeezing it: 1,260 points of window with the default columns, not the 1,100
+  first written here ([ADR-0201](0201-the-panel-docks-while-the-message-keeps-its-width.md)).
 - Finding a date in a message happens on this Mac with `NSDataDetector` over the mirrored
   text. It only moves the panel. It never creates anything.
 - Contacts and Calendar are placed by different rules. The reason is in the context above.

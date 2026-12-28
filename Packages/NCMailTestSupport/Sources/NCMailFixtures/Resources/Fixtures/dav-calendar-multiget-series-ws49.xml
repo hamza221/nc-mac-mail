@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<d:multistatus xmlns:d="DAV:" xmlns:s="http://sabredav.org/ns" xmlns:cal="urn:ietf:params:xml:ns:caldav" xmlns:cs="http://calendarserver.org/ns/" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns"><d:response><d:href>/remote.php/dav/calendars/user/ncmail-ws49-a/series.ics</d:href><d:propstat><d:prop><d:getetag>&quot;56fbfe5a4bc9a1279a231e7f36f5cc5c&quot;</d:getetag><cal:calendar-data>BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//WS49//EN
+BEGIN:VEVENT
+UID:ws49-series
+DTSTAMP:20261224T110000Z
+DTSTART:20270104T090000Z
+DTEND:20270104T093000Z
+RRULE:FREQ=WEEKLY
+SUMMARY:WS49 series, renamed
+SEQUENCE:1
+END:VEVENT
+END:VCALENDAR</cal:calendar-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>

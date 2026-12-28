@@ -35,6 +35,7 @@ struct MessageView: View {
     @State private var model: MessageViewModel
     @State private var sheet: MessageSheet?
     @State private var unsubscribeOffer: UnsubscribeOffer?
+    @State private var eventFiles = MessageEventFiles()
     @FocusState private var focusedDisclosure: ThreadDisclosure?
     @AccessibilityFocusState private var voiceOverDisclosure: ThreadDisclosure?
     @State private var pendingDisclosureFocus: PendingDisclosureFocus?
@@ -78,6 +79,7 @@ struct MessageView: View {
             pendingDisclosureFocus = nil
             model.present(messageId: messageId)
         }
+        .modifier(MessageEventFollower(files: eventFiles, message: model))
         .onChange(of: listPreferences?.preferences.threadOrder ?? .oldest, initial: true) { _, order in
             model.set(threadOrder: order)
         }
@@ -166,6 +168,7 @@ struct MessageView: View {
             }
             .padding(.horizontal, theme.metrics.spacing.loose)
             .padding(.vertical, theme.metrics.spacing.standard)
+            ThreadEventLine(model: model)
             envelopes(split.before)
             if model.expandedId != nil {
                 expandedMessage
@@ -285,7 +288,10 @@ struct MessageView: View {
                         saveFile(.attachment(id: attachment.attachmentId), named: attachment.fileName)
                     },
                     saveToFiles: { ids in sheet = .saveToFiles(ids) },
-                    downloadZip: { saveFile(.attachmentsZip, named: zipName) }
+                    downloadZip: { saveFile(.attachmentsZip, named: zipName) },
+                    attachToEvent: { files, isShort in
+                        AttachToEventButton(files: files, event: eventFiles, message: model, isShort: isShort)
+                    }
                 )
             }
 

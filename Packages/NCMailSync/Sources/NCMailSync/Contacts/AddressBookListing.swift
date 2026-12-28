@@ -5,7 +5,7 @@ internal import Foundation
 internal import NCMailNet
 internal import NCMailStore
 
-/// DAV property names the contacts and calendar mirrors ask for beyond `DAVClient`'s own.
+/// DAV property names the contacts mirror asks for beyond `DAVClient`'s own.
 enum MirrorDAVNames {
     static let ocEnabled = DAVQualifiedName(DAVQualifiedName.owncloud, "enabled")
     static let ocReadOnly = DAVQualifiedName(DAVQualifiedName.owncloud, "read-only")
@@ -13,9 +13,6 @@ enum MirrorDAVNames {
     static let writeContent = DAVQualifiedName(DAVQualifiedName.dav, "write-content")
     static let write = DAVQualifiedName(DAVQualifiedName.dav, "write")
     static let all = DAVQualifiedName(DAVQualifiedName.dav, "all")
-    static let calendarColor = DAVQualifiedName("http://apple.com/ns/ical/", "calendar-color")
-    static let calendarOrder = DAVQualifiedName("http://apple.com/ns/ical/", "calendar-order")
-    static let scheduleDefaultCalendarURL = DAVQualifiedName(DAVQualifiedName.caldav, "schedule-default-calendar-URL")
 
     /// `write-content` is what PUT needs; `write` and `all` aggregate it (RFC 3744 §3.12).
     static func canWriteContent(_ resource: DAVResource) -> Bool? {

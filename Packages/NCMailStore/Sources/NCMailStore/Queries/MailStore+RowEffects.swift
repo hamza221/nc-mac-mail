@@ -79,6 +79,10 @@ public enum RowEffect: Sendable, Equatable {
     case settleSignature(accountId: Int64, aliasRemoteId: Int64?, SignatureSaveOutcome)
     /// Writes a `meta` value; nil removes it.
     case setMeta(key: String, value: String?)
+
+    // MARK: Calendars
+
+    case calendar(CalendarEffect)
 }
 
 extension MailStore {
@@ -376,6 +380,8 @@ extension MailStore {
                     : "DELETE FROM trustedSender WHERE loginId = ? AND email = ? AND type = ?",
                 arguments: [loginId, email, type]
             )
+        case .calendar(let effect):
+            try apply(effect, in: db)
         case .settleSignature(let accountId, let aliasRemoteId, let outcome):
             try settleSignature(accountId: accountId, aliasRemoteId: aliasRemoteId, outcome, in: db)
         case .setMeta(let key, let value):

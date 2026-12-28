@@ -1,0 +1,44 @@
+{
+  "status": "success",
+  "data": {
+    "id": 2,
+    "token":"REDACTED",
+    "name": "WS46 appointment",
+    "description": "Recorded",
+    "location": "Room 1",
+    "visibility": "PRIVATE",
+    "userId": "admin",
+    "targetCalendarUri": "ncmail-ws46-a-135362",
+    "calendarFreeBusyUris": [
+      "personal"
+    ],
+    "availability": {
+      "timezoneId": "Europe/Berlin",
+      "slots": {
+        "MO": [
+          {
+            "start": 1790000000,
+            "end": 1790028800
+          }
+        ],
+        "TU": [],
+        "WE": [],
+        "TH": [],
+        "FR": [],
+        "SA": [],
+        "SU": []
+      }
+    },
+    "start": null,
+    "end": null,
+    "length": 1800,
+    "increment": 900,
+    "preparationDuration": 300,
+    "followupDuration": 0,
+    "totalLength": 2100,
+    "timeBeforeNextSlot": 0,
+    "dailyMax": 4,
+    "futureLimit": 5184000,
+    "createTalkRoom": false
+  }
+}

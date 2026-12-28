@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # ADR-0143: Recurrence is our own code, tested against the server's expansion
 
-**Status:** Proposed
+**Status:** Accepted, refined by [ADR-0170](0170-the-rfc-wins-where-the-server-drops-part-of-a-series.md)
 **Date:** 2026-12-24
 **Decided by:** v3 calendar plan, to be confirmed by WS-45
 

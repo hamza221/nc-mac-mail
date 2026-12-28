@@ -1976,6 +1976,142 @@ unreachable (see the existing `NCNoteCard` entry). What would have helped: a com
 The settings section needed nothing from the library: `Form` with `Picker`, `Toggle` and
 `LabeledContent` worked as is.
 
+### WS-46: nothing from NextcloudUI; a DAV name with an unknown namespace was sent as `DAV:`
+**Workstream:** WS-46 · **Component:** `NCMailNet`, this repository's own · **Severity:** bug, fixed
+**Where:** Packages/NCMailNet/Sources/NCMailNet/DAV/DAVRequestBodies.swift (`tag(for:)`)
+The request builder knew six namespaces and wrote every other one with the `d:` prefix. Apple's,
+where calendar colour and order live, was not among the six, so `CalendarListSync` asked for
+`DAV:calendar-color`, which no server has. The decoding tests passed because the recorder spells
+the namespace right on its own. Apple's namespace is known now. The lesson is for tests: when a
+request is built from names, assert the request as well as the answer.
+
+### No token for a colour the user picked
+**Workstream:** WS-48 · **Component:** `NCDynamicColor`, `NCContrast` · **Severity:** polish
+**Where:** NextcloudMail/CalendarGrid/Views/CalendarEventAppearance.swift (`CalendarEventInk`)
+A calendar's colour can be pale yellow. With Increase Contrast it has to be darkened, or lightened
+in dark mode, until it can be seen against the page. `NCDynamicColor` takes four values but does not
+derive them, and `NCContrast` only picks black or white. We wrote a `ShapeStyle` that mixes until
+`NCContrast.meets`. What would have helped: `NCDynamicColor(legible: NCRGB)`. `NCRGB`, `mixed(with:)`
+and `NCContrast` made that a few lines, and the tokens needed nothing else.
+
+### WS-49: nothing new
+**Workstream:** WS-49 · **Component:** none
+Nothing on screen, so nothing from `NextcloudUI`.
+
+### No checkbox in a colour of its own
+**Workstream:** WS-51 · **Component:** none (`Toggle` with `.checkbox`) · **Severity:** polish
+**Where:** NextcloudMail/Views/CalendarSidebar/CalendarSidebar.swift (`CalendarToggleStyle`)
+A calendar list is a column of checkboxes, each in its calendar's colour. The system's checkbox takes
+the window's accent and not a tint per row, so we drew one, with `accessibilityRepresentation` giving
+VoiceOver the real toggle. What would have helped: an `NCCheckboxToggleStyle(tint: NCRGB)`.
+
+### SwiftUI, not the library: menus are stale, a popover over a split view is misplaced
+**Workstream:** WS-51 · **Component:** SwiftUI on macOS 26 · **Severity:** worth knowing
+**Where:** NextcloudMail/Commands/CalendarCommands.swift, NextcloudMail/App/Calendar/EventPopover.swift
+Menu items are rebuilt only when their menu opens, so a key can run an item of an earlier state
+(ADR-0202). And `popover` in an overlay of a `NavigationSplitView` points one sidebar's width away
+from its view, and at the mirrored place in right to left. An `NSPopover` given the view does not.
+
+### WS-58: nothing new in the library, one trap in SwiftUI
+**Workstream:** WS-58 · **Component:** none (`Link`) · **Severity:** worth knowing
+**Where:** NextcloudMailShared/Widgets/CalendarWidgetViews.swift
+Inside a `Link`, `.primary` and `.secondary` are shades of the link's blue, so the secondary text of a
+row had too little contrast. `Color.primary` and `Color.secondary` are the label colours. The widget
+extension links no package, so it cannot use `NextcloudUI`'s tokens.
+
+### SwiftUI, not the library: an alert with four buttons shows three
+**Workstream:** WS-52 · **Component:** SwiftUI on macOS 26 · **Severity:** worth knowing
+**Where:** NextcloudMail/Views/CalendarBrowser/CalendarChangeDialogs.swift (`CalendarQuestionSheet`)
+`alert` with four buttons silently leaves out the fourth, which was Cancel. The question about a series is a
+sheet for that reason. What would have helped: an `NCQuestionSheet(title:lines:choices:)`. From the library,
+`NCNoteCard` was right for the note about a conflict; a card with a border for the list of conflicts had to be
+drawn, because there is no token or container for a plain bordered group.
+
+### `NCNoteCard`: secondary text on it is too faint to read
+**Workstream:** WS-56 · **Component:** `NCNoteCard` · **Severity:** bug
+**Where:** NextcloudMail/Views/Calendar/CalendarCards.swift (`InvitationSummary`)
+The card sets its text colour with `foregroundStyle`, so `.secondary` inside it is that colour at half
+strength on a tinted surface: pale blue on pale blue, worse in dark mode. The invitation card had half its
+lines like that since WS-34 and nobody saw it until there was a picture of every state. All of it is in the
+card's own colour now, which costs the difference between title and detail. What would have helped: a
+second text colour per role in `NCStatusColors` that meets the contrast, and the card setting it as the
+second level of the hierarchy. The card also still combines its children for accessibility, so the seven
+buttons that belong to it stand under it (see the entry of WS-09).
+
+### SwiftUI, not the library: a `Divider` in an overlay is horizontal
+**Workstream:** WS-56 · **Component:** SwiftUI · **Severity:** worth knowing
+**Where:** NextcloudMail/Views/Agenda/AgendaPanel.swift (`AgendaColumn`)
+`.overlay(alignment: .leading) { Divider() }` was meant as a line down the edge of the agenda panel. A
+divider takes its direction from the stack around it, and an overlay is none, so it lay across the middle
+of the panel. It needs an `HStack` around it. `NSDataDetector` had a surprise as well: it reads "until 14
+January" as a stretch that begins now (ADR-0217).
+
+### The event editor: a caption over a control, and a popover that outlives its click
+**Workstream:** WS-53 · **Component:** none (`EventFieldRow`, `EventPopover`) · **Severity:** worth knowing
+**Where:** NextcloudMail/Views/EventEditor/EventFields.swift, NextcloudMail/App/Calendar/EventPopover.swift
+A narrow form wants its label above the field; `Form` puts it beside, so the row is ours. A row of colour swatches
+with a chosen one is ours too. What would have helped: `NCField(title:)` and an `NCColorPicker` over a list of
+named colours. In AppKit, `popoverDidClose` comes after the fade: the click that closed one event may have opened the
+next by then, so the popover reports in `popoverWillClose`.
+
+### Appointments and proposals: two sections with one id, a tint of the tint, and a number field
+**Workstream:** WS-57 · **Component:** SwiftUI; missing `NCField`, a minutes field, a question bar · **Severity:** worth knowing
+**Where:** NextcloudMail/Views/Appointments/BookingSidebar.swift, NextcloudMail/Views/Appointments/BookingForm.swift
+`.tint(.tint)` in an `AnyShapeStyle` compiles and overflows the stack as soon as the button is drawn. Two
+`ForEach` in one `List` whose elements have the same ids draw the first section twice and the second not at
+all, without a word in the log. Both were found by looking at pictures. `NCNavigationCaption` puts its action
+at the very edge of a sidebar, further out than the menus of the rows under it, so it gets padding here.
+From the library, `NCAvatar` and `NCNavigationCaption` were right. The question at the foot of a sheet now
+exists twice in this app (`EventQuestionBar`, `BookingQuestionBar`), which is a case for an
+`NCQuestionBar(title:details:choices:)`.
+
+### Calendar management: a colour field, and an alert that forgets what it asked
+**Workstream:** WS-55 · **Component:** none (`CalendarColorField`), `NCNavigationItem` · **Severity:** worth knowing
+**Where:** NextcloudMail/Views/CalendarManagement/, NextcloudMail/Views/CalendarSidebar/CalendarSidebar.swift
+A second form with a row of colour swatches, now with a free colour beside it: the `NCColorPicker` wished for above
+would serve both. `NCFlowLayout` is internal, so an app writes its own to wrap buttons. `NCNavigationItem` sets no text
+style, and in the sidebar of a window that is not in front the system greys it beside rows that do. SwiftUI, not the
+library: an alert sets its binding to false before the task of its button runs, so an action that reads the bound state
+finds nothing. Give the action the presented value. The unit tests were green, only the hosted click found it.
+
+### SwiftUI, not the library: a `Picker` has no items until its menu opens
+**Workstream:** WS-59 · **Component:** none (`Picker`, `LabeledContent`) · **Severity:** worth knowing
+**Where:** NextcloudMailTests/Settings/Calendar/CalendarSettingsHostedTests.swift
+A test that looks for a choice in a `Picker` finds an `NSPopUpButton` with a title and no items. Its
+coordinator fills the menu when the cell tells it `popUpButtonCell:willShowMenu:`, so the test sends that.
+A SwiftUI `Button` is no `NSButton` either and has to be clicked by place, while a `Toggle` is an `NSSwitch`
+that takes `performClick`. From the library, the page needed only `NCNoteCard`. What would have helped: a row
+that shows a value and copies it, as the web has in `NcFormBoxCopyButton`; ours is `CopyableAddress`.
+
+### The people of an event: a status is a sign and a word, and lists scroll late
+**Workstream:** WS-54 · **Component:** none (`SignedWord`, `ScrollIntoView`) · **Severity:** missing
+**Where:** NextcloudMail/Views/EventEditor/Attendees/GuestRow.swift, ScrollIntoView.swift
+"Accepted", "Busy" and "Times not known" are a coloured symbol with a grey word, five times on one screen. What
+would have helped: an `NCStatusLabel(symbol, text, role)`. The avatar colours are too few for a calendar with a
+colour for each person: two of seven guests shared one, which is why every stretch has a name on it. From
+SwiftUI: a lazy `filter` with a side effect runs twice, once to count, and crashed the suggestions; and a
+popover that sizes itself to its content has nothing to scroll until some layouts later.
+
+### Calendar-aware mail: a chip that loses its middle, a row that grows unseen, and menus in tests
+**Workstream:** WS-61 · **Component:** `NCChip`; SwiftUI `List`, `Menu` · **Severity:** worth knowing
+**Where:** NextcloudMail/Views/CalendarHints/InvitationChip.swift, NextcloudMailTests/CalendarHints/CalendarHintsSupport.swift
+`NCChip` cuts a long text in the middle, which is right for a file name and wrong for "Mon 4 Jan at 10:00 ·
+Overlaps “…”": the time went first. The chip in the list says "Overlaps" and the tooltip has the title. What
+would have helped: `NCChip(_:truncation:)`. A row of a `List` that grows by a line gets its new height only
+in a window that was on a display, so pictures of an off-screen window scroll the list once. An optional view
+that keeps a `.task` alive needs a container, and an empty container still takes the spacing of the stack
+around it: put several into one, or give the space to what is shown. In a test, a SwiftUI `Menu` is filled by
+`popUpButtonCell:willShowMenu:` of the button's delegate, and in a toolbar by `menuNeedsUpdate`; both work
+without showing the menu to anybody.
+
+### The parity audit: a field with a prompt has no name, and one question bar for all forms
+**Workstream:** WS-60 · **Component:** none (`QuestionBar`, `ColorSwatchButton`); SwiftUI `TextField` · **Severity:** missing
+**Where:** NextcloudMail/Views/EventEditor/QuestionBar.swift, ColorSwatchButton.swift, EventFields.swift
+Two workstreams wrote the same two things: a question with its buttons at the foot of a form, and a round colour
+to choose with a tick in it. What would have helped: `NCQuestionBar(title:details:buttons:)` and
+`NCColorSwatch(color:isSelected:)`. From SwiftUI: outside a `Form`, a `TextField` with a `prompt` gives its title
+to nobody. VoiceOver has only the placeholder, so each needs an `accessibilityLabel` as well.
+
 ### `NCKeyboardShortcut` cannot be read from a key press, stored, or show function keys
 **Workstream:** configurable shortcuts (ADR-0159) · **Component:** `NCKeyboardShortcut` · **Severity:** friction
 **Where:** NextcloudMail/Commands/ShortcutStore.swift

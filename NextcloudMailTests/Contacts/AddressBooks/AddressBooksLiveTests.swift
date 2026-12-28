@@ -72,11 +72,10 @@ struct AddressBooksLiveTests {
             pendingWrites: { try await queue.pendingDAVWrites(loginId: loginId) })
         _ = try await sync.runPass()
         let actions = AddressBookActions(loginId: loginId, store: store, queue: queue)
-        let accountId = try await queue.queueAccountId(loginId: loginId)
         func drain() async throws -> Int {
             var rounds = 0
             while try await !queue.pendingDAVWrites(loginId: loginId).isEmpty {
-                await OperationDrainer(store: store, client: mail, accountId: accountId, configuration: configuration)
+                await OperationDrainer(store: store, loginId: loginId, configuration: configuration)
                     .drain()
                 rounds += 1
                 if rounds > 50 { break }

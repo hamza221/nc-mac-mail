@@ -122,6 +122,38 @@ enum MailSymbol: CaseIterable {
     case team
     case orgChart
     case leaveTeam
+    // WS-48 calendar grid
+    case eventAttendees
+    case eventTentative
+    case taskOpen
+    case taskCompleted
+    // WS-51 calendar shell
+    case mail
+    case agenda
+    case previousPage
+    case nextPage
+    case checkmark
+    // WS-53 event editor
+    case collapse
+    case reminder
+    // Appointments and proposals (WS-57)
+    case appointment
+    case proposal
+    case proposalAnswered
+    case noAnswer
+    // WS-55 calendar management
+    case reminderOff
+    // WS-54 attendees
+    case answerYes
+    case answerNo
+    case answerMaybe
+    case answerNone
+    case answerDelegated
+    case unknownTime
+    case absent
+    case room
+    case resource
+    case videoCall
     // Settings tabs
     case settingsGeneral
     case settingsAccounts
@@ -255,6 +287,39 @@ enum MailSymbol: CaseIterable {
         case .team: .accountMultiple
         case .orgChart: NCSymbol(asset: "sitemap-outline", systemFallback: "point.3.connected.trianglepath.dotted")
         case .leaveTeam: NCSymbol(asset: "logout", systemFallback: "rectangle.portrait.and.arrow.right")
+        case .eventAttendees: NCSymbol(asset: "account-multiple", systemFallback: "person.2.fill")
+        // MDI `help`, `checkbox-blank-outline` and `checkbox-marked` — not in the catalogue.
+        case .eventTentative: NCSymbol(asset: "help", systemFallback: "questionmark")
+        case .taskOpen: NCSymbol(asset: "checkbox-blank-outline", systemFallback: "square")
+        case .taskCompleted: NCSymbol(asset: "checkbox-marked", systemFallback: "checkmark.square.fill")
+        case .mail: NCSymbol(asset: "email-outline", systemFallback: "envelope")
+        case .agenda: .dockRight
+        // Not `.back` and `.chevronForward`: these mirror in a right-to-left layout.
+        case .previousPage: NCSymbol(asset: "chevron-backward", systemFallback: "chevron.backward")
+        case .nextPage: NCSymbol(asset: "chevron-forward", systemFallback: "chevron.forward")
+        case .checkmark: NCSymbol(asset: "check", systemFallback: "checkmark")
+        // MDI `chevron-up` and `bell-outline` — not in the catalogue.
+        case .collapse: NCSymbol(asset: "chevron-up", systemFallback: "chevron.up")
+        case .reminder: NCSymbol(asset: "bell-outline", systemFallback: "bell")
+        case .appointment: NCSymbol(asset: "calendar-check", systemFallback: "calendar.badge.checkmark")
+        case .proposal: NCSymbol(asset: "progress-clock", systemFallback: "calendar.badge.clock")
+        case .proposalAnswered: NCSymbol(asset: "check-circle-outline", systemFallback: "checkmark.circle")
+        case .noAnswer: NCSymbol(asset: "minus", systemFallback: "minus")
+        // MDI `bell-off-outline` — not in the catalogue.
+        case .reminderOff: NCSymbol(asset: "bell-off-outline", systemFallback: "bell.slash")
+        // MDI `check-circle-outline` and the other answers of the web client, not in the catalogue.
+        case .answerYes: NCSymbol(asset: "check-circle-outline", systemFallback: "checkmark.circle.fill")
+        case .answerNo: NCSymbol(asset: "close-circle-outline", systemFallback: "xmark.circle.fill")
+        case .answerMaybe: NCSymbol(asset: "help-circle-outline", systemFallback: "circle.lefthalf.filled")
+        case .answerNone: NCSymbol(asset: "minus-circle-outline", systemFallback: "minus.circle")
+        case .answerDelegated:
+            NCSymbol(asset: "arrow-right-drop-circle-outline", systemFallback: "arrow.forward.circle")
+        case .unknownTime: NCSymbol(asset: "help-rhombus-outline", systemFallback: "questionmark.circle.dashed")
+        case .absent: NCSymbol(asset: "account-clock-outline", systemFallback: "moon.zzz")
+        // MDI `door-open`, `cube-outline` and `video-outline` — not in the catalogue.
+        case .room: NCSymbol(asset: "door-open", systemFallback: "door.left.hand.open")
+        case .resource: NCSymbol(asset: "cube-outline", systemFallback: "shippingbox")
+        case .videoCall: NCSymbol(asset: "video-outline", systemFallback: "video")
         // Settings tabs — macOS Settings-window glyphs; no MDI asset, so the fallback renders.
         case .settingsGeneral: NCSymbol(asset: "settings-general", systemFallback: "gearshape")
         case .settingsAccounts: NCSymbol(asset: "settings-accounts", systemFallback: "at")
@@ -371,6 +436,32 @@ enum MailSymbol: CaseIterable {
         case .team: .text("Team")
         case .orgChart: .text("Organization chart")
         case .leaveTeam: .text("Leave team")
+        case .eventAttendees: .text("With attendees")
+        case .eventTentative: .text("Tentative")
+        case .taskOpen: .text("Task")
+        case .taskCompleted: .text("Completed task")
+        case .mail: .text("Mail")
+        case .agenda: .text("Agenda")
+        case .previousPage: .text("Previous")
+        case .nextPage: .text("Next")
+        case .checkmark: .text("Selected")
+        case .collapse: .text("Collapse")
+        case .reminder: .text("Reminder")
+        case .appointment: .text("Appointment schedule")
+        case .proposal: .text("Meeting proposal")
+        case .proposalAnswered: .text("Everybody answered")
+        case .noAnswer: .text("No answer")
+        case .reminderOff: .text("Reminders muted")
+        case .answerYes: .text("Yes")
+        case .answerNo: .text("No")
+        case .answerMaybe: .text("Maybe")
+        case .answerNone: .text("No answer")
+        case .answerDelegated: .text("Delegated")
+        case .unknownTime: .text("Not known")
+        case .absent: .text("Away")
+        case .room: .text("Room")
+        case .resource: .text("Resource")
+        case .videoCall: .text("Video call")
         case .settingsGeneral: .text("General")
         case .settingsAccounts: .text("Accounts")
         case .settingsAppearance: .text("Appearance")

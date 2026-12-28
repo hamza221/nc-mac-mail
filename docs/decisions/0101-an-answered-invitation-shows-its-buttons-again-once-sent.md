@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # ADR-0101: An answered invitation shows Accept/Decline again once the queue drains
 
-**Status:** Accepted
+**Status:** Superseded by [ADR-0215](0215-the-card-shows-the-event-the-calendar-has.md)
 **Date:** 2026-10-04
 **Decided by:** WS-44's parity audit (defect D-3 against WS-34), on the code as built:
 `MessageCalendarModel.answers` and `CalendarActions.pendingAnswer`

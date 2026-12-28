@@ -25,6 +25,8 @@ struct RootSplitView: View {
     @State private var listPreferences: MessageListPreferenceStore
     /// The Contacts section's shared state: per-login models and the list selection (WS-35).
     @State private var contacts: ContactsBrowser
+    /// Where the columns are, for the calendar around them (WS-51).
+    @State private var columns = WindowColumns()
 
     @SceneStorage("shell.sidebarWidth") private var sidebarWidth = ColumnWidth.sidebar.ideal
     @SceneStorage("shell.contentWidth") private var contentWidth = ColumnWidth.content.ideal
@@ -45,7 +47,7 @@ struct RootSplitView: View {
         _listPreferences = State(initialValue: MessageListWiring.makePreferences(session: session))
         _contacts = State(
             initialValue: ContactsBrowser(
-                store: session.store, queue: { [weak session] in session?.engine.contactsQueue(sessionId: $0) }))
+                store: session.store, queue: { [weak session] in session?.engine.loginQueue(sessionId: $0) }))
     }
 
     var body: some View {
@@ -83,15 +85,29 @@ struct RootSplitView: View {
             ) {
                 VStack(spacing: 0) {
                     SidebarView(model: sidebar, navigation: session.navigation)
+                        .covered(isShowingCalendar)
+                        .overlay {
+                            if isShowingCalendar {
+                                CalendarSidebar(shell: session.calendar, view: session.calendar.view)
+                            }
+                        }
                     UpdateAvailableBanner(updater: updater)
-                    StatusFooter(status: session.status, retry: { session.engine.retryFailedActions() })
+                    if session.calendar.conflicts.items.isEmpty {
+                        StatusFooter(status: session.status, retry: { session.engine.retryFailedActions() })
+                    } else {
+                        CalendarConflictFooter(conflicts: session.calendar.conflicts, clock: session.calendar.clock)
+                    }
                 }
+                .toolbar { calendarButton }
                 .navigationSplitViewColumnWidth(
                     min: ColumnWidth.sidebar.min, ideal: sidebarWidth, max: ColumnWidth.sidebar.max
                 )
                 .trackingWidth($sidebarWidth)
             } content: {
                 contentColumn
+                    .covered(isShowingCalendar)
+                    .reportsColumn(isListLayout ? [.list, .message] : [.list], to: columns)
+                    .toolbar { if isListLayout { agendaToggle } }
                     .navigationSplitViewColumnWidth(
                         min: ColumnWidth.content.min, ideal: contentWidth, max: ColumnWidth.content.max
                     )
@@ -99,16 +115,29 @@ struct RootSplitView: View {
                     .task { session.triage.listStore = messageList }
             } detail: {
                 detailColumn
+                    .covered(isShowingCalendar)
+                    .reportsColumn(isListLayout ? [.list, .message] : [.message], to: columns)
                     .navigationSplitViewColumnWidth(min: ColumnWidth.detail.min, ideal: ColumnWidth.detail.ideal)
                     // Reply, Forward, Archive, Delete, Junk, Move, Star, Mark unread, Refresh: the message
                     // pane's toolbar (ux-spec.md#message-view). Built since WS-10 and never
                     // installed, which is why there was no Refresh button.
-                    .toolbar { if showsMailbox { TriageToolbar(context: session.triage) } }
+                    .toolbar {
+                        if showsMailbox { TriageToolbar(context: session.triage) }
+                        agendaToggle
+                    }
                     // Which actions the selection can take is a database read per account.
                     .task(id: messageList.selection) { await session.triage.refreshAvailability() }
             }
+            .modifier(
+                CalendarOverMail(shell: session.calendar, navigation: session.navigation, columns: columns)
+            )
+            .modifier(AutoresponderRouting(shell: session.calendar))
             .environment(listPreferences)
             .environment(contacts)
+            // The panel's day follows the message; its calendar cards then say which day that is.
+            .onChange(of: messageList.focusedMessageId, initial: true) { _, id in
+                session.calendar.focus.messageOpened(id)
+            }
             .task { listPreferences.start() }
             .undoSendBanner(session: session)
             .systemRouting(messageList: messageList, contacts: contacts)  // WS-42 exception
@@ -129,6 +158,35 @@ struct RootSplitView: View {
         }
     }
 
+    private var isShowingCalendar: Bool { session.navigation.isShowingCalendar }
+    private var isListLayout: Bool { listPreferences.preferences.layout == .list }
+
+    /// Not there without a calendar, except as the way back.
+    @ToolbarContentBuilder
+    private var calendarButton: some ToolbarContent {
+        if session.calendar.catalog.hasCalendars || isShowingCalendar {
+            ToolbarItem(id: "calendar.button") {
+                CalendarButton(shell: session.calendar, navigation: session.navigation)
+            }
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var agendaToggle: some ToolbarContent {
+        if session.calendar.isInMail {
+            ToolbarItem(id: CalendarWindowBridge.agendaItem) {
+                let isOpen = session.calendar.isAgendaOpen
+                Button {
+                    session.calendar.setAgendaOpen(!isOpen)
+                } label: {
+                    MailSymbol.agenda.view(label: .text(isOpen ? "Hide Agenda" : "Show Agenda"))
+                }
+                .buttonStyle(.icon)
+                .help(isOpen ? "Hide Agenda" : "Show Agenda")
+            }
+        }
+    }
+
     /// Routes on ``SidebarSelection``: every message source is the searchable list (WS-29),
     /// the outbox is WS-27's view, a Contacts entry is WS-35's list
     /// (ux-spec.md, "What the sidebar can select").
@@ -141,7 +199,8 @@ struct RootSplitView: View {
                 list: messageList,
                 navigation: session.navigation,
                 isOffline: session.status.isOffline,
-                triage: session.triage
+                triage: session.triage,
+                calendar: session.calendar
             )
         case .outbox:
             OutboxView(session: session)
@@ -180,6 +239,9 @@ struct RootSplitView: View {
                 guard let opened = messageList.focusedMessageId else { return }
                 await session.triage.actions.messageOpened(opened)
             }
+        } else {
+            // The outbox has no detail. Something still has to say where the column is.
+            Color.clear
         }
     }
 }
@@ -193,7 +255,7 @@ struct RootSplitView: View {
 /// drag resized a column to — which is why `.trackingWidth(_:)` reads the column's rendered
 /// width back into the same `@SceneStorage` value instead. See this workstream's report for
 /// the caveats of measuring rather than being told.
-private enum ColumnWidth {
+enum ColumnWidth {
     static let sidebar = (min: 200.0, ideal: 240.0, max: 320.0)
     static let content = (min: 280.0, ideal: 320.0, max: 480.0)
     static let detail = (min: 420.0, ideal: 420.0)

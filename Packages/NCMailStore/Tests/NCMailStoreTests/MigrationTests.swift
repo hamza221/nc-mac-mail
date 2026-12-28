@@ -25,7 +25,7 @@ struct MigrationTests {
     /// to the empty string would pass the test above without noticing.
     @Test func referenceSchemaIsNotEmpty() throws {
         let reference = SchemaDump.ofSQL(try ReferenceSchema.load())
-        #expect(reference.count == 66)
+        #expect(reference.count == 75)
         #expect(reference["message"]?.contains("bodyState TEXT NOT NULL DEFAULT 'missing'") == true)
         #expect(reference["login"]?.contains("UNIQUE (serverURL, loginName)") == true)
         #expect(reference["draft"]?.contains("sendRequestedAt INTEGER") == true)
@@ -106,10 +106,12 @@ struct MigrationTests {
         #expect(book?.displayName == "Book")
         #expect(book?.isEnabled == false)
         #expect(book?.sharedBy == nil)
-        let calendar = try await queue.read { db in try CalendarRecord.fetchOne(db) }
-        #expect(calendar?.displayName == "Cal")
-        #expect(calendar?.fetchedAt == 7)
-        #expect(calendar?.isDefaultSchedule == false)
+        // Not through `CalendarRecord`: it has columns a later migration adds.
+        let calendar = try await queue.read { db in
+            try String.fetchOne(
+                db, sql: "SELECT displayName || fetchedAt || isDefaultSchedule FROM calendar")
+        }
+        #expect(calendar == "Cal70")
         let draft = try await queue.read { db in
             try DraftRecord.fetchOne(db, sql: "SELECT * FROM draft")
         }
@@ -136,7 +138,8 @@ struct MigrationTests {
         try MailStoreMigrations.migrator.migrate(queue)
 
         let applied = try await queue.read { db in try MailStoreMigrations.migrator.appliedMigrations(db) }
-        #expect(applied.suffix(3) == ["v5", "v6", "draftSignatureAndQuote"])
+        #expect(applied.suffix(5) == ["v5", "v6", "draftSignatureAndQuote", "calendarObjects", "calendarRemoval"])
+        #expect(applied.last == MailStoreMigrations.currentVersion)
         let account = try await queue.read { db in try AccountRecord.fetchOne(db) }
         #expect(account?.saveSentCopy == true)
     }
@@ -196,7 +199,6 @@ struct MigrationTests {
 
         try MailStoreMigrations.migrator.migrate(queue)
 
-        #expect(MailStoreMigrations.currentVersion == "v6")
         let account = try await queue.read { db in try AccountRecord.fetchOne(db, sql: "SELECT * FROM account") }
         #expect(account?.name == "Test")
         #expect(account?.mailProtocol == .imap)

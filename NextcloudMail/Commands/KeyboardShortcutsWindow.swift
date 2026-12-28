@@ -26,7 +26,7 @@ struct KeyboardShortcutRow: Identifiable, Equatable, Sendable {
     /// ([ADR-0049](../../docs/decisions/0049-the-arrow-keys-stay-with-the-list.md)). Undo, Redo
     /// and Back to the List are ours, but their keys cannot be changed.
     static var all: [KeyboardShortcutRow] {
-        ShortcutCommand.all.compactMap { command in
+        let bound = ShortcutCommand.all.compactMap { command in
             ShortcutStore.shared.shortcut(for: command).map { shortcut in
                 KeyboardShortcutRow(
                     id: command.id,
@@ -35,7 +35,32 @@ struct KeyboardShortcutRow: Identifiable, Equatable, Sendable {
                     spoken: shortcut.spoken
                 )
             }
-        } + platform
+        }
+        let calendar = CalendarCommand.allCases.compactMap { command in
+            command.shortcut.map { shortcut in
+                KeyboardShortcutRow(
+                    id: command.id,
+                    keys: NCKeyboardShortcutGlyphs.string(for: shortcut),
+                    action: String(localized: "In the calendar: \(command.title(in: nil))"),
+                    spoken: shortcut.spoken
+                )
+            }
+        }
+        let toggle = KeyboardShortcutRow(
+            id: "calendar.toggle",
+            keys: NCKeyboardShortcutGlyphs.string(for: CalendarCommand.toggleShortcut),
+            action: String(localized: "Calendar, and back to mail"),
+            spoken: CalendarCommand.toggleShortcut.spoken
+        )
+        let event = EventCommand.allCases.map { command in
+            KeyboardShortcutRow(
+                id: command.id,
+                keys: NCKeyboardShortcutGlyphs.string(for: command.shortcut),
+                action: String(localized: "In an open event: \(command.title)"),
+                spoken: command.shortcut.spoken
+            )
+        }
+        return bound + [toggle] + calendar + event + platform
     }
 
     static let platform: [KeyboardShortcutRow] = [
@@ -99,6 +124,13 @@ struct KeyboardShortcutsView: View {
     @Environment(\.ncTheme) private var theme
 
     var body: some View {
+        ScrollView {
+            rows
+        }
+        .frame(width: Self.width, height: 560)
+    }
+
+    private var rows: some View {
         VStack(alignment: .leading, spacing: theme.metrics.spacing.tight) {
             ForEach(KeyboardShortcutRow.all) { row in
                 HStack(alignment: .firstTextBaseline, spacing: theme.metrics.spacing.standard) {
@@ -114,7 +146,7 @@ struct KeyboardShortcutsView: View {
             }
         }
         .padding(theme.metrics.spacing.comfortable)
-        .frame(width: Self.width, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private static let keyColumnWidth = 72.0

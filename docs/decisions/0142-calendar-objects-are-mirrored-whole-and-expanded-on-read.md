@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # ADR-0142: Calendar objects are mirrored whole, and occurrences are computed on read
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-24
 **Decided by:** v3 calendar plan, to be confirmed by WS-47 and WS-49
 

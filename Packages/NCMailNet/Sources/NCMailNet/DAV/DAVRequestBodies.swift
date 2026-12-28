@@ -46,8 +46,7 @@ enum DAVRequestBody {
     /// one request, which is the only way sabre creates an addressbook.
     static func mkcolExtended(resourceTypes: [DAVQualifiedName], properties: [DAVProposedProperty]) -> Data {
         let types = (["<d:collection/>"] + resourceTypes.map { "<\(tag(for: $0))/>" }).joined()
-        let props = properties.map { "<\(tag(for: $0.name))>\(escape($0.value))</\(tag(for: $0.name))>" }
-            .joined()
+        let props = properties.map(property).joined()
         return body(
             """
             <d:mkcol \(namespaceDeclarations)><d:set><d:prop>\
@@ -58,8 +57,7 @@ enum DAVRequestBody {
     static func proppatch(set: [DAVProposedProperty], remove: [DAVQualifiedName]) -> Data {
         var inner = ""
         if !set.isEmpty {
-            let props = set.map { "<\(tag(for: $0.name))>\(escape($0.value))</\(tag(for: $0.name))>" }
-                .joined()
+            let props = set.map(property).joined()
             inner += "<d:set><d:prop>\(props)</d:prop></d:set>"
         }
         if !remove.isEmpty {
@@ -80,13 +78,79 @@ enum DAVRequestBody {
             """)
     }
 
+    static func unshare(principal: String) -> Data {
+        body(
+            """
+            <o:share xmlns:d="DAV:" xmlns:o="\(DAVQualifiedName.owncloud)">\
+            <o:remove><d:href>\(escape(principal))</d:href></o:remove></o:share>
+            """)
+    }
+
+    /// The POSTs whose whole message is their root element: publishing, and the birthday
+    /// calendar switch.
+    static func command(_ name: DAVQualifiedName) -> Data {
+        body("<\(tag(for: name)) \(namespaceDeclarations)/>")
+    }
+
+    /// Everything in a collection, by `calendar-query` with the widest filter there is.
+    static func calendarQuery(_ properties: [DAVQualifiedName]) -> Data {
+        let props = properties.map { "<\(tag(for: $0))/>" }.joined()
+        return body(
+            """
+            <cal:calendar-query \(namespaceDeclarations)><d:prop>\(props)</d:prop>\
+            <cal:filter><cal:comp-filter name="VCALENDAR"/></cal:filter></cal:calendar-query>
+            """)
+    }
+
+    /// RFC 3744 §9.4, over every principal collection at once. `test` is sabre's extension:
+    /// whether one matching criterion is enough.
+    static func principalSearch(
+        _ criteria: [(properties: [DAVQualifiedName], match: String)],
+        anyOf: Bool,
+        properties: [DAVQualifiedName]
+    ) -> Data {
+        let searches = criteria.map { criterion in
+            let props = criterion.properties.map { "<\(tag(for: $0))/>" }.joined()
+            return
+                "<d:property-search><d:prop>\(props)</d:prop><d:match>\(escape(criterion.match))</d:match></d:property-search>"
+        }.joined()
+        let props = properties.map { "<\(tag(for: $0))/>" }.joined()
+        return body(
+            """
+            <d:principal-property-search \(namespaceDeclarations) test="\(anyOf ? "anyof" : "allof")">\
+            \(searches)<d:prop>\(props)</d:prop><d:apply-to-principal-collection-set/>\
+            </d:principal-property-search>
+            """)
+    }
+
     // MARK: - Plumbing
+
+    private static func property(_ proposed: DAVProposedProperty) -> String {
+        let tag = tag(for: proposed.name)
+        let content =
+            switch proposed.value {
+            case .text(let text): escape(text)
+            case .hrefs(let hrefs): hrefs.map { "<d:href>\(escape($0))</d:href>" }.joined()
+            case .elements(let elements): elements.map(element).joined()
+            case .empty: ""
+            }
+        return "<\(tag)>\(content)</\(tag)>"
+    }
+
+    private static func element(_ element: DAVElement) -> String {
+        let tag = tag(for: element.name)
+        let attributes = element.attributes.sorted { $0.key < $1.key }
+            .map { " \($0.key)=\"\(escape($0.value))\"" }.joined()
+        let children = element.children.map(self.element).joined()
+        return "<\(tag)\(attributes)>\(escape(element.text))\(children)</\(tag)>"
+    }
 
     private static let namespaceDeclarations =
         """
         xmlns:d="DAV:" xmlns:card="\(DAVQualifiedName.carddav)" xmlns:cal="\(DAVQualifiedName.caldav)" \
         xmlns:cs="\(DAVQualifiedName.calendarserver)" xmlns:oc="\(DAVQualifiedName.owncloud)" \
-        xmlns:nc="\(DAVQualifiedName.nextcloudCom)"
+        xmlns:nc="\(DAVQualifiedName.nextcloudCom)" xmlns:ic="\(DAVQualifiedName.apple)" \
+        xmlns:s="\(DAVQualifiedName.sabre)"
         """
 
     private static func body(_ xml: String) -> Data {
@@ -103,6 +167,8 @@ enum DAVRequestBody {
         case DAVQualifiedName.calendarserver: prefix = "cs"
         case DAVQualifiedName.owncloud: prefix = "oc"
         case DAVQualifiedName.nextcloudCom: prefix = "nc"
+        case DAVQualifiedName.apple: prefix = "ic"
+        case DAVQualifiedName.sabre: prefix = "s"
         default: prefix = "d"
         }
         return "\(prefix):\(name.name)"

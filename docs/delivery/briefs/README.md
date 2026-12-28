@@ -71,6 +71,19 @@ Every brief has the same shape:
 | [WS-46](WS-46-caldav-surface.md) | CalDAV and Calendar app API surface | v3, 1 |
 | [WS-47](WS-47-calendar-store.md) | Calendar store | v3, 1 |
 | [WS-48](WS-48-calendar-grid.md) | Calendar grid | v3, 1 |
+| [WS-49](WS-49-calendar-mirror.md) | Calendar mirror and feature check | v3, 2 |
+| [WS-50](WS-50-calendar-writes.md) | Calendar writes | v3, 2 |
+| [WS-51](WS-51-calendar-shell.md) | Calendar shell | v3, 2 |
+| [WS-52](WS-52-calendar-views.md) | Calendar views | v3, 3 |
+| [WS-53](WS-53-event-editor.md) | Event editor | v3, 3 |
+| [WS-54](WS-54-attendees.md) | Attendees, free/busy, rooms, Talk | v3, 4 |
+| [WS-55](WS-55-calendar-management.md) | Calendar management | v3, 4 |
+| [WS-56](WS-56-calendar-in-mail.md) | Calendar in mail | v3, 3 |
+| [WS-57](WS-57-appointments-proposals.md) | Appointments and meeting proposals | v3, 4 |
+| [WS-58](WS-58-reminders-and-system.md) | Reminders and the calendar in macOS | v3, 3 |
+| [WS-59](WS-59-calendar-settings.md) | Calendar settings | v3, 4 |
+| [WS-61](WS-61-calendar-aware-mail.md) | Calendar-aware mail | v3, 4 |
+| [WS-60](WS-60-parity-audit.md) | Calendar parity audit | v3, end |
 
 ## Rules that apply to every brief
 

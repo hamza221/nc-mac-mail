@@ -15,26 +15,44 @@ extension MailStore {
         }
     }
 
-    public func serverResult(kind: String, key: String, loginId: Int64) async throws -> ServerResultRecord? {
-        try await dbQueue.read { db in
-            try ServerResultRecord.fetchOne(
-                db,
-                sql: "SELECT * FROM serverResult WHERE loginId = ? AND kind = ? AND key = ?",
-                arguments: [loginId, kind, key]
-            )
+    /// Changes the payload of one row, read and written in one transaction: for rows that several
+    /// tasks add to and take from, where reading first and upserting later loses what came in between.
+    ///
+    /// - Parameter change: gets the payload, nil without a row. Answering nil leaves the row alone.
+    /// - Returns: whether there was something to write.
+    @discardableResult
+    public func updateServerResult(
+        kind: String, key: String, loginId: Int64, fetchedAt: Int64,
+        _ change: @escaping @Sendable (String?) throws -> String?
+    ) async throws -> Bool {
+        try await dbQueue.write { db in
+            let row = try Self.serverResult(kind: kind, key: key, loginId: loginId, in: db)
+            guard let payload = try change(row?.payloadJSON) else { return false }
+            var changed = ServerResultRecord(
+                loginId: loginId, kind: kind, key: key, payloadJSON: payload, fetchedAt: fetchedAt)
+            try changed.upsert(db)
+            return true
         }
+    }
+
+    public func serverResult(kind: String, key: String, loginId: Int64) async throws -> ServerResultRecord? {
+        try await dbQueue.read { db in try Self.serverResult(kind: kind, key: key, loginId: loginId, in: db) }
+    }
+
+    private static func serverResult(
+        kind: String, key: String, loginId: Int64, in db: Database
+    ) throws -> ServerResultRecord? {
+        try ServerResultRecord.fetchOne(
+            db,
+            sql: "SELECT * FROM serverResult WHERE loginId = ? AND kind = ? AND key = ?",
+            arguments: [loginId, kind, key]
+        )
     }
 
     /// The row a view waits on: nil is the pending state, a row is the answer.
     public func observeServerResult(kind: String, key: String, loginId: Int64) -> StoreObservation<ServerResultRecord?>
     {
-        observation { db in
-            try ServerResultRecord.fetchOne(
-                db,
-                sql: "SELECT * FROM serverResult WHERE loginId = ? AND kind = ? AND key = ?",
-                arguments: [loginId, kind, key]
-            )
-        }
+        observation { db in try Self.serverResult(kind: kind, key: key, loginId: loginId, in: db) }
     }
 
     /// One kind's rows for many keys, across every login — a list window's batch read.

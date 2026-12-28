@@ -1,0 +1,128 @@
+{
+  "ocs": {
+    "meta": {
+      "status": "ok",
+      "statuscode": 200,
+      "message": "OK"
+    },
+    "data": [
+      {
+        "id": "dashboard",
+        "order": -100,
+        "href": "/index.php/apps/dashboard/",
+        "icon": "/apps/dashboard/img/dashboard.svg",
+        "type": "link",
+        "name": "Dashboard",
+        "app": "dashboard",
+        "active": false,
+        "unread": 0,
+        "classes": "",
+        "default": true
+      },
+      {
+        "id": "files",
+        "order": -99,
+        "href": "/index.php/apps/files/",
+        "icon": "/apps/files/img/app.svg",
+        "type": "link",
+        "name": "Files",
+        "app": "files",
+        "active": false,
+        "unread": 0,
+        "classes": "",
+        "default": false
+      },
+      {
+        "id": "mail",
+        "order": -95,
+        "href": "/index.php/apps/mail/",
+        "icon": "/apps/mail/img/mail.svg",
+        "type": "link",
+        "name": "Mail",
+        "app": "mail",
+        "active": false,
+        "unread": 0,
+        "classes": "",
+        "default": false
+      },
+      {
+        "id": "calendar",
+        "order": -94,
+        "href": "/index.php/apps/calendar/",
+        "icon": "/apps/calendar/img/calendar.svg",
+        "type": "link",
+        "name": "Calendar",
+        "app": "calendar",
+        "active": false,
+        "unread": 0,
+        "classes": "",
+        "default": false
+      },
+      {
+        "id": "contacts",
+        "order": -93,
+        "href": "/index.php/apps/contacts/",
+        "icon": "/apps/contacts/img/app.svg",
+        "type": "link",
+        "name": "Contacts",
+        "app": "contacts",
+        "active": false,
+        "unread": 0,
+        "classes": "",
+        "default": false
+      },
+      {
+        "id": "collectives",
+        "order": -91,
+        "href": "/index.php/apps/collectives/",
+        "icon": "/apps/collectives/img/collectives.svg",
+        "type": "link",
+        "name": "Collectives",
+        "app": "collectives",
+        "active": false,
+        "unread": 0,
+        "classes": "",
+        "default": false
+      },
+      {
+        "id": "circles",
+        "order": -89,
+        "href": "/index.php/apps/circles/teams",
+        "icon": "/apps/circles/img/circles.svg",
+        "name": "Teams",
+        "active": false,
+        "unread": 0,
+        "classes": "",
+        "type": "link",
+        "default": false,
+        "app": "circles"
+      },
+      {
+        "id": "activity",
+        "order": -88,
+        "href": "/index.php/apps/activity/",
+        "icon": "/apps/activity/img/activity.svg",
+        "type": "link",
+        "name": "Activity",
+        "app": "activity",
+        "active": false,
+        "unread": 0,
+        "classes": "",
+        "default": false
+      },
+      {
+        "id": "governance",
+        "order": 20,
+        "href": "/index.php/apps/governance/",
+        "icon": "/apps/governance/img/app.svg",
+        "type": "link",
+        "name": "Governance",
+        "app": "governance",
+        "active": false,
+        "unread": 0,
+        "classes": "",
+        "default": false
+      }
+    ]
+  }
+}

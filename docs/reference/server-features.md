@@ -22,7 +22,7 @@ app runs on (Mail 5.7 already needs Nextcloud 32). No app is needed.
 | Feature | Read in |
 | --- | --- |
 | Discovery, `sync-collection`, multiget, queries, PUT, DELETE, calendar create and edit | Plain CalDAV |
-| Scheduling, free/busy, default calendar for invitations | Plain CalDAV; `schedule-default-calendar-URL` |
+| Scheduling, free/busy, reading the default calendar for invitations | Plain CalDAV; `schedule-default-calendar-URL` |
 | Sharing with users, groups and teams | `principals/circles` in the sharing backend. Teams also need the app, below |
 | Moving an event between calendars | `Calendar::moveInto` |
 | Trash bin | `nc-calendar-trashbin` |
@@ -35,7 +35,8 @@ app runs on (Mail 5.7 already needs Nextcloud 32). No app is needed.
 
 | Feature | Since | Read in | Without it |
 | --- | --- | --- | --- |
-| A person's absence | 28.0.0 | `out_of_office` routes. From 31 the `dav.absence-supported` capability also says whether it is switched on, and is used when present | No "is away" line |
+| A person's absence | 28.0.0 | `out_of_office` routes. From 31 the `dav.absence-supported` capability is there exactly when it is switched on, so from 31 it is required (read in v30.0.0 and v31.0.0) | No "is away" line |
+| Choosing the calendar for invitations | 29.0.0 | `CustomPropertiesBackend` takes `schedule-default-calendar-URL` on the principal; absent in 28.0.14 (read 2026-12-27) | The choice is not shown |
 | Sharing with people on other servers | 32.0.0 | `CalendarFederationConfig`, `RemoteUserPrincipalBackend` | They are not suggested |
 | Default reminders per calendar | 34.0.0 | Stored by `CalDavBackend` | The app's own default is used |
 | Invitation forwarding switch | 34.0.0 | `TipBroker` | No switch |
@@ -50,11 +51,17 @@ Read the two rows for 36 again when 36.0.0 is published.
 | Feature | Check | Without it |
 | --- | --- | --- |
 | Appointments | `calendar` in the user's app list. In the app since 3.0.0 | No appointments section |
-| Meeting proposals | `calendar` in the app list. In the app since 6.0.0, which needs Nextcloud 32. Older app versions answer 404 to the first list request, which hides the section | No proposals section |
-| Saving view settings, sending a public link by email | `calendar` in the app list | Settings stay on this Mac; "Copy link" and our own composer |
-| Talk conversations | Capability `spreed`, and its `conversations.can-create` for a new one | No Talk button |
+| Meeting proposals | `calendar` in the app list. In the app since 6.0.0, which needs Nextcloud 32, so nothing older is asked. Older app versions answer 404 to the first list request, which hides the section | No proposals section |
+| Links to one event (`/apps/calendar/object/{uid}`) | `calendar` in the app list. In the app since 6.4.0 (`ObjectController`), which needs Nextcloud 32, so nothing older is asked | No "Copy Link" in the event editor |
+| The page of a public link, and embedding it | `calendar` in the app list. The feed itself is the server's | Only the subscription link |
+| Saving view settings, sending a public link by email | `calendar` in the app list. Settings differ by app version: default reminders came by 6.4.0, `showDeclined` and `showCompletedTasks` after 6.6.0. An unknown one is answered 400 and stays on this Mac | Settings stay on this Mac; "Copy link" and our own composer |
+| Talk conversations | Capability `spreed`, and its `config.conversations.can-create` for a new one | No Talk button |
 | Teams as attendees and sharees | Capability `circles` | Teams are not suggested |
 | "Open in Tasks" and "Open in Deck" | `tasks`, `deck` in the app list | Tasks still show, without the link |
+
+The table in code is `ServerFeature` in `NCMailCore/Models/Calendar`. Its raw values are stored,
+so a case is never renamed. The app list is `GET /ocs/v2.php/core/navigation/apps`, which holds
+only apps with a page of their own: Teams and Talk are recognised by their capability.
 
 ## Adding a row
 

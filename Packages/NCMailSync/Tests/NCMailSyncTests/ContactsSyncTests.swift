@@ -199,7 +199,7 @@ struct ContactsSyncTests {
         await harness.transport.stub(Self.multiget, with: try .fixture("dav-addressbook-multiget.xml", status: 207))
         try await harness.stubOtherBooksEmpty()
         let pending = DAVWrite(
-            operationId: 1, kind: .contactPut, accountId: 1,
+            operationId: 1, kind: .contactPut,
             payload: DAVWritePayload(loginId: harness.loginId, href: Self.alice, body: "BEGIN:VCARD\r\nEND:VCARD\r\n"))
 
         let report = try await harness.sync(pending: [pending]).runPass()
@@ -226,7 +226,7 @@ struct ContactsSyncTests {
 
         try await harness.store.setAddressBookEnabled(false, addressBookId: bookId)
         let queued = DAVWrite(
-            operationId: 2, kind: .addressBookUpdate, accountId: 1,
+            operationId: 2, kind: .addressBookUpdate,
             payload: DAVWritePayload(loginId: harness.loginId, addressBookId: bookId, enabled: false))
         _ = try await harness.sync(pending: [queued]).runPass()
         #expect(try await harness.book().isEnabled == false)

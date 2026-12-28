@@ -96,7 +96,7 @@ struct ContactFavoriteTests {
         let card = try #require(try await harness.store.contact(id: ids.fav))
         // The user unfavourited it offline; the server still says "1".
         let pending = DAVWrite(
-            operationId: 1, kind: .contactFavorite, accountId: 1,
+            operationId: 1, kind: .contactFavorite,
             payload: ContactWriteHandler.favoritePayload(loginId: harness.loginId, contact: card, favorite: false))
 
         _ = try await harness.sync(pending: [pending]).runPass()
@@ -142,7 +142,7 @@ struct ContactFavoriteTests {
     @Test func favouriteAppliesLocallySendsAPropPatchAndDiscardRestores() async throws {
         let (harness, handler, card) = try await handlerSetup()
         let write = DAVWrite(
-            operationId: 3, kind: .contactFavorite, accountId: 1,
+            operationId: 3, kind: .contactFavorite,
             payload: ContactWriteHandler.favoritePayload(loginId: harness.loginId, contact: card, favorite: true))
         let id = try #require(card.id)
 
@@ -187,7 +187,7 @@ struct ContactFavoriteTests {
         let payload = try #require(
             ContactWriteHandler.socialAvatarPayload(
                 loginId: harness.loginId, contact: card, bookURL: ContactsHarness.contactsBook, network: "GRAVATAR"))
-        let write = DAVWrite(operationId: 4, kind: .contactSocialAvatar, accountId: 1, payload: payload)
+        let write = DAVWrite(operationId: 4, kind: .contactSocialAvatar, payload: payload)
         await harness.transport.stub(.method("PUT"), with: try .fixture("contacts-social-avatar.json", status: 200))
 
         try await handler.apply(write)

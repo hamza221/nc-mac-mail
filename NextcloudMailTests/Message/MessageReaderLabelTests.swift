@@ -3,6 +3,7 @@
 
 import Foundation
 import NCMailStore
+import SwiftUI
 import Testing
 import UniformTypeIdentifiers
 
@@ -104,7 +105,7 @@ struct MessageReaderLabelTests {
             try attachment("3", name: "notes.pdf", mime: "application/octet-stream", size: nil),
             try attachment("4", name: "scan.pdf", mime: "application/pdf", size: 2_000_000),
         ]
-        let details = files.map { MessageAttachmentsView.spokenDetails(of: $0, among: files) }
+        let details = files.map { MessageAttachmentsView<EmptyView>.spokenDetails(of: $0, among: files) }
         #expect(
             details == ["\(pdf), \(size), attachment 1 of 3", pdf, "\(pdf), \(size), attachment 3 of 3"])
     }
@@ -112,6 +113,6 @@ struct MessageReaderLabelTests {
     @Test("an attachment with nothing known about it says nothing more")
     func unknownAttachment() throws {
         let file = try attachment("2", name: "README", mime: nil, size: nil)
-        #expect(MessageAttachmentsView.spokenDetails(of: file, among: [file]).isEmpty)
+        #expect(MessageAttachmentsView<EmptyView>.spokenDetails(of: file, among: [file]).isEmpty)
     }
 }

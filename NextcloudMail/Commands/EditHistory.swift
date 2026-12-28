@@ -14,6 +14,7 @@ import SwiftUI
 final class EditHistory {
     private(set) var canUndo = false
     private(set) var canRedo = false
+    private(set) var managerID: ObjectIdentifier?
 
     @ObservationIgnored private let target: @MainActor () -> UndoManager?
     @ObservationIgnored private var observers: [any NSObjectProtocol] = []
@@ -48,8 +49,13 @@ final class EditHistory {
         refresh()
     }
 
+    /// Recheck focus at the moment a key fires, even if the menu has not redrawn yet.
+    var currentManager: UndoManager? { target() }
+
     private func refresh() {
         let manager = target()
+        let id = manager.map(ObjectIdentifier.init)
+        if managerID != id { managerID = id }
         let canUndo = manager?.canUndo ?? false
         // Not `canRedo`: reading that one posts a checkpoint, on which a text view may end the
         // run of typing it is collecting into one undo step.
@@ -62,15 +68,41 @@ final class EditHistory {
 /// Edit ▸ Undo and Redo. A `View`, so that a change of focus redraws two items and not the
 /// menu bar.
 struct UndoMenuItems: View {
-    let history: EditHistory
+    let router: MenuRouter
+
+    private var history: EditHistory { router.context.editHistory }
+
+    /// Editable text takes priority even when a calendar covers the mail window.
+    private enum Target { case typing, calendar, mail, none }
+
+    private func target(_ manager: ObjectIdentifier?) -> Target {
+        if let manager, manager != ObjectIdentifier(router.context.actions.undoManager) { return .typing }
+        if router.calendar != nil { return .calendar }
+        return manager != nil && router.isMailVisible ? .mail : .none
+    }
+
+    private var currentTarget: Target { target(history.currentManager.map(ObjectIdentifier.init)) }
 
     var body: some View {
-        Button(String(localized: "Undo")) { history.undo() }
-            .keyboardShortcut("z")
-            .disabled(!history.canUndo)
-        Button(String(localized: "Redo")) { history.redo() }
-            .keyboardShortcut("z", modifiers: [.command, .shift])
-            .disabled(!history.canRedo)
+        let focused = target(history.managerID)
+        Button(String(localized: "Undo")) {
+            switch currentTarget {
+            case .typing: history.undo()
+            case .calendar, .mail: router.undo()
+            case .none: break
+            }
+        }
+        .keyboardShortcut("z")
+        .disabled(focused == .none || !(focused == .calendar ? router.canUndo : history.canUndo))
+        Button(String(localized: "Redo")) {
+            switch currentTarget {
+            case .typing: history.redo()
+            case .calendar, .mail: router.redo()
+            case .none: break
+            }
+        }
+        .keyboardShortcut("z", modifiers: [.command, .shift])
+        .disabled(focused == .none || !(focused == .calendar ? router.canRedo : history.canRedo))
     }
 }
 

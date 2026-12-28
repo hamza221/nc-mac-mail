@@ -1,0 +1,37 @@
+{
+  "@type": "MeetingProposal",
+  "id": 3,
+  "uid": "admin",
+  "uname": null,
+  "uuid": "TRACKINGID",
+  "title": "WS46 proposal",
+  "description": "Recorded",
+  "location": "Room 1",
+  "duration": 30,
+  "responseNotify": false,
+  "participants": [
+    {
+      "@type": "MeetingProposalParticipant",
+      "id": 3,
+      "name": "Self",
+      "status": "P",
+      "attendance": "R",
+      "address": "user@example.com",
+      "realm": "I",
+      "token":"REDACTED"
+    }
+  ],
+  "dates": [
+    {
+      "@type": "MeetingProposalDate",
+      "id": 5,
+      "date": "2027-01-14T09:00:00+00:00"
+    },
+    {
+      "@type": "MeetingProposalDate",
+      "id": 6,
+      "date": "2027-01-15T09:00:00+00:00"
+    }
+  ],
+  "votes": []
+}

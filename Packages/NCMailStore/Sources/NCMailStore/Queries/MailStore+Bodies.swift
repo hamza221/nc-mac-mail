@@ -6,7 +6,7 @@ import GRDB
 
 extension MailStore {
     /// Stores a backfilled body: the body row, its attachments' metadata, the `body` column of
-    /// the search index, and the message's `bodyState`, in one transaction.
+    /// the search index, and the message's `bodyState` and `invitationUID`, in one transaction.
     ///
     /// Four writes that have to land together. A body present with `bodyState = 'missing'`
     /// would be re-fetched forever; `bodyState = 'present'` with no body row would render an
@@ -22,10 +22,10 @@ extension MailStore {
     public func upsert(bodies: [(messageId: Int64, body: MessageBodyWrite)]) async throws {
         guard !bodies.isEmpty else { return }
         // Outside the transaction: this walks the whole text of every body.
-        let texts = bodies.map(\.body.indexedText)
+        let indexed = bodies.map { ($0.body.indexedText, InvitationUID.first(in: $0.body.schedulingJSON)) }
         try await dbQueue.write { db in
-            for (entry, text) in zip(bodies, texts) {
-                try Self.store(entry.body, indexedText: text, for: entry.messageId, in: db)
+            for (entry, (text, uid)) in zip(bodies, indexed) {
+                try Self.store(entry.body, indexedText: text, invitationUID: uid, for: entry.messageId, in: db)
             }
         }
     }
@@ -33,6 +33,7 @@ extension MailStore {
     private static func store(
         _ body: MessageBodyWrite,
         indexedText: String,
+        invitationUID: String?,
         for messageId: Int64,
         in db: Database
     ) throws {
@@ -104,8 +105,8 @@ extension MailStore {
 
         try SearchIndexWriter.indexBody(messageId: messageId, text: indexedText, in: db)
         try db.execute(
-            sql: "UPDATE message SET bodyState = 'present' WHERE id = ?",
-            arguments: [messageId]
+            sql: "UPDATE message SET bodyState = 'present', invitationUID = ? WHERE id = ?",
+            arguments: [invitationUID, messageId]
         )
     }
 

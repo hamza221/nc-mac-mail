@@ -60,6 +60,10 @@ struct AccountsSettingsView: View {
             detail
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        // An event asked for the autoresponder (WS-61); its form takes the days from the same request.
+        .onChange(of: session.calendar.autoresponder, initial: true) { _, request in
+            if let request { selection.wrappedValue = .init(accountId: request.accountId, group: .autoresponder) }
+        }
         .confirmationDialog(
             String(localized: "Some actions have not reached the server yet."),
             isPresented: Binding(get: { queuePrompt != nil }, set: { if !$0 { queuePrompt = nil } }),
@@ -226,7 +230,9 @@ struct AccountsSettingsView: View {
         queuePrompt = nil
         Task {
             await settingsStore.resolveQueue(for: prompt.account, decision: decision)
-            keepOrRemovePrompt = KeepOrRemovePrompt(account: prompt.account)
+            // Offline, an edit stays unsent, and so does taking back one that may have arrived.
+            // Nothing is dropped without asking about it.
+            beginSignOut(prompt.account)
         }
     }
 

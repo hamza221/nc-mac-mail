@@ -154,14 +154,15 @@ extension MailStore {
     /// drained since the caller looked the alias up, and no outcome left from an earlier save
     /// of the same signature.
     private static func didEnqueue(_ row: PendingOperationRecord, id: Int64, in db: Database) throws {
+        guard let accountId = row.accountId else { return }
         switch SettingsChange(kind: row.kind, payloadJSON: row.payloadJSON) {
         case .account(let columns) where columns[.signature] != nil:
-            try settleSignature(accountId: row.accountId, aliasRemoteId: nil, nil, in: db)
+            try settleSignature(accountId: accountId, aliasRemoteId: nil, nil, in: db)
         case .alias(let target, let columns):
             let remoteId = try resolvedPlaceholder(target, family: "alias", in: db)
             if remoteId != target { try retarget(operationId: id, to: remoteId, in: db) }
             if columns[.signature] != nil {
-                try settleSignature(accountId: row.accountId, aliasRemoteId: remoteId, nil, in: db)
+                try settleSignature(accountId: accountId, aliasRemoteId: remoteId, nil, in: db)
             }
         case .deleteAlias(let target):
             let remoteId = try resolvedPlaceholder(target, family: "alias", in: db)
@@ -171,7 +172,8 @@ extension MailStore {
         }
     }
 
-    /// Every row of `accountId`, in `id` order, whatever its state.
+    /// Every row a mail account owns, in `id` order, whatever its state. A login's contact and
+    /// calendar writes are not among them: ``pendingOperations(loginId:)``.
     public func pendingOperations(accountId: Int64) async throws -> [PendingOperationRecord] {
         try await dbQueue.read { db in
             try PendingOperationRecord.fetchAll(
@@ -182,7 +184,50 @@ extension MailStore {
         }
     }
 
-    /// Every row of one kind, whichever account it is queued under, in `id` order.
+    /// Every row a login owns, in `id` order, whatever its state: its contact and calendar
+    /// writes (ADR-0149).
+    public func pendingOperations(loginId: Int64) async throws -> [PendingOperationRecord] {
+        try await dbQueue.read { db in
+            try PendingOperationRecord.fetchAll(
+                db,
+                sql: "SELECT * FROM pendingOperation WHERE loginId = ? ORDER BY id",
+                arguments: [loginId]
+            )
+        }
+    }
+
+    /// A login's rows whose payload holds one of `names`, in `id` order. What a sent write asks
+    /// about the object it wrote, for every object of an import: reading and decoding the whole
+    /// queue each time would make that quadratic.
+    public func pendingOperations(loginId: Int64, mentioning names: [String]) async throws -> [PendingOperationRecord] {
+        guard !names.isEmpty else { return [] }
+        return try await dbQueue.read { db in
+            let matches = names.map { _ in "instr(payloadJSON, ?) > 0" }.joined(separator: " OR ")
+            return try PendingOperationRecord.fetchAll(
+                db, sql: "SELECT * FROM pendingOperation WHERE loginId = ? AND (\(matches)) ORDER BY id",
+                arguments: [loginId] + StatementArguments(names))
+        }
+    }
+
+    /// ``pendingOperations(loginId:)``, live. A view that marks an event in conflict reads it
+    /// through `CalendarConflict.all(in:)`.
+    public func observePendingOperations(loginId: Int64) -> StoreObservation<[PendingOperationRecord]> {
+        observation { db in
+            try PendingOperationRecord.fetchAll(
+                db, sql: "SELECT * FROM pendingOperation WHERE loginId = ? ORDER BY id", arguments: [loginId])
+        }
+    }
+
+    /// The rows of every login, live, by login and then in `id` order: for the one place that says
+    /// how many changes wait for a decision.
+    public func observeLoginOperations() -> StoreObservation<[PendingOperationRecord]> {
+        observation { db in
+            try PendingOperationRecord.fetchAll(
+                db, sql: "SELECT * FROM pendingOperation WHERE loginId IS NOT NULL ORDER BY loginId, id")
+        }
+    }
+
+    /// Every row of one kind, whichever account or login owns it, in `id` order.
     public func pendingOperations(kind: String) async throws -> [PendingOperationRecord] {
         try await dbQueue.read { db in
             try PendingOperationRecord.fetchAll(
@@ -190,11 +235,15 @@ extension MailStore {
         }
     }
 
-    /// Claims rows for a request, so a second drain of the same account cannot send them
+    /// Claims rows for a request, so a second drain of the same queue cannot send them
     /// twice.
-    public func markInFlight(ids: [Int64]) async throws {
-        guard !ids.isEmpty else { return }
-        try await dbQueue.write { db in
+    ///
+    /// - Returns: whether all of them are still there. If not, none is claimed.
+    @discardableResult
+    public func markInFlight(ids: [Int64]) async throws -> Bool {
+        guard !ids.isEmpty else { return true }
+        return try await dbQueue.write { db in
+            guard try Self.count(Set(ids), in: db) == ids.count else { return false }
             try db.execute(
                 sql: """
                     UPDATE pendingOperation SET state = 'inFlight'
@@ -202,6 +251,7 @@ extension MailStore {
                     """,
                 arguments: StatementArguments(ids)
             )
+            return true
         }
     }
 
@@ -209,11 +259,14 @@ extension MailStore {
     ///
     /// - Parameter attempts: nil leaves the count alone, which is what a 429 does: the server
     ///   asked for patience, and patience is not a failure.
+    /// - Parameter ifWaiting: leaves out rows that are being sent. For everybody but the one who sends
+    ///   them.
     public func reschedule(
         ids: [Int64],
         attempts: Int?,
         nextAttemptAt: Int64?,
-        lastError: String?
+        lastError: String?,
+        ifWaiting: Bool = false
     ) async throws {
         guard !ids.isEmpty else { return }
         try await dbQueue.write { db in
@@ -227,8 +280,9 @@ extension MailStore {
                            nextAttemptAt = ?,
                            lastError = ?
                      WHERE id IN \(databaseQuestionMarks(count: ids.count))
+                       AND (state = 'pending' OR NOT ?)
                     """,
-                arguments: StatementArguments(arguments)
+                arguments: StatementArguments(arguments + [ifWaiting])
             )
         }
     }
@@ -242,21 +296,54 @@ extension MailStore {
     /// go back where it came from.
     public func finish(ids: [Int64], applying effects: [LocalEffect]) async throws {
         try await dbQueue.write { [settledSettings] db in
-            let changes = ids.isEmpty ? [] : try Self.settingsChanges(ids: ids, in: db)
-            for var effect in effects {
-                if !changes.isEmpty {
-                    effect.rows = try effect.rows.map { try Self.yieldingToNewerRows($0, settling: ids, in: db) }
-                }
-                try Self.apply(effect, in: db)
-            }
-            guard !ids.isEmpty else { return }
-            try db.execute(
-                sql: "DELETE FROM pendingOperation WHERE id IN \(databaseQuestionMarks(count: ids.count))",
-                arguments: StatementArguments(ids)
-            )
-            // Inside the write, so no server listing can be written between the two.
-            settledSettings.note(try Self.targets(of: changes, in: db))
+            try Self.finish(ids, applying: effects, settledSettings: settledSettings, in: db)
         }
+    }
+
+    /// ``finish(ids:applying:)`` for whoever takes rows back without being the one who sends them.
+    /// Between reading the queue and this, a drainer may have sent or claimed them.
+    ///
+    /// - Parameter unclaimed: rows no request may be out for. They need not be among `ids`.
+    /// - Returns: false when a row is gone, or one of `unclaimed` is being sent. Nothing has changed
+    ///   then.
+    public func finish(ids: [Int64], applying effects: [LocalEffect], unclaimed: [Int64]) async throws -> Bool {
+        try await dbQueue.write { [settledSettings] db in
+            guard try Self.count(Set(ids), in: db) == Set(ids).count,
+                try Self.count(Set(unclaimed), and: "state = 'pending'", in: db) == Set(unclaimed).count
+            else { return false }
+            try Self.finish(ids, applying: effects, settledSettings: settledSettings, in: db)
+            return true
+        }
+    }
+
+    private static func finish(
+        _ ids: [Int64], applying effects: [LocalEffect], settledSettings: SettledSettings, in db: Database
+    ) throws {
+        let changes = ids.isEmpty ? [] : try settingsChanges(ids: ids, in: db)
+        for var effect in effects {
+            if !changes.isEmpty {
+                effect.rows = try effect.rows.map { try yieldingToNewerRows($0, settling: ids, in: db) }
+            }
+            try apply(effect, in: db)
+        }
+        guard !ids.isEmpty else { return }
+        try db.execute(
+            sql: "DELETE FROM pendingOperation WHERE id IN \(databaseQuestionMarks(count: ids.count))",
+            arguments: StatementArguments(ids)
+        )
+        // Inside the write, so no server listing can be written between the two.
+        settledSettings.note(try targets(of: changes, in: db))
+    }
+
+    private static func count(_ ids: Set<Int64>, and condition: String = "1", in db: Database) throws -> Int {
+        guard !ids.isEmpty else { return 0 }
+        return try Int.fetchOne(
+            db,
+            sql: """
+                SELECT COUNT(*) FROM pendingOperation
+                 WHERE id IN \(databaseQuestionMarks(count: ids.count)) AND \(condition)
+                """,
+            arguments: StatementArguments(ids)) ?? 0
     }
 
     /// Every message of one thread within one account, oldest first.

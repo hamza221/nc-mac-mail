@@ -1,0 +1,457 @@
+[
+ {
+  "name": "dst-spring",
+  "start": "20270320T000000Z",
+  "end": "20270405T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "dst-spring-gap",
+  "start": "20270325T000000Z",
+  "end": "20270401T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "dst-autumn",
+  "start": "20271028T000000Z",
+  "end": "20271104T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "dst-autumn-repeated-hour",
+  "start": "20271104T000000Z",
+  "end": "20271111T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "dst-new-york",
+  "start": "20270301T000000Z",
+  "end": "20271130T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "leap-day-yearly",
+  "start": "20240101T000000Z",
+  "end": "20450101T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "leap-day-timed",
+  "start": "20240101T000000Z",
+  "end": "20450101T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "monthly-31st",
+  "start": "20270101T000000Z",
+  "end": "20290101T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "monthly-last-workday",
+  "start": "20270101T000000Z",
+  "end": "20280201T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "monthly-setpos-pair",
+  "start": "20270101T000000Z",
+  "end": "20280101T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "monthly-second-tuesday",
+  "start": "20270101T000000Z",
+  "end": "20280101T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "monthly-last-friday-quarterly",
+  "start": "20270101T000000Z",
+  "end": "20290101T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "monthly-days",
+  "start": "20270101T000000Z",
+  "end": "20271001T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "monthly-friday-13th",
+  "start": "20270101T000000Z",
+  "end": "20310101T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "yearly-thanksgiving",
+  "start": "20270101T000000Z",
+  "end": "20350101T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "yearly-two-months",
+  "start": "20270101T000000Z",
+  "end": "20310101T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "yearly-month-days",
+  "start": "20270101T000000Z",
+  "end": "20310101T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "yearly-week-number",
+  "start": "20270101T000000Z",
+  "end": "20310101T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "yearly-day-number",
+  "start": "20270101T000000Z",
+  "end": "20310101T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "weekly-alternate-monday-start",
+  "start": "20270101T000000Z",
+  "end": "20270401T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "weekly-alternate-sunday-start",
+  "start": "20270101T000000Z",
+  "end": "20270401T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "weekly-hours",
+  "start": "20270322T000000Z",
+  "end": "20270405T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "daily-workdays-in-winter",
+  "start": "20271101T000000Z",
+  "end": "20280401T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "daily-hours",
+  "start": "20271029T000000Z",
+  "end": "20271102T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "hourly-autumn",
+  "start": "20271107T000000Z",
+  "end": "20271107T120000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "hourly-spring",
+  "start": "20270327T200000Z",
+  "end": "20270328T060000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "hourly-six-autumn",
+  "start": "20271030T000000Z",
+  "end": "20271102T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "hourly-six-spring",
+  "start": "20270327T000000Z",
+  "end": "20270330T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "until-other-zone",
+  "start": "20270101T000000Z",
+  "end": "20270201T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "until-is-a-date",
+  "start": "20270101T000000Z",
+  "end": "20270201T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "until-before-start",
+  "start": "20270101T000000Z",
+  "end": "20270201T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "count-and-until",
+  "start": "20270101T000000Z",
+  "end": "20270201T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "count-with-exceptions",
+  "start": "20270101T000000Z",
+  "end": "20270401T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "count-start-off-pattern",
+  "start": "20270101T000000Z",
+  "end": "20270401T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "first-excluded",
+  "start": "20270101T000000Z",
+  "end": "20270201T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "date-exception-on-timed",
+  "start": "20270101T000000Z",
+  "end": "20270201T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "all-day-weekly",
+  "start": "20270301T000000Z",
+  "end": "20270501T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "all-day-until-instant",
+  "start": "20270301T000000Z",
+  "end": "20270501T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "floating-daily",
+  "start": "20270327T000000Z",
+  "end": "20270401T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "utc-weekly",
+  "start": "20270301T000000Z",
+  "end": "20270501T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "dates-only",
+  "start": "20270101T000000Z",
+  "end": "20280101T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "overlapping-range-start",
+  "start": "20270110T120000Z",
+  "end": "20270120T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "override-moved-outside",
+  "start": "20270111T000000Z",
+  "end": "20270118T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "override-moved-inside",
+  "start": "20270218T000000Z",
+  "end": "20270223T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "override-all-day",
+  "start": "20270301T000000Z",
+  "end": "20270401T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "override-without-series",
+  "start": "20270101T000000Z",
+  "end": "20270401T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "rfc-dates-and-rule",
+  "start": "20270101T000000Z",
+  "end": "20270301T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "rfc-date-period",
+  "start": "20270101T000000Z",
+  "end": "20270301T000000Z",
+  "step": "put",
+  "status": 500
+ },
+ {
+  "name": "rfc-monthly-in-months",
+  "start": "20270101T000000Z",
+  "end": "20280101T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "rfc-weekly-in-month",
+  "start": "20270101T000000Z",
+  "end": "20270801T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "rfc-daily-on-month-days",
+  "start": "20270101T000000Z",
+  "end": "20270301T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "rfc-daily-workdays-gap",
+  "start": "20270325T000000Z",
+  "end": "20270403T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "rfc-yearly-day-without-month",
+  "start": "20270101T000000Z",
+  "end": "20280101T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "rfc-yearly-twentieth-monday",
+  "start": "20270101T000000Z",
+  "end": "20290101T000000Z",
+  "step": "put",
+  "status": 500
+ },
+ {
+  "name": "rfc-yearly-month-day-overflow",
+  "start": "20270101T000000Z",
+  "end": "20280101T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "rfc-week-number-default-day",
+  "start": "20270101T000000Z",
+  "end": "20300101T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "rfc-last-week-number",
+  "start": "20270101T000000Z",
+  "end": "20300101T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "rfc-day-366",
+  "start": "20270101T000000Z",
+  "end": "20330201T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "rfc-repeated-hour",
+  "start": "20271030T000000Z",
+  "end": "20271102T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "rfc-minutely",
+  "start": "20270104T000000Z",
+  "end": "20270105T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "rfc-secondly",
+  "start": "20270104T000000Z",
+  "end": "20270105T000000Z",
+  "step": "expand",
+  "status": 500
+ },
+ {
+  "name": "rfc-zero-length-at-start",
+  "start": "20270105T080000Z",
+  "end": "20270108T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "rfc-custom-zone",
+  "start": "20270320T000000Z",
+  "end": "20270420T000000Z",
+  "step": "expand",
+  "status": 207
+ },
+ {
+  "name": "rfc-unsupported-rule",
+  "start": "20270101T000000Z",
+  "end": "20270401T000000Z",
+  "step": "put",
+  "status": 500
+ },
+ {
+  "name": "rfc-this-and-future",
+  "start": "20270101T000000Z",
+  "end": "20270301T000000Z",
+  "step": "expand",
+  "status": 207
+ }
+]

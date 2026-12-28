@@ -4,14 +4,17 @@
 import SwiftUI
 import WidgetKit
 
-/// Important and Unread (ADR-0071). Both read `widget-snapshot.json` from the app group and
+/// Important, Unread, Upcoming Events and Today (ADR-0071). All read `widget-snapshot.json` from the app group and
 /// nothing else: no database, no network, no credentials. The app reloads the timelines
-/// whenever it writes a changed snapshot, so a timeline never schedules its own refresh.
+/// whenever it writes a changed snapshot, so a timeline never schedules its own refresh. The two
+/// with events have an entry for every moment an event starts or ends.
 @main
 struct NextcloudMailWidgets: WidgetBundle {
     var body: some Widget {
         ImportantWidget()
         UnreadWidget()
+        UpcomingEventsWidget()
+        TodayWidget()
     }
 }
 
@@ -103,7 +106,6 @@ struct InboxListView: View {
     let entry: InboxListEntry
 
     @Environment(\.widgetFamily) private var family
-    @ScaledMetric(relativeTo: .subheadline) private var unreadDotSize: CGFloat = 7
 
     /// How many rows fit: the snapshot carries up to seven.
     private var visibleCount: Int {
@@ -120,7 +122,7 @@ struct InboxListView: View {
                 .font(.headline)
             if let items = entry.items, !items.isEmpty {
                 ForEach(items.prefix(visibleCount)) { item in
-                    row(item)
+                    WidgetMessageRow(item: item)
                 }
             } else {
                 Group {
@@ -137,33 +139,97 @@ struct InboxListView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+}
 
-    @ViewBuilder
-    private func row(_ item: WidgetSnapshot.Item) -> some View {
-        let content = VStack(alignment: .leading) {
-            HStack {
-                // Its shape says "unread" where the sender's weight alone is easy to miss.
-                if item.isUnread {
-                    Circle()
-                        .fill(.tint)
-                        .frame(width: unreadDotSize, height: unreadDotSize)
-                }
-                Text(item.sender)
-                    .font(.subheadline.weight(item.isUnread ? .semibold : .regular))
-                    .lineLimit(1)
+// MARK: - Events
+
+struct CalendarWidgetEntry: TimelineEntry {
+    let date: Date
+    /// Nil before the app has written a snapshot.
+    let content: CalendarWidgetContent?
+}
+
+struct CalendarWidgetProvider: TimelineProvider {
+    /// The system asks for few entries. When these are used up it asks again.
+    private static let limit = 40
+
+    func placeholder(in context: Context) -> CalendarWidgetEntry { entry(.empty, at: .now) }
+
+    func getSnapshot(in context: Context, completion: @escaping (CalendarWidgetEntry) -> Void) {
+        completion(entry(read(), at: .now))
+    }
+
+    func getTimeline(in context: Context, completion: @escaping (Timeline<CalendarWidgetEntry>) -> Void) {
+        let snapshot = read()
+        let now = Date.now
+        let moments = snapshot.map { CalendarWidgetContent.moments($0, now: now, calendar: .current) } ?? [now]
+        completion(
+            Timeline(
+                entries: moments.prefix(Self.limit).map { entry(snapshot, at: $0) },
+                policy: moments.count > Self.limit ? .atEnd : .never))
+    }
+
+    private func read() -> WidgetSnapshot? {
+        AppGroup.containerURL.flatMap { WidgetSnapshot.read(from: WidgetSnapshot.url(in: $0)) }
+    }
+
+    private func entry(_ snapshot: WidgetSnapshot?, at date: Date) -> CalendarWidgetEntry {
+        CalendarWidgetEntry(
+            date: date,
+            content: snapshot.map {
+                CalendarWidgetContent($0, now: date, calendar: .current, locale: .current)
+            })
+    }
+}
+
+struct UpcomingEventsWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(
+            kind: "com.nextcloud.mail.macos.widgets.events", provider: CalendarWidgetProvider()
+        ) { entry in
+            FamilyReader { family in
+                UpcomingEventsWidgetView(
+                    content: entry.content, visibleCount: CalendarWidgetContent.eventCount(in: family))
             }
-            Text(item.subject)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
         }
-        if let url = SystemLink.message(item.id).url {
-            Link(destination: url) { content }
-                .accessibilityLabel(Text(item.accessibleName))
-        } else {
-            content
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text(item.accessibleName))
+        .configurationDisplayName("Upcoming Events")
+        .description("The next events in your calendars.")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+    }
+}
+
+struct TodayWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(
+            kind: "com.nextcloud.mail.macos.widgets.today", provider: CalendarWidgetProvider()
+        ) { entry in
+            FamilyReader { family in
+                TodayWidgetView(
+                    content: entry.content, messageCount: CalendarWidgetContent.messageCount(in: family))
+            }
+        }
+        .configurationDisplayName("Today")
+        .description("Your next event and your unread mail.")
+        .supportedFamilies([.systemSmall, .systemMedium])
+    }
+}
+
+private struct FamilyReader<Content: View>: View {
+    @ViewBuilder let content: (WidgetFamily) -> Content
+
+    @Environment(\.widgetFamily) private var family
+
+    var body: some View { content(family).containerBackground(.background, for: .widget) }
+}
+
+extension CalendarWidgetContent {
+    fileprivate static func eventCount(in family: WidgetFamily) -> Int {
+        switch family {
+        case .systemSmall: 2
+        case .systemMedium: 3
+        default: 7
         }
     }
+
+    fileprivate static func messageCount(in family: WidgetFamily) -> Int { family == .systemSmall ? 0 : 2 }
 }

@@ -23,6 +23,14 @@ struct FilesContext {
         let sessionId = AccountSession.identifier(server: account.serverURL, loginName: account.loginName)
         return FilesContext(loginId: loginId, sync: session.engine.files(sessionId: sessionId))
     }
+
+    @MainActor
+    static func resolve(sessionId: String, session: AppSession) async -> FilesContext? {
+        guard let account = session.accounts.first(where: { $0.id == sessionId }),
+            let loginId = try? await session.store.login(for: account.identity)?.id
+        else { return nil }
+        return FilesContext(loginId: loginId, sync: session.engine.files(sessionId: sessionId))
+    }
 }
 
 /// Why a Files action did not happen, worded for the alert that shows it.

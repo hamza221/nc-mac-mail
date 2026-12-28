@@ -9,11 +9,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 away. Same window, database, queue and search as mail. The feature rows are in
 [parity.md](../product/parity.md#calendar), the decisions are ADR-0140 to ADR-0151 (0150 is about releases).*
 
-**Status: draft.** Decided: the scope is every feature of the web client (ADR-0140), and
-calendars and their edits belong to the Nextcloud login, not a mail account (ADR-0149). The
-other ADRs are `Proposed`. Briefs exist for the first wave only
-(WS-45 to WS-48); the others are written when the first wave has shown what it
-actually delivers.
+**Status: built and audited** on `claude/calendar-build`, not merged. Decided: the scope is every feature of
+the web client (ADR-0140), and calendars and their edits belong to the Nextcloud login, not a mail account
+(ADR-0149). ADR-0141, ADR-0142 and ADR-0148 are accepted and built as written. What is left is in
+[Milestones](#milestones).
 
 ## Baseline
 
@@ -21,16 +20,16 @@ actually delivers.
   source. The dev server runs the same version on Nextcloud 36.
 - This app: `main` at `0d66998` (1.0.0).
 
-## What exists, and what does not
+## What exists
 
 | Layer | Have | Missing |
 | --- | --- | --- |
-| Formats | Lossless iCalendar parse and serialise, `ICalEvent`, `ICalTodo`, iMIP helpers | Recurrence, floating times, `VTIMEZONE` lookup, alarms, free/busy, per-occurrence edits |
-| Network | PROPFIND, REPORT, `sync-collection`, `calendar-multiget`, PUT, DELETE, MKCOL, PROPPATCH, share | MOVE, unshare, publish, subscriptions, trash bin, free/busy POST, principal search, delegation, the Calendar app's REST and OCS routes |
-| Store | `calendar` rows: name, colour, components, writability, default | Calendar objects, attendees, event search, the other calendar properties |
-| Sync | `CalendarListSync`: the list only | Object sync |
-| Queue | `calendarPut` with 409 UID recovery (ADR-0093) | Delete, move, collection writes, 412 merge, an optimistic local row |
-| UI | iMIP, meeting, task and itinerary cards in the message view | Every calendar view, the editor, calendar management |
+| Formats | Lossless iCalendar parse and serialise, `ICalEvent`, `ICalTodo`, iMIP helpers; since WS-45 recurrence, floating times, `VTIMEZONE` lookup and writing, alarms, free/busy, per-occurrence edits | — |
+| Network | The CalDAV surface: sync, writes, MOVE, sharing, publishing, subscriptions, trash bin, free/busy, principals, delegation, working hours; the Calendar app's appointment, proposal and settings routes; Talk rooms | Deck's assignees, from the reference API |
+| Store | Calendars with all their properties, objects whole, attendees, event search, appointments, proposals, server snapshots | — |
+| Sync | Since WS-49: calendars, delegated homes and every object, by token or ETag; the server check | — |
+| Queue | Since WS-50: create, update, delete, move, "this and future", answer, and calendars themselves, sent by a drainer per login, with 412 merge and optimistic rows | — |
+| UI | Cards in the message view, the agenda panel, every calendar view, the event editor with people, free times, rooms and Talk, calendar management, appointments and proposals, settings, reminders, widget, and the hooks in mail | A day of all rooms side by side |
 
 ## Measured on the dev server, 2026-12-24
 
@@ -108,7 +107,7 @@ This is the product; parity is what stands behind it
 - **The Calendar button opens the full view** in the same window, on the day the panel shows.
   The same button goes back to the same message at the same scroll position.
 - **Invitations know the calendar.** The card shows an answer given on any device, and what it
-  collides with. This closes the gap ADR-0101 recorded.
+  collides with. This closes the gap ADR-0101 recorded (ADR-0215).
 - **Mail becomes events.** "Create event from message", or dropping a message on the panel or
   the grid, prefills title, attendees, a date found in the text, and a link to the message.
 - **Events become mail.** "Email attendees" opens our composer; an attendee is a WS-26 bubble
@@ -121,8 +120,7 @@ This is the product; parity is what stands behind it
 These are the main ones. The full list, 26 integrations with the code each attaches to, is
 [calendar-integrations.md](../product/calendar-integrations.md). Many do not exist on the web.
 
-WS-34's own "meeting" and "import" sheets are deleted when the real editor lands. Two event
-editors is not a state to ship.
+WS-34's own "meeting" sheet is gone: there is one event editor.
 
 ## Workstreams
 
@@ -132,19 +130,19 @@ editors is not a state to ship.
 | [WS-46](briefs/WS-46-caldav-surface.md) | CalDAV and Calendar app API surface | — | `NCMailNet/DAV/**`, `NCMailNet/Endpoints/Endpoints+Calendar.swift` | L |
 | [WS-47](briefs/WS-47-calendar-store.md) | Calendar store | — | `NCMailStore/**` calendar files | L |
 | [WS-48](briefs/WS-48-calendar-grid.md) | Calendar grid | — | `NextcloudMail/CalendarGrid/**` | XL |
-| WS-49 | Calendar object mirror; the feature check at setup, at launch and on request | 45, 46, 47 | `NCMailSync/Calendar/**` | L |
-| WS-50 | Calendar writes: the login's queue and drainer, queue kinds, 412 merge, move | 45, 46, 47 | `NCMailSync/Operations/**` calendar files, `NCMailSync/Calendar/Writes/**` | L |
-| WS-51 | Shell: the Calendar button, agenda panel, full-view switch, calendar list, commands | 47, 48 | `NextcloudMail/App/**`, `Views/Agenda/**`, `Views/CalendarSidebar/**`, `Commands/**` | L |
-| WS-52 | Calendar views: wiring, drag, tasks, search | 48, 49, 50, 51 | `Views/CalendarBrowser/**` | XL |
-| WS-53 | Event editor: quick popover and full editor | 45, 50, 51 | `Views/EventEditor/**` except `Attendees/**` | XL |
-| WS-54 | Attendees, free/busy, rooms, resources, Talk | 46, 53 | `Views/EventEditor/Attendees/**`, `NCMailSync/Scheduling/**` | L |
-| WS-55 | Calendar management: create, subscribe, share, publish, trash, import, export, delegate | 46, 50, 51 | `Views/CalendarManagement/**` | L |
-| WS-56 | Calendar in mail: invitation card on the mirror, panel follows the message, events from messages, composer and contacts | 49, 50, 51; its create flow also needs 53 | `Views/Calendar/**`, one entry point each in `Views/Message/**`, `Views/Composer/**` and `Views/Contacts/**` | L |
-| WS-57 | Appointments and meeting proposals | 46, 48, 53 | `Views/Appointments/**`, `Views/Proposals/**` | L |
-| WS-58 | Reminders, widget, Spotlight, `.ics` and `webcal:` handling | 49, 51 | `Notifications/**`, `System/**`, `NextcloudMailWidgets/**`, `NextcloudMail.xcodeproj/**` | L |
-| WS-59 | Calendar settings, "Check server features" button | 51 | `Views/Settings/Calendar/**` | M |
-| WS-61 | Calendar-aware mail: list chips, snooze, send later, composer, teams, autoresponder | 52, 53, 56; two rows also need 54 and 57 | `Views/CalendarHints/**`, one entry point per hook in the catalogue | L |
-| WS-60 | Calendar parity audit, also on an older server and one without the Calendar app | all | Status columns of the Calendar matrix and the integration catalogue | M |
+| [WS-49](briefs/WS-49-calendar-mirror.md) | Calendar object mirror; the feature check at setup, at launch and on request | 45, 46, 47 | `NCMailSync/Calendar/**` | L |
+| [WS-50](briefs/WS-50-calendar-writes.md) | Calendar writes: the login's queue and drainer, queue kinds, 412 merge, move | 45, 46, 47 | `NCMailSync/Operations/**` calendar files, `NCMailSync/Calendar/Writes/**` | L |
+| [WS-51](briefs/WS-51-calendar-shell.md) | Shell: the Calendar button, agenda panel, full-view switch, calendar list, commands | 47, 48 | `NextcloudMail/App/**`, `Views/Agenda/**`, `Views/CalendarSidebar/**`, `Commands/**` | L |
+| [WS-52](briefs/WS-52-calendar-views.md) | Calendar views: wiring, drag, tasks, search | 48, 49, 50, 51 | `Views/CalendarBrowser/**` | XL |
+| [WS-53](briefs/WS-53-event-editor.md) | Event editor: quick popover and full editor | 45, 50, 51 | `Views/EventEditor/**` except `Attendees/**` | XL |
+| [WS-54](briefs/WS-54-attendees.md) | Attendees, free/busy, rooms, resources, Talk | 46, 53 | `Views/EventEditor/Attendees/**`, `NCMailSync/Scheduling/**` | L |
+| [WS-55](briefs/WS-55-calendar-management.md) | Calendar management: create, subscribe, share, publish, trash, import, export, delegate | 46, 50, 51 | `Views/CalendarManagement/**`, `NCMailSync/Calendar/Management/**` | L |
+| [WS-56](briefs/WS-56-calendar-in-mail.md) | Calendar in mail: invitation card on the mirror, panel follows the message, events from messages, composer and contacts | 49, 50, 51; its create flow also needs 53 | `Views/Calendar/**`, one entry point each in `Views/Message/**`, `Views/Composer/**` and `Views/Contacts/**` | L |
+| [WS-57](briefs/WS-57-appointments-proposals.md) | Appointments and meeting proposals | 46, 48, 53 | `Views/Appointments/**`, `Views/Proposals/**`, `NCMailSync/Booking/**` | L |
+| [WS-58](briefs/WS-58-reminders-and-system.md) | Reminders, widget, Spotlight, `.ics` and `webcal:` handling | 49, 51 | `Notifications/**`, `System/**`, `NextcloudMailWidgets/**`, `NextcloudMailShared/**`, `NextcloudMailShare/**`, `NextcloudMail.xcodeproj/**` | L |
+| [WS-59](briefs/WS-59-calendar-settings.md) | Calendar settings, "Check server features" button | 51 | `Views/Settings/Calendar/**` | M |
+| [WS-61](briefs/WS-61-calendar-aware-mail.md) | Calendar-aware mail: list chips, snooze, send later, composer, teams, autoresponder | 52, 53, 56; two rows also need 54 and 57 | `Views/CalendarHints/**`, one entry point per hook in the catalogue | L |
+| [WS-60](briefs/WS-60-parity-audit.md) | Calendar parity audit, also on an older server and one without the Calendar app | all | Status columns of the Calendar matrix and the integration catalogue | M |
 
 The ownership table in [workstreams.md](workstreams.md) governs everything not listed here.
 
@@ -189,9 +187,12 @@ flowchart LR
 | M20 | It does what the web client does, and more | 54, 55, 57, 58, 59, 61 (rest) | A recurring meeting with a room and a Talk link; "this and future"; share a calendar; restore from the trash; a reminder after the app has quit |
 | M21 | It is at calendar parity | 60 | Every Calendar row and every integration row is `Done` with evidence or `Excluded` with an ADR |
 
-M18 is the first one worth shipping, as a beta from `main`: the agenda panel and invitations
-that know your calendar. The Calendar button ships with M19, when there is a full view behind
-it.
+**State, 2026-12-28.** M17 to M19 are met: their tests and live runs are in the parity rows. M20 is met but
+for the room and the Talk link, which are built and were never seen against a server that has them. M21 is met
+but for those two rows (K23, K24) and K8, which lacks the assignees of a Deck card.
+
+All five ship together, as a beta from `main`. Before a stable release a person has to look at what no test
+can: reminders and the widget in a signed build, VoiceOver by ear, reordering calendars with a real mouse.
 
 ## Risks
 
@@ -200,8 +201,8 @@ it.
 | Recurrence is wrong in rare cases | The wrong day is worse than no day | Compare with the server's `<expand>` in CI fixtures; a rule we cannot expand is shown once, flagged, and never rewritten |
 | A write emails people | The server sends iTIP on every PUT that changes attendees | Live tests invite only the dev server's own users; edits queued offline collapse to one PUT; the editor says who will be notified |
 | "This and future" is two objects | A failure between the two writes loses or duplicates events | One queue row holding both; the new series is sent first, so an interruption duplicates and never loses |
-| Queue rows belong to a mail account | `pendingOperation.accountId` cascades: removing that mail account drops waiting calendar edits, and a login without one cannot queue | They move to the login ([ADR-0149](../decisions/0149-calendar-and-contact-writes-belong-to-the-login.md)): WS-47 migrates the table, WS-50 adds the login's drainer |
-| The panel squeezes the message | Four columns do not fit a 13-inch window | It slides over the message on narrow windows; WS-51 checks the threshold on real sizes |
+| Queue rows belong to a mail account | `pendingOperation.accountId` cascades: removing that mail account drops waiting calendar edits, and a login without one cannot queue | They move to the login ([ADR-0149](../decisions/0149-calendar-and-contact-writes-belong-to-the-login.md)): WS-47 migrated the table, WS-50 added the login's drainer |
+| The panel squeezes the message | Four columns do not fit a 13-inch window | It slides over the message where that would get less than 420 points (ADR-0201) |
 | A feature is missing on the user's server | Older versions, or no Calendar app | Hidden by version and app list; every row is tested both ways |
 | Shortcuts collide | The web calendar uses J, K, C, D, M; here J is Junk and C is New Message | One menu item per key, whose action and title follow whether mail or the full calendar is showing |
 | Open pull requests overlap | #22 touches `Views/Calendar`, and #24, #25 and #26 add migrations with clashing `v5`/`v6` names | Merge those first; name the calendar migration `calendarObjects`, not a number |

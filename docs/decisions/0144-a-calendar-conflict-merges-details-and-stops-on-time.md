@@ -5,9 +5,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # ADR-0144: A calendar 412 merges details, and asks when both sides moved the event
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-24
-**Decided by:** v3 calendar plan, to be confirmed by WS-50
+**Decided by:** v3 calendar plan, confirmed by WS-50 on the dev server
 
 ## Context
 

@@ -47,7 +47,6 @@ struct CalendarInvitationTests {
         #expect(invitation.state(addresses: ["someone@else.example"], now: Self.before) == .notAttendee)
         // An answer given from this app wins over the attached NEEDS-ACTION.
         #expect(invitation.state(addresses: Self.me, answered: .declined, now: Self.before) == .answered(.declined))
-        #expect(EventSummary.when(invitation.event) != nil)
     }
 
     @Test func addressMatchingIsCaseInsensitiveAndIncludesAliases() throws {
@@ -58,6 +57,32 @@ struct CalendarInvitationTests {
                     Self.event(attendees: ["ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:Me.Alias@Example.ORG"]))
             ).first)
         #expect(invitation.state(addresses: ["me@example.org", "me.alias@example.org"], now: Self.before) == .invited)
+    }
+
+    /// The calendar speaks, also when it says that nobody has answered.
+    @Test func theCalendarsAnswerWinsOverTheAttachedOne() throws {
+        let invitation = try #require(
+            CalendarInvitation.invitations(
+                schedulingJSON: try Self.scheduling(
+                    method: "REQUEST", Self.event(attendees: ["ATTENDEE;PARTSTAT=ACCEPTED:mailto:user@example.com"]))
+            )
+            .first)
+        #expect(invitation.state(addresses: Self.me, now: Self.before) == .answered(.accepted))
+        #expect(invitation.state(addresses: Self.me, answered: .needsAction, now: Self.before) == .invited)
+    }
+
+    /// Two accounts of one login: the organiser's address is the user's too, and is not who answers.
+    @Test func theAttendeeAnswersAndNotTheOrganizer() throws {
+        let invitation = try #require(
+            CalendarInvitation.invitations(
+                schedulingJSON: try Self.scheduling(
+                    method: "REQUEST", Self.event(attendees: ["ATTENDEE:mailto:user@example.com"]))
+            ).first)
+        let both: Set = ["user@example.com", "alice@example.net"]
+        #expect(invitation.me(in: both)?.email == "user@example.com")
+        #expect(invitation.state(addresses: both, now: Self.before) == .invited)
+        // The organiser's own copy of the invitation asks nothing.
+        #expect(invitation.state(addresses: ["alice@example.net"], now: Self.before) == .informational)
     }
 
     @Test func attachedPartstatReadsAsAlreadyAnswered() throws {
@@ -109,48 +134,6 @@ struct CalendarInvitationTests {
         #expect(ended.state(addresses: Self.me, now: Self.after) == .past)
     }
 
-    /// The web card's write: PARTSTAT on the user's line only, RSVP cleared, the comment in
-    /// both places, and no METHOD (Sabre 415s an object with one, measured).
-    @Test func answerWritesPartstatOnTheUsersLineOnly() throws {
-        let invitation = try #require(
-            CalendarInvitation.invitations(schedulingJSON: try Self.recordedSchedulingJSON()).first)
-        let answered = try #require(invitation.answer(.accepted, comment: "  See you there ", addresses: Self.me))
-        let text = String(decoding: answered.serialize(), as: UTF8.self)
-        let event = try #require(answered.events.first)
-        let mine = try #require(event.attendee(matching: "user@example.com"))
-        let alice = try #require(event.attendee(matching: "alice@example.net"))
-        #expect(answered.method == nil)
-        #expect(!text.contains("METHOD"))
-        #expect(mine.partstat == .accepted)
-        #expect(!mine.rsvp)
-        #expect(mine.responseComment == "See you there")
-        #expect(event.comment == "See you there")
-        #expect(alice.partstat == .accepted)
-        #expect(alice.role == "CHAIR")
-        #expect(event.uid == invitation.uid)
-
-        let declined = try #require(invitation.answer(.declined, comment: "   ", addresses: Self.me))
-        let line = try #require(declined.events.first?.attendee(matching: "user@example.com"))
-        #expect(line.partstat == .declined)
-        #expect(line.responseComment == nil)
-        #expect(declined.events.first?.comment == nil)
-        #expect(invitation.answer(.accepted, comment: nil, addresses: ["stranger@example.org"]) == nil)
-    }
-
-    @Test func answerCoversEveryOccurrenceOverride() throws {
-        let ics =
-            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\nMETHOD:REQUEST\r\n"
-            + "BEGIN:VEVENT\r\nUID:series\r\nDTSTART:20261112T090000Z\r\nRRULE:FREQ=DAILY;COUNT=3\r\n"
-            + "ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:user@example.com\r\nEND:VEVENT\r\n"
-            + "BEGIN:VEVENT\r\nUID:series\r\nRECURRENCE-ID:20261113T090000Z\r\nDTSTART:20261113T100000Z\r\n"
-            + "ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:user@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
-        let invitation = try #require(
-            CalendarInvitation.invitations(schedulingJSON: try Self.scheduling(method: "REQUEST", ics)).first)
-        let answered = try #require(invitation.answer(.tentative, comment: nil, addresses: Self.me))
-        #expect(answered.events.count == 2)
-        #expect(answered.events.allSatisfy { $0.attendee(matching: "user@example.com")?.partstat == .tentative })
-    }
-
     static let guest = MeetingAttendee(name: "Me", email: "user@example.com")
 
     static func uninvited(method: String = "REQUEST", extra: String = "") throws -> CalendarInvitation {
@@ -182,7 +165,7 @@ struct CalendarInvitationTests {
         #expect(allowed.state(addresses: Self.me, guest: Self.guest, now: Self.before) == .uninvited)
         let cancelled = try Self.uninvited(method: "CANCEL")
         #expect(cancelled.state(addresses: Self.me, guest: Self.guest, now: Self.before) == .cancelled)
-        #expect(cancelled.answer(.accepted, comment: nil, addresses: Self.me, guest: Self.guest) == nil)
+        #expect(cancelled.response(addresses: Self.me, guest: Self.guest) == nil)
     }
 
     /// The web adds the uninvited user with `addAttendeeFromNameAndEMail` (CN only, no ROLE
@@ -190,30 +173,20 @@ struct CalendarInvitationTests {
     @Test func answeringUninvitedAddsTheUserAsAttendee() throws {
         let invitation = try Self.uninvited()
         let answered = try #require(
-            invitation.answer(.accepted, comment: "Can I join?", addresses: Self.me, guest: Self.guest))
-        let text = String(decoding: answered.serialize(), as: UTF8.self)
+            invitation.response(addresses: Self.me, guest: Self.guest)?.calendar)
         let event = try #require(answered.events.first)
         let mine = try #require(event.attendee(matching: "user@example.com"))
         #expect(mine.commonName == "Me")
-        #expect(mine.partstat == .accepted)
         #expect(!mine.rsvp)
         #expect(mine.role == nil)
-        #expect(mine.responseComment == "Can I join?")
-        // The line as the web writes it (folding aside, which a comment would bring in).
-        let plain = try #require(invitation.answer(.accepted, comment: nil, addresses: Self.me, guest: Self.guest))
-        #expect(
-            String(decoding: plain.serialize(), as: UTF8.self)
-                .contains("\r\nATTENDEE;CN=Me;PARTSTAT=ACCEPTED:mailto:user@example.com\r\n"))
-        #expect(!text.contains("METHOD"))
         let bob = try #require(event.attendee(matching: "bob@example.net"))
         #expect(bob.partstat == .needsAction)
         #expect(bob.rsvp)
         #expect(event.attendees.count == 2)
-        #expect(answered.method == nil)
 
         let forbidden = try Self.uninvited(extra: "X-NC-INVITATION-FORWARDING:FALSE\r\n")
-        #expect(forbidden.answer(.accepted, comment: nil, addresses: Self.me, guest: Self.guest) == nil)
-        #expect(invitation.answer(.accepted, comment: nil, addresses: Self.me) == nil)
+        #expect(forbidden.response(addresses: Self.me, guest: Self.guest) == nil)
+        #expect(invitation.response(addresses: Self.me, guest: nil) == nil)
     }
 
     /// An attendee is answered on their own line even when a guest is known: no second line.
@@ -227,10 +200,9 @@ struct CalendarInvitationTests {
         #expect(invitation.state(addresses: Self.me, guest: Self.guest, now: Self.before) == .invited)
         #expect(invitation.invitedAddress(in: Self.me) == "User@Example.com")
         let answered = try #require(
-            invitation.answer(.tentative, comment: nil, addresses: Self.me, guest: Self.guest))
+            invitation.response(addresses: Self.me, guest: Self.guest)?.calendar)
         let event = try #require(answered.events.first)
         #expect(event.attendees.count == 1)
-        #expect(event.attendee(matching: "user@example.com")?.partstat == .tentative)
         #expect(event.attendee(matching: "user@example.com")?.commonName == nil)
     }
 
@@ -249,9 +221,9 @@ struct CalendarInvitationTests {
         let login: Set<String> = ["alice@example.net", "carol@example.net", "user@example.com"]
         #expect(invitation.invitedAddress(in: login, receivedBy: Self.guest) == "user@example.com")
         #expect(invitation.state(addresses: login, guest: Self.guest, now: Self.before) == .invited)
-        let answered = try #require(
-            invitation.answer(.accepted, comment: nil, addresses: login, guest: Self.guest)?.events.first)
-        #expect(answered.attendee(matching: "user@example.com")?.partstat == .accepted)
+        let response = try #require(invitation.response(addresses: login, guest: Self.guest))
+        #expect(response.address == "user@example.com")
+        #expect(!response.joining)
 
         // Received in an account that is on no line: another invited account, never the organiser.
         let alias = MeetingAttendee(name: "Me", email: "alias@example.com")

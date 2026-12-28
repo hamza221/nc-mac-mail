@@ -19,6 +19,7 @@ struct MessageWindowScene: Scene {
     var body: some Scene {
         WindowGroup(String(localized: "Message"), id: Self.id, for: Int64.self) { $messageId in
             MessageWindow(session: session, messageId: messageId)
+                .opensCalendarLinks()
                 .environment(session)
                 .ncTheme(session.theme)
         }

@@ -228,4 +228,25 @@ struct OperationQueryTests {
         #expect(try await store.enqueue([], applying: []).isEmpty)
         #expect(try await store.pendingOperations(accountId: 1).isEmpty)
     }
+
+    @Test("rows are taken back only while nobody sends them, and then with everything that goes with it")
+    func takingBackRespectsTheClaim() async throws {
+        let store = try await Self.seeded()
+        let ids = try await store.enqueue(
+            [Self.operation(messageId: 1), Self.operation(messageId: 2)], applying: [])
+        let effects = [LocalEffect(messageIds: [1], flags: ["flagged": true])]
+
+        try await store.markInFlight(ids: [ids[1]])
+        #expect(try await !store.finish(ids: ids, applying: effects, unclaimed: ids))
+        #expect(try await store.message(id: 1)?.isFlagged == false)
+        #expect(try await store.pendingOperations(accountId: 1).map(\.id) == ids)
+        // "Retry now" does not end the claim.
+        try await store.reschedule(ids: ids, attempts: nil, nextAttemptAt: nil, lastError: nil, ifWaiting: true)
+        #expect(try await store.pendingOperations(accountId: 1).map(\.state) == [.pending, .inFlight])
+
+        #expect(try await store.finish(ids: ids, applying: effects, unclaimed: [ids[0]]))
+        #expect(try await store.message(id: 1)?.isFlagged == true)
+        #expect(try await store.pendingOperations(accountId: 1).isEmpty)
+        #expect(try await !store.finish(ids: ids, applying: [], unclaimed: []))
+    }
 }
