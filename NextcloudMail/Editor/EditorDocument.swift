@@ -39,6 +39,8 @@ final class EditorDocument {
     var imageError: String?
 
     @ObservationIgnored let storage = NSTextStorage()
+    /// The storage holds its delegate weakly.
+    @ObservationIgnored private let defaultTextColor = DefaultTextColor()
     @ObservationIgnored let metrics: EditorFontMetrics
     let dialect: EditorDialect
     @ObservationIgnored weak var textView: ComposerTextView?
@@ -56,6 +58,7 @@ final class EditorDocument {
         self.mode = mode
         self.dialect = dialect
         metrics = EditorFontMetrics(baseFont: baseFont)
+        storage.delegate = defaultTextColor
     }
 
     // MARK: - Content in and out
@@ -136,10 +139,11 @@ final class EditorDocument {
             if let block = attrs[.editorBlock] as? EditorBlock, block != .paragraph { found = true }
             for key: NSAttributedString.Key in [
                 .underlineStyle, .strikethroughStyle, .superscript, .link,
-                .foregroundColor, .backgroundColor, .editorImage, .attachment, .editorStyle, .editorTags,
+                .backgroundColor, .editorImage, .attachment, .editorStyle, .editorTags,
             ] where attrs[key] != nil {
                 found = true
             }
+            if EditorColor.chosenTextColor(in: attrs) != nil { found = true }
             if let font = attrs[.font] as? NSFont, font != baseFont { found = true }
             if let style = attrs[.paragraphStyle] as? NSParagraphStyle,
                 style.alignment != .natural || style.baseWritingDirection != .natural || !style.textBlocks.isEmpty
@@ -552,7 +556,7 @@ final class EditorDocument {
             state.isImageSelected = true
             state.imageAlignment = storage.figureAlignment(at: range.location)
         }
-        state.textColor = attrs[.foregroundColor] as? NSColor
+        state.textColor = EditorColor.chosenTextColor(in: attrs)
         state.backgroundColor = attrs[.backgroundColor] as? NSColor
         let block = attrs[.editorBlock] as? EditorBlock ?? .paragraph
         state.blockKind = block.kind

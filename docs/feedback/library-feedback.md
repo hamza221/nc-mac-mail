@@ -2118,3 +2118,6 @@ from `NCDynamicColor` with a dynamic provider, which follows the view's own appe
 
 ### Reply buttons in the toolbar: nothing new
 `NCButtonStyle.icon` and the existing symbols covered it.
+
+### Composer text in dark mode: nothing new
+The default colour is AppKit's own `NSColor.textColor`; no component was involved.
