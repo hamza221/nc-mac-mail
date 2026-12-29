@@ -126,17 +126,7 @@ nonisolated struct ContactMergePlan: Equatable, Sendable {
             } + appended
 
         let groups = resultingGroups
-        if groups != kept.categories {
-            let value = groups.map(ContactDraft.escape).joined(separator: ",")
-            if let first = card.properties.firstIndex(where: { $0.isNamed("CATEGORIES") }) {
-                card.properties[first] = DirectoryProperty(name: "CATEGORIES", value: value)
-                card.properties = card.properties.enumerated().filter { index, property in
-                    index == first || !property.isNamed("CATEGORIES")
-                }.map(\.element)
-            } else {
-                card.addProperty(DirectoryProperty(name: "CATEGORIES", value: value))
-            }
-        }
+        if groups != kept.categories { card.categories = groups }
         card.setProperty("REV", to: ContactDraft.revision(now))
         return card
     }

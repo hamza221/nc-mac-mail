@@ -1603,7 +1603,7 @@ starts with the web's: Phone, Email, Address, Notes.
   Website, Social network, Line manager, Notes) and **More Fields** with the rest. The new field
   gets the keyboard. A field that may exist once and does is gone to, not added again.
 - **Types** are the web's, by name and each name once, then **Custom label…**, which opens a text
-  field for it. A label the card has is in the menu under its own name.
+  field for it above the value. A label the card has is in that field, and can be edited.
 - **Dates** have a picker and **No year**. Without a year there is a menu for the day and one for
   the month. A date no picker can show ("about 1850") stays as text with Choose a date.
 - **Menus** for gender, relationship, time zone (by continent) and language (the user's own, then

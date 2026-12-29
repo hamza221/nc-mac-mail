@@ -384,6 +384,25 @@ struct VCardPropertyTests {
             ])
     }
 
+    // MARK: - Values made of parts
+
+    @Test func aPartThatStaysKeepsItsText() throws {
+        let card = try Self.card(lines: "VERSION:3.0", "N:Forty;Ada;Mary,Jane;;", "ORG:Globex\\, Inc.;Research")
+        let name = Self.change(card) { $0.setComponents(["F;ifty", "Ada", "Mary,Jane"], separator: ";", for: "N") }
+        #expect(name.gone == ["N:Forty;Ada;Mary,Jane;;"] && name.new == ["N:F\\;ifty;Ada;Mary,Jane"])
+        // The same parts, empty ones at the end or not, are no change.
+        let same = Self.change(card) {
+            $0.setComponents(["Forty", "Ada", "Mary,Jane"], separator: ";", for: "N")
+            $0.setComponents(["Globex, Inc.", "Research", ""], separator: ";", for: "ORG")
+            $0.setComponents(["", ""], separator: ",", for: "NICKNAME")
+        }
+        #expect(same.gone.isEmpty && same.new.isEmpty)
+        #expect(Self.change(card) { $0.setComponents(["", ""], separator: ";", for: "ORG") }.new.isEmpty)
+        #expect(
+            Self.change(card) { $0.setComponents(["A,b", "x\r\nTEL:1"], separator: ",", for: "NICKNAME") }.new
+                == ["NICKNAME:A\\,b,x\\nTEL:1"])
+    }
+
     // MARK: - What must not get out of its line
 
     @Test func aLineBreakCannotStartAnotherProperty() throws {

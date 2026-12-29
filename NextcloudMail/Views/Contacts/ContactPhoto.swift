@@ -3,6 +3,8 @@
 
 import AppKit
 import NCMailCore
+import NCMailStore
+import NCMailSync
 import NextcloudUI
 import SwiftUI
 import UniformTypeIdentifiers
@@ -60,6 +62,32 @@ enum ContactPhotoTools {
         panel.canChooseDirectories = false
         guard panel.runModal() == .OK, let url = panel.url else { return nil }
         return try? Data(contentsOf: url)
+    }
+
+    /// The bytes of a picture in the login's Nextcloud Files, which the login's Files engine downloads.
+    @MainActor
+    static func picture(
+        _ entry: FilesEntry, sessionId: String, session: AppSession
+    ) async -> Result<Data, FilesActionError> {
+        guard !session.status.isOffline else { return .failure(.offline) }
+        guard let context = await FilesContext.resolve(sessionId: sessionId, session: session),
+            let sync = context.sync
+        else { return .failure(.unavailable) }
+        return await picture(entry, sync: sync, store: session.store, loginId: context.loginId)
+    }
+
+    /// The part a test can give a server of its own.
+    @MainActor
+    static func picture(
+        _ entry: FilesEntry, sync: FilesListingSync, store: MailStore, loginId: Int64
+    ) async -> Result<Data, FilesActionError> {
+        var data: Data?
+        // The same download as the composer's Insert image, whose types and size limit fit a contact too.
+        let error = await FilesActions.insertImage(entry, sync: sync, store: store, loginId: loginId) {
+            data = try? Data(contentsOf: $0)
+        }
+        if let error { return .failure(error) }
+        return data.map(Result.success) ?? .failure(.failed("missing"))
     }
 
     @MainActor

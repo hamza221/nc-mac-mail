@@ -2119,3 +2119,13 @@ No views, so nothing new for `NextcloudUI`. `XMLParser` with external entities o
 not tell its delegate that they were declared either, so refusing such a file needs a look at the bytes. And
 `"\r\n"` is one `Character`, equal to neither `"\r"` nor `"\n"`: an escape that switches over characters lets
 it through, and a pasted text then writes a property of its own into the card.
+
+### The contact card and editor: a split button without a style, and a row nobody hears whole
+**Workstream:** WS-63 · **Component:** `NCButtonStyle`, `NCProfileCard`, `NCNoteCard`; SwiftUI `Grid`, `DatePicker` · **Severity:** missing
+**Where:** NextcloudMail/Views/Contacts/ContactCardView.swift, ContactFacts.swift, ContactEditorFields.swift
+"New message" with several addresses is a `Menu` with a `primaryAction`, and `NCButtonStyle` styles buttons only,
+so it is grey beside the filled button of a contact with one address. What would have helped: a menu style with the
+same roles. A label and its value in a `GridRow` are two elements for VoiceOver, and the value alone ("she/her")
+says nothing: an `NCDetailRow(title:detail:value:link:)` that speaks all three would serve every detail pane.
+`NCNoteCard` joins its content into one element, so a button in it cannot be pressed; the repair line uses this
+app's `QuestionBar`. From SwiftUI: a `DatePicker` always shows a year, so a birthday without one needs two menus.

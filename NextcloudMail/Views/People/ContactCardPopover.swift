@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import AppKit
+import NCMailCore
 import NCMailStore
 import NextcloudUI
 import SwiftUI
@@ -68,6 +69,7 @@ private struct ContactCardContent: View {
             switch mode {
             case .card:
                 ContactMeetings(addresses: [model.email], name: model.displayName, accountId: model.accountId)
+                if let contact = model.contact { ContactCardDetails(contact: contact) }
             case .add: addToContact
             case .create: newContact
             }
@@ -94,7 +96,7 @@ private struct ContactCardContent: View {
         VStack(spacing: theme.metrics.spacing.tight) {
             HStack(spacing: theme.metrics.spacing.tight) {
                 Button("Reply") {
-                    openComposer(.new(accountId: model.accountId, mailto: Self.mailto(model.email)))
+                    openComposer(.new(accountId: model.accountId, mailto: ContactLinks.mailto(model.email)))
                 }
                 .buttonStyle(.primary)
                 Button("Copy address") { Self.copy(model.email) }
@@ -208,14 +210,38 @@ private struct ContactCardContent: View {
         }
     }
 
-    static func mailto(_ email: String) -> URL? {
-        var components = URLComponents()
-        components.scheme = "mailto"
-        components.path = email
-        return components.url
-    }
-
     /// Popover chrome rather than a spacing token, like the Get info sheet's width.
     private static let width = 320.0
     private static let listHeight = 180.0
+}
+
+/// "Show details": everything the contact says, read-only, as mail on the web shows it.
+private struct ContactCardDetails: View {
+    let contact: ContactRecord
+
+    @Environment(\.ncTheme) private var theme
+    @State private var isShown = false
+    @State private var height = 0.0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: theme.metrics.spacing.standard) {
+            Button(isShown ? "Hide details" : "Show details") { isShown.toggle() }
+                .buttonStyle(.tertiary)
+            if isShown, let card = try? VCardParser.parse(contact.vcard).first {
+                ScrollView {
+                    ContactDetails(card: card, isNarrow: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .onGeometryChange(for: Double.self) {
+                            $0.size.height
+                        } action: {
+                            height = $0
+                        }
+                }
+                // As high as it needs to be, up to a point: a scroll view alone takes all it is offered.
+                .frame(height: min(height, Self.maximumHeight))
+            }
+        }
+    }
+
+    private static let maximumHeight = 320.0
 }
