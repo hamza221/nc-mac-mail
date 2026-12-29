@@ -123,9 +123,26 @@ struct SystemDoorTests {
         }
         let menus = services.compactMap { ($0["NSMenuItem"] as? [String: String])?["default"] }
         #expect(menus == ["New Nextcloud Mail message with selection", "New Nextcloud Event with Selection"])
-        // Offered for calendar files, never the default (ADR-0222).
+        // Offered for calendar and contact files, never the default (ADR-0222, ADR-0156).
         let documents = try #require(info["CFBundleDocumentTypes"] as? [[String: Any]])
         #expect(documents.allSatisfy { $0["LSHandlerRank"] as? String == "Alternate" })
+        #expect(documents.flatMap { $0["LSItemContentTypes"] as? [String] ?? [] }.contains("public.vcard"))
+    }
+
+    @Test func contactFilesOpenedTogetherAreReviewedTogether() async throws {
+        let urls = ["a.vcf", "party.ics", "b.VCF", "c.txt"].map { URL(filePath: "/tmp/\($0)") }
+        let links = SystemAppDelegate.links(for: urls)
+        #expect(links == [.calendarFile(urls[1]), .contactFiles([urls[0], urls[2]])])
+        let store = try MailStore.inMemory()
+        let router = SystemRouter(
+            store: store, navigation: NavigationState(store: store), openComposer: { _ in },
+            openMessageWindow: { _ in })
+        var opened: [ContactFiles] = []
+        router.activate = {}
+        router.openContactFiles = { opened.append($0) }
+        let files = ContactFiles(urls: [urls[0], urls[2]])
+        #expect(await router.handle(links[1]) == .contactFiles(files))
+        #expect(opened == [files])
     }
 
     @Test func eventsWaitForTheirHandler() {

@@ -320,7 +320,9 @@ public actor OperationDrainer: OperationDraining {
         var index = 0
         while index < work.count, !Task.isCancelled, !isPaused {
             let item = work[index]
-            guard item.nextAttemptAt.map({ $0 <= configuration.now() }) ?? true, !isHeld(item, behind: work[..<index])
+            guard item.nextAttemptAt.map({ $0 <= configuration.now() }) ?? true,
+                !isHeld(item, behind: work[..<index]),
+                item.payload.dav?.mergedInto == nil || !work.contains(where: { item.waits(forMerge: $0) })
             else {
                 index += 1
                 continue
@@ -351,6 +353,10 @@ public actor OperationDrainer: OperationDraining {
             let outcome = await attempt(item)
             if outcome.resolved {
                 work.remove(at: index)
+                // Passed over because this was behind it.
+                if item.kind == .contactPut, work[..<index].contains(where: { $0.waits(forMerge: item) }) {
+                    wantsAnotherPass = true
+                }
             } else {
                 work[index].attempts = outcome.attempts
                 index += 1

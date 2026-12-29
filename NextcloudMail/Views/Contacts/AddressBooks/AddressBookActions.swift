@@ -3,6 +3,7 @@
 
 import Foundation
 import NCMailCore
+import NCMailNet
 import NCMailStore
 import NCMailSync
 
@@ -76,15 +77,40 @@ struct AddressBookActions {
         try await queue.perform(.addressBookUpdate(payload), loginId: loginId)
     }
 
-    /// Shares the book with a user or group; sharing again with the same sharee changes the
-    /// read-only flag, as the server's share POST replaces the previous access.
-    func share(_ book: AddressBookRecord, with sharee: ShareeSuggestion, readOnly: Bool) async throws {
+    /// Shares the book with a user or group. Sharing again with the same one changes what they may do.
+    func share(_ book: AddressBookRecord, with sharee: ShareeSuggestion, canWrite: Bool = false) async throws {
         guard let queue else { throw Failure.noQueue }
         guard book.sharedBy == nil else { throw Failure.notOwner }
-        let payload = DAVWritePayload(
-            loginId: loginId, addressBookId: book.id, href: Self.href(book), sharee: Self.principal(for: sharee),
-            shareReadOnly: readOnly)
-        try await queue.perform(.addressBookShare(payload), loginId: loginId)
+        guard let id = book.id else { throw ContactWriteError.noSuchAddressBook }
+        try await queue.contacts.share(
+            id, with: Self.principal(for: sharee), displayName: sharee.displayName, canWrite: canWrite)
+    }
+
+    /// Ends this login's access to a book somebody shared with it. Their book stays as it is.
+    func leave(_ book: AddressBookRecord) async throws {
+        guard let queue else { throw Failure.noQueue }
+        guard let id = book.id else { throw ContactWriteError.noSuchAddressBook }
+        try await queue.contacts.leave(id)
+    }
+
+    /// Creates "Contacts" when the server has been asked for the address books and none can be written to,
+    /// as web Contacts does when it opens. The name is not translated: the address is made from it, and the
+    /// server translates this one itself.
+    @discardableResult
+    func createMissingBook(books: [AddressBookRecord], fallbackHome: String?) async throws -> Bool {
+        guard let queue, Self.needsBook(books) else { return false }
+        // One that is being created or deleted is an answer already.
+        let waiting = try await queue.pendingDAVWrites(loginId: loginId)
+        guard !waiting.contains(where: { [.addressBookCreate, .addressBookDelete].contains($0.kind) }) else {
+            return false
+        }
+        try await create(name: "Contacts", books: books, fallbackHome: fallbackHome)
+        return true
+    }
+
+    /// Whether nothing can be written to. Not before a sync has said so: an empty mirror knows nothing.
+    nonisolated static func needsBook(_ books: [AddressBookRecord]) -> Bool {
+        books.contains { $0.lastSyncAt != nil } && VCardImportPlan.targets(books).isEmpty
     }
 
     func delete(_ book: AddressBookRecord) async throws {
@@ -102,12 +128,12 @@ struct AddressBookActions {
     /// verb and does not need one: each card is its own request on the wire anyway, and a
     /// row per card is what lets Discard and conflicts work per contact.
     func importCards(
-        _ plan: VCardImportPlan, into book: AddressBookRecord, progress: (Int) -> Void
+        _ items: [VCardImportPlan.Item], into book: AddressBookRecord, progress: (Int) -> Void
     ) async throws {
         guard let queue else { throw Failure.noQueue }
         guard !book.isReadOnly else { throw Failure.readOnly }
         guard let bookId = book.id else { throw Failure.noHome }
-        for (index, item) in plan.items.enumerated() {
+        for (index, item) in items.enumerated() {
             try Task.checkCancellation()
             let payload = VCardImportPlan.payload(item, loginId: loginId, addressBookId: bookId)
             try await queue.perform(.contactPut(payload), loginId: loginId)
@@ -115,20 +141,19 @@ struct AddressBookActions {
         }
     }
 
-    /// Writes the merged card over `kept` and deletes `other`: one `contactPut` and one
-    /// `contactDelete`, in that order, so a failure in between loses nothing.
+    /// Saves the merged card over `kept`, deletes `other` once the server has it, and then moves the result
+    /// when it is to stay in another address book.
+    ///
+    /// - Returns: why it could not be moved, when it could not. The two are merged all the same.
+    @discardableResult
     func merge(
-        _ plan: ContactMergePlan, kept: ContactRecord, other: ContactRecord, books: [AddressBookRecord],
+        _ plan: ContactMergePlan, kept: ContactRecord, other: ContactRecord, into addressBookId: Int64? = nil,
         now: Date = Date()
-    ) async throws {
+    ) async throws -> ContactMoveResult.Reason? {
         guard let queue else { throw Failure.noQueue }
-        guard let keptBook = books.first(where: { $0.id == kept.addressBookId }), !keptBook.isReadOnly,
-            let otherBook = books.first(where: { $0.id == other.addressBookId }), !otherBook.isReadOnly
-        else { throw Failure.readOnly }
-        let put = ContactWriteHandler.putPayload(
-            loginId: loginId, addressBookId: kept.addressBookId, existing: kept, card: plan.merged(now: now))
-        try await queue.perform(.contactPut(put), loginId: loginId)
-        try await ContactsActions(loginId: loginId, store: store, queue: queue).delete([other], books: books)
+        try await queue.contacts.merge(other, into: kept, as: plan.merged(now: now))
+        guard let addressBookId, addressBookId != kept.addressBookId, let id = kept.id else { return nil }
+        return try await queue.contacts.move([id], to: addressBookId).skipped.first?.reason
     }
 
     // MARK: - Pure helpers
@@ -181,7 +206,8 @@ struct AddressBookActions {
     /// share POST's `href` takes.
     static func principal(for sharee: ShareeSuggestion) -> String {
         let kind = sharee.type == "group" ? "groups" : "users"
-        let id = sharee.shareWith.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? sharee.shareWith
+        // A `+` would reach the server as a space.
+        let id = Endpoint<Data>.escape(sharee.shareWith)
         return "principal:principals/\(kind)/\(id)"
     }
 

@@ -66,6 +66,24 @@ struct ContactDiscard {
         }
     }
 
+    /// Brings back the contacts that were merged into the one `item` is about, and those merged into them:
+    /// without it they would be deleted for a card nobody saved.
+    mutating func restoreMerged(
+        into item: CollapsedOperation, rows: [PendingOperationRecord], store: MailStore, now: Int64
+    ) async throws {
+        let work = OperationCollapse.collapse(rows)
+        var waiting = [item]
+        while let next = waiting.popLast() {
+            for deletion in work where deletion.waits(forMerge: next) && !ids.contains(deletion.id) {
+                let discard = try await ContactDiscard(deletion, rows: rows, store: store, now: now)
+                ids += discard.ids
+                effects += discard.effects
+                restored += discard.restored
+                waiting.append(deletion)
+            }
+        }
+    }
+
     /// Takes a move to another login back, from whichever side it is asked. The card is where it was,
     /// as it was when it was moved; an edit from before the move still waits to be sent.
     ///

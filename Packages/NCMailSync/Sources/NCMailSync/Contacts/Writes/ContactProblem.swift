@@ -16,7 +16,7 @@ public struct ContactProblem: Sendable, Equatable, Identifiable {
         case duplicate
         /// It changed on the server while it was being sent, twice.
         case changedAgain = "conflict"
-        /// Only for the last step of a move to another login: the card arrived there, and the
+        /// Only for the last step of a move to another login or of a merge: the copy is saved, and the
         /// original was not deleted because somebody has changed it since. A retry finds the same.
         /// Discarding keeps both.
         case changedSinceCopied
@@ -70,8 +70,9 @@ extension ContactStop {
             self.init(reason: .changedAgain)
         case .forbidden:
             self.init(reason: .refused)
-        // The address book it goes into is gone.
-        case .collectionConflict(409, _) where kind.isContactCard:
+        // The address book it goes into is gone. An edit is not dropped for that: after a merge it is
+        // the only card with what came from the other one.
+        case .collectionConflict(409, _) where kind.isContactCard, .notFound where kind == .contactPut:
             self.init(reason: .refused)
         default:
             return nil

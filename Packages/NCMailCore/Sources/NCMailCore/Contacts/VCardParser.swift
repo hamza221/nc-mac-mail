@@ -6,14 +6,45 @@ public import Foundation
 /// Parses vCard 3.0 and 4.0 streams, plus the 2.1 habits that imports drag in:
 /// bare type tokens and quoted-printable values with soft line breaks.
 public enum VCardParser {
-    public static func parse(_ data: Data) throws(DirectoryParseError) -> [VCard] {
+    public static func parse(_ data: Data) throws(DirectoryParseError) -> [VCard] { try parse(text(data)) }
+
+    static func text(_ data: Data) -> String {
         // Latin-1 as the fallback decode: it cannot fail, and a 2.1-era card
         // that is not UTF-8 is almost always Windows/Latin-1.
-        let text =
-            String(data: data, encoding: .utf8)
+        String(data: data, encoding: .utf8)
             ?? String(data: data, encoding: .isoLatin1)
             ?? String(decoding: data, as: UTF8.self)
-        return try parse(text)
+    }
+
+    /// Every card that can be read. One with a line that is none, or without an end, is counted and
+    /// does not cost the others (ADR-0156).
+    static func parseSkipping(_ text: String) -> VCardFileContents {
+        var cards: [VCard] = []
+        var skipped = 0
+        var current: [DirectoryProperty]?
+        var isBroken = false
+        for line in unfoldWithQuotedPrintable(text) {
+            guard let property = try? ContentLine.parse(line) else {
+                isBroken = isBroken || current != nil
+                continue
+            }
+            let isCard = property.rawValue.caseInsensitiveCompare("VCARD") == .orderedSame
+            if isCard, property.isNamed("BEGIN") {
+                if current != nil { skipped += 1 }
+                (current, isBroken) = ([], false)
+            } else if isCard, property.isNamed("END") {
+                if let properties = current, !isBroken {
+                    cards.append(VCard(properties: properties))
+                } else if current != nil {
+                    skipped += 1
+                }
+                current = nil
+            } else {
+                current?.append(property)
+            }
+        }
+        if current != nil { skipped += 1 }
+        return VCardFileContents(cards: cards, skippedCount: skipped)
     }
 
     public static func parse(_ text: String) throws(DirectoryParseError) -> [VCard] {

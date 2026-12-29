@@ -8,7 +8,7 @@ import OSLog
 /// AppKit's doors into the app that SwiftUI's `App` has no API for, all posting a
 /// ``SystemLink`` to ``SystemEvents``:
 ///
-/// - URLs and calendar files the app is asked to open — registered in `System/Info.plist`. Implementing `application(_:open:)` alone does not stop SwiftUI
+/// - URLs, calendar files and contact files the app is asked to open — registered in `System/Info.plist`. Implementing `application(_:open:)` alone does not stop SwiftUI
 ///   opening a second main window for each URL; the main `WindowGroup`'s
 ///   `.handlesExternalEvents(matching: [])` does.
 /// - A Spotlight result (`CSSearchableItemActionType`).
@@ -31,14 +31,24 @@ final class SystemAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
+        for link in Self.links(for: urls) { SystemEvents.shared.post(link) }
+    }
+
+    /// Contact files opened together are reviewed together.
+    static func links(for urls: [URL]) -> [SystemLink] {
+        var links: [SystemLink] = []
+        var contacts: [URL] = []
         for url in urls {
-            if let link = SystemLink(url: url) {
-                SystemEvents.shared.post(link)
+            if case .contactFiles(let files)? = SystemLink(url: url) {
+                contacts += files
+            } else if let link = SystemLink(url: url) {
+                links.append(link)
             } else {
                 // The scheme only: the rest of an unknown link may be anything.
-                Self.logger.info("ignored a URL with scheme \(url.scheme ?? "none", privacy: .public)")
+                logger.info("ignored a URL with scheme \(url.scheme ?? "none", privacy: .public)")
             }
         }
+        return contacts.isEmpty ? links : links + [.contactFiles(contacts)]
     }
 
     func application(
@@ -81,7 +91,9 @@ final class SystemServicesProvider: NSObject {
         _ pasteboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>
     ) {
         let files = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
-        let calendars = (files as? [URL] ?? []).compactMap(SystemLink.init(url:))
+        let calendars = (files as? [URL] ?? []).compactMap(SystemLink.init(url:)).filter {
+            if case .contactFiles = $0 { false } else { true }
+        }
         if !calendars.isEmpty { return calendars.forEach(post) }
         guard canCreateEvents() else {
             error.pointee = String(localized: "Nextcloud Mail cannot create events yet.") as NSString

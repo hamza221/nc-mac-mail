@@ -85,7 +85,7 @@ second.
 | [WS-63](briefs/WS-63-contact-card-and-editor.md) | Contact card and editor | 62 | `Views/Contacts/**` card and editor files; one entry point in `Views/People/**` | L |
 | [WS-64](briefs/WS-64-contact-groups-and-list.md) | Contact groups and list | 62 | `Views/Contacts/Groups/**`, list, browser and sidebar files | L |
 | [WS-65](briefs/WS-65-contact-writes.md) | Contact writes: move, clone, shares, social setting | 46, 50, 62 | `NCMailSync/Contacts/**`, contact kinds in `NCMailSync/Operations/**` | M |
-| WS-66 | Address books, import, merge | 65 | `Views/Contacts/AddressBooks/**` | L |
+| [WS-66](briefs/WS-66-address-books-import-merge.md) | Address books, import, merge | 65 | `Views/Contacts/AddressBooks/**` | L |
 | [WS-67](briefs/WS-67-teams-and-chart.md) | Teams, user groups, organisation chart, shared items | 46 | `Views/Contacts/Teams/**`, `ServerResultFetcher+Teams.swift` | L |
 | [WS-68](briefs/WS-68-external-invitations.md) | External invitations | 46 | `Views/Contacts/Invitations/**`, `NCMailNet/Endpoints/Endpoints+Invitations.swift` | M |
 | WS-69 | Contacts parity audit, also on an older server and one without Teams or the Contacts app | all | Status column of C14 to C45 | S |

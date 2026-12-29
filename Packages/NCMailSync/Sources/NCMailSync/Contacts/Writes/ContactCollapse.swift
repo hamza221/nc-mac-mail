@@ -177,6 +177,16 @@ extension CollapsedOperation {
     /// Whether an answer may have been lost, so that the server has done some of it.
     var mayHaveArrived: Bool { !isParked && (attempts > 0 || isInFlight) }
 
+    /// Whether this deletes a card that was merged into the one `other` writes or deletes, and `other`
+    /// has what came from it. Not a question of which is earlier: a fold can end up behind.
+    func waits(forMerge other: CollapsedOperation) -> Bool {
+        guard kind == .contactDelete, let kept = payload.dav?.mergedInto, let mine = absorbedIds.last else {
+            return false
+        }
+        return (other.kind == .contactPut || other.kind == .contactDelete) && !other.isCleanup
+            && other.payload.dav?.contactId == kept && other.id < mine
+    }
+
     /// Whether this contact or address book write cannot go while `earlier` waits.
     func mustWait(for earlier: CollapsedOperation) -> Bool {
         if kind.isContactCard, earlier.kind.isContactCard { return !hrefs.isDisjoint(with: earlier.hrefs) }
@@ -191,8 +201,10 @@ extension CollapsedOperation {
             // can: a refused one would keep the book for ever.
             return book.hasPrefix(mine) || (!earlier.isParked && dav.destinationHref?.hasPrefix(mine) == true)
         case .contactDelete:
-            // It waits for the copy in another login, and until then this is the only one.
-            return dav.transfer?.isCopied == false && book.hasPrefix(mine)
+            // It waits for the copy in another login or for the card it was merged into, and until then
+            // this is the only one.
+            return book.hasPrefix(mine)
+                && (dav.transfer?.isCopied == false || (dav.mergedInto != nil && !earlier.isParked))
         default:
             return false
         }

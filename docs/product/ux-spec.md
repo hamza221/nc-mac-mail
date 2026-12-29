@@ -1845,22 +1845,22 @@ stop the others; the line says how many there were.
 
 ## Address books, import, merge (WS-36)
 
-Everything here is a queued write ([ADR-0096](../decisions/0096-address-book-import-and-merge-are-queued-card-writes.md)).
+*Rewritten by WS-66.* Everything here is a queued write ([ADR-0096](../decisions/0096-address-book-import-and-merge-are-queued-card-writes.md)).
 It shows up in the mirror at once and reaches the server when the drainer runs, so it all works
-offline. Refusals are shown as a line under the sheet's controls ("Sign in to this account to
-edit contacts.", "This address book is read-only.", "Only the owner of a shared address book
-can change it.").
+offline. What cannot be queued is said in a line under the sheet's controls ("Sign in to this
+account to edit contacts.", "This address book is read-only."). What the server refuses later is
+in [Refused changes](#refused-contact-changes).
 
 **Entry point.** The Contacts section's caption in the sidebar has a ⋯ menu with **Manage
-address books…**, **Import vCard…** (disabled when no book is writable) and **Contacts
-settings…**. Each one opens a sheet.
+address books…**, **Import contacts…** and **Contacts settings…**. Each one opens a sheet.
 
 **Manage address books** lists every book of the login, including disabled ones, in the
 server's order. Each row has:
 - a switch for on/off: web Contacts' `oc:enabled`, so turning a book off hides it in the
   browser too;
-- the name;
-- a caption: "Shared by *owner*", "Read-only", "*n* contacts", or "Hidden".
+- the name, and the description under it when the book has one;
+- a caption: "Shared by *owner*", "Read-only", "*n* contacts", "*n* groups", "Shared with *n*",
+  or "Hidden".
 
 The ⋯ menu on each row:
 - **Rename** edits the name in place; Return saves it and Escape cancels.
@@ -1870,28 +1870,56 @@ The ⋯ menu on each row:
 - **Copy CardDAV URL** puts the collection URL on the clipboard.
 - **Delete…** asks first: "Every contact in it is deleted from the server too, as soon as this
   Mac is online."
+- **Unshare from me…** takes the place of Delete for a book somebody shared: "“*Name*” goes from
+  your address books. *Owner* keeps it, with every contact." The button says **Unshare from me**.
 
 Rename, Share and Delete are available only on the login's own books, and never on Recently
-contacted. A field and **Create** at the bottom make a new book at
-`<home>/<slug of the name>/`; a slug that is already taken gets a number (`family-2`).
+contacted. A field and **Create** make a new book at `<home>/<slug of the name>/`; a slug that is
+already taken gets a number (`family-2`). Below it, **Other apps and devices** has the CardDAV
+address and the server address for iOS and macOS, each with Copy.
 
-**Share** has a user/group search (the sharee search used by text blocks, debounced) and a
-**Read-only** switch, on by default. Clicking a result shares the book with that person or
-group and lists them under "Shared with". Sharing again with someone changes their access to
-whatever Read-only says now. Existing shares are not listed and cannot be removed; see the
-ADR.
+**A book to write to.** When the books are known and none can be written to, the app creates
+"Contacts", as web Contacts does.
 
-**Import vCard** opens a file picker for `.vcf` (3.0 or 4.0, any number of cards), plus an
-**Import into** picker of writable books (the default is the same book New contact uses). Once
-a file is chosen, the sheet says "*n* contacts in the file", or, when some UIDs are already in
-the book, "*n* new, *m* already in this address book (they are updated)". **Import** queues one
-write per card and shows a progress bar ("Queued *k* of *n*"). When it finishes: "*n* contacts
-imported. They reach the server as soon as this Mac is online." Cancel stops between cards;
-cards already queued stay queued.
+**Share**
+```
+Share “Family”
+[Search for users or groups      ]
+   Sookie St. James  sookie          [Share]
+Shared with
+   ◐ Luke Danes                      Can edit [ ]  [Remove]
+   ◐ Kitchen          Group          Can edit [x]  [Remove]
+   ◐ Michel Gerard    Waiting to be removed
+                                            [Done]
+```
+- A new share can only read, as on the web, until **Can edit** is on.
+- A change that waits says so on its line: "Waiting to be sent", "Waiting to be removed". Until then
+  the other person can do what they could before, so a removed share stays in the list.
+- What the server refused is on the same line, "Your server did not allow this.", with **Discard**.
+- Nobody: "Shared with nobody."
+
+**Import contacts** takes any number of files: **Choose Files…** (`.vcf`, `.json`, `.xml`),
+**From Nextcloud Files…**, or a `.vcf` opened in Finder, which opens the same view in a window of its
+own. The app offers itself for these files and never becomes their default. Nothing is imported before
+**Import** ([ADR-0156](../decisions/0156-every-import-format-becomes-vcards-on-this-mac.md)).
+
+Each file has:
+- its name, "*n* contacts", and how many cards in it cannot be read. A file that cannot be read at all
+  says why, stays in the list and does not stop the others;
+- **Import into**: the writable books, hidden ones too, and **New address book**, which asks for a name
+  and suggests the file's. Files that name the same new book share it. With several logins each target
+  says whose it is;
+- when some are there already: "*n* of them are in this address book already" with **Update them** or
+  **Skip them**. Updating replaces the card with the one in the file.
+
+**Import *n*** counts what will be written. Then a bar, "Importing *k* of *n*", and "*n* contacts
+imported. They reach the server as soon as this Mac is online.", with how many were skipped. **Stop**
+stops between cards; those already queued stay.
 
 **Batch actions.** When two or more contacts are selected, the detail column shows "*N*
 contacts selected" with:
 - **Merge…**, only for exactly two people, both in writable books;
+- **Move or copy** ›, see [Moving and cloning](#moving-and-cloning-contacts);
 - **Export…**, which saves the selection as one `.vcf`;
 - **Add to groups…**, a sheet with a checkbox for each group and a field for a new one. A group
   that has all of them already is ticked and grey;
@@ -1902,27 +1930,54 @@ read-only and left out, and the sheet and the confirmation say it again. They ar
 all of them are.
 
 **Merge** sheet:
-- **Keep**: a segmented choice of which contact survives. The default is the fuller card. The
-  other contact is deleted.
-- **Choose one**: a radio group for each single-value property the cards disagree on
-  (Display name, Name, Nickname, Organization, Title, Role, Birthday, Anniversary, Gender,
-  Notes, Picture). The kept card's value is the default; an empty field on the kept card
-  defaults to the other card's value.
-- **Keep**: a checkbox for each email, phone, address, website, IM, social profile and related
-  line. Every line is ticked by default; a line that appears on both cards (case or punctuation
-  aside) is listed once.
+- **Keep**: which contact survives. The default is the fuller card. The other is deleted once the
+  server has the merged card, never before
+  ([ADR-0276](../decisions/0276-a-merged-contact-is-deleted-after-the-result-is-saved.md)).
+- **Address book**: where the result stays. The kept card's own by default.
+- **Choose one**: a radio group for each property a card has once and the two disagree on. The kept
+  card's value is the default; one that only the other card has is chosen. Notes and nicknames can also
+  be **Both**, which is their default.
+- **Keep**: a checkbox for each email, phone, address, website, messenger, social profile, related
+  contact, cloud ID, location, pronoun and language. Every line is ticked; one that is on both cards is
+  listed once, with the label or type of whichever card has one. The line shows its label.
 - **Groups**: "Combine groups", on by default, with the resulting list.
-
-**Merge** queues one write over the kept card and one delete of the other, then selects the
-kept card. Any property the sheet does not list stays as the kept card has it.
+- **Everything else** of the other card comes along, and a line says how many properties that is
+  ([ADR-0277](../decisions/0277-a-merge-loses-only-what-the-user-unticks.md)). A favourite on either side is a
+  favourite afterwards.
 
 **Contacts settings**:
-- **Sort contacts by**: the same `contacts.orderKey` as the list's toolbar menu.
-- **Update avatars from social media**: when on, opening a contact in a writable book asks the
-  server to fetch its picture from the first social network the card lists, at most once a day
-  per contact.
+- **Sort contacts by**: the same `contacts.orderKey` as the list's toolbar menu. Per Mac.
+- **Update avatars from social media**, "Your server looks for new pictures once a week.": the server's
+  own setting for this login ([ADR-0158](../decisions/0158-the-social-picture-switch-is-the-servers.md)).
+  Hidden when the server has no Contacts app.
 
-Both settings are per Mac.
+### Moving and cloning contacts
+
+In a contact's menu, in the list's context menu and for a selection
+([ADR-0153](../decisions/0153-a-contact-moves-with-move-and-is-cloned-as-a-new-card.md)):
+- **Move to** › the writable address books, those of other logins under their login's name;
+- **Clone into** › the same, the contact's own book included. A clone of one contact is selected
+  afterwards.
+- For contacts in Recently contacted the first is **Add to address book** ›. One contact then opens in
+  the editor.
+
+There is no question first, because a move can be made back. What did not move is said afterwards, with
+the reason: "“Lane Kim” is in “Work” already.", "3 contacts stayed where they are: 2 are in “Work”
+already, 1 is in an address book that does not let contacts go."
+
+### Refused contact changes
+
+Every change of a contact, an address book or a share that is not on the server can be seen and taken back
+([ADR-0278](../decisions/0278-every-waiting-contact-change-can-be-seen-and-taken-back.md)). A line in the
+sidebar's footer says "3 contact changes were not saved" when the server refused some or they cannot be joined
+with somebody else's ([ADR-0273](../decisions/0273-a-contact-change-the-server-refuses-waits-with-a-reason.md)),
+and "200 contact changes are waiting" when others have waited for three seconds, online or not.
+
+**Review…** opens the list, grouped by reason: Not accepted by the server, Already in that address book, Changed
+on the server at the same time, Changed after they were copied, Waiting to be sent. Each group explains itself
+in a sentence. Each line has the contact or address book and what was to happen ("Move to “Work”", "Delete",
+"Share with Lane Kim"), with **Discard**. **Discard All…** takes back a whole group after a question. **Try
+Again** sends everything once more. The sheet closes when nothing is left.
 
 ## Teams, shared items and the organisation chart (WS-37)
 

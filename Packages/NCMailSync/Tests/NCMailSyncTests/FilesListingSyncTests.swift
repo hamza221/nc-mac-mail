@@ -277,6 +277,27 @@ struct FilesListingSyncTests {
         try? FileManager.default.removeItem(at: harness.staging)
     }
 
+    @Test func aFileToReadIsStagedAndOneTooLargeIsNotAskedFor() async throws {
+        let harness = try await FilesHarness()
+        defer { try? FileManager.default.removeItem(at: harness.staging) }
+        await harness.transport.stub(
+            .method("GET") && .pathSuffix("/remote.php/dav/files/user/people.vcf"),
+            with: StubResponse(status: 200, body: Data("cards".utf8)))
+        func entry(_ size: Int64) -> FilesEntry {
+            FilesEntry(path: "/people.vcf", name: "people.vcf", isFolder: false, mime: "text/vcard", size: size)
+        }
+        #expect(!(await harness.sync.stageFile(entry(11), maximumBytes: 10)).isSuccess)
+        #expect(await harness.transport.requests.isEmpty)
+        // The listing can be older than the file.
+        #expect(!(await harness.sync.stageFile(entry(1), maximumBytes: 4)).isSuccess)
+        #expect((await harness.sync.stageFile(entry(5), maximumBytes: 10)).isSuccess)
+        let row = try #require(
+            try await harness.store.serverResult(
+                kind: FilesListingSync.stagedFileKind, key: "/people.vcf", loginId: harness.loginId))
+        let file = try #require(FilesListingSync.stagedImageURL(in: row))
+        #expect(try Data(contentsOf: file) == Data("cards".utf8))
+    }
+
     @Test func aFilesAttachmentIsTheServersCloudShape() throws {
         let entry = FilesEntry(path: "/Docs/a.pdf", name: "a.pdf", isFolder: false, mime: "application/pdf", size: 5)
         let row = entry.draftAttachment(draftId: 7)

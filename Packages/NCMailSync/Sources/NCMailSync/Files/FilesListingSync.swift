@@ -35,6 +35,9 @@ public actor FilesListingSync {
     /// `serverResult.kind` of a file uploaded from this Mac, keyed by the path that was asked for;
     /// data is the ``FilesEntry`` it became.
     public static let uploadKind = "filesUpload"
+    /// `serverResult.kind` of a file downloaded to be read by the app, keyed by Files path; data
+    /// `{"localPath": …}`.
+    public static let stagedFileKind = "filesStagedFile"
     /// The web client's Insert image limit.
     public static let maximumImageBytes: Int64 = 10 * 1024 * 1024
     /// The web client's Insert image types.
@@ -304,22 +307,9 @@ public actor FilesListingSync {
             return .failure(.server(status: 415, message: nil))
         }
         do {
-            let userId = try await resolveUserId()
-            // Server-relative and escaped segment by segment: `Endpoint` takes the path as-is.
-            let encodedPath =
-                (["remote.php", "dav", "files", Endpoint<Data>.escape(userId)]
-                + FilesPath.components(entry.path).map { Endpoint<Data>.escape($0) }).joined(separator: "/")
-            let (data, _) = try await client.bytes(
-                Endpoint<Data>(
-                    name: "filesDownload", method: .get, base: .server, encodedPath: encodedPath, isRetryable: true)
-            )
-            guard Int64(data.count) <= Self.maximumImageBytes else {
+            guard let file = try await stage(entry, maximumBytes: Self.maximumImageBytes) else {
                 return .failure(.server(status: 413, message: nil))
             }
-            try FileManager.default.createDirectory(at: stagingDirectory, withIntermediateDirectories: true)
-            let ext = (entry.name as NSString).pathExtension
-            let file = stagingDirectory.appending(path: UUID().uuidString + (ext.isEmpty ? "" : ".\(ext)"))
-            try data.write(to: file, options: .atomic)
             try await writeResult(
                 kind: Self.imageKind,
                 key: FilesPath.normalize(entry.path),
@@ -330,6 +320,44 @@ public actor FilesListingSync {
             FilesLog.files.error("image download failed: \(Self.describe(error), privacy: .public)")
             return .failure(Self.mailError(error))
         }
+    }
+
+    /// Downloads a file the app reads itself, such as contacts to import, and writes where it went into
+    /// the ``stagedFileKind`` row for its path. Whoever reads the row deletes the file.
+    public func stageFile(_ entry: FilesEntry, maximumBytes: Int64) async -> CommandOutcome {
+        guard !entry.isFolder else { return .failure(.server(status: 415, message: nil)) }
+        guard (entry.size ?? 0) <= maximumBytes else { return .failure(.server(status: 413, message: nil)) }
+        do {
+            guard let file = try await stage(entry, maximumBytes: maximumBytes) else {
+                return .failure(.server(status: 413, message: nil))
+            }
+            try await writeResult(
+                kind: Self.stagedFileKind, key: FilesPath.normalize(entry.path),
+                data: ["localPath": .string(file.path(percentEncoded: false))])
+            return .success
+        } catch {
+            FilesLog.files.error("file download failed: \(Self.describe(error), privacy: .public)")
+            return .failure(Self.mailError(error))
+        }
+    }
+
+    /// The bytes of a file in the staging directory. Nil when there are more than allowed.
+    private func stage(_ entry: FilesEntry, maximumBytes: Int64) async throws -> URL? {
+        let userId = try await resolveUserId()
+        // Server-relative and escaped segment by segment: `Endpoint` takes the path as-is.
+        let encodedPath =
+            (["remote.php", "dav", "files", Endpoint<Data>.escape(userId)]
+            + FilesPath.components(entry.path).map { Endpoint<Data>.escape($0) }).joined(separator: "/")
+        let (data, _) = try await client.bytes(
+            Endpoint<Data>(
+                name: "filesDownload", method: .get, base: .server, encodedPath: encodedPath, isRetryable: true)
+        )
+        guard Int64(data.count) <= maximumBytes else { return nil }
+        try FileManager.default.createDirectory(at: stagingDirectory, withIntermediateDirectories: true)
+        let ext = (entry.name as NSString).pathExtension
+        let file = stagingDirectory.appending(path: UUID().uuidString + (ext.isEmpty ? "" : ".\(ext)"))
+        try data.write(to: file, options: .atomic)
+        return file
     }
 
     // MARK: - Plumbing
@@ -393,7 +421,7 @@ public actor FilesListingSync {
         return try? JSONDecoder().decode(FilesEntry.self, from: json)
     }
 
-    /// The staged file an ``imageKind`` row points at.
+    /// The staged file an ``imageKind`` or a ``stagedFileKind`` row points at.
     public static func stagedImageURL(in record: ServerResultRecord) -> URL? {
         guard case .ready(let data) = try? ServerResultPayload(payloadJSON: record.payloadJSON),
             let path = data.objectValue?.string("localPath")

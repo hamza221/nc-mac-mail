@@ -117,6 +117,22 @@ enum FilesActions {
         return nil
     }
 
+    // MARK: Read a file
+
+    /// Downloads a file for the app to read. The caller deletes it.
+    static func stage(
+        _ entry: FilesEntry, maximumBytes: Int64, sync: FilesListingSync, store: MailStore, loginId: Int64
+    ) async -> Result<URL, FilesActionError> {
+        let outcome = await sync.stageFile(entry, maximumBytes: maximumBytes)
+        if case .failure(let error) = outcome { return .failure(failure(error)) }
+        guard
+            let row = try? await store.serverResult(
+                kind: FilesListingSync.stagedFileKind, key: FilesPath.normalize(entry.path), loginId: loginId),
+            let file = FilesListingSync.stagedImageURL(in: row)
+        else { return .failure(.failed("missing")) }
+        return .success(file)
+    }
+
     // MARK: Share link
 
     /// Creates one public link per file and inserts each URL at the caret, in order.

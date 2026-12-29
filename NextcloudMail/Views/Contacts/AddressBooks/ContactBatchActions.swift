@@ -38,6 +38,7 @@ struct ContactBatchActions: View {
                         : String(localized: "Select exactly two contacts to merge them."))
                 Button("Add to groups…") { isGrouping = true }
                     .disabled(split.writable.isEmpty || browser.groupWork.isBusy)
+                Menu("Move or copy") { ContactMovingMenu(contacts: records, sessionId: sessionId) }.fixedSize()
                 Button("Export…") {
                     export = VCardFile(data: VCardExport.data(records), name: VCardExport.fileName(nil))
                 }

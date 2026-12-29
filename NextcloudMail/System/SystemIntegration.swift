@@ -34,7 +34,8 @@ final class SystemIntegration {
         openComposer: @escaping @MainActor (ComposeRequest) -> Void,
         openMessageWindow: @escaping @MainActor (Int64) -> Void,
         openCalendarWindow: @escaping @MainActor (CalendarWindowRequest) -> Void,
-        openIntake: @escaping @MainActor (CalendarIntake) -> Void
+        openIntake: @escaping @MainActor (CalendarIntake) -> Void,
+        openContactFiles: @escaping @MainActor (ContactFiles) -> Void
     ) {
         guard router == nil else { return }
         let router = SystemRouter(
@@ -43,6 +44,7 @@ final class SystemIntegration {
         router.calendar = session.calendar
         router.openCalendarWindow = openCalendarWindow
         router.openIntake = openIntake
+        router.openContactFiles = openContactFiles
         self.router = router
 
         // The host of a test run has the installed app's bundle id, and so its Spotlight items, its
@@ -284,7 +286,8 @@ private struct SystemIntegrationModifier: ViewModifier {
                 openComposer: openComposer.callAsFunction,
                 openMessageWindow: { openWindow(id: MessageWindowScene.id, value: $0) },
                 openCalendarWindow: { openWindow(id: CalendarWindowScene.id, value: $0) },
-                openIntake: { openWindow(id: CalendarIntakeScene.id, value: $0) }
+                openIntake: { openWindow(id: CalendarIntakeScene.id, value: $0) },
+                openContactFiles: { openWindow(id: ContactImportScene.id, value: $0) }
             )
         }
     }

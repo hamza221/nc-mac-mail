@@ -1,13 +1,14 @@
 -- SPDX-FileCopyrightText: Hamza Mahjoubi
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 --
--- Canonical schema for the local mirror, after migration `addressBookShares`. Migration
+-- Canonical schema for the local mirror, after migration `addressBookDescription`. Migration
 -- `purgeRemovedSearchPostings` changes no object here; it rebuilds `messageSearch` and
 -- `contactSearch` once (ADR-0105). Migration `draftSignatureAndQuote` adds the last six
 -- columns of `draft` (ADR-0131). `calendarObjects` adds the event mirror and login-owned
 -- operations; `calendarRemoval` lets a calendar be hidden until its deletion settles.
 -- `contactsParity` widens `contactSearch` and adds `contactCategory`; `addressBookShares` adds
--- the table of that name and `addressBook.canRemoveCards`.
+-- the table of that name and `addressBook.canRemoveCards`; `addressBookDescription` adds
+-- `addressBook.bookDescription`.
 --
 -- This file is the contract. `Packages/NCMailStore/Sources/NCMailStore/Migrations.swift`
 -- must produce exactly this schema, and `MigrationTests.testSchemaMatchesReference`
@@ -754,6 +755,8 @@ CREATE TABLE addressBook (
     -- addressBookShares: the DAV `unbind` privilege. Not the opposite of isReadOnly: cards may
     -- leave "Recently contacted", which nobody can write to (ADR-0153).
     canRemoveCards INTEGER NOT NULL DEFAULT 0,
+    -- addressBookDescription: card:addressbook-description, which only other clients write.
+    bookDescription TEXT,
     UNIQUE (loginId, url)
 );
 

@@ -5,7 +5,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # ADR-0096: Address-book management, vCard import and merge are queued card writes
 
-**Status:** Accepted; point 6 replaced by [ADR-0158](0158-the-social-picture-switch-is-the-servers.md)
+**Status:** Accepted; point 6 replaced by [ADR-0158](0158-the-social-picture-switch-is-the-servers.md), and what a merge
+drops by [ADR-0277](0277-a-merge-loses-only-what-the-user-unticks.md)
 **Date:** 2026-10-04
 **Decided by:** WS-36
 

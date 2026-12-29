@@ -15,6 +15,7 @@ enum MirrorDAVNames {
     static let write = DAVQualifiedName(DAVQualifiedName.dav, "write")
     static let unbind = DAVQualifiedName(DAVQualifiedName.dav, "unbind")
     static let all = DAVQualifiedName(DAVQualifiedName.dav, "all")
+    static let bookDescription = DAVQualifiedName(DAVQualifiedName.carddav, "addressbook-description")
 
     /// `write-content` is what PUT needs, and `unbind` what taking a card out of its book needs;
     /// `write` and `all` aggregate both (RFC 3744 §3.12). Nil when the server listed no privileges.
@@ -58,11 +59,14 @@ public struct AddressBookListing: Sendable, Equatable {
     public var syncToken: String?
     /// `oc:invite`: who the book is shared with. Empty for a book somebody else shared.
     public var shares: [CalendarShare]
+    /// `card:addressbook-description`, nil when empty.
+    public var bookDescription: String?
 
     /// What `ContactsSync` asks the address book home for.
     static let properties: [DAVQualifiedName] = [
         .resourcetype, .displayname, .syncToken, .currentUserPrivilegeSet,
         MirrorDAVNames.ocEnabled, MirrorDAVNames.ocReadOnly, MirrorDAVNames.ocOwnerPrincipal, .invite,
+        MirrorDAVNames.bookDescription,
     ]
 
     /// The address books of a Depth-1 listing, in server order; the home itself and any
@@ -83,9 +87,16 @@ public struct AddressBookListing: Sendable, Equatable {
                 canRemoveCards: MirrorDAVNames.grants(MirrorDAVNames.unbind, on: resource) ?? !readOnly,
                 sharedBy: MirrorDAVNames.sharedBy(resource, ownPrincipalPath: ownPrincipalPath),
                 syncToken: resource.syncToken,
-                shares: resource.shares ?? []
+                shares: resource.shares ?? [],
+                bookDescription: description(of: resource)
             )
         }
+    }
+
+    private static func description(of resource: DAVResource) -> String? {
+        let text = resource.property(MirrorDAVNames.bookDescription)?.text?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.flatMap { $0.isEmpty ? nil : $0 }
     }
 
     func record(loginId: Int64, position: Int) -> AddressBookRecord {
@@ -97,7 +108,8 @@ public struct AddressBookListing: Sendable, Equatable {
             canRemoveCards: canRemoveCards,
             isEnabled: isEnabled,
             sharedBy: sharedBy,
-            position: position
+            position: position,
+            bookDescription: bookDescription
         )
     }
 }

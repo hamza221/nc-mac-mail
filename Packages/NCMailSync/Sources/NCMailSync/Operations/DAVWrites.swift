@@ -12,7 +12,7 @@ public import NCMailStore
 /// | Kind | Uses |
 /// | --- | --- |
 /// | `contactPut` | `href`, `body` (the full vCard), `etag` (nil creates), `editedProperties` |
-/// | `contactDelete` | `href`, `etag`, `transfer` when it is half of a move to another login |
+/// | `contactDelete` | `href`, `etag`, `transfer` when it is half of a move to another login, `mergedInto` |
 /// | `contactMove` | `contactId`, `href` (where it was), `etag`, `destinationHref`, `destinationAddressBookId` |
 /// | `addressBookCreate` | `href` (the new collection), `displayName`, `color` |
 /// | `addressBookUpdate` | `href`, `displayName`, `color` |
@@ -79,6 +79,9 @@ public struct DAVWritePayload: Codable, Sendable, Equatable {
     /// Set while the row waits for the user's decision.
     var conflict: CalendarStop?
     var transfer: CalendarTransfer?
+    /// On a deletion: the row of the contact this one was merged into. It waits until that one is saved,
+    /// because until then this card is the only one that has what came from it (ADR-0276).
+    var mergedInto: Int64?
     /// Which requests of this write went out. Nil until the first one.
     var progress: CalendarProgress?
     /// Undoes on the server what a discarded write had done there. The mirror is as it should be
