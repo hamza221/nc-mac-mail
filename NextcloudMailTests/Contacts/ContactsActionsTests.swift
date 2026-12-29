@@ -61,7 +61,7 @@ struct ContactsActionsTests {
         var draft = ContactDraft.new(uid: "ws35-\(given)")
         draft.given = given
         draft.family = "Gilmore"
-        draft.fields.append(.init(kind: .email, type: "HOME", value: "\(given.lowercased())@example.invalid"))
+        draft.rows.append(.init(.email, value: "\(given.lowercased())@example.invalid"))
         let id = try #require(try await f.actions.create(draft, in: f.book))
         return try #require(try await f.store.contact(id: id))
     }

@@ -233,6 +233,9 @@ old one stays.*
 | [0260](0260-a-date-without-a-year-in-every-spelling.md) | A date without a year is read in every spelling and written in the card's own; an anniversary is one fact on up to three lines | Accepted |
 | [0261](0261-a-contact-is-edited-line-by-line.md) | A contact is edited line by line; a line has types or a custom label, and unchanged lines are not written | Accepted — extends 0075 |
 | [0262](0262-one-contact-search-table.md) | One contact search table with nine columns, of which autocomplete reads three; groups are rows | Accepted — extends 0072 |
+| [0264](0264-a-qr-code-holds-the-whole-card-or-none.md) | A QR code holds the whole card without its picture, or there is none | Accepted |
+| [0265](0265-only-what-the-user-typed-is-checked.md) | Only what the user typed is checked, and only the web opens from a card | Accepted |
+| [0266](0266-an-edit-is-saved-over-the-version-it-started-from.md) | An edit is saved over the version it started from | Accepted — extends 0082 |
 | [0272](0272-what-a-card-says-and-where-it-is-are-folded-apart.md) | What a card says and where it is are folded apart, and a card that moved is looked for | Accepted — extends 0153 |
 | [0273](0273-a-contact-change-the-server-refuses-waits-with-a-reason.md) | A contact or address book change the server refuses waits with a reason | Accepted — extends 0082 |
 | [0274](0274-a-contacts-pass-shows-the-books-as-the-queue-will-leave-them.md) | A contacts pass shows the list of books as it will be once the queue is sent | Accepted |

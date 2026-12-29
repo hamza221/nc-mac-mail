@@ -124,7 +124,7 @@ struct ContactsLiveTests {
         // Offline: no drainer. The edit is local at once and waits in the queue.
         var draft = ContactDraft(card: try #require(try VCardParser.parse(record.vcard).first))
         draft.title = "Edited offline"
-        draft.fields.append(.init(kind: .phone, type: "CELL", value: "+1 555 0135"))
+        draft.rows.append(.init(.phone, value: "+1 555 0135", types: "CELL"))
         draft.categories = ["WS35 Live"]
         let started = ContinuousClock.now
         try await live.actions.save(draft, over: record, in: live.book)
@@ -213,7 +213,7 @@ struct ContactsLiveTests {
         var record = try #require(try await live.store.contacts(addressBookId: bookId).first { $0.href == href })
         // Gravatar keys on the address; this one has a public Gravatar (as the recorder uses).
         var draft = ContactDraft(card: try #require(try VCardParser.parse(record.vcard).first))
-        draft.fields.append(.init(kind: .email, type: "HOME", value: "beau@dentedreality.com.au"))
+        draft.rows.append(.init(.email, value: "beau@dentedreality.com.au"))
         try await live.actions.save(draft, over: record, in: live.book)
         try await live.drain()
         _ = try await live.sync.runPass()

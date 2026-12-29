@@ -112,6 +112,23 @@ extension VCard {
         editFirst(name) { $0.replaceValue(ContentLine.escape(text)) }
     }
 
+    /// A property made of parts, such as `N` and `ORG` (`;`) or `NICKNAME` (`,`): the other way round of
+    /// ``DirectoryProperty/decodedComponents(separator:)``. A part that stays keeps its text, so a comma
+    /// that another client wrote bare in one of them is still bare. Only empty parts remove the property.
+    public mutating func setComponents(_ components: [String], separator: Character, for name: String) {
+        func trimmed(_ parts: [String]) -> [String] {
+            Array(parts.prefix((parts.lastIndex { !$0.isEmpty } ?? -1) + 1))
+        }
+        let written = property(name).map { ContentLine.splitUnescaped($0.rawValue, on: separator) } ?? []
+        let before = written.map(ContentLine.unescape)
+        guard trimmed(components) != trimmed(before) else { return }
+        guard !trimmed(components).isEmpty else { return remove(at: indices(name)) }
+        let parts = components.enumerated().map { index, part in
+            index < before.count && before[index] == part ? written[index] : ContentLine.escape(part)
+        }
+        editFirst(name) { $0.replaceValue(parts.joined(separator: String(separator))) }
+    }
+
     // MARK: - Helpers
 
     private func text(_ name: String) -> String? {
