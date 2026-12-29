@@ -221,7 +221,8 @@ struct AddressBookShareSheet: View {
 
     /// As high as its rows, up to a few of them.
     @ViewBuilder
-    private func list<Item: Identifiable>(_ items: [Item], @ViewBuilder row: @escaping (Item) -> some View) -> some View {
+    private func list<Item: Identifiable>(_ items: [Item], @ViewBuilder row: @escaping (Item) -> some View) -> some View
+    {
         let rows = VStack(spacing: theme.metrics.spacing.standard) { ForEach(items) { row($0) } }
         if items.count > Self.shownRows {
             ScrollView { rows }.frame(height: Self.listHeight)
@@ -236,7 +237,8 @@ struct AddressBookShareSheet: View {
         return CalendarPersonRow(name: row.name, detail: nil, kind: row.share.kind) {
             if let note {
                 Text(verbatim: note).font(.caption).fixedSize()
-                    .foregroundStyle(row.problem == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(theme.colors.error.element))
+                    .foregroundStyle(
+                        row.problem == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(theme.colors.error.element))
             }
             if row.problem != nil {
                 Button("Discard") { Task { await model.discard(row) } }
@@ -244,7 +246,8 @@ struct AddressBookShareSheet: View {
             } else if !isLeaving {
                 Toggle(
                     "Can edit",
-                    isOn: Binding(get: { row.share.canWrite }, set: { new in Task { await model.setCanWrite(row, new) } })
+                    isOn: Binding(
+                        get: { row.share.canWrite }, set: { new in Task { await model.setCanWrite(row, new) } })
                 )
                 .toggleStyle(.switch).controlSize(.small).fixedSize()
                 .accessibilityLabel(Text("\(row.name) can edit"))

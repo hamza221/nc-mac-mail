@@ -346,13 +346,14 @@ final class ContactImportModel {
     private func run(
         _ file: File, created: inout [NewBook: AddressBookRecord], result: inout Result, total: Int
     ) async throws {
-        guard let login = logins.first(where: { login in
-            switch file.target {
-            case .new(let id): login.id == id
-            case .book(let id): targets(of: login).contains { $0.id == id }
-            case nil: false
-            }
-        }), let loginId = try await store.login(for: login.identity)?.id
+        guard
+            let login = logins.first(where: { login in
+                switch file.target {
+                case .new(let id): login.id == id
+                case .book(let id): targets(of: login).contains { $0.id == id }
+                case nil: false
+                }
+            }), let loginId = try await store.login(for: login.identity)?.id
         else { throw ContactWriteError.noSuchAddressBook }
         let actions = AddressBookActions(loginId: loginId, store: store, queue: queue(login.id))
 

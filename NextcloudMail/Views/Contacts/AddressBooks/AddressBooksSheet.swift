@@ -52,7 +52,9 @@ struct AddressBooksSheet: View {
             if let status {
                 Text(status).font(.caption).foregroundStyle(.secondary)
             }
-            if let addresses = CardDAVAddresses(account: session.accounts.first { $0.id == sessionId }, books: model.books) {
+            if let addresses = CardDAVAddresses(
+                account: session.accounts.first { $0.id == sessionId }, books: model.books)
+            {
                 Divider()
                 Text("Other apps and devices").font(.headline).accessibilityAddTraits(.isHeader)
                 VStack(spacing: theme.metrics.spacing.standard) {
@@ -319,7 +321,8 @@ extension AddressBookActions {
         case ContactWriteError.changed:
             String(localized: "One of these contacts has just changed. Look at the choices again.")
         case ContactWriteError.stillArriving:
-            String(localized: "One of these contacts is still on its way from your other account. Try again in a moment.")
+            String(
+                localized: "One of these contacts is still on its way from your other account. Try again in a moment.")
         default:
             {
                 ContactsBrowser.logger.error(

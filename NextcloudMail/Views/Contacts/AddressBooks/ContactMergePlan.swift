@@ -64,7 +64,9 @@ nonisolated struct ContactMergePlan: Equatable, Sendable {
             var mine = kept.rows(field)
             for (row, index) in zip(other.rows(field), Self.lines(field.rawValue, of: other)) where !row.isEmpty {
                 // The same on both cards, however it is written, is one line. Two labels are two lines.
-                let twin = mine.firstIndex { Self.isSame($0, row) && ($0.label ?? row.label) == (row.label ?? $0.label) }
+                let twin = mine.firstIndex {
+                    Self.isSame($0, row) && ($0.label ?? row.label) == (row.label ?? $0.label)
+                }
                 guard let twin else {
                     if !theirs.contains(where: { Self.isSame($0.row, row) && $0.row.label == row.label }) {
                         theirs.append((row, index))

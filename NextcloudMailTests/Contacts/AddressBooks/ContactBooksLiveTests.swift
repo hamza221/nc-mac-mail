@@ -39,7 +39,14 @@ struct ContactBooksLiveTests {
         var actions: AddressBookActions { AddressBookActions(loginId: loginId, store: store, queue: queue) }
 
         init(_ server: URL, _ user: String, _ password: String) async throws {
-            dav = DAVClient(server: server, credentials: BasicCredentials(loginName: user, appPassword: password))
+            // A Mac that naps during the run counts the nap towards the usual minute.
+            // swiftlint:disable ncm_no_urlsession_outside_net
+            let patient = URLSessionConfiguration.ephemeral
+            patient.timeoutIntervalForRequest = 3600
+            dav = DAVClient(
+                server: server, credentials: BasicCredentials(loginName: user, appPassword: password),
+                transport: URLSessionTransport(session: URLSession(configuration: patient)))
+            // swiftlint:enable ncm_no_urlsession_outside_net
             identity = ServerIdentity(serverURL: server, loginName: user)
             store = try MailStore.inMemory()
             loginId = try #require(try await store.ensureLogin(identity).id)
@@ -76,11 +83,12 @@ struct ContactBooksLiveTests {
                         let uid = card.uid
                     else { return nil }
                     return (uid, card)
-                }) { first, _ in first }
+                }
+            ) { first, _ in first }
         }
     }
 
-    @Test(.enabled(if: server != nil), .timeLimit(.minutes(5)))
+    @Test(.enabled(if: server != nil), .timeLimit(.minutes(60)))
     func everythingTheViewsDoReachesTheServer() async throws {
         let environment = ProcessInfo.processInfo.environment
         let server = try #require(Self.server)
@@ -231,9 +239,9 @@ struct ContactBooksLiveTests {
     }
 
     private func wait(_ condition: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
+        let deadline = SuspendingClock.now + .seconds(10)
         while !condition() {
-            try #require(ContinuousClock.now < deadline, "nothing changed")
+            try #require(SuspendingClock.now < deadline, "nothing changed")
             try await Task.sleep(for: .milliseconds(10))
         }
     }

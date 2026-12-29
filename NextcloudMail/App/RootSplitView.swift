@@ -100,7 +100,9 @@ struct RootSplitView: View {
                     ContactChangesFooter(changes: contactChanges)
                     if session.calendar.conflicts.items.isEmpty {
                         // "Actions waiting" would only say the same with less.
-                        if contactChanges.counts.problems == 0 { StatusFooter(status: session.status, retry: { session.engine.retryFailedActions() }) }
+                        if contactChanges.counts.problems == 0 {
+                            StatusFooter(status: session.status, retry: { session.engine.retryFailedActions() })
+                        }
                     } else {
                         CalendarConflictFooter(conflicts: session.calendar.conflicts, clock: session.calendar.clock)
                     }

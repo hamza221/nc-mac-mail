@@ -295,7 +295,8 @@ struct VCardExchangeTests {
         let file = "BEGIN:VCARD\r\nUID:a\r\nFN:A\r\nEND:VCARD\r\nBEGIN:VCARD\r\nUID:b\r\nFN:B\r\nEND:VCARD\r\n"
         let cards = try VCardParser.parse(file)
         try await f.actions.importCards(
-            try VCardImportPlan.make(cards: cards, bookURL: f.book.url, existing: []).items, into: f.book) { _ in }
+            try VCardImportPlan.make(cards: cards, bookURL: f.book.url, existing: []).items, into: f.book
+        ) { _ in }
         let records = try await f.store.contacts(addressBookId: bookId)
         let (kept, other) = (try #require(records.first), try #require(records.last))
         let otherId = try #require(other.id)

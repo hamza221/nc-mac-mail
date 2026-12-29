@@ -182,7 +182,9 @@ final class ContactChanges {
     ) async -> (name: String, what: String) {
         let payload = write.payload
         let book =
-            payload.displayName.flatMap { payload.sharee == nil ? $0 : nil } ?? payload.addressBookId.flatMap { books[$0] }
+            payload.displayName.flatMap { payload.sharee == nil ? $0 : nil } ?? payload.addressBookId.flatMap {
+                books[$0]
+            }
             ?? payload.before.addressBook?.displayName ?? payload.before.displayName
             ?? String(localized: "Address book")
         let sharee =
@@ -208,7 +210,8 @@ final class ContactChanges {
             name = contact.displayName
         }
         if name == nil {
-            name = [payload.body, payload.before.body].lazy.compactMap(\.self)
+            name =
+                [payload.body, payload.before.body].lazy.compactMap(\.self)
                 .compactMap { (try? VCardParser.parse($0))?.first?.formattedName }.first
         }
         let what =
@@ -256,7 +259,8 @@ nonisolated extension ContactChanges.Reason {
         case .refused:
             String(localized: "The address book may be read-only or gone, or sharing with them is not allowed.")
         case .duplicate:
-            String(localized: "The address book has a card of the same contact. Discard leaves the contact where it was.")
+            String(
+                localized: "The address book has a card of the same contact. Discard leaves the contact where it was.")
         case .changedAgain:
             String(localized: "Somebody changed the contact while yours was being saved. Try again, or keep theirs.")
         case .changedSinceCopied:

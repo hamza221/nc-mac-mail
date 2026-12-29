@@ -80,7 +80,8 @@ struct ContactMergeSheet: View {
                 }
                 // Radio buttons rather than segments, which cut long labels short.
                 .pickerStyle(.radioGroup)
-                Picker("Address book", selection: Binding(get: { bookId ?? kept.addressBookId }, set: { bookId = $0 })) {
+                Picker("Address book", selection: Binding(get: { bookId ?? kept.addressBookId }, set: { bookId = $0 }))
+                {
                     ForEach(VCardImportPlan.targets(browser.login(sessionId).books), id: \.id) { book in
                         Text(verbatim: book.displayName ?? String(localized: "Address book")).tag(book.id ?? 0)
                     }
@@ -158,9 +159,10 @@ struct ContactMergeSheet: View {
         {
             Image(nsImage: image).resizable().scaledToFit().frame(height: Self.pictureHeight)
                 .accessibilityLabel(
-                    Text(verbatim: side == .kept
-                        ? String(localized: "Picture of the kept contact")
-                        : String(localized: "Picture of the other contact")))
+                    Text(
+                        verbatim: side == .kept
+                            ? String(localized: "Picture of the kept contact")
+                            : String(localized: "Picture of the other contact")))
         } else {
             Text(verbatim: text(choice.name, side == .kept ? plan?.kept : plan?.other, lines)).lineLimit(4)
         }
@@ -238,7 +240,8 @@ struct ContactMergeSheet: View {
                 if let id = kept.id { browser.reveal(id) }
                 if stayed != nil {
                     browser.failure = String(
-                        localized: "The contacts were merged, but the result could not be moved to the other address book.")
+                        localized:
+                            "The contacts were merged, but the result could not be moved to the other address book.")
                 }
                 dismiss()
             } catch ContactWriteError.changed {

@@ -293,13 +293,15 @@ struct BooksScene {
             rect.fill()
             return true
         }
-        let png = NSBitmapImageRep(data: picture.tiffRepresentation ?? Data())?.representation(using: .png, properties: [:])
+        let png = NSBitmapImageRep(data: picture.tiffRepresentation ?? Data())?.representation(
+            using: .png, properties: [:])
         return (
             try await add(
                 "Sookie St. James", to: 0,
                 [
                     "N:St. James;Sookie;;;", "ORG:Dragonfly Inn", "TITLE:Chef", "item1.EMAIL:sookie@dragonfly.example",
-                    "item1.X-ABLABEL:Kitchen", "TEL;TYPE=CELL:+1 860 555 0101", "X-LIKES:Risotto", "SOUND:https://s.example",
+                    "item1.X-ABLABEL:Kitchen", "TEL;TYPE=CELL:+1 860 555 0101", "X-LIKES:Risotto",
+                    "SOUND:https://s.example",
                     "NOTE:Runs the kitchen at the inn, and wants the vegetables before seven in the morning.",
                     "CATEGORIES:Inn", "BDAY:1968-08-26",
                 ]),

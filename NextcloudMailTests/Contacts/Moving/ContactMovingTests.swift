@@ -158,9 +158,10 @@ struct ContactMovingTests {
         while changes.counts != .init(problems: 2, waiting: 1) { try await Task.sleep(for: .milliseconds(5)) }
         #expect(ContactChangesFooter.text(changes.counts) == "2 contact changes were not saved")
         let items = await changes.items()
-        #expect(items.map { "\($0.reason) \($0.name): \($0.what)" } == [
-            "duplicate luke: Move to “Work”", "waiting lane: Delete", "refused Work: Share with The band",
-        ])
+        #expect(
+            items.map { "\($0.reason) \($0.name): \($0.what)" } == [
+                "duplicate luke: Move to “Work”", "waiting lane: Delete", "refused Work: Share with The band",
+            ])
 
         #expect(await changes.discard(items.filter { $0.reason != .waiting }))
         #expect(await changes.items().map(\.name) == ["lane"])

@@ -49,7 +49,9 @@ private struct ContactDestinationButtons: View {
                 login.books.map { book in
                     .init(
                         name: book.displayName ?? String(localized: "Address book"), detail: nil,
-                        extras: [book.sharedBy.map { String(localized: "shared by \(AddressBookSharing.lastPart($0))") }]
+                        extras: [
+                            book.sharedBy.map { String(localized: "shared by \(AddressBookSharing.lastPart($0))") }
+                        ]
                     )
                 })
             Section {

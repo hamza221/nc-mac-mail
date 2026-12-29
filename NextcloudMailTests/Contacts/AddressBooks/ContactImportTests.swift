@@ -89,7 +89,8 @@ struct ContactImportTests {
                 try f.file("two.json", try FixtureBytes.data("contact-full-ws62.jcard.json")),
                 try f.file("three.xml", try FixtureBytes.data("contact-full-ws62.xcard.xml")),
                 try f.file("holiday.vcf", Data([0x89, 0x50, 0x4E, 0x47])),
-                try f.file("part.vcf", Data((Self.card("y", title: "") + "BEGIN:VCARD\r\nbroken\r\nEND:VCARD\r\n").utf8)),
+                try f.file(
+                    "part.vcf", Data((Self.card("y", title: "") + "BEGIN:VCARD\r\nbroken\r\nEND:VCARD\r\n").utf8)),
                 f.folder.appending(path: "not there.vcf"),
             ])
             let files = f.model.files
