@@ -97,7 +97,7 @@ struct ContactCardFixture {
         let browser = ContactsBrowser(store: mirror.store, queue: { [queue] _ in queue })
         let host = try ShellHost(mirror, size: size, look: look, takesClicks: true) { _ in
             AnyView(
-                content().environment(browser)
+                content().environment(browser).environment(\.controlActiveState, .key)
                     .frame(width: size.width, height: size.height, alignment: .top).background(.background))
         }
         return (host, browser)

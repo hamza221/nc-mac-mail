@@ -435,6 +435,7 @@ struct ContactPersonChooser: View {
                 .accessibilityLabel(Text("Search contacts"))
                 .focused($isSearching)
                 .onSubmit { if let first = matches.first { choose(first) } }
+                .submitScope()
             if matches.isEmpty {
                 Text(
                     people.isEmpty

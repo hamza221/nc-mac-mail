@@ -125,10 +125,15 @@ struct ContactCardView: View {
 
     private var actions: some View {
         HStack(spacing: theme.metrics.spacing.tight) {
-            ContactValueMenu(title: String(localized: "New message"), values: emails, isPrimary: true) { email in
+            ContactValueMenu(
+                title: String(localized: "New message"), choose: String(localized: "Write to another address"),
+                values: emails, isPrimary: true
+            ) { email in
                 openComposer(.new(accountId: login.accountIds.first, mailto: ContactLinks.mailto(email)))
             }
-            ContactValueMenu(title: String(localized: "Call"), values: phones) { number in
+            ContactValueMenu(
+                title: String(localized: "Call"), choose: String(localized: "Call another number"), values: phones
+            ) { number in
                 if let url = ContactLinks.tel(number) { openURL(url) }
             }
             Button {
@@ -273,28 +278,35 @@ nonisolated enum ContactRepairText {
     }
 }
 
-/// A button that takes the first of several values, with a menu for the others.
+/// A button for the first of several values, and a menu of all of them beside it. A split button of the system
+/// would be one control, but takes no colour.
 private struct ContactValueMenu: View {
     let title: String
+    /// What the menu says to somebody who does not see it.
+    let choose: String
     let values: [String]
     var isPrimary = false
     let action: (String) -> Void
 
+    @Environment(\.ncTheme) private var theme
+
     var body: some View {
         if let first = values.first {
-            if values.count == 1 {
+            HStack(spacing: theme.metrics.spacing.hairline) {
                 let button = Button(title) { action(first) }.help(first)
                 if isPrimary { button.buttonStyle(.primary) } else { button.buttonStyle(.secondary) }
-            } else {
-                Menu {
-                    ForEach(values, id: \.self) { value in Button(value) { action(value) } }
-                } label: {
-                    Text(verbatim: title)
-                } primaryAction: {
-                    action(first)
+                if values.count > 1 {
+                    Menu {
+                        ForEach(values, id: \.self) { value in Button(value) { action(value) } }
+                    } label: {
+                        MailSymbol.expand.view(size: .small, label: .text("\(choose)"))
+                    }
+                    .menuStyle(.button)
+                    .buttonStyle(.secondary)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help(choose)
                 }
-                .fixedSize()
-                .help(first)
             }
         }
     }

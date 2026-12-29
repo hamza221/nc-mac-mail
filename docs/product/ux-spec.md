@@ -1557,12 +1557,12 @@ saved through the queue, so all of it works offline but a picture from Nextcloud
 organisation; nicknames; address book. Under it:
 
 ```
-   [New message ▾]  [Call ▾]  [☆]  [Edit]  [⋯]
+   [New message][▾]  [Call][▾]  [☆]  [Edit]  [⋯]
    [View profile]  [Talk]  [Edit profile]          only those that apply
 ```
 
-- **New message** writes to the preferred, else the first, address. With several addresses its
-  arrow lists them all. **Call** is the same for numbers and hidden without one.
+- **New message** writes to the preferred, else the first, address. With several addresses the
+  menu beside it lists them all. **Call** is the same for numbers and hidden without one.
 - **View profile** opens the card's Nextcloud profile (a social network of the type Nextcloud).
 - **Talk** opens a conversation in the browser: only for an account of the server, that is a
   contact of the system address book, and only when the server has Talk

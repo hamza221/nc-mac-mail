@@ -32,6 +32,7 @@ struct ContactEditor: View {
     /// Gets the keyboard as soon as it is on screen: the name first, then each field that is added.
     @State private var arriving: Focus? = .name
     @State private var newGroup = ""
+    @State private var isSaved = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -51,6 +52,8 @@ struct ContactEditor: View {
                     }
                 }
                 .formStyle(.grouped)
+                // A text field in a form keeps Return to itself, so the button never hears of it.
+                .onSubmit(save)
             }
             Divider()
             HStack {
@@ -58,14 +61,23 @@ struct ContactEditor: View {
                 Spacer()
                 Button("Cancel", role: .cancel, action: onCancel)
                     .keyboardShortcut(.cancelAction)
-                Button("Save") { onSave(draft) }
+                Button("Save", action: save)
                     .keyboardShortcut(.defaultAction)
                     .buttonStyle(.primary)
-                    .disabled(!draft.hasChanges || !draft.problems.isEmpty)
+                    .disabled(!canSave)
                     .help(saveHelp)
             }
             .padding(theme.metrics.spacing.standard)
         }
+    }
+
+    private var canSave: Bool { draft.hasChanges && draft.problems.isEmpty }
+
+    /// Once: the editor closes when the write is queued, and Return can come again before that.
+    private func save() {
+        guard canSave, !isSaved else { return }
+        isSaved = true
+        onSave(draft)
     }
 
     /// The fields a contact can have several of, in the web's order.
@@ -244,6 +256,7 @@ struct ContactEditor: View {
             HStack {
                 TextField("New group", text: $newGroup)
                     .onSubmit(addGroup)
+                    .submitScope()
                 Button("Add", action: addGroup)
                     .disabled(newGroup.trimmingCharacters(in: .whitespaces).isEmpty)
                     .accessibilityLabel(Text("Add group"))

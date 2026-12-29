@@ -107,9 +107,19 @@ struct ContactCardHostedTests {
             "\(String(describing: host.window.firstResponder)) \(typing(host)?.string ?? "-")")
         typing(host)?.insertText("Ada Forty", replacementRange: NSRange(location: 0, length: 3))
 
-        // A field that is added gets it.
+        // Return adds the group that was typed, and does not save.
+        let group = try #require(
+            host.views(NSTextField.self).filter(\.isEditable)
+                .min { $0.convert($0.bounds, to: nil).minY < $1.convert($1.bounds, to: nil).minY })
+        host.window.makeFirstResponder(group)
+        typing(host)?.insertText("Inn", replacementRange: NSRange(location: 0, length: 0))
+        try host.key(36, "\r")
+        #expect(await waitUntil { host.says("Inn") && group.stringValue.isEmpty })
+        #expect(try await fixture.queue.pendingDAVWrites(loginId: fixture.loginId).isEmpty)
+
+        // A field that is added gets the keyboard.
         try host.menu(with: "Federated Cloud ID").choose("Website")
-        try #require(await waitUntil { typing(host)?.string.isEmpty == true })
+        try #require(await waitUntil { typing(host).map { $0.string.isEmpty && $0.delegate !== group } == true })
         typing(host)?.insertText("not a site", replacementRange: NSRange(location: 0, length: 0))
         #expect(await waitUntil { host.says("This is not a web address") })
         try host.key(36, "\r")
@@ -123,6 +133,8 @@ struct ContactCardHostedTests {
         #expect(await waitUntil { !host.says("Add more info") })
         let card = try await fixture.card(id)
         #expect(card.formattedName == "Ada Forty" && card.property("URL")?.rawValue == "https://ada.example")
+        #expect(card.categories == ["Inn"])
+        #expect(try await fixture.queue.pendingDAVWrites(loginId: fixture.loginId).count == 1)
     }
 
     @Test func aLineIsHeardWithItsTypeInTheEditor() async throws {

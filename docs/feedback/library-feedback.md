@@ -2120,12 +2120,14 @@ not tell its delegate that they were declared either, so refusing such a file ne
 `"\r\n"` is one `Character`, equal to neither `"\r"` nor `"\n"`: an escape that switches over characters lets
 it through, and a pasted text then writes a property of its own into the card.
 
-### The contact card and editor: a split button without a style, and a row nobody hears whole
+### The contact card and editor: a split button without a colour, and a row nobody hears whole
 **Workstream:** WS-63 · **Component:** `NCButtonStyle`, `NCProfileCard`, `NCNoteCard`; SwiftUI `Grid`, `DatePicker` · **Severity:** missing
 **Where:** NextcloudMail/Views/Contacts/ContactCardView.swift, ContactFacts.swift, ContactEditorFields.swift
-"New message" with several addresses is a `Menu` with a `primaryAction`, and `NCButtonStyle` styles buttons only,
-so it is grey beside the filled button of a contact with one address. What would have helped: a menu style with the
-same roles. A label and its value in a `GridRow` are two elements for VoiceOver, and the value alone ("she/her")
+"New message" with several addresses would be a `Menu` with a `primaryAction`, but that takes no `NCButtonStyle`,
+not even with `.menuStyle(.button)`: it stays grey. So there is a button with a menu beside it. What would have
+helped: an `NCSplitButton` in the roles of the buttons. A label and its value in a `GridRow` are two elements for VoiceOver, and the value alone ("she/her")
 says nothing: an `NCDetailRow(title:detail:value:link:)` that speaks all three would serve every detail pane.
 `NCNoteCard` joins its content into one element, so a button in it cannot be pressed; the repair line uses this
-app's `QuestionBar`. From SwiftUI: a `DatePicker` always shows a year, so a birthday without one needs two menus.
+app's `QuestionBar`. From SwiftUI: a `DatePicker` always shows a year, so a birthday without one needs two menus. A focus that
+is set while SwiftUI still handles the press that brought the field is lost without a word, and a `TextField` in a
+`Form` keeps Return from the default button, so the form needs its own `onSubmit`.
