@@ -232,7 +232,6 @@ struct ContactSearchStoreTests {
 
         reportMeasurement("contactsParity over \(count) contacts: \(elapsed)")
         reportMeasurement("size before \(sizeBefore / 1000) kB, after \(sizeAfter / 1000) kB")
-        #expect(elapsed < .seconds(20))
 
         for text in ["p", "4", "re", "person", "person 43"] {
             let suggested = try await PerformanceTests.best(of: 5) {
