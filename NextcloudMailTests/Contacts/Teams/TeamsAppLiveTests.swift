@@ -11,6 +11,33 @@ import Testing
 
 @testable import NextcloudMail
 
+/// Says when there is time for a request. A laptop with its lid closed wakes for some seconds every few
+/// minutes, and a request that is out when it goes back to sleep fails.
+@MainActor
+private final class Wakefulness {
+    private var offset: Duration
+    private var wokeAt: ContinuousClock.Instant?
+    private let start = (ContinuousClock.now, SuspendingClock.now)
+
+    init() { offset = .zero }
+
+    private func look() {
+        let now = (ContinuousClock.now, SuspendingClock.now)
+        let asleep = (now.0 - start.0) - (now.1 - start.1)
+        if asleep - offset > .seconds(1) { wokeAt = now.0 }
+        offset = asleep
+    }
+
+    /// At once on a Mac that never slept meanwhile, else in the first seconds after it woke.
+    func moment() async {
+        look()
+        while let wokeAt, ContinuousClock.now - wokeAt > .seconds(4) {
+            try? await Task.sleep(for: .milliseconds(100), clock: .suspending)
+            look()
+        }
+    }
+}
+
 /// Teams in the app's real window, with its real engines, against a live server. Off unless asked for. What
 /// it makes is called `ws67-live…` and deleted again; the pictures go to `ncmail-teams-live` in the sandbox's
 /// temporary directory:
@@ -27,6 +54,7 @@ import Testing
 @MainActor
 struct TeamsAppLiveTests {
     private let environment = ProcessInfo.processInfo.environment
+    private let wake = Wakefulness()
 
     /// Somebody else on the same server, without a window.
     private struct Other {
@@ -72,6 +100,16 @@ struct TeamsAppLiveTests {
             try? await Task.sleep(for: .milliseconds(100), clock: clock)
         }
         return false
+    }
+
+    private func run(_ other: Other, _ command: TeamCommand) async -> CommandOutcome {
+        await wake.moment()
+        return await other.fetcher.run(command)
+    }
+
+    private func send(_ live: Live, _ command: TeamCommand) async -> String? {
+        await wake.moment()
+        return await live.teams.perform(command)
     }
 
     private func save(_ window: NSWindow, _ name: String) async throws {
@@ -120,6 +158,7 @@ struct TeamsAppLiveTests {
 
         // An apostrophe and an ampersand: the collective is found by the server's version of the name.
         let title = "ws67-live O'Neil & Co \(UUID().uuidString.prefix(6))"
+        await wake.moment()
         let created = await teams.create(name: title, isLocal: false)
         #expect(created.failure == nil)
         let id = try #require(created.id)
@@ -161,15 +200,18 @@ struct TeamsAppLiveTests {
         let png = try #require(TeamsScene.picture())
         let loginId = try #require(live.teams.loginId)
         let root = live.dav.davRoot.appending(path: "files/\(live.name)/ws67-live-picture.jpg")
+        await wake.moment()
         try await live.dav.put(root, data: png, contentType: "image/jpeg", createOnly: true)
         let files = try #require(live.session.engine.files(sessionId: live.teams.sessionId))
         let entry = FilesEntry(
             path: "/ws67-live-picture.jpg", name: "ws67-live-picture.jpg", isFolder: false, mime: "image/jpeg",
             size: Int64(png.count), modifiedAt: nil, fileId: nil, hasPreview: nil)
         var fromFiles: Data?
+        await wake.moment()
         let refusal = await FilesActions.insertImage(
             entry, sync: files, store: live.teams.store, loginId: loginId
         ) { fromFiles = try? Data(contentsOf: $0) }
+        await wake.moment()
         try await live.dav.delete(root)
         #expect(refusal == nil && fromFiles == png)
 
@@ -183,7 +225,7 @@ struct TeamsAppLiveTests {
         draft.picture = .set(
             try #require(ContactPhotoTools.croppedJPEG(image, rect: CGRect(x: 0, y: 0, width: 200, height: 200))))
         for command in draft.commands(for: try live.team()) {
-            let failure = await live.teams.perform(command)
+            let failure = await send(live, command)
             #expect(failure == nil, "\(failure ?? "")")
         }
         let team = try live.team()
@@ -201,8 +243,8 @@ struct TeamsAppLiveTests {
         #expect(row?.answer(as: TeamPicture.self)?.data.isEmpty == false)
 
         // Too short a name is refused by the server too.
-        #expect(await live.teams.perform(.create(name: "ab")) == "Circle name is too short")
-        #expect(await live.teams.perform(.create(name: "ws67-live local", isLocal: true)) != nil)
+        #expect(await send(live, .create(name: "ab")) == "Circle name is too short")
+        #expect(await send(live, .create(name: "ws67-live local", isLocal: true)) != nil)
     }
 
     /// The second user sees the team, asks, takes it back, asks again and is let in.
@@ -210,15 +252,17 @@ struct TeamsAppLiveTests {
         let second = try await Other(
             live.server, try #require(environment["NCMAIL_LIVE_SECOND_USER"]),
             try #require(environment["NCMAIL_LIVE_SECOND_PASSWORD"]))
+        await wake.moment()
         _ = try await second.row(.teams, ServerResultKind.teamsKey)
         #expect(try await second.team(live.id)?.standing == .outside)
         #expect(try await second.team(live.id)?.canJoin == true)
-        #expect(await second.fetcher.run(.join(teamId: live.id)).isSuccess)
+        #expect(await run(second, .join(teamId: live.id)).isSuccess)
         #expect(try await second.team(live.id)?.standing == .requesting)
-        #expect(await second.fetcher.run(.leave(teamId: live.id)).isSuccess)
+        #expect(await run(second, .leave(teamId: live.id)).isSuccess)
         #expect(try await second.team(live.id)?.standing == .outside)
-        #expect(await second.fetcher.run(.join(teamId: live.id)).isSuccess)
+        #expect(await run(second, .join(teamId: live.id)).isSuccess)
 
+        await wake.moment()
         live.teams.refresh(force: true)
         #expect(
             await awake(
@@ -226,10 +270,11 @@ struct TeamsAppLiveTests {
         try await save(window, "request")
         let member = try #require(try live.team().members.first(where: \.isRequesting))
         #expect(try live.team().canAccept(member))
-        #expect(await live.teams.perform(.acceptMember(teamId: live.id, memberId: member.memberId)) == nil)
+        #expect(await send(live, .acceptMember(teamId: live.id, memberId: member.memberId)) == nil)
         #expect(try live.team().memberCount == 2)
-        #expect(await second.fetcher.run(.setDescription(teamId: live.id, description: "x")).isSuccess == false)
+        #expect(await run(second, .setDescription(teamId: live.id, description: "x")).isSuccess == false)
 
+        await wake.moment()
         let groups = try #require(
             try await second.row(.userGroups, ServerResultKind.teamsKey)?.answer(as: [UserGroup].self))
         if let group = groups.first {
@@ -242,6 +287,7 @@ struct TeamsAppLiveTests {
     private func adding(_ live: Live) async throws {
         let third = try #require(environment["NCMAIL_LIVE_THIRD_USER"])
         var found: [TeamCandidate]?
+        await wake.moment()
         let search = Task { @MainActor in
             await live.teams.follow(.teamCandidates, key: third) { found = $0?.answer(as: [TeamCandidate].self) }
         }
@@ -250,7 +296,7 @@ struct TeamsAppLiveTests {
         let user = try #require(TeamCandidates.offered(found ?? [], for: try live.team()).first { $0.id == third })
         let nobody = TeamCandidate(id: "ws67-live-nobody", type: .user, name: "Nobody")
         let address = TeamCandidate(id: "WS67-Live@example.net", type: .mail, name: "Address")
-        #expect(await live.teams.perform(.addMembers(teamId: live.id, [user, nobody, address])) == nil)
+        #expect(await send(live, .addMembers(teamId: live.id, [user, nobody, address])) == nil)
         let team = try live.team()
         #expect(TeamCandidates.missing([user, nobody, address], in: team) == [nobody])
         #expect(TeamCandidates.offered(found ?? [], for: team).contains(user) == false)
@@ -259,29 +305,33 @@ struct TeamsAppLiveTests {
 
     private func making(_ live: Live, window: NSWindow) async throws {
         let folder = "ws67-live-plans"
-        #expect(await live.teams.perform(.make(.folder(name: folder), teamId: live.id)) == nil)
-        let again = await live.teams.perform(.make(.folder(name: folder), teamId: live.id))
+        #expect(await send(live, .make(.folder(name: folder), teamId: live.id)) == nil)
+        let again = await send(live, .make(.folder(name: folder), teamId: live.id))
         #expect(again?.contains(folder) == true)
         // A team that is not there: the folder must not stay behind.
-        #expect(await live.teams.perform(.make(.folder(name: "ws67-live-orphan"), teamId: "ws67-nobody")) != nil)
+        #expect(await send(live, .make(.folder(name: "ws67-live-orphan"), teamId: "ws67-nobody")) != nil)
         let orphan = live.dav.davRoot.appending(path: "files/\(live.name)/ws67-live-orphan/")
+        await wake.moment()
         await #expect(throws: DAVError.self) {
             _ = try await live.dav.propfind(orphan, depth: .zero, properties: [.resourcetype])
         }
 
         let collective = TeamCommand.make(
             .collective(teamName: try live.team().collectiveName), teamId: live.id)
-        let refused = await live.teams.perform(collective)
+        let refused = await send(live, collective)
         #expect(refused == nil, "\(refused ?? "")")
-        #expect(await live.teams.perform(.delete(teamId: live.id)) != nil, "the collective is in the way")
+        #expect(await send(live, .delete(teamId: live.id)) != nil, "the collective is in the way")
 
         let loginId = try #require(live.teams.loginId)
-        let maker = TeamCalendars(center: live.session.calendar.management, store: live.teams.store)
+        let maker = TeamCalendars(
+            center: live.session.calendar.management, store: live.teams.store, patience: .seconds(1_800))
+        await wake.moment()
         let failure = await maker.make(live.title, for: live.id, sessionId: live.teams.sessionId, loginId: loginId)
         #expect(failure == nil, "\(failure ?? "")")
         let calendars = TeamCalendars.shared(
             with: live.id, among: try await live.teams.store.calendars(loginId: loginId))
         #expect(calendars.map(\.displayName) == [live.title])
+        await wake.moment()
         let refusedCalendar = await maker.make(
             "ws67-live orphan", for: "ws67-nobody", sessionId: live.teams.sessionId, loginId: loginId)
         #expect(refusedCalendar != nil)
@@ -304,6 +354,7 @@ struct TeamsAppLiveTests {
             server: live.server,
             credentials: BasicCredentials(
                 loginName: second, appPassword: try #require(environment["NCMAIL_LIVE_SECOND_PASSWORD"])))
+        await wake.moment()
         let home = live.server.appending(path: "remote.php/dav/calendars/\(second)", directoryHint: .isDirectory)
         #expect(try await theirs.calendarHome(home).calendars.contains { $0.displayName?.contains(live.title) == true })
     }
@@ -312,6 +363,7 @@ struct TeamsAppLiveTests {
     private func groupsAndRelated(_ live: Live) async throws {
         let second = try #require(environment["NCMAIL_LIVE_SECOND_USER"])
         let loginId = try #require(live.teams.loginId)
+        await wake.moment()
         await live.session.engine.serverResults(sessionId: live.teams.sessionId)?
             .request(kind: .relatedItems, key: second)
         #expect(
@@ -331,9 +383,11 @@ struct TeamsAppLiveTests {
         guard let loginId = live.teams.loginId else { return }
         for calendar in (try? await store.calendars(loginId: loginId)) ?? []
         where calendar.displayName?.hasPrefix("ws67-live") == true {
+            await wake.moment()
             try? await live.dav.delete(live.dav.resolve(href: calendar.url), permanently: true)
         }
         for folder in ["ws67-live-plans", "ws67-live-orphan"] {
+            await wake.moment()
             try? await live.dav.delete(live.dav.davRoot.appending(path: "files/\(live.name)/\(folder)/"))
         }
         // A team with a collective cannot be deleted before that is.
@@ -341,12 +395,13 @@ struct TeamsAppLiveTests {
             kind: ServerResultKind.teamResources.rawValue, key: live.id, loginId: loginId)
         for item in resources?.answer(as: [TeamResourceItem].self) ?? [] where item.provider == "collectives" {
             for path in ["collectives/\(item.itemId)", "collectives/trash/\(item.itemId)"] {
+                await wake.moment()
                 _ = try? await live.client.delete(
                     Endpoint<EmptyResponse>(
                         name: "live.collective", method: .delete, base: .server,
                         encodedPath: "ocs/v2.php/apps/collectives/api/v1.0/\(path)", isRetryable: false))
             }
         }
-        _ = await live.teams.perform(.delete(teamId: live.id))
+        _ = await send(live, .delete(teamId: live.id))
     }
 }
