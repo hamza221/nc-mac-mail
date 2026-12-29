@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # ADR-0102: The Contacts sidebar has no "Not grouped" entry
 
-**Status:** Accepted
+**Status:** Superseded by [ADR-0270](0270-not-grouped-is-a-scope.md)
 **Date:** 2026-10-04
 **Decided by:** WS-44's parity audit (defect D-4 against WS-35), on the code as built:
 `ContactsScope`, `ContactsSidebarSection` and `ContactsListing`

@@ -17,6 +17,8 @@ struct ContactsActions {
         case readOnly
         /// The card has no `UID`, which the social-avatar route names a card by.
         case noUID
+        /// The card's text does not parse, so it cannot be changed without losing something.
+        case unreadable
     }
 
     let loginId: Int64

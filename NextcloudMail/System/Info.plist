@@ -63,6 +63,35 @@ settings cannot spell. WS-42.
 			</array>
 		</dict>
 	</array>
+	<!-- WS-64. What the app drags within itself. SwiftUI drops nothing of a type that is only named
+	     in code (UTType(exportedAs:)). -->
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.nextcloud.mail.message-drag</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.nextcloud.mail.calendar-task-drag</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.nextcloud.mail.contact-drag</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSServices</key>
 	<array>
 		<dict>

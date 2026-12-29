@@ -6,8 +6,9 @@ import NextcloudUI
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The multi-selection pane's actions: Merge… (exactly two people), Export… and Delete. Delete
-/// goes through the list's own confirmation (`ContactsBrowser.requestDelete`).
+/// The multi-selection pane's actions: Merge… (exactly two people), Add to groups…, Export… and
+/// Delete, which goes through the list's own confirmation (`ContactsBrowser.requestDelete`). Add to
+/// groups and Delete work on the contacts that allow it, and the pane says how many do not.
 struct ContactBatchActions: View {
     let sessionId: String
 
@@ -15,35 +16,48 @@ struct ContactBatchActions: View {
     @Environment(\.ncTheme) private var theme
     @State private var merging: MergePair?
     @State private var export: VCardFile?
+    @State private var isGrouping = false
 
     var body: some View {
         let records = browser.selectedContacts(sessionId: sessionId)
-        let books = browser.login(sessionId).books
-        let readOnly = records.contains { record in
-            ContactsActions.readOnlyReason(books.first { $0.id == record.addressBookId }) != nil
-        }
+        let model = browser.login(sessionId)
+        let split = ContactsByRight(model.entries.filter { browser.selection.contains($0.id) }, books: model.books)
+        let readOnly = !split.readOnly.isEmpty
         let people = records.filter { !$0.isGroup }
-        HStack(spacing: theme.metrics.spacing.standard) {
-            Button("Merge…") {
-                if people.count == 2 { merging = MergePair(first: people[0], second: people[1]) }
-            }
-            .disabled(people.count != 2 || records.count != 2 || readOnly)
-            .help(
-                people.count == 2
-                    ? (readOnly
-                        ? String(localized: "One of these contacts is in a read-only address book.")
-                        : String(localized: "Merge these two contacts into one"))
-                    : String(localized: "Select exactly two contacts to merge them."))
-            Button("Export…") {
-                export = VCardFile(data: VCardExport.data(records), name: VCardExport.fileName(nil))
-            }
-            Button("Delete", role: .destructive) { browser.requestDelete(records) }
-                .disabled(readOnly)
+        VStack(spacing: theme.metrics.spacing.standard) {
+            HStack(spacing: theme.metrics.spacing.standard) {
+                Button("Merge…") {
+                    if people.count == 2 { merging = MergePair(first: people[0], second: people[1]) }
+                }
+                .disabled(people.count != 2 || records.count != 2 || readOnly)
                 .help(
-                    readOnly
-                        ? String(localized: "Some of these contacts are in a read-only address book.")
-                        : String(localized: "Delete \(records.count) contacts"))
+                    people.count == 2
+                        ? (readOnly
+                            ? String(localized: "One of these contacts is in a read-only address book.")
+                            : String(localized: "Merge these two contacts into one"))
+                        : String(localized: "Select exactly two contacts to merge them."))
+                Button("Add to groups…") { isGrouping = true }
+                    .disabled(split.writable.isEmpty || browser.groupWork.isBusy)
+                Button("Export…") {
+                    export = VCardFile(data: VCardExport.data(records), name: VCardExport.fileName(nil))
+                }
+                Button("Delete", role: .destructive) {
+                    browser.requestDelete(split.writable.map(\.record), leftOut: split.readOnly.count)
+                }
+                .disabled(split.writable.isEmpty)
+                .help(String(localized: "Delete \(split.writable.count) contacts"))
+            }
+            if readOnly {
+                Text(
+                    split.writable.isEmpty
+                        ? String(localized: "All of them are in a read-only address book.")
+                        : ContactGroupWording.batch(readOnly: split.readOnly.count)
+                )
+                .font(.callout).foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            }
         }
+        .sheet(isPresented: $isGrouping) { ContactAddToGroupsSheet(model: model, contacts: split) }
         .sheet(item: $merging) { pair in
             ContactMergeSheet(sessionId: sessionId, first: pair.first, second: pair.second)
         }

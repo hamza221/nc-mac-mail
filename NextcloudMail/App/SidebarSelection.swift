@@ -32,6 +32,9 @@ nonisolated enum ContactsScope: Hashable, Codable, Sendable {
     case addressBook(Int64)
     /// The vCard `CATEGORIES` value.
     case group(String)
+    /// Everybody without a group. An older version of the app cannot read this and opens on the
+    /// start mailbox instead (`NavigationState`).
+    case notGrouped
     /// The Team (circle) id.
     case team(String)
     case recent
