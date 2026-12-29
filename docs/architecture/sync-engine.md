@@ -332,12 +332,14 @@ however many mail accounts hang off it. WS-25 starts it. It speaks CardDAV throu
 the actor; a 404 on a home throws them away and the next pass rediscovers.
 
 **Address book list.** One `PROPFIND Depth: 1` on the home for `resourcetype`, `displayname`,
-`sync-token`, `current-user-privilege-set`, `oc:enabled`, `oc:read-only`, `oc:owner-principal` and
-`oc:invite` (fixtures `dav-addressbooks-ws24.xml`, `dav-addressbooks-ws65.xml`). Measured semantics:
+`carddav:addressbook-description`, `sync-token`, `current-user-privilege-set`, `oc:enabled`, `oc:read-only`,
+`oc:owner-principal` and `oc:invite` (fixtures `dav-addressbooks-ws24.xml`, `dav-addressbooks-ws65.xml`,
+`dav-addressbook-description-ws66.xml`). Measured semantics:
 
 | Column | From | Note |
 | --- | --- | --- |
 | `isEnabled` | `oc:enabled` | `0` disables; absent (404) means enabled. Web Contacts stores the toggle **on the server**, so the listing overwrites the mirror, except for a book with a queued `addressBookUpdate` |
+| `bookDescription` | `carddav:addressbook-description` | Shown, never written |
 | `isReadOnly` | `oc:read-only` = `1`, or no `write-content` in the privilege set | The system "Accounts" book and "Recently contacted" are read-only |
 | `canRemoveCards` | `unbind`, or `write` or `all`, in the privilege set | Whether a contact may leave the book ([ADR-0153](../decisions/0153-a-contact-moves-with-move-and-is-cloned-as-a-new-card.md)). "Recently contacted" is read-only and grants it |
 | `addressBookShare` rows | `oc:invite` | Own books only: the server does not tell a sharee who else there is ([ADR-0155](../decisions/0155-address-book-shares-are-mirrored-and-can-be-ended.md)) |
