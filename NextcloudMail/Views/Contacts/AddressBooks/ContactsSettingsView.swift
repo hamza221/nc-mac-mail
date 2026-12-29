@@ -1,82 +1,95 @@
 // SPDX-FileCopyrightText: Hamza Mahjoubi
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import Foundation
 import NCMailCore
 import NCMailStore
+import NCMailSync
 import NextcloudUI
 import SwiftUI
 
-/// Web Contacts' settings that are not address books: the sort order and "Update avatars from
-/// social media". Both are per-Mac `UserDefaults` values (ADR-0096).
+/// Web Contacts' settings that are not address books: the sort order, kept per Mac, and "Update avatars
+/// from social media", which is the server's own setting of one login (ADR-0158).
 struct ContactsSettingsView: View {
+    let sessionId: String
+
+    @Environment(AppSession.self) private var session
+    @Environment(ContactsBrowser.self) private var browser
     @Environment(\.dismiss) private var dismiss
     @Environment(\.ncTheme) private var theme
     @AppStorage(ContactsSortOrder.storageKey) private var orderKey = ContactsSortOrder.default.rawValue
-    @AppStorage(ContactsSocialAutoUpdate.storageKey) private var autoUpdate = false
+
+    /// Whether the server has such a job.
+    @State private var isOffered = false
+    /// Nil until the server has said, or the user has chosen.
+    @State private var updatesPictures: Bool?
+    @State private var failure: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: theme.metrics.spacing.standard) {
-            Text("Contacts settings").font(.headline)
+        CalendarManagementFrame(title: String(localized: "Contacts settings")) {
             Form {
                 Picker("Sort contacts by", selection: $orderKey) {
                     ForEach(ContactsSortOrder.allCases) { order in
                         Text(order.title).tag(order.rawValue)
                     }
                 }
-                Toggle("Update avatars from social media", isOn: $autoUpdate)
-                Text(
-                    "When on, opening a contact asks the server for its picture from a social network it lists, at most once a day per contact."
-                )
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+                if isOffered {
+                    Toggle(isOn: Binding(get: { updatesPictures ?? false }, set: set)) {
+                        Text("Update avatars from social media")
+                        Text("Your server looks for new pictures once a week.")
+                    }
+                    .toggleStyle(.switch)
+                    .disabled(updatesPictures == nil)
+                }
             }
-            HStack {
-                Spacer()
-                Button("Done") { dismiss() }
-                    .keyboardShortcut(.defaultAction)
+            .formStyle(.columns)
+            if let failure { CalendarFailureLine(text: failure) }
+        } buttons: {
+            Spacer()
+            Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+        }
+        .task(id: browser.login(sessionId).loginId) {
+            guard let loginId = browser.login(sessionId).loginId else { return }
+            await withTaskGroup(of: Void.self) { group in
+                group.addTask { await observeServer(loginId) }
+                group.addTask { await observeSetting(loginId) }
             }
         }
-        .padding(theme.metrics.spacing.comfortable)
-        .frame(width: 440)
-    }
-}
-
-/// The social-avatar auto-update. Web Contacts' switch turns on a server-side background job
-/// (`social/config/user/enableSocialSync`), a route this app has no client for; here the
-/// switch is per Mac and does the same work on view: opening a contact in a writable book
-/// queues a `contactSocialAvatar` for the first network the card supports, once per day per
-/// card (ADR-0096).
-enum ContactsSocialAutoUpdate {
-    static let storageKey = "contacts.socialAutoUpdate"
-    /// `[UID: seconds since 1970]` of the last request, so a card is asked about daily at most.
-    static let requestedKey = "contacts.socialAutoUpdate.requested"
-    nonisolated static let interval: TimeInterval = 24 * 60 * 60
-
-    /// Whether `uid` is due, given the stored stamps; pure for the tests.
-    nonisolated static func isDue(uid: String, stamps: [String: Double], now: Date) -> Bool {
-        guard let last = stamps[uid] else { return true }
-        return now.timeIntervalSince1970 - last >= interval
     }
 
-    static func viewed(_ record: ContactRecord, model: ContactsLoginModel, browser: ContactsBrowser) async {
-        guard let uid = record.uid, !uid.isEmpty, !record.isGroup,
-            let book = model.book(id: record.addressBookId), !book.isReadOnly,
-            let card = try? VCardParser.parse(record.vcard).first,
-            let network = ContactsActions.socialNetworks(for: card).first
-        else { return }
-        let defaults = UserDefaults.standard
-        var stamps = defaults.dictionary(forKey: requestedKey) as? [String: Double] ?? [:]
-        let now = Date()
-        guard isDue(uid: uid, stamps: stamps, now: now) else { return }
-        // A short dwell, so arrowing down the list does not queue a request per row passed.
-        try? await Task.sleep(for: .seconds(2))
-        guard !Task.isCancelled else { return }
-        stamps[uid] = now.timeIntervalSince1970
-        defaults.set(stamps, forKey: requestedKey)
-        // Nobody asked for this one, so a refusal (signed out) is not worth an alert.
-        guard let actions = browser.actions(sessionId: model.sessionId) else { return }
-        try? await actions.fetchSocialAvatar(network: network, contact: record, in: book)
+    private func observeServer(_ loginId: Int64) async {
+        do {
+            for try await row in browser.store.observeServerSnapshot(loginId: loginId) {
+                isOffered = ServerFeature.socialPictureSetting.isAvailable(on: row?.snapshot)
+            }
+        } catch { Self.stopped(error) }
+    }
+
+    private func observeSetting(_ loginId: Int64) async {
+        do {
+            for try await isOn in ContactWriter.observeUpdatesPicturesFromSocialNetworks(
+                loginId: loginId, in: browser.store)
+            {
+                updatesPictures = isOn
+            }
+        } catch { Self.stopped(error) }
+    }
+
+    private static func stopped(_ error: any Error) {
+        ContactsBrowser.logger.error(
+            "contact settings observation stopped: \(String(describing: type(of: error)), privacy: .public)")
+    }
+
+    private func set(_ isOn: Bool) {
+        failure = nil
+        Task {
+            do {
+                guard let actions = browser.actions(sessionId: sessionId), let queue = actions.queue else {
+                    throw AddressBookActions.Failure.noQueue
+                }
+                try await queue.contacts.setUpdatesPicturesFromSocialNetworks(isOn, loginId: actions.loginId)
+            } catch {
+                failure = AddressBookActions.message(for: error)
+            }
+        }
     }
 }

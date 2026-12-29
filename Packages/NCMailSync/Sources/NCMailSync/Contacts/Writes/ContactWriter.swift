@@ -12,7 +12,7 @@ public import NCMailStore
 /// for the network. What the server refuses later is a ``ContactProblem``.
 public struct ContactWriter: Sendable {
     let queue: MutationQueue
-    private var store: MailStore { queue.store }
+    var store: MailStore { queue.store }
 
     // MARK: - Contacts
 
@@ -256,7 +256,7 @@ public struct ContactWriter: Sendable {
             effect: LocalEffect(messageIds: [], rows: rows))
     }
 
-    private static func payload(for contact: ContactRecord, in book: AddressBookRecord) -> DAVWritePayload {
+    static func payload(for contact: ContactRecord, in book: AddressBookRecord) -> DAVWritePayload {
         DAVWritePayload(
             loginId: book.loginId, addressBookId: contact.addressBookId, contactId: contact.id, href: contact.href,
             etag: contact.etag, contactUID: contact.uid,
@@ -315,6 +315,10 @@ public enum ContactWriteError: Error, Sendable, Equatable {
     case notShared
     /// The stored card cannot be read.
     case unreadable
+    /// A contact is not any more what the merge was made from. Look again.
+    case changed
+    /// A contact has only just been moved here from another login, and is not on this server yet.
+    case stillArriving
 }
 
 extension AddressBookRecord {

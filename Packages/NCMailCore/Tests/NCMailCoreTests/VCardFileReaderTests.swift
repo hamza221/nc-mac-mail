@@ -143,4 +143,32 @@ struct VCardFileReaderTests {
         let deep = "<vcard>" + String(repeating: "<a>", count: 10_000)
         #expect(throws: VCardFileError.unreadable) { try XCardReader.read(Data(deep.utf8)) }
     }
+
+    @Test func theFormatIsReadFromTheFile() throws {
+        for name in ["contact-full-ws62.jcard.json", "contact-full-ws62.xcard.xml", Support.as40] {
+            let contents = try VCardFileReader.read(try FixtureBytes.data(name))
+            #expect(contents.cards.count == 1 && contents.skippedCount == 0, "\(name)")
+        }
+        #expect(try VCardFileReader.read(Data(" \r\n".utf8)).cards.isEmpty)
+        for text in ["{}", "[1,2]", "Name;Phone\r\nAda;1", "%PDF-1.7", "BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n"] {
+            #expect(throws: VCardFileError.unreadable) { try VCardFileReader.read(Data(text.utf8)) }
+        }
+        #expect(throws: VCardFileError.tooLarge(maximumBytes: 2)) {
+            try VCardFileReader.read(Data("BEGIN".utf8), maximumBytes: 2)
+        }
+    }
+
+    @Test func oneUnreadableVCardDoesNotCostTheOthers() throws {
+        let file = [
+            "BEGIN:VCARD", "FN:One", "END:VCARD", "BEGIN:VCARD", "FN:Broken", "no colon here", "END:VCARD",
+            "BEGIN:VCARD", "FN:Never ended", "BEGIN:VCARD", "FN:Zoë", "END:VCARD", "BEGIN:VCARD", "FN:Cut",
+        ].joined(separator: "\r\n")
+        for encoding in [String.Encoding.utf8, .utf16, .isoLatin1] {
+            let contents = try VCardFileReader.read(try #require(file.data(using: encoding)))
+            #expect(contents.cards.map(\.formattedName) == ["One", "Zoë"], "\(encoding)")
+            #expect(contents.skippedCount == 3)
+        }
+        let marked = Data([0xEF, 0xBB, 0xBF]) + Data("BEGIN:VCARD\nFN:Marked\nEND:VCARD".utf8)
+        #expect(try VCardFileReader.read(marked).cards.map(\.formattedName) == ["Marked"])
+    }
 }

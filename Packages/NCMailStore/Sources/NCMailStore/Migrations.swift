@@ -16,7 +16,7 @@ internal import NCMailCore
 /// once, by the identity fix in ADR-0033, and only because nothing had shipped: there was
 /// no installed mirror anywhere for a `v2` to migrate.
 enum MailStoreMigrations {
-    static let currentVersion = "addressBookShares"
+    static let currentVersion = "addressBookDescription"
 
     static var migrator: DatabaseMigrator {
         var migrator = DatabaseMigrator()
@@ -68,6 +68,9 @@ enum MailStoreMigrations {
         }
         migrator.registerMigration("addressBookShares", foreignKeyChecks: .immediate) { db in
             try db.execute(sql: addressBookShares)
+        }
+        migrator.registerMigration("addressBookDescription", foreignKeyChecks: .immediate) { db in
+            try db.execute(sql: "ALTER TABLE addressBook ADD COLUMN bookDescription TEXT")
         }
         return migrator
     }

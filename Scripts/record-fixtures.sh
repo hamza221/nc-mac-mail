@@ -870,6 +870,22 @@ if [ "${NCMAIL_FIXTURES_ONLY:-}" = contact-writes ]; then
     exit 0
 fi
 
+# --- An address book with a description (WS-66) ------------------------------
+# One scratch book, deleted again.
+#
+#   NCMAIL_FIXTURES_ONLY=address-book-description Scripts/record-fixtures.sh http://… user password
+
+if [ "${NCMAIL_FIXTURES_ONLY:-}" = address-book-description ]; then
+    book="$SERVER/remote.php/dav/addressbooks/users/$LOGIN/ncmail-ws66-described"
+    trap 'rawdav DELETE "$book/" >/dev/null' EXIT
+    echo "-- An address book with a description"
+    rawdav MKCOL "$book/" '' '<?xml version="1.0"?><d:mkcol xmlns:d="DAV:" xmlns:card="urn:ietf:params:xml:ns:carddav"><d:set><d:prop><d:resourcetype><d:collection/><card:addressbook/></d:resourcetype><d:displayname>WS66 scratch</d:displayname><card:addressbook-description>Suppliers &amp; guests</card:addressbook-description></d:prop></d:set></d:mkcol>' >/dev/null
+    dav dav-addressbook-description-ws66.xml PROPFIND "$book/" 0 \
+        '<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:o="http://owncloud.org/ns" xmlns:card="urn:ietf:params:xml:ns:carddav"><d:prop><d:resourcetype/><d:displayname/><d:sync-token/><d:current-user-privilege-set/><o:enabled/><o:read-only/><o:owner-principal/><o:invite/><card:addressbook-description/></d:prop></d:propfind>'
+    echo "done"
+    exit 0
+fi
+
 # --- Personal settings (WS-60) -----------------------------------------------
 # The days somebody is away, and the hours they work, both from the personal settings page. Needs an
 # administrator: the person is made for it and deleted again. The hours are the text that page writes.

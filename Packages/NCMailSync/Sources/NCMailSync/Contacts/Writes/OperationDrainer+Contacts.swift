@@ -74,7 +74,8 @@ extension OperationDrainer {
     ///   changed then.
     @discardableResult
     func discardContact(_ item: CollapsedOperation, rows: [PendingOperationRecord]) async throws -> Bool {
-        let discard = try await ContactDiscard(item, rows: rows, store: store, now: configuration.now())
+        var discard = try await ContactDiscard(item, rows: rows, store: store, now: configuration.now())
+        try await discard.restoreMerged(into: item, rows: rows, store: store, now: configuration.now())
         guard
             try await store.finish(
                 ids: discard.ids, applying: [LocalEffect(messageIds: [], rows: discard.effects)],

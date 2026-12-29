@@ -140,9 +140,9 @@ struct MigrationTests {
 
         let applied = try await queue.read { db in try MailStoreMigrations.migrator.appliedMigrations(db) }
         #expect(
-            applied.suffix(7) == [
+            applied.suffix(8) == [
                 "v5", "v6", "draftSignatureAndQuote", "calendarObjects", "calendarRemoval", "contactsParity",
-                "addressBookShares",
+                "addressBookShares", "addressBookDescription",
             ])
         #expect(applied.last == MailStoreMigrations.currentVersion)
         let account = try await queue.read { db in try AccountRecord.fetchOne(db) }
