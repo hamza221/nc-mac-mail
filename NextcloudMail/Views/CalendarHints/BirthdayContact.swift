@@ -30,7 +30,7 @@ struct BirthdayContact: View {
         HStack(spacing: theme.metrics.spacing.tight) {
             if let person {
                 Button("Show Contact") { SystemEvents.shared.post(.contact(person.contactId)) }
-                if let mailto = person.email.flatMap(ContactCardContentLinks.mailto) {
+                if let mailto = person.email.flatMap(ContactLinks.mailto) {
                     Button("Write") {
                         SystemEvents.shared.post(
                             person.accountId.map { .composeFrom(accountId: $0, mailto: mailto) }

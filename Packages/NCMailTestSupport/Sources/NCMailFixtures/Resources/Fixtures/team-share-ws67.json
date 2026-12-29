@@ -1,0 +1,48 @@
+{
+  "ocs": {
+    "meta": {
+      "status": "ok",
+      "statuscode": 200,
+      "message": "OK"
+    },
+    "data": {
+      "id": "23",
+      "share_type": 7,
+      "uid_owner": "admin",
+      "displayname_owner": "admin",
+      "permissions": 31,
+      "can_edit": true,
+      "can_delete": true,
+      "stime": 1798470434,
+      "parent": null,
+      "expiration": null,
+      "token": null,
+      "uid_file_owner": "admin",
+      "note": "",
+      "label": "",
+      "displayname_file_owner": "admin",
+      "path": "/ncmail-ws67 plans",
+      "item_type": "folder",
+      "item_permissions": 31,
+      "is-mount-root": false,
+      "mount-type": "",
+      "mimetype": "httpd/unix-directory",
+      "has_preview": false,
+      "storage_id": "home::admin",
+      "storage": 45,
+      "item_source": 957,
+      "file_source": 957,
+      "file_parent": 507,
+      "file_target": "/ncmail-ws67 plans",
+      "item_size": 0,
+      "item_mtime": 1798470434,
+      "original_displayname": null,
+      "share_with_displayname": "ncmail-ws67 crew (Team owned by admin)",
+      "share_with_avatar": "http://cloud.example.com/apps/circles/img/circles.svg",
+      "share_with": "TRACKINGID",
+      "mail_send": 1,
+      "hide_download": 0,
+      "attributes": null
+    }
+  }
+}

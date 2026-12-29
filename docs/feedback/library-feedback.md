@@ -2294,3 +2294,44 @@ No views, so nothing new for `NextcloudUI`. `XMLParser` with external entities o
 not tell its delegate that they were declared either, so refusing such a file needs a look at the bytes. And
 `"\r\n"` is one `Character`, equal to neither `"\r"` nor `"\n"`: an escape that switches over characters lets
 it through, and a pasted text then writes a property of its own into the card.
+
+### Teams: a changed picture, a third line, and buttons that wrap
+**Workstream:** WS-67 · **Component:** `NCAvatar`, `NCListItem`; SwiftUI `Menu` · **Severity:** friction
+**Where:** NextcloudMail/Views/Contacts/Teams/TeamDetailView.swift, OrgChartView.swift
+`NCAvatar` keeps a picture by the identity of its user, so a team whose picture was just replaced shows the old
+one until the `user` value differs: ours carries a hash of the picture. What would have helped: a picture version
+in `NCAvatar`. `NCListItem` has a title and a subtitle; "Manages 2 · Oversees 4" under a person's title needs a
+third line, so the chart's rows are our own. Five buttons over a narrow column need a layout that wraps, as the
+chips of the composer do: an `NCFlow` in the library would save each app its own. From SwiftUI: a borderless
+`Menu` is lower than a button beside it and lines up only in an `HStack`.
+
+### The contact card and editor: a split button without a colour, and a row nobody hears whole
+**Workstream:** WS-63 · **Component:** `NCButtonStyle`, `NCProfileCard`, `NCNoteCard`; SwiftUI `Grid`, `DatePicker` · **Severity:** missing
+**Where:** NextcloudMail/Views/Contacts/ContactCardView.swift, ContactFacts.swift, ContactEditorFields.swift
+"New message" with several addresses would be a `Menu` with a `primaryAction`, but that takes no `NCButtonStyle`,
+not even with `.menuStyle(.button)`: it stays grey. So there is a button with a menu beside it. What would have
+helped: an `NCSplitButton` in the roles of the buttons. A label and its value in a `GridRow` are two elements for VoiceOver, and the value alone ("she/her")
+says nothing: an `NCDetailRow(title:detail:value:link:)` that speaks all three would serve every detail pane.
+`NCNoteCard` joins its content into one element, so a button in it cannot be pressed; the repair line uses this
+app's `QuestionBar`. From SwiftUI: a `DatePicker` always shows a year, so a birthday without one needs two menus. A focus that
+is set while SwiftUI still handles the press that brought the field is lost without a word, and a `TextField` in a
+`Form` keeps Return from the default button, so the form needs its own `onSubmit`.
+
+### Contact groups: a list of people with a tick, and a dialog that forgets its question
+**Workstream:** WS-64 · **Component:** `NCNavigationItem`, none (`ContactPeoplePicker`); SwiftUI `confirmationDialog` · **Severity:** missing
+**Where:** NextcloudMail/Views/Contacts/Groups/
+Choosing several people from a list with a search is a sheet of its own here. `NCUserPicker` is a field with
+chips, which suits three recipients and not a group of forty. What would have helped: an
+`NCPeopleList(selection:)` with the search on top. `NCNavigationItem(actions:)` was right for the menu of a group,
+and its count stands further in than on the rows without a menu, so the numbers of one sidebar make two columns.
+SwiftUI, not the library: a `confirmationDialog` clears its binding before the task of its button runs. The
+delete question of the contact list read the state it had just cleared, and deleted nothing. `presenting:` gives
+the button the value.
+
+### SwiftUI, not the library: a drop of a type that is only named in code arrives empty
+**Workstream:** WS-64 · **Component:** none (`dropDestination(for:)`, `UTType(exportedAs:)`) · **Severity:** worth knowing
+**Where:** NextcloudMail/System/Info.plist, NextcloudMailTests/Contacts/Groups/ContactGroupsHostedTests.swift
+The row lights up, the drop is accepted, and the action gets an empty list. The type has to be in
+`UTExportedTypeDeclarations`; without it the log has "Failed to instantiate a content type" and nothing else
+says so. Messages dragged onto a folder had the same gap. A test finds it with an `NSDraggingInfo` of its own
+given to the view that registered for drags.

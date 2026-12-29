@@ -28,13 +28,16 @@ struct ContactsListView: View {
                 ContactRow(entry: entry, order: order, avatar: session.store.avatarLoader(for: entry.emails.first))
                     .tag(entry.id)
                     .contextMenu { menu(for: entry, model: model) }
+                    .draggable(browser.dragPayload(for: entry.id, sessionId: sessionId)) {
+                        Text(verbatim: dragTitle(entry))
+                    }
             }
         }
         .overlay {
             TeamScopeOverlay(sessionId: sessionId, scope: scope) { emptyState(model: model, isEmpty: rows.isEmpty) }
         }
         .searchable(text: $browser.searchText, placement: .toolbar, prompt: Text("Search contacts"))
-        .task(id: "\(sessionId)|\(browser.searchText)") {
+        .task(id: "\(sessionId)|\(browser.searchText)|\(browser.searchText.isEmpty ? 0 : model.revision)") {
             // A keystroke's worth of debounce; the FTS query itself is a few milliseconds.
             try? await Task.sleep(for: .milliseconds(120))
             guard !Task.isCancelled else { return }
@@ -83,14 +86,18 @@ struct ContactsListView: View {
         .confirmationDialog(
             deleteTitle,
             isPresented: Binding(
-                get: { !browser.pendingDelete.isEmpty }, set: { if !$0 { browser.pendingDelete = [] } }),
-            titleVisibility: .visible
-        ) {
+                get: { browser.pendingDelete != nil }, set: { if !$0 { browser.pendingDelete = nil } }),
+            titleVisibility: .visible, presenting: browser.pendingDelete
+        ) { deletion in
             Button("Delete", role: .destructive) {
-                Task { await browser.confirmDelete(sessionId: sessionId) }
+                Task { await browser.confirmDelete(deletion, sessionId: sessionId) }
             }
-        } message: {
-            Text("It is deleted from the server as well, as soon as this Mac is online.")
+        } message: { deletion in
+            let server =
+                deletion.records.count > 1
+                ? String(localized: "They are deleted from the server as well, as soon as this Mac is online.")
+                : String(localized: "It is deleted from the server as well, as soon as this Mac is online.")
+            Text(deletion.leftOut > 0 ? "\(server) \(ContactGroupWording.leavingOut(deletion.leftOut))" : server)
         }
         .alert(
             "Contacts",
@@ -103,7 +110,7 @@ struct ContactsListView: View {
     }
 
     private var deleteTitle: String {
-        let records = browser.pendingDelete
+        let records = browser.pendingDelete?.records ?? []
         if records.count == 1, let name = records.first?.displayName, !name.isEmpty {
             return String(localized: "Delete \(name)?")
         }
@@ -118,10 +125,21 @@ struct ContactsListView: View {
         case .favorites: String(localized: "Favorites")
         case .addressBook(let id): model.book(id: id)?.displayName ?? String(localized: "Address book")
         case .group(let name): name
+        case .notGrouped: String(localized: "Not grouped")
         case .team: String(localized: "Team")
+        case .userGroup: String(localized: "Group")
+        case .organizationChart: String(localized: "Organization chart")
         case .recent: String(localized: "Recently contacted")
         case .invitations: String(localized: "External invitations")
         }
+    }
+
+    private func dragTitle(_ entry: ContactEntry) -> String {
+        if browser.selection.count > 1, browser.selection.contains(entry.id) {
+            return String(localized: "\(browser.selection.count) contacts")
+        }
+        let name = entry.displayName(order: order)
+        return name.isEmpty ? String(localized: "No name") : name
     }
 
     @ViewBuilder
@@ -130,7 +148,7 @@ struct ContactsListView: View {
         let canEdit = ContactsActions.readOnlyReason(book) == nil
         if let email = entry.emails.first {
             Button("New message") {
-                openComposer(.new(accountId: model.accountIds.first, mailto: ContactCardContentLinks.mailto(email)))
+                openComposer(.new(accountId: model.accountIds.first, mailto: ContactLinks.mailto(email)))
             }
         }
         Button(entry.isFavorite ? "Remove from favorites" : "Add to favorites") {
@@ -158,6 +176,8 @@ struct ContactsListView: View {
                 } description: {
                     if scope == .favorites {
                         Text("Star a contact to see it here.")
+                    } else if scope == .notGrouped {
+                        Text("Everybody is in a group.")
                     }
                 }
             }
@@ -165,8 +185,8 @@ struct ContactsListView: View {
     }
 }
 
-/// One person in the list: avatar, the sort order's name, the first address or the
-/// organisation, and the star.
+/// One person in the list: avatar, the sort order's name, the organisation or else an address or a
+/// number, and the star.
 private struct ContactRow: View {
     let entry: ContactEntry
     let order: ContactsSortOrder
@@ -176,7 +196,7 @@ private struct ContactRow: View {
         let name = entry.displayName(order: order)
         NCListItem(
             name.isEmpty ? String(localized: "No name") : name,
-            subtitle: entry.emails.first ?? entry.organization
+            subtitle: entry.secondLine(order: order)
         ) {
             NCAvatar(displayName: name, user: entry.emails.first, size: .medium, label: .decorative, load: avatar)
         } details: {
@@ -184,15 +204,5 @@ private struct ContactRow: View {
                 MailSymbol.star.view(size: .small, label: .text("Favorite"))
             }
         }
-    }
-}
-
-/// `mailto:` for one address, shared by the list and the detail pane.
-enum ContactCardContentLinks {
-    static func mailto(_ email: String) -> URL? {
-        var components = URLComponents()
-        components.scheme = "mailto"
-        components.path = email
-        return components.url
     }
 }

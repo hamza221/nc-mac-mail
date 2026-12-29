@@ -80,7 +80,10 @@ plain CardDAV and need no app.
 | Team picture | 34.0.0, and capability `circles` | Circles `uploadAvatar` | The team icon, as today |
 | Social picture setting | `contacts` in the app list | `social_api#get_user_config`, in every tag read from 5.0.0 | No switch |
 | External invitations | `contacts` in the app list, from 8.9.0 (not in 8.8.0), and switched on: the list answers 403 `ocm_invites_disabled` otherwise, and before 8.9.0 the app's web page with 200 | `FederatedInvitesController` | Nothing shows |
-| Talk, calendar and Deck items shared with a user | The `related_resources` app | Web Contacts' panels | Files only, as today |
+| Talk, calendar and Deck items shared with a user | The `related_resources` app, which is in no list: its route answers 404 without it ([ADR-0280](../decisions/0280-an-app-without-an-entry-is-found-by-its-route.md)) | Web Contacts' panels | Files only |
+| Collective for a team | `collectives` in the app list | `apps/collectives` | "Collective…" is not offered |
+| Calendar for a team | `calendar` in the app list, as on the web | `principals/circles` | "Calendar…" is not offered |
+| Local team | Capability `circles.status.globalScale` | Circles `ConfigService` | No "Local team" switch |
 | Server-side import | 33.0.12 and 34.0.5, not in 34.0.4. **Not used** ([ADR-0156](../decisions/0156-every-import-format-becomes-vcards-on-this-mac.md)) | `ContactsImportController` | — |
 
 ### What the server does to a card

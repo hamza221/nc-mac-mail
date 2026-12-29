@@ -1,30 +1,35 @@
 // SPDX-FileCopyrightText: Hamza Mahjoubi
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import AppKit
 import NCMailCore
 import NCMailStore
 import NCMailSync
 import NextcloudUI
 import SwiftUI
 
-/// What a Contacts content column shows for `ContactsScope.team`: the team itself, in place of
-/// the (always empty) contact list. Every other scope passes through to `fallback`.
+/// What a Contacts content column shows for the scopes that are not a list of cards: a team, a group, the
+/// organisation charts, in place of the (always empty) contact list. Every other scope passes through to
+/// `fallback`.
 struct TeamScopeOverlay<Fallback: View>: View {
     let sessionId: String
     let scope: ContactsScope
     @ViewBuilder let fallback: () -> Fallback
 
+    @Environment(ContactsBrowser.self) private var browser
+
     var body: some View {
-        if case .team(let teamId) = scope {
-            TeamDetailView(sessionId: sessionId, teamId: teamId)
-        } else {
-            fallback()
+        switch scope {
+        case .team(let teamId): TeamDetailView(sessionId: sessionId, teamId: teamId).id(teamId)
+        case .userGroup(let groupId): UserGroupView(sessionId: sessionId, groupId: groupId).id(groupId)
+        case .organizationChart: OrgChartView(login: browser.login(sessionId))
+        default: fallback()
         }
     }
 }
 
-/// One team: its description, members with their levels, and the actions the login's level
-/// allows — add members, change levels, accept requests, remove, settings, leave, delete
+/// One team: its picture and description, what belongs to it, its members with their levels, and the
+/// actions the login's level allows
 /// ([ux-spec.md](../../../../docs/product/ux-spec.md#teams-shared-items-and-the-organisation-chart-ws-37)).
 struct TeamDetailView: View {
     let sessionId: String
@@ -33,11 +38,22 @@ struct TeamDetailView: View {
     @Environment(AppSession.self) private var session
     @Environment(\.ncTheme) private var theme
     @Environment(\.openURL) private var openURL
-    @State private var isAdding = false
-    @State private var isEditing = false
+    @State private var sheet: Sheet?
     @State private var confirmLeave = false
     @State private var confirmDelete = false
     @State private var failure: String?
+    @State private var isWorking = false
+    @State private var hasCopied = false
+    @State private var picture: TeamPicture?
+    @State private var resources: [TeamResourceItem] = []
+    @State private var calendars: [CalendarRecord] = []
+
+    private enum Sheet: Identifiable, Hashable {
+        case addMembers
+        case settings
+        case make(TeamResourceKind)
+        var id: Self { self }
+    }
 
     var body: some View {
         let teams = TeamsModels.model(sessionId, session: session)
@@ -59,8 +75,9 @@ struct TeamDetailView: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.background)
-        .task(id: teamId) { teams.refresh() }
+        .task { teams.refresh() }
         .alert(
             "Teams", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })
         ) {
@@ -75,21 +92,45 @@ struct TeamDetailView: View {
             Section {
                 header(team, teams: teams)
             }
-            Section {
-                ForEach(team.members) { member in
-                    TeamMemberRow(member: member, team: team, isSelf: team.isSelf(member)) { command in
-                        run(command, teams: teams)
-                    }
+            if team.isMember {
+                TeamResourceSections(items: resources, calendars: calendars, server: server) {
+                    session.navigation.setShowingCalendar(true)
                 }
-            } header: {
-                Text("Members")
+                Section {
+                    ForEach(team.members) { member in
+                        TeamMemberRow(member: member, team: team, isSelf: team.isSelf(member)) { command in
+                            run(command, teams: teams)
+                        }
+                    }
+                } header: {
+                    Text("Members")
+                }
             }
         }
-        .sheet(isPresented: $isAdding) {
-            AddTeamMemberSheet(team: team, teams: teams, loginName: loginName)
+        .overlay { if !team.isMember { outside(team, teams: teams) } }
+        .task(id: Follow(teams, .teamPicture, isOn: team.isMember && has(.teamPicture, teams))) {
+            picture = nil
+            guard team.isMember, has(.teamPicture, teams) else { return }
+            await teams.follow(.teamPicture, key: teamId) { picture = $0?.answer(as: TeamPicture.self) }
         }
-        .sheet(isPresented: $isEditing) {
-            TeamSettingsSheet(team: team, teams: teams)
+        .task(id: Follow(teams, .teamResources, isOn: team.isMember && has(.teamResources, teams))) {
+            resources = []
+            guard team.isMember, has(.teamResources, teams) else { return }
+            await teams.follow(.teamResources, key: teamId) {
+                resources = $0?.answer(as: [TeamResourceItem].self) ?? []
+            }
+        }
+        .task(id: Follow(teams, .teamCalendar, isOn: team.isMember)) { await followCalendars(team, teams: teams) }
+        .sheet(item: $sheet) { sheet in
+            switch sheet {
+            case .addMembers: AddTeamMembersSheet(team: team, teams: teams)
+            case .settings:
+                TeamSettingsSheet(
+                    team: team, teams: teams, sessionId: sessionId, picture: picture,
+                    hasPictures: has(.teamPicture, teams))
+            case .make(let kind):
+                TeamResourceSheet(kind: kind, team: team) { await make(kind, named: $0, for: team, teams: teams) }
+            }
         }
         .confirmationDialog(
             String(localized: "Leave \(team.name)?"), isPresented: $confirmLeave, titleVisibility: .visible
@@ -106,65 +147,238 @@ struct TeamDetailView: View {
         .navigationTitle(team.name)
     }
 
+    // MARK: - Header
+
     private func header(_ team: TeamSummary, teams: TeamsModel) -> some View {
         VStack(alignment: .leading, spacing: theme.metrics.spacing.standard) {
+            HStack(alignment: .top, spacing: theme.metrics.spacing.standard) {
+                TeamAvatar(name: team.name, picture: picture?.data)
+                VStack(alignment: .leading, spacing: theme.metrics.spacing.hairline) {
+                    Text(verbatim: team.name).font(.title2.weight(.semibold)).textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(summaryLine(team)).font(.callout).foregroundStyle(.secondary)
+                }
+            }
+            if hasCopied { Text("Link copied").font(.callout).foregroundStyle(.secondary) }
             if !team.description.isEmpty {
                 Text(verbatim: team.description).textSelection(.enabled)
             }
-            Text(summaryLine(team)).font(.callout).foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: theme.metrics.spacing.tight) {
-                    if team.canManageMembers {
-                        Button("Add members") { isAdding = true }.buttonStyle(.primary)
-                    }
-                    if team.canEditSettings {
-                        Button("Team settings") { isEditing = true }.buttonStyle(.secondary)
-                    }
-                    Menu {
-                        if let url = team.url {
-                            Button("Open in browser") { openURL(url) }
-                        }
-                        if team.canLeave {
-                            Button {
-                                confirmLeave = true
-                            } label: {
-                                Label {
-                                    Text("Leave team")
-                                } icon: {
-                                    MailSymbol.leaveTeam.view(size: .small, label: .decorative)
-                                }
-                            }
-                        }
-                        if team.canDelete {
-                            Divider()
-                            Button("Delete team", role: .destructive) { confirmDelete = true }
-                        }
-                    } label: {
-                        MailSymbol.more.view(size: .small, label: .text("More actions"))
-                    }
-                    .menuStyle(.borderlessButton)
-                    .fixedSize()
-                }
-                TeamMeetingButton(team: team, loginId: teams.loginId)
+                actions(team, teams: teams)
+                if team.isMember { TeamMeetingButton(team: team, loginId: teams.loginId) }
             }
         }
         .padding(.vertical, theme.metrics.spacing.tight)
     }
 
+    private func actions(_ team: TeamSummary, teams: TeamsModel) -> some View {
+        ContactFlowLayout(spacing: theme.metrics.spacing.tight) { buttons(team, teams: teams) }
+    }
+
+    @ViewBuilder
+    private func buttons(_ team: TeamSummary, teams: TeamsModel) -> some View {
+        if team.canManageMembers {
+            Button("Add members") { sheet = .addMembers }.buttonStyle(.primary)
+        }
+        if team.canEditSettings {
+            Button("Team settings") { sheet = .settings }.buttonStyle(.secondary)
+        }
+        // Together, so that the menu is level with a button.
+        HStack(spacing: theme.metrics.spacing.tight) {
+            createMenu(team, teams: teams)
+            menu(team)
+        }
+    }
+
+    @ViewBuilder
+    private func createMenu(_ team: TeamSummary, teams: TeamsModel) -> some View {
+        let kinds = offered(teams).filter { $0 != .collective || canMakeCollective(team) }
+        if team.isMember, !kinds.isEmpty {
+            Menu("Create") {
+                ForEach(kinds) { kind in
+                    Button {
+                        sheet = .make(kind)
+                    } label: {
+                        Label {
+                            Text(verbatim: kind.menuTitle)
+                        } icon: {
+                            kind.symbol.view(size: .small, label: .decorative)
+                        }
+                    }
+                }
+            }
+            .fixedSize()
+            .help("Create something for this team")
+        }
+    }
+
+    private func menu(_ team: TeamSummary) -> some View {
+        Menu {
+            if let url = team.webURL(server: server) {
+                Button("Copy link") { copy(url) }
+                Button("Open in browser") { openURL(url) }
+            }
+            if team.canLeave {
+                Button {
+                    confirmLeave = true
+                } label: {
+                    Label {
+                        Text("Leave team")
+                    } icon: {
+                        MailSymbol.leaveTeam.view(size: .small, label: .decorative)
+                    }
+                }
+            }
+            if team.canDelete {
+                Divider()
+                Button("Delete team", role: .destructive) { confirmDelete = true }
+            }
+        } label: {
+            MailSymbol.more.view(size: .small, label: .text("More actions"))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+    }
+
+    private func copy(_ url: URL) {
+        NSPasteboard.general.copy(url.absoluteString)
+        AccessibilityNotification.Announcement(String(localized: "Link copied")).post()
+        hasCopied = true
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            hasCopied = false
+        }
+    }
+
     private func summaryLine(_ team: TeamSummary) -> String {
-        let members = String(localized: "\(team.population) members")
+        let members =
+            team.memberCount == 1 ? String(localized: "1 member") : String(localized: "\(team.memberCount) members")
         guard let owner = team.ownerName else { return members }
         return team.isOwner
             ? String(localized: "\(members) · You own this team")
             : String(localized: "\(members) · Owned by \(owner)")
     }
 
-    private var loginName: String {
-        session.accounts.first { $0.id == sessionId }?.loginName ?? ""
+    // MARK: - Not a member
+
+    /// The list has the header at its top; this is what the empty rest of it says.
+    private func outside(_ team: TeamSummary, teams: TeamsModel) -> some View {
+        ContentUnavailableView {
+            Label {
+                Group {
+                    switch team.standing {
+                    case .requesting: Text("Your request to join this team is pending approval")
+                    case .invited: Text("You are invited to join \(team.name)")
+                    case .member, .outside: Text("You are not a member of \(team.name)")
+                    }
+                }
+                .font(.title3)
+            } icon: {
+                MailSymbol.team.view(size: .large, label: .decorative)
+            }
+        } actions: {
+            if team.standing == .requesting {
+                Button("Cancel request") { run(.leave(teamId: team.remoteId), teams: teams) }
+                    .buttonStyle(.secondary).disabled(isWorking)
+            } else if team.canJoin {
+                Button(team.standing == .invited ? "Join team" : "Request to join") {
+                    run(.join(teamId: team.remoteId), teams: teams)
+                }
+                .buttonStyle(.primary).disabled(isWorking)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(theme.metrics.spacing.standard)
+    }
+
+    // MARK: - Data
+
+    private var server: URL? { session.accounts.first { $0.id == sessionId }?.server }
+
+    private func has(_ feature: ServerFeature, _ teams: TeamsModel) -> Bool {
+        teams.loginId.map { session.calendar.features.has(feature, loginId: $0) } ?? false
+    }
+
+    private func offered(_ teams: TeamsModel) -> [TeamResourceKind] {
+        TeamResourceKind.offered { has($0, teams) }
+    }
+
+    /// One for each team, and the server takes the team's name for it only from an administrator.
+    private func canMakeCollective(_ team: TeamSummary) -> Bool {
+        team.canEditSettings && !resources.contains { $0.provider == "collectives" }
+    }
+
+    /// What starts an observation again. Only a member may read these rows, and where the server does not
+    /// have them they are not asked for.
+    private struct Follow: Equatable {
+        let loginId: Int64?
+        let feature: ServerFeature
+        let isOn: Bool
+
+        init(_ teams: TeamsModel, _ feature: ServerFeature, isOn: Bool) {
+            loginId = teams.loginId
+            self.feature = feature
+            self.isOn = isOn
+        }
+    }
+
+    private func followCalendars(_ team: TeamSummary, teams: TeamsModel) async {
+        calendars = []
+        guard team.isMember, let loginId = teams.loginId else { return }
+        do {
+            for try await all in teams.store.observeCalendars(loginId: loginId) {
+                calendars = TeamCalendars.shared(with: teamId, among: all)
+            }
+        } catch {
+            TeamsModel.logger.error(
+                "team calendars observation ended: \(String(describing: type(of: error)), privacy: .public)")
+        }
     }
 
     private func run(_ command: TeamCommand, teams: TeamsModel) {
-        Task { failure = await teams.perform(command) }
+        isWorking = true
+        Task {
+            failure = await teams.perform(command)
+            isWorking = false
+        }
+    }
+
+    /// Nil when it is there and shared, else the sentence to show.
+    private func make(
+        _ kind: TeamResourceKind, named name: String, for team: TeamSummary, teams: TeamsModel
+    ) async -> String? {
+        switch kind {
+        case .folder: return await teams.perform(.make(.folder(name: name), teamId: team.remoteId))
+        case .conversation: return await teams.perform(.make(.conversation(name: name), teamId: team.remoteId))
+        case .collective:
+            return await teams.perform(.make(.collective(teamName: team.collectiveName), teamId: team.remoteId))
+        case .calendar:
+            guard let loginId = teams.loginId else { return TeamCalendars.offline }
+            return await TeamCalendars(center: session.calendar.management, store: teams.store).make(
+                name, for: team.remoteId, sessionId: sessionId, loginId: loginId)
+        }
+    }
+}
+
+/// A team's picture, or its initials.
+struct TeamAvatar: View {
+    let name: String
+    let picture: Data?
+
+    var body: some View {
+        if let picture {
+            // The identity is what the library caches a photo by, so a new picture needs a new one.
+            NCAvatar(
+                displayName: name, user: "team-picture-\(picture.hashValue)", size: .extraLarge, label: .decorative
+            ) {
+                guard let image = NSImage(data: picture) else { throw AvatarUnavailable.undecodable }
+                return Image(nsImage: image)
+            }
+        } else {
+            NCAvatar(displayName: name, size: .extraLarge, label: .decorative)
+        }
     }
 }
 
@@ -177,7 +391,9 @@ private struct TeamMemberRow: View {
 
     var body: some View {
         NCListItem(member.displayName, subtitle: "\(member.kindTitle) · \(member.levelTitle)") {
-            NCAvatar(displayName: member.displayName, user: member.kind == .user ? member.userId : nil, size: .small)
+            NCAvatar(
+                displayName: member.displayName, user: member.kind == .user ? member.userId : nil, size: .small,
+                label: .decorative)
         } trailing: {
             if hasActions {
                 Menu {
@@ -186,6 +402,7 @@ private struct TeamMemberRow: View {
                     MailSymbol.more.view(size: .small, label: .text("Member actions"))
                 }
                 .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
                 .fixedSize()
             }
         }
@@ -226,261 +443,5 @@ private struct TeamMemberRow: View {
         if level == .owner { return String(localized: "Promote as sole owner") }
         return member.levelValue < level.rawValue
             ? String(localized: "Promote to \(level.title)") : String(localized: "Demote to \(level.title)")
-    }
-}
-
-/// Add members: users and groups (the `sharees` search), an email address, or another of the
-/// login's teams — web Contacts' picker groups, minus federated users and contacts, which the
-/// server only offers through the same search.
-struct AddTeamMemberSheet: View {
-    let team: TeamSummary
-    let teams: TeamsModel
-    let loginName: String
-
-    enum Kind: Hashable { case people, email, team }
-
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.ncTheme) private var theme
-    @State private var kind = Kind.people
-    @State private var term = ""
-    @State private var email = ""
-    @State private var sharees: [ShareeSuggestion] = []
-    @State private var isWorking = false
-    @State private var failure: String?
-    @State private var added: [String] = []
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: theme.metrics.spacing.standard) {
-            Text("Add members to \(team.name)").font(.headline)
-            Picker("Add", selection: $kind) {
-                Text("Users and groups").tag(Kind.people)
-                Text("Email address").tag(Kind.email)
-                Text("Team").tag(Kind.team)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            switch kind {
-            case .people: peoplePicker
-            case .email: emailField
-            case .team: teamPicker
-            }
-            if !added.isEmpty {
-                Text("Added: \(added.joined(separator: ", "))").font(.callout).foregroundStyle(.secondary)
-            }
-            if let failure {
-                Text(failure).font(.callout).foregroundStyle(theme.colors.error.element)
-            }
-            HStack {
-                if isWorking { ProgressView().controlSize(.small) }
-                Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
-            }
-        }
-        .padding(theme.metrics.spacing.loose)
-        .frame(width: 440)
-        .task(id: term) { await search() }
-    }
-
-    private var peoplePicker: some View {
-        VStack(alignment: .leading, spacing: theme.metrics.spacing.tight) {
-            TextField("Search users and groups", text: $term).textFieldStyle(.roundedBorder)
-            List(sharees) { sharee in
-                Button {
-                    add(sharee.shareWith, type: sharee.type == "group" ? .group : .user, label: sharee.displayName)
-                } label: {
-                    NCListItem(
-                        sharee.displayName,
-                        subtitle: sharee.type == "group" ? String(localized: "Group") : sharee.shareWith
-                    ) {
-                        NCAvatar(
-                            displayName: sharee.displayName, user: sharee.type == "group" ? nil : sharee.shareWith,
-                            size: .small)
-                    }
-                }
-                .buttonStyle(.plain)
-                .disabled(isMember(sharee.shareWith, sharee.type == "group" ? .group : .user))
-            }
-            .frame(minHeight: 160)
-        }
-    }
-
-    private var emailField: some View {
-        HStack {
-            TextField("name@example.com", text: $email)
-                .textFieldStyle(.roundedBorder)
-                .onSubmit(addEmail)
-            Button("Add", action: addEmail).disabled(!Self.looksLikeAddress(email) || isWorking)
-        }
-    }
-
-    private var teamPicker: some View {
-        let others = teams.teams.filter { $0.remoteId != team.remoteId }
-        return List(others) { other in
-            Button {
-                add(other.remoteId, type: .team, label: other.name)
-            } label: {
-                NCListItem(other.name, subtitle: String(localized: "\(other.population) members")) {
-                    MailSymbol.team.view(size: .small, label: .decorative)
-                }
-            }
-            .buttonStyle(.plain)
-            .disabled(isMember(other.name, .team))
-        }
-        .frame(minHeight: 160)
-        .overlay {
-            if others.isEmpty { Text("You are in no other team.").foregroundStyle(.secondary) }
-        }
-    }
-
-    private func isMember(_ userId: String, _ type: TeamMemberType) -> Bool {
-        team.members.contains { $0.kind == type && $0.userId == userId }
-    }
-
-    private func addEmail() {
-        let address = email.trimmingCharacters(in: .whitespaces)
-        guard Self.looksLikeAddress(address) else { return }
-        add(address, type: .mail, label: address)
-        email = ""
-    }
-
-    private func add(_ userId: String, type: TeamMemberType, label: String) {
-        guard !isWorking else { return }
-        isWorking = true
-        failure = nil
-        Task {
-            failure = await teams.perform(.addMember(teamId: team.remoteId, userId: userId, type: type))
-            if failure == nil { added.append(label) }
-            isWorking = false
-        }
-    }
-
-    private func search() async {
-        let trimmed = term.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty, let loginId = teams.loginId else {
-            sharees = []
-            return
-        }
-        try? await Task.sleep(for: .milliseconds(300))
-        guard !Task.isCancelled else { return }
-        teams.requestSharees(trimmed)
-        do {
-            for try await row in teams.store.observeServerResult(
-                kind: ServerResultKind.sharees.rawValue, key: trimmed, loginId: loginId)
-            {
-                guard let row, case .ready(let data)? = try? ServerResultPayload(payloadJSON: row.payloadJSON) else {
-                    sharees = []
-                    continue
-                }
-                sharees = ShareeSuggestion.suggestions(from: data, excluding: [], selfUserId: loginName)
-            }
-        } catch {
-            TeamsModel.logger.error(
-                "sharee observation ended: \(String(describing: type(of: error)), privacy: .public)")
-        }
-    }
-
-    /// Enough to keep an obvious typo off the server; the server validates for real.
-    nonisolated static func looksLikeAddress(_ text: String) -> Bool {
-        let parts = text.trimmingCharacters(in: .whitespaces).split(separator: "@", omittingEmptySubsequences: false)
-        return parts.count == 2 && !parts[0].isEmpty && parts[1].contains(".") && !parts[1].hasSuffix(".")
-    }
-}
-
-/// Team settings: name, description and web Contacts' options.
-struct TeamSettingsSheet: View {
-    let team: TeamSummary
-    let teams: TeamsModel
-
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.ncTheme) private var theme
-    @State private var name: String
-    @State private var description: String
-    @State private var config: TeamConfig
-    @State private var isWorking = false
-    @State private var failure: String?
-
-    init(team: TeamSummary, teams: TeamsModel) {
-        self.team = team
-        self.teams = teams
-        _name = State(initialValue: team.name)
-        _description = State(initialValue: team.description)
-        _config = State(initialValue: team.config)
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: theme.metrics.spacing.standard) {
-            Text("Team settings").font(.headline)
-            Form {
-                TextField("Name", text: $name)
-                TextField("Description", text: $description, axis: .vertical)
-                    .lineLimit(2...6)
-                ForEach(TeamSummary.optionGroups, id: \.title) { group in
-                    Section(group.title) {
-                        ForEach(group.options, id: \.0.rawValue) { option, label in
-                            Toggle(label, isOn: binding(option))
-                        }
-                    }
-                }
-            }
-            .formStyle(.grouped)
-            if let failure {
-                Text(failure).font(.callout).foregroundStyle(theme.colors.error.element)
-            }
-            HStack {
-                if isWorking { ProgressView().controlSize(.small) }
-                Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Save", action: save)
-                    .buttonStyle(.primary)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(isWorking || name.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
-        }
-        .padding(theme.metrics.spacing.loose)
-        .frame(width: 520)
-    }
-
-    private func binding(_ option: TeamConfig) -> Binding<Bool> {
-        Binding(
-            get: { config.contains(option) },
-            set: { isOn in
-                if isOn { config.insert(option) } else { config.remove(option) }
-            })
-    }
-
-    private func save() {
-        let commands = TeamSettingsChanges.commands(
-            team: team, name: name, description: description, config: config)
-        guard !commands.isEmpty else {
-            dismiss()
-            return
-        }
-        isWorking = true
-        failure = nil
-        Task {
-            for command in commands {
-                if let message = await teams.perform(command) {
-                    failure = message
-                    isWorking = false
-                    return
-                }
-            }
-            isWorking = false
-            dismiss()
-        }
-    }
-}
-
-/// The edits a settings save sends: only what changed, name first.
-nonisolated enum TeamSettingsChanges {
-    static func commands(team: TeamSummary, name: String, description: String, config: TeamConfig) -> [TeamCommand] {
-        var commands: [TeamCommand] = []
-        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !name.isEmpty, name != team.name { commands.append(.rename(teamId: team.remoteId, name: name)) }
-        if description != team.description {
-            commands.append(.setDescription(teamId: team.remoteId, description: description))
-        }
-        if config != team.config { commands.append(.setConfig(teamId: team.remoteId, config: config.rawValue)) }
-        return commands
     }
 }

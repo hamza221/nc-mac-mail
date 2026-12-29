@@ -24,23 +24,19 @@ nonisolated enum ContactCardActions {
         guard var card = try? VCardParser.parse(vcard).first else { throw Failure.unreadableCard }
         let wanted = email.lowercased()
         guard !card.emails.contains(where: { $0.value.lowercased() == wanted }) else { return nil }
-        card.addProperty(DirectoryProperty(name: "EMAIL", value: escape(email)))
+        card.setRows(card.rows(.email) + [VCardRow(.email, value: email, types: [])], for: .email)
         return card
     }
 
-    /// A new vCard 3.0 for one person, in the shape web Contacts writes: `UID`, `FN`, `N`
-    /// split at the last space, and the address.
+    /// A new vCard 3.0 for one person: `UID`, `FN`, `N` split at the last space, and the address.
     static func newCard(name: String, email: String, uid: String) -> VCard {
         var card = VCard(version: "3.0")
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let displayName = trimmed.isEmpty ? email : trimmed
-        card.setProperty("UID", to: escape(uid))
-        card.setProperty("FN", to: escape(displayName))
-        var words = trimmed.split(separator: " ").map(String.init)
-        let family = words.count > 1 ? words.removeLast() : ""
-        let given = words.joined(separator: " ")
-        card.setProperty("N", to: [family, given, "", "", ""].map(escape).joined(separator: ";"))
-        card.addProperty(DirectoryProperty(name: "EMAIL", value: escape(email)))
+        card.setText(uid, for: "UID")
+        card.setText(displayName, for: "FN")
+        card.setComponents(ContactDraft.nameParts(trimmed), separator: ";", for: "N")
+        card.setRows([VCardRow(.email, value: email, types: [])], for: .email)
         return card
     }
 
@@ -81,21 +77,5 @@ nonisolated enum ContactCardActions {
             loginId: loginId, addressBookId: bookId, existing: nil, card: newCard(name: name, email: email, uid: uid),
             newHref: href)
         try await queue.perform(.contactPut(payload), loginId: loginId)
-    }
-
-    /// RFC 6350 §3.4 text escaping for a value written by hand.
-    static func escape(_ text: String) -> String {
-        var result = ""
-        for character in text {
-            switch character {
-            case "\\": result += "\\\\"
-            case ",": result += "\\,"
-            case ";": result += "\\;"
-            case "\n": result += "\\n"
-            case "\r": continue
-            default: result.append(character)
-            }
-        }
-        return result
     }
 }

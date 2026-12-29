@@ -1,0 +1,36 @@
+{
+  "ocs": {
+    "meta": {
+      "status": "ok",
+      "statuscode": 200,
+      "message": "OK"
+    },
+    "data": {
+      "collective": {
+        "id": 4,
+        "slug": "ncmail-ws67-crew",
+        "circleId": "TRACKINGID",
+        "emoji": null,
+        "trashTimestamp": null,
+        "pageMode": 0,
+        "name": "ncmail-ws67 crew",
+        "level": 9,
+        "editPermissionLevel": 1,
+        "sharePermissionLevel": 1,
+        "canEdit": true,
+        "canShare": true,
+        "shareToken": null,
+        "isPageShare": false,
+        "sharePageId": 0,
+        "shareEditable": false,
+        "userPageOrder": 0,
+        "userShowMembers": true,
+        "userShowRecentPages": true,
+        "userFavoritePages": [],
+        "userNotify": 1,
+        "canLeave": false
+      },
+      "info": "Created collective \"ncmail-ws67 crew\" for existing team."
+    }
+  }
+}

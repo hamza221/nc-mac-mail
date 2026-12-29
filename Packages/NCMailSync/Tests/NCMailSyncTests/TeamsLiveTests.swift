@@ -88,7 +88,10 @@ struct TeamsLiveTests {
 
         // An address member, promoted, then removed.
         #expect(
-            await fetcher.run(.addMember(teamId: team.remoteId, userId: "ws37-live@example.net", type: .mail)).isSuccess
+            await fetcher.run(
+                .addMembers(
+                    teamId: team.remoteId, [TeamCandidate(id: "ws37-live@example.net", type: .mail, name: "")])
+            ).isSuccess
         )
         var members = try await store.teamMembers(teamId: try await currentId(store, loginId, team.remoteId))
         let address = try #require(members.first { $0.userId == "4:ws37-live@example.net" })
@@ -99,7 +102,10 @@ struct TeamsLiveTests {
         #expect(await fetcher.run(.removeMember(teamId: team.remoteId, memberId: memberId)).isSuccess)
 
         if let second {
-            #expect(await fetcher.run(.addMember(teamId: team.remoteId, userId: second, type: .user)).isSuccess)
+            #expect(
+                await fetcher.run(
+                    .addMembers(teamId: team.remoteId, [TeamCandidate(id: second, type: .user, name: second)])
+                ).isSuccess)
             members = try await store.teamMembers(teamId: try await currentId(store, loginId, team.remoteId))
             #expect(members.contains { $0.userId == "1:\(second)" })
 

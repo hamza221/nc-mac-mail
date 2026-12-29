@@ -19,7 +19,10 @@ struct InvitationsSidebarRow: View {
                 String(localized: "External invitations"), icon: MailSymbol.externalInvitation.symbol,
                 count: model.invitations.count
             )
-            .accessibilityElement(children: .combine)
+            .sidebarRowAccessibility(
+                title: String(localized: "External invitations"),
+                count: .openInvitations(model.invitations.count)
+            )
             .tag(SidebarSelection.contacts(sessionId: sessionId, scope: .invitations))
         }
     }

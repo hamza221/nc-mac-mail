@@ -89,6 +89,7 @@ Every brief has the same shape:
 | [WS-64](WS-64-contact-groups-and-list.md) | Contact groups and list | v3 contacts, 1 |
 | [WS-65](WS-65-contact-writes.md) | Contact writes: move, clone, shares, social setting | v3 contacts, 2 |
 | [WS-66](WS-66-address-books-import-merge.md) | Address books, import, merge | v3 contacts, 2 |
+| [WS-67](WS-67-teams-and-chart.md) | Teams, user groups, organisation chart, shared items | v3 contacts, 2 |
 | [WS-68](WS-68-external-invitations.md) | External invitations | v3 contacts, 2 |
 
 ## Rules that apply to every brief

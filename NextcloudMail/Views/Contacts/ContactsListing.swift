@@ -54,6 +54,9 @@ nonisolated struct ContactEntry: Identifiable, Sendable, Equatable {
     let revision: Date?
     let categories: [String]
     let emails: [String]
+    /// The one to write to: the preferred address, else the first.
+    let preferredEmail: String?
+    let phone: String?
 
     init?(record: ContactRecord) {
         guard let id = record.id else { return nil }
@@ -70,7 +73,30 @@ nonisolated struct ContactEntry: Identifiable, Sendable, Equatable {
         phoneticLast = card?.property("X-PHONETIC-LAST-NAME")?.decodedValue()
         revision = card?.rev.flatMap(Self.parseRevision)
         categories = card?.categories ?? []
-        emails = card?.emails.map(\.value) ?? []
+        let addresses = card?.emails ?? []
+        emails = addresses.map(\.value)
+        preferredEmail = Self.bareAddress(
+            (addresses.first { $0.isPreferred && !$0.value.isEmpty } ?? addresses.first { !$0.value.isEmpty })?.value)
+        phone = card?.phones.first { !$0.value.isEmpty }.map {
+            $0.value.lowercased().hasPrefix("tel:") ? String($0.value.dropFirst(4)) : $0.value
+        }
+    }
+
+    /// Some clients write `Lane Kim <lane@example.com>` into EMAIL, which may only hold the address.
+    private static func bareAddress(_ value: String?) -> String? {
+        guard var address = value?[...] else { return nil }
+        if let open = address.lastIndex(of: "<"), let close = address.lastIndex(of: ">"), open < close {
+            address = address[address.index(after: open)..<close]
+        }
+        let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    /// Under the name, as in web Contacts: the organisation, else an address, else a number. An
+    /// organisation that already is the name is not said twice.
+    func secondLine(order: ContactsSortOrder) -> String? {
+        if let organization, !organization.isEmpty, organization != displayName(order: order) { return organization }
+        return emails.first { !$0.isEmpty } ?? phone
     }
 
     var isFavorite: Bool { record.isFavorite }
@@ -136,6 +162,26 @@ nonisolated struct ContactGroupSummary: Identifiable, Sendable, Equatable {
     var id: String { name }
 }
 
+/// How many people each row of the sidebar stands for, counted once for each change of the mirror
+/// and not for each time the sidebar is drawn.
+nonisolated struct ContactCounts: Sendable, Equatable {
+    var all = 0
+    var favorites = 0
+    var ungrouped = 0
+    var byBook: [Int64: Int] = [:]
+
+    init() {}
+
+    init(_ entries: [ContactEntry]) {
+        for entry in entries where !entry.record.isGroup {
+            all += 1
+            if entry.isFavorite { favorites += 1 }
+            if entry.categories.isEmpty { ungrouped += 1 }
+            byBook[entry.record.addressBookId, default: 0] += 1
+        }
+    }
+}
+
 /// The pure part of the Contacts list: what a scope contains, in what order, and the groups.
 nonisolated enum ContactsListing {
     /// The server-generated "Recently contacted" book (the `contactsinteraction` app).
@@ -161,9 +207,10 @@ nonisolated enum ContactsListing {
             case .favorites: return entry.isFavorite
             case .addressBook(let id): return entry.record.addressBookId == id
             case .group(let name): return entry.categories.contains(name)
+            case .notGrouped: return entry.categories.isEmpty
             case .recent: return recentBookIds.contains(entry.record.addressBookId)
-            // A team's members are not cards: `TeamScopeOverlay` shows the team instead.
-            case .team: return false
+            // Not lists of cards: `TeamScopeOverlay` shows what they are instead.
+            case .team, .userGroup, .organizationChart: return false
             // Not contacts yet: `InvitationsColumn` shows them.
             case .invitations: return false
             }

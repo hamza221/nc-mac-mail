@@ -5,7 +5,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # ADR-0097: Teams are mirrored rows behind a capability gate, and team edits are online-only commands
 
-**Status:** Accepted
+**Status:** Accepted, extended by ADR-0280 to 0284, which add joining, several members at once, resources, and the
+Talk, calendar and Deck items
 **Date:** 2026-10-04
 **Decided by:** WS-37
 

@@ -61,7 +61,7 @@ struct ContactsActionsTests {
         var draft = ContactDraft.new(uid: "ws35-\(given)")
         draft.given = given
         draft.family = "Gilmore"
-        draft.fields.append(.init(kind: .email, type: "HOME", value: "\(given.lowercased())@example.invalid"))
+        draft.rows.append(.init(.email, value: "\(given.lowercased())@example.invalid"))
         let id = try #require(try await f.actions.create(draft, in: f.book))
         return try #require(try await f.store.contact(id: id))
     }
@@ -88,6 +88,27 @@ struct ContactsActionsTests {
         let pending = try await f.queue.pendingDAVWrites(loginId: f.loginId)
         #expect(pending.allSatisfy { $0.kind == .contactPut })
         #expect(pending.last?.payload.body?.contains("TITLE:Editor") == true)
+    }
+
+    @Test func savingTheEditorKeepsAGroupRenamedWhileItWasOpen() async throws {
+        let f = try await fixture()
+        let created = try await newPerson(f)
+        let id = try #require(created.id)
+        let bookId = try #require(f.book.id)
+        _ = try await f.actions.changeGroups(.add(["Old"]), of: [id], in: [bookId])
+        let opened = try #require(try await f.store.contact(id: id))
+        var draft = ContactDraft(card: try #require(try VCardParser.parse(opened.vcard).first))
+        draft.title = "Editor"
+
+        _ = try await f.actions.changeGroups(.rename("Old", to: "New"), of: [id], in: [bookId])
+        try await f.actions.save(draft, over: opened, in: f.book)
+
+        let after = try #require(try await f.store.contact(id: id))
+        let card = try #require(try VCardParser.parse(after.vcard).first)
+        #expect(card.categories == ["New"])
+        #expect(card.title == "Editor")
+        let sent = try #require(try await f.queue.pendingDAVWrites(loginId: f.loginId).last?.payload.body)
+        #expect(try VCardParser.parse(sent).first?.categories == ["New"])
     }
 
     @Test func favouriteFlipsTheRowAndQueuesAPropPatchKind() async throws {
