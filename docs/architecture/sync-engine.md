@@ -385,6 +385,8 @@ kinds (`contactPut`, `contactDelete`, the `addressBook*` kinds); `ContactWriteHa
   (its lines differ from the `before` snapshot) is a same-field conflict: **local wins** and
   the conflict is logged (`ContactConflictLog`, OSLog with the property name only). The merged
   card is PUT once with the fresh ETag.
+  `CATEGORIES` is merged value by value instead: the server's groups, less those the edit took
+  away, plus those it added. ADR-0268.
 - A second 412 gives up: `send` throws `preconditionFailed` and the queue parks the row as a
   **conflict row** (`lastError = "conflict"`, shown with Retry and Discard). Retry runs the
   reapply again. ADR-0082.
