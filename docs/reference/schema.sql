@@ -1,12 +1,13 @@
 -- SPDX-FileCopyrightText: Hamza Mahjoubi
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 --
--- Canonical schema for the local mirror, after migration `contactsParity`. Migration
+-- Canonical schema for the local mirror, after migration `addressBookShares`. Migration
 -- `purgeRemovedSearchPostings` changes no object here; it rebuilds `messageSearch` and
 -- `contactSearch` once (ADR-0105). Migration `draftSignatureAndQuote` adds the last six
 -- columns of `draft` (ADR-0131). `calendarObjects` adds the event mirror and login-owned
 -- operations; `calendarRemoval` lets a calendar be hidden until its deletion settles.
--- `contactsParity` widens `contactSearch` and adds `contactCategory`.
+-- `contactsParity` widens `contactSearch` and adds `contactCategory`; `addressBookShares` adds
+-- the table of that name and `addressBook.canRemoveCards`.
 --
 -- This file is the contract. `Packages/NCMailStore/Sources/NCMailStore/Migrations.swift`
 -- must produce exactly this schema, and `MigrationTests.testSchemaMatchesReference`
@@ -750,7 +751,22 @@ CREATE TABLE addressBook (
     -- v4 (ALTER TABLE, so rendered last): oc:owner-principal of a book shared to this
     -- login, e.g. principals/users/alice; NULL = the login's own book.
     sharedBy TEXT,
+    -- addressBookShares: the DAV `unbind` privilege. Not the opposite of isReadOnly: cards may
+    -- leave "Recently contacted", which nobody can write to (ADR-0153).
+    canRemoveCards INTEGER NOT NULL DEFAULT 0,
     UNIQUE (loginId, url)
+);
+
+-- Who one of the login's own books is shared with: oc:invite, read with every listing, and what
+-- the user has changed about it since (ADR-0155).
+CREATE TABLE addressBookShare (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    addressBookId INTEGER NOT NULL REFERENCES addressBook(id) ON DELETE CASCADE,
+    principal     TEXT    NOT NULL,        -- principal:principals/users/alice, or /groups/…
+    displayName   TEXT,
+    canWrite      INTEGER NOT NULL DEFAULT 0,
+    pendingChange TEXT,                    -- saving|removing; NULL = the server has it like this
+    UNIQUE (addressBookId, principal)
 );
 
 -- The raw vCard is authoritative and lossless (ADR-0069); the display columns

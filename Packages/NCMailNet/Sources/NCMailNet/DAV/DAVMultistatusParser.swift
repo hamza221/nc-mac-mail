@@ -171,8 +171,9 @@ final class DAVMultistatusParser: NSObject, XMLParserDelegate {
 
 /// Parses sabre's `d:error` body: the exception class and its message, which
 /// are the only diagnostics the server gives for a 4xx on a DAV route — and
-/// the CalDAV `no-uid-conflict` precondition's href (RFC 4791 §5.3.2.1), which
-/// names the object that already holds the UID.
+/// the `no-uid-conflict` precondition's href (RFC 4791 §5.3.2.1 for calendars,
+/// RFC 6352 §6.3.2.1 for address books), which names the object that already
+/// holds the UID.
 final class DAVErrorBodyParser: NSObject, XMLParserDelegate {
     struct Parsed: Equatable {
         var exception: String?
@@ -218,7 +219,8 @@ final class DAVErrorBodyParser: NSObject, XMLParserDelegate {
         defer { stack.removeLast() }
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if namespaceURI == DAVQualifiedName.dav, elementName == "href",
-            stack.dropLast().last == DAVQualifiedName(DAVQualifiedName.caldav, "no-uid-conflict")
+            let condition = stack.dropLast().last, condition.name == "no-uid-conflict",
+            condition.namespace == DAVQualifiedName.caldav || condition.namespace == DAVQualifiedName.carddav
         {
             parsed.uidConflictHref = value
         }

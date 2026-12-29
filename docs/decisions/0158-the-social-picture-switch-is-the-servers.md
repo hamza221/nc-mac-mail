@@ -5,9 +5,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # ADR-0158: "Update avatars from social media" is the server's setting, not this Mac's
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-24
-**Decided by:** v3 contacts plan, measured on the dev server; to be confirmed by WS-65. Would replace point 6 of [ADR-0096](0096-address-book-import-and-merge-are-queued-card-writes.md)
+**Decided by:** v3 contacts plan, measured on the dev server, confirmed by WS-65. Replaces point 6 of [ADR-0096](0096-address-book-import-and-merge-are-queued-card-writes.md)
 
 ## Context
 
@@ -20,7 +20,8 @@ The route can be read as well as written: `GET` and `PUT
 ## Decision
 
 - The switch shows and writes the server's value, one per Nextcloud login, mirrored like the
-  mail preferences.
+  mail preferences: the `preference` row `contacts.enableSocialSync`, read with every contacts pass and
+  written by the queue kind `contactSocialSetting`.
 - The request on opening a contact is removed. "Get picture from" on the card stays.
 - Someone who had the local switch on is not switched on at the server silently. The setting
   shows off, and the release notes say why.

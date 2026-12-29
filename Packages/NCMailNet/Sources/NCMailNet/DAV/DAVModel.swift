@@ -61,7 +61,7 @@ public struct DAVQualifiedName: Sendable, Hashable, CustomStringConvertible {
     public static let calendarEnabled = DAVQualifiedName(owncloud, "calendar-enabled")
     public static let calendarTimeZone = DAVQualifiedName(caldav, "calendar-timezone")
     public static let scheduleTransparency = DAVQualifiedName(caldav, "schedule-calendar-transp")
-    /// `oc:invite`: who the calendar is shared with.
+    /// `oc:invite`: who the calendar or address book is shared with.
     public static let invite = DAVQualifiedName(owncloud, "invite")
     public static let allowedSharingModes = DAVQualifiedName(calendarserver, "allowed-sharing-modes")
     public static let publishURL = DAVQualifiedName(calendarserver, "publish-url")

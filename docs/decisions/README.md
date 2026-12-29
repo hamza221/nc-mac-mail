@@ -107,7 +107,7 @@ old one stays.*
 | [0092](0092-contact-favourites-are-a-dav-dead-property-refreshed-each-pass.md) | Contact favourites are web Contacts' `nc:favorite` DAV property, refreshed by a Depth-1 listing every pass | Accepted |
 | [0093](0093-a-calendar-write-whose-uid-exists-updates-the-servers-copy.md) | A `calendarPut` refused with CalDAV `no-uid-conflict` is written once more onto the server's copy of that UID, without `If-Match`; a second 409 parks | Accepted |
 | [0094](0094-oauth-account-setup-polls-the-connection-test.md) | OAuth account setup observes completion by polling the connection test; closing the window deletes the temporary account | Accepted |
-| [0096](0096-address-book-import-and-merge-are-queued-card-writes.md) | Address-book management, vCard import (one `contactPut` per card; a UID in the book updates it) and merge (one put + one delete) are queued writes; export is written from the mirror; social auto-update is a per-Mac on-view switch | Accepted |
+| [0096](0096-address-book-import-and-merge-are-queued-card-writes.md) | Address-book management, vCard import (one `contactPut` per card; a UID in the book updates it) and merge (one put + one delete) are queued writes; export is written from the mirror; social auto-update is a per-Mac on-view switch | Accepted; point 6 replaced by 0158 |
 | [0097](0097-teams-are-mirrored-rows-and-online-commands.md) | Teams: one `teams` server-result row is the Circles capability gate and the `team`/`teamMember` refresh; team edits are online-only commands that refresh before answering; Shared items filters the files_sharing listings; the org chart is computed from `X-MANAGERSNAME` | Accepted |
 | [0098](0098-new-mail-notifications-gate-on-the-inbox-enumeration.md) | New-mail banners: per inbox, the gate is `envelopesComplete` and the watermark the highest local id at that moment; more than five at once become one summary; suppressed when the key main window shows that inbox; Mail-app Nextcloud notifications are shown once each and never deleted on the server | Accepted |
 | [0099](0099-spotlight-indexes-the-newest-window-of-the-mirror.md) | Spotlight mirrors the newest 5 000 messages and every contact card, diffed from store observations; envelope fields only | Accepted |
@@ -152,12 +152,12 @@ old one stays.*
 | [0150](0150-stable-from-prod-beta-from-main.md) | Stable versions are released from `prod`, betas from `main`; the feed stays on `main`, and version order must match build order | Accepted — refines 0108 |
 | [0151](0151-server-features-come-from-the-version-and-the-app-list.md) | A feature the server lacks is hidden: minimum versions are in code, read from release tags; both are read at setup, at every launch and on request; plain CalDAV needs neither | Accepted |
 | [0152](0152-contacts-parity-completion-scope.md) | Contacts parity is completed against the web client's source: rows C14 to C45 | Proposed |
-| [0153](0153-a-contact-moves-with-move-and-is-cloned-as-a-new-card.md) | A contact moves with WebDAV `MOVE`; a clone is a new card with its own UID | Proposed |
+| [0153](0153-a-contact-moves-with-move-and-is-cloned-as-a-new-card.md) | A contact moves with WebDAV `MOVE`; a clone is a new card with its own UID | Accepted |
 | [0154](0154-a-contact-group-lives-on-its-cards.md) | A contact group exists only on its cards, so a group action is one write per card; "Not grouped" becomes a scope | Proposed — would supersede 0102 |
-| [0155](0155-address-book-shares-are-mirrored-and-can-be-ended.md) | Address book shares are mirrored, and can be changed and ended | Proposed |
+| [0155](0155-address-book-shares-are-mirrored-and-can-be-ended.md) | Address book shares are mirrored, and can be changed and ended | Accepted |
 | [0156](0156-every-import-format-becomes-vcards-on-this-mac.md) | Every import format becomes vCards on this Mac, not on the server | Proposed — the readers are built (WS-62) |
 | [0157](0157-external-invitations-are-online-commands.md) | External invitations are a cached list with online commands | Accepted |
-| [0158](0158-the-social-picture-switch-is-the-servers.md) | "Update avatars from social media" is the server's setting, not this Mac's | Proposed — would replace point 6 of 0096 |
+| [0158](0158-the-social-picture-switch-is-the-servers.md) | "Update avatars from social media" is the server's setting, not this Mac's | Accepted — replaces point 6 of 0096 |
 | [0159](0159-shortcuts-are-configurable-and-unique.md) | Shortcuts are configurable, kept per Mac, and never shared by two commands | Accepted — extends 0049 |
 | [0160](0160-typed-text-is-never-dropped.md) | A send, search or save takes in the text still in a field, or stops and says why; Undo ends with the sender's deadline | Accepted — refines 0066 |
 | [0161](0161-one-zoom-and-one-undo-target.md) | One zoom for every message body; Edit ▸ Undo acts on the focused text or the list, and is grey when there is nothing to undo | Accepted — refines 0051 |
@@ -233,6 +233,9 @@ old one stays.*
 | [0260](0260-a-date-without-a-year-in-every-spelling.md) | A date without a year is read in every spelling and written in the card's own; an anniversary is one fact on up to three lines | Accepted |
 | [0261](0261-a-contact-is-edited-line-by-line.md) | A contact is edited line by line; a line has types or a custom label, and unchanged lines are not written | Accepted — extends 0075 |
 | [0262](0262-one-contact-search-table.md) | One contact search table with nine columns, of which autocomplete reads three; groups are rows | Accepted — extends 0072 |
+| [0272](0272-what-a-card-says-and-where-it-is-are-folded-apart.md) | What a card says and where it is are folded apart, and a card that moved is looked for | Accepted — extends 0153 |
+| [0273](0273-a-contact-change-the-server-refuses-waits-with-a-reason.md) | A contact or address book change the server refuses waits with a reason | Accepted — extends 0082 |
+| [0274](0274-a-contacts-pass-shows-the-books-as-the-queue-will-leave-them.md) | A contacts pass shows the list of books as it will be once the queue is sent | Accepted |
 | [0285](0285-the-invitation-token-is-not-stored.md) | The invitation token is not stored | Accepted — an exception to 0067 |
 
 ## Which ones matter most

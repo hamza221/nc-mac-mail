@@ -426,8 +426,7 @@ public actor SchedulingSync {
         switch error {
         case let error as MailError: error
         case DAVError.server(429, _, _): .rateLimited(retryAfter: nil)
-        case let error as DAVError:
-            OperationDrainer.mailError(for: error) as? MailError ?? .server(status: 412, message: nil)
+        case let error as DAVError: OperationDrainer.mailError(for: error)
         default: .transport(error)
         }
     }

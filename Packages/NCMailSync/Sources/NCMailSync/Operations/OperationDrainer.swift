@@ -156,7 +156,7 @@ public actor OperationDrainer: OperationDraining {
         let now = configuration.now()
         // A parked row waits for the user and not for a clock.
         let times = await pendingRows().filter {
-            $0.lastError == nil || !Self.parkedMarkers.contains($0.lastError ?? "")
+            $0.lastError.map { !DAVWrite.parkedMarkers.contains($0) } ?? true
         }
         .compactMap(\.nextAttemptAt)
         guard let next = times.min(), isRunning else { return }
@@ -166,8 +166,6 @@ public actor OperationDrainer: OperationDraining {
             await self?.wake()
         }
     }
-
-    private static let parkedMarkers = [DAVWrite.conflictMarker, CalendarStop.refusedMarker]
 
     // MARK: - Surfacing
 
@@ -386,6 +384,7 @@ public actor OperationDrainer: OperationDraining {
             } else {
                 let effects = try await send(item)
                 try await store.finish(ids: item.absorbedIds, applying: effects)
+                if let partner = item.payload.dav?.transfer?.partnerLoginId { await configuration.wakeLogin?(partner) }
             }
             OperationLog.queue.info(
                 """
@@ -400,11 +399,7 @@ public actor OperationDrainer: OperationDraining {
             outcome.carryOn = true
             return outcome
         } catch let error as DAVError {
-            guard let error = Self.mailError(for: error) as? MailError else {
-                await park(item)
-                return Outcome(
-                    resolved: false, attempts: max(item.attempts, configuration.visibleAfterAttempts), carryOn: true)
-            }
+            let error = Self.mailError(for: error)
             if case .transport = error, Task.isCancelled {
                 await releaseClaim(item)
                 return Outcome(resolved: false, attempts: item.attempts, carryOn: false)
@@ -418,8 +413,8 @@ public actor OperationDrainer: OperationDraining {
                 return Outcome(resolved: false, attempts: item.attempts, carryOn: false)
             }
             return await handle(error, for: item)
-        } catch is DAVConflict {
-            await park(item)
+        } catch let stop as ContactStop {
+            await park(item, stop)
             return Outcome(
                 resolved: false, attempts: max(item.attempts, configuration.visibleAfterAttempts), carryOn: true)
         } catch PlaceholderError.waiting {
@@ -523,8 +518,11 @@ public actor OperationDrainer: OperationDraining {
     private func releaseClaim(_ item: CollapsedOperation) async {
         let store = store
         let ids = item.absorbedIds
+        // A contact's row is marked as tried: the request was out, and a **Discard** has to know that
+        // the server may have acted on it. A calendar's keeps a journal instead.
+        let attempts = item.kind.isContactCard ? max(1, item.attempts) : nil
         await Task {
-            try? await store.reschedule(ids: ids, attempts: nil, nextAttemptAt: nil, lastError: nil)
+            try? await store.reschedule(ids: ids, attempts: attempts, nextAttemptAt: nil, lastError: nil)
         }
         .value
     }
@@ -567,10 +565,7 @@ public actor OperationDrainer: OperationDraining {
     /// - Returns: the local effects a success writes: a create's server id, and the columns an
     ///   account or alias change set.
     private func send(_ item: CollapsedOperation) async throws -> [LocalEffect] {
-        if item.kind.isDAV {
-            try await sendDAV(item)
-            return []
-        }
+        if item.kind.isDAV { return try await sendDAV(item) }
         if item.kind == .calendarSetting {
             try await sendCalendarSetting(item)
             return []
@@ -729,12 +724,16 @@ public actor OperationDrainer: OperationDraining {
         guard sending.isDisjoint(with: item.absorbedIds) else { return }
         discarding.formUnion(item.absorbedIds)
         defer { discarding.subtract(item.absorbedIds) }
-        guard item.kind.isCalendar else {
+        guard item.kind.isDAV else {
             await resolve(item, applying: reversal(of: item))
-            await revertDAV(item)
             return
         }
         do {
+            guard item.kind.isCalendar else {
+                try await discardContact(item, rows: await pendingRows())
+                if isRunning { wake() }
+                return
+            }
             let work = OperationCollapse.collapse(await pendingRows())
             guard
                 let gone = try await CalendarDiscard(store: store, now: configuration.now())

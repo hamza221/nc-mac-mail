@@ -16,7 +16,7 @@ internal import NCMailCore
 /// once, by the identity fix in ADR-0033, and only because nothing had shipped: there was
 /// no installed mirror anywhere for a `v2` to migrate.
 enum MailStoreMigrations {
-    static let currentVersion = "contactsParity"
+    static let currentVersion = "addressBookShares"
 
     static var migrator: DatabaseMigrator {
         var migrator = DatabaseMigrator()
@@ -65,6 +65,9 @@ enum MailStoreMigrations {
         migrator.registerMigration("contactsParity", foreignKeyChecks: .immediate) { db in
             try db.execute(sql: contactSearchTables)
             try fillContactSearch(db)
+        }
+        migrator.registerMigration("addressBookShares", foreignKeyChecks: .immediate) { db in
+            try db.execute(sql: addressBookShares)
         }
         return migrator
     }
@@ -808,6 +811,25 @@ enum MailStoreMigrations {
     private static let v4 = """
         ALTER TABLE addressBook ADD COLUMN sharedBy TEXT;
         ALTER TABLE calendar ADD COLUMN isDefaultSchedule INTEGER NOT NULL DEFAULT 0;
+        """
+
+    /// Who an address book is shared with, and whether its cards may leave it (ADR-0155, ADR-0153).
+    ///
+    /// Until the next pass has read the privileges, a book that can be written counts as one whose
+    /// cards can be taken out, which is true of every book but Recently contacted.
+    private static let addressBookShares = """
+        ALTER TABLE addressBook ADD COLUMN canRemoveCards INTEGER NOT NULL DEFAULT 0;
+        UPDATE addressBook SET canRemoveCards = NOT isReadOnly;
+
+        CREATE TABLE addressBookShare (
+            id            INTEGER PRIMARY KEY AUTOINCREMENT,
+            addressBookId INTEGER NOT NULL REFERENCES addressBook(id) ON DELETE CASCADE,
+            principal     TEXT    NOT NULL,
+            displayName   TEXT,
+            canWrite      INTEGER NOT NULL DEFAULT 0,
+            pendingChange TEXT,
+            UNIQUE (addressBookId, principal)
+        );
         """
 
     /// `calendarObjects`, part one: what a calendar needs once it has objects under it, and the

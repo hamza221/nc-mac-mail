@@ -29,6 +29,14 @@ public enum ContactMerge {
         }
     }
 
+    /// Whether two texts are the same card, apart from the bookkeeping and the order of its lines.
+    static func isSameContent(_ one: String, _ other: String) -> Bool {
+        guard let one = try? VCardParser.parse(one).first, let other = try? VCardParser.parse(other).first else {
+            return false
+        }
+        return editedProperties(from: one, to: other).isEmpty
+    }
+
     /// The server's card with the local lines of every edited name put back.
     ///
     /// - Parameters:

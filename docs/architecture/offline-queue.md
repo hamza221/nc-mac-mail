@@ -100,7 +100,9 @@ Every offline-capable v2 mutation is a queue kind and goes through the same
 | `trustDomain` | `trustedSender` row, `type=domain` | `PUT` / `DELETE /api/trustedsenders/{domain}?type=domain` |
 | `sendMDN` | `isMdnSent` | `POST /api/messages/{id}/mdn` |
 | `unsubscribe` / `saveToFiles` | none — the effect is on the server or in Files | `POST /api/list/unsubscribe/{id}` / `POST /api/messages/{id}/file` or `…/attachment/{attachmentId}` `{targetPath}` |
-| `contactPut` / `contactDelete` / `addressBookCreate` / `addressBookUpdate` / `addressBookDelete` / `addressBookShare` | applied by the contacts sync's `DAVWriteHandling` | CardDAV through `DAVClient`: `PUT` with `If-Match`, `DELETE`, extended `MKCOL`, `PROPPATCH`, `oc:share` |
+| `contactPut` / `contactDelete` / `addressBookCreate` / `addressBookUpdate` / `addressBookDelete` / `addressBookShare` / `addressBookUnshare` | applied by the contacts sync's `DAVWriteHandling` | CardDAV through `DAVClient`: `PUT` with `If-Match`, `DELETE`, extended `MKCOL`, `PROPPATCH`, `oc:share` |
+| `contactMove` | `RowEffect.moveContact` in the queue's transaction | `MOVE` with `If-Match` and `Overwrite: F`: [below](#contact-writes-ws-65) |
+| `contactSocialSetting` | the `preference` `contacts.enableSocialSync` | `PUT /index.php/apps/contacts/api/v1/social/config/user/enableSocialSync` |
 | the `calendar…` kinds | `CalendarEffect`s in the queue's transaction | [below](#calendar-writes-ws-50) |
 
 **Every kind carries a `before` snapshot**, exactly as the v1 kinds do: the rows it changed,
@@ -159,9 +161,9 @@ alias change writes the sent columns again. Everything else is already right loc
 (WS-24) — injected through `MutationQueueConfiguration.dav`. The queue calls `apply` right
 after the row is queued, the drainer calls `send` in queue order, and Discard calls
 `revert`. `DAVWriteSender` is the plain `DAVClient` implementation of `send`. Status mapping:
-404/410 drops the row quietly; a 412 the handler could not resolve keeps the row as a
-**conflict** — attempts set to the visibility threshold so the footer counts it,
-`lastError = "conflict"`, and no automatic retry until **Retry now**.
+404/410 drops the row quietly; what a retry cannot fix keeps the row — attempts set to the visibility
+threshold so it appears in the popover, the reason in `lastError`, and no automatic retry until
+**Retry now** ([ADR-0273](../decisions/0273-a-contact-change-the-server-refuses-waits-with-a-reason.md)).
 
 `MutationQueue.pendingDAVWrites(loginId:)` is what both DAV syncs read so a `sync-collection` does
 not overwrite a path with a queued write. `DAVWrite.hrefs` is every path the write covers.
@@ -182,6 +184,27 @@ calls after a relaunch (`QueueV2Tests.everyV2KindSurvivesQuitAndDrainsOnReconnec
 the live test server, 4 offline-queued rows (create + edit of a text block and a tag, both
 by placeholder) drained in 0.82 s and their 2 deletes in 0.42 s
 (`QueueV2LiveTests.queuedCreatesAndDeletesDrainLive`).
+
+## Contact writes (WS-65)
+
+Saving and deleting a card are `perform(.contactPut(…))` and `perform(.contactDelete(…))`.
+`queue.contacts`, a `ContactWriter`, does the rest: `move(_:to:)`, `clone(_:into:)`, `share`, `setAccess`,
+`unshare`, `leave` and `setUpdatesPicturesFromSocialNetworks`.
+
+**Folding.** A card has at most one waiting edit, one favourite and one move, whatever order they were made
+in, and a deletion takes the place of all ([ADR-0272](../decisions/0272-what-a-card-says-and-where-it-is-are-folded-apart.md)).
+A row waits for every earlier one about the same card, and for the creation of the book it goes into. The
+deletion of a book waits until the cards that are leaving it are out.
+
+**A move** is one `MOVE`. After a 412 the card is looked for: still there means a newer ETag, and the move is
+tried once more; at the new address means an earlier attempt arrived; nowhere means it is gone, and so is the
+local row unless it was edited since.
+
+**To another login** two rows are queued together, a `contactPut` there and a `contactDelete` here, tied by a
+`transfer`. The delete is held until the drainer of the other login has marked it, in the transaction that
+finishes the put. If that login is removed first, the contact is back where it was.
+
+**Problems** come from `ContactProblem.all(in:)` over `store.observePendingOperations(loginId:)`.
 
 ## Calendar writes (WS-50)
 
