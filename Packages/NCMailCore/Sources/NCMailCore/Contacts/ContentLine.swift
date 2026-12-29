@@ -112,6 +112,11 @@ public struct DirectoryProperty: Sendable, Equatable {
 /// The lexer both formats share: RFC 6350 and RFC 5545 use the same
 /// line/fold/parameter grammar, so it is written once and owned here.
 enum ContentLine {
+    /// Not `isNewline`: U+2028, U+0085 and the like are text here, and would cut a value in two.
+    static func physicalLines(_ text: String) -> [Substring] {
+        text.split(omittingEmptySubsequences: false) { $0 == "\r\n" || $0 == "\n" || $0 == "\r" }
+    }
+
     /// Splits physical lines and rejoins folded ones. A continuation line
     /// starts with a space or tab; the fold (CRLF + one blank) disappears.
     /// Bare LF is tolerated because files that crossed a Unix pipe are a fact
@@ -119,7 +124,7 @@ enum ContentLine {
     static func unfold(_ text: String) -> [String] {
         var logical: [String] = []
         var current: String?
-        for physical in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
+        for physical in physicalLines(text) {
             if let first = physical.first, first == " " || first == "\t" {
                 current = (current ?? "") + physical.dropFirst()
             } else {

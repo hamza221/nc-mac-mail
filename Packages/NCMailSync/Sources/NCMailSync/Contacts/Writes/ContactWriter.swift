@@ -341,8 +341,8 @@ extension MutationQueue {
             else { return payload }
             payload.address = ContactAddress(href: current.href, addressBookId: current.addressBookId)
             payload.loginId = book.loginId
-            payload.etag = current.etag
-            payload.before.etag = current.etag
+            // Not its ETag. The payload's text comes from the version it was opened at, and with a newer
+            // ETag the server would take it over somebody else's change instead of answering 412.
             return payload
         }
         switch kind {

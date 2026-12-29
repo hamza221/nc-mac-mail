@@ -115,6 +115,7 @@ actor FakeCardDAV: MailTransport {
         let ifMatch = request.value(forHTTPHeaderField: "If-Match")
         let card = cards[path]
         if ifMatch != nil, card?.etag != ifMatch { return .status(412) }
+        if request.value(forHTTPHeaderField: "If-None-Match") == "*", card != nil { return .status(412) }
         switch method {
         case "PUT" where path.hasSuffix("enableSocialSync"):
             socialSetting = body.contains("yes") ? "yes" : "no"

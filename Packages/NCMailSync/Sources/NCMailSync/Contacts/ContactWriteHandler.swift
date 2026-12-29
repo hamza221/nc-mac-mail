@@ -296,15 +296,18 @@ public struct ContactWriteHandler: DAVWriteHandling {
 
     // MARK: - contactPut
 
-    /// PUT with the base ETag; on 412 the per-property reapply onto the server's copy and
-    /// one more PUT; a second 412 throws, and the queue parks the row as a conflict.
+    /// PUT with the base ETag; without one, only if there is no card at that address yet, because a card
+    /// whose ETag is not known may have been changed by somebody else. On 412 the per-property
+    /// reapply onto the server's copy and one more PUT; a second 412 throws, and the queue parks the
+    /// row as a conflict.
     private func sendPut(_ write: DAVWrite) async throws {
         let payload = write.payload
         guard let href = payload.href, let body = payload.body else { throw DAVError.notFound }
         let url = client.resolve(href: href)
         do {
             let etag = try await client.put(
-                url, data: Data(body.utf8), contentType: Self.vcardType, ifMatch: payload.etag)
+                url, data: Data(body.utf8), contentType: Self.vcardType, ifMatch: payload.etag,
+                createOnly: payload.etag == nil)
             try await recordSent(payload, sent: body, stored: body, etag: etag)
             return
         } catch DAVError.preconditionFailed {
@@ -338,7 +341,9 @@ public struct ContactWriteHandler: DAVWriteHandling {
         }
 
         do {
-            let etag = try await client.put(url, data: Data(merged.utf8), contentType: Self.vcardType, ifMatch: ifMatch)
+            let etag = try await client.put(
+                url, data: Data(merged.utf8), contentType: Self.vcardType, ifMatch: ifMatch,
+                createOnly: ifMatch == nil)
             try await recordSent(payload, sent: body, stored: merged, etag: etag)
         } catch DAVError.preconditionFailed {
             await conflicts.record(

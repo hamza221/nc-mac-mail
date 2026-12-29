@@ -35,6 +35,20 @@ struct VCardTests {
         return ContentLine.unfold(text)
     }
 
+    /// Only CR and LF end a line. The rest is text, which a paste from a web page brings along.
+    @Test(arguments: ["\u{2028}", "\u{2029}", "\u{85}", "\u{0B}", "\u{0C}"])
+    func aLineSeparatorInsideAValueIsText(_ separator: String) throws {
+        let note = "hello\(separator)EMAIL:other@example.invalid"
+        var card = VCard()
+        card.setText(note, for: "NOTE")
+        let read = try #require(try VCardParser.parse(VCardSerializer.serialize(card)).first)
+        #expect(read.note == note)
+        #expect(read.emails.isEmpty)
+
+        let received = "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Ada\r\nNOTE:one\(separator)two\r\nEND:VCARD\r\n"
+        #expect(try VCardParser.parse(received).first?.note == "one\(separator)two")
+    }
+
     // MARK: - Typed accessors against the recorded cards
 
     @Test func readsAliceTheVCard30Way() throws {

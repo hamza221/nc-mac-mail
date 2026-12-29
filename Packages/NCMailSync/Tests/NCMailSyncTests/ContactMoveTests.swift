@@ -282,6 +282,43 @@ struct ContactMoveTests {
         try await f.expectSettled()
     }
 
+    /// The move took over the newer version's ETag. The editor's text is still from before that version.
+    @Test func anEditorFromBeforeTheMoveKeepsWhatSomebodyElseChanged() async throws {
+        let f = try await Harness()
+        let id = try await f.seed()
+        let opened = try await f.contact(id)
+        let theirs = opened.vcard.replacingOccurrences(of: "END:VCARD", with: "TITLE:Theirs\r\nEND:VCARD")
+        await f.server.write(theirs, at: opened.href)
+        try await f.contacts.move([id], to: f.work)
+        await f.drainer.drain()
+
+        try await f.edit(opened, note: "late")
+        await f.drainer.drain()
+
+        let text = try #require(await f.server.cards[try await f.contact(id).href]?.text)
+        #expect(text.contains("late"))
+        #expect(text.contains("TITLE:Theirs"))
+        try await f.expectSettled()
+    }
+
+    /// The server gave no ETag, or not one that is known here.
+    @Test func anEditWithoutAnETagKeepsWhatSomebodyElseChanged() async throws {
+        let f = try await Harness()
+        let id = try await f.seed()
+        var opened = try await f.contact(id)
+        opened.etag = nil
+        let theirs = opened.vcard.replacingOccurrences(of: "END:VCARD", with: "TITLE:Theirs\r\nEND:VCARD")
+        await f.server.write(theirs, at: opened.href)
+
+        try await f.edit(opened, note: "mine")
+        await f.drainer.drain()
+
+        let text = try #require(await f.server.cards[opened.href]?.text)
+        #expect(text.contains("mine"))
+        #expect(text.contains("TITLE:Theirs"))
+        #expect(try await f.rows().isEmpty)
+    }
+
     /// Queued in the same instant: the edit was built before the move was, and stored after it.
     @Test func anEditThatCrossesTheMoveIsStillThatContact() async throws {
         let f = try await Harness()

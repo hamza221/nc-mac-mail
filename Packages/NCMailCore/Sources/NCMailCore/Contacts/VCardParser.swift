@@ -47,7 +47,7 @@ public enum VCardParser {
     static func unfoldWithQuotedPrintable(_ text: String) -> [String] {
         var logical: [String] = []
         var current: String?
-        for physical in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
+        for physical in ContentLine.physicalLines(text) {
             if let first = physical.first, first == " " || first == "\t" {
                 current = (current ?? "") + physical.dropFirst()
                 continue
