@@ -2316,3 +2316,22 @@ says nothing: an `NCDetailRow(title:detail:value:link:)` that speaks all three w
 app's `QuestionBar`. From SwiftUI: a `DatePicker` always shows a year, so a birthday without one needs two menus. A focus that
 is set while SwiftUI still handles the press that brought the field is lost without a word, and a `TextField` in a
 `Form` keeps Return from the default button, so the form needs its own `onSubmit`.
+
+### Contact groups: a list of people with a tick, and a dialog that forgets its question
+**Workstream:** WS-64 · **Component:** `NCNavigationItem`, none (`ContactPeoplePicker`); SwiftUI `confirmationDialog` · **Severity:** missing
+**Where:** NextcloudMail/Views/Contacts/Groups/
+Choosing several people from a list with a search is a sheet of its own here. `NCUserPicker` is a field with
+chips, which suits three recipients and not a group of forty. What would have helped: an
+`NCPeopleList(selection:)` with the search on top. `NCNavigationItem(actions:)` was right for the menu of a group,
+and its count stands further in than on the rows without a menu, so the numbers of one sidebar make two columns.
+SwiftUI, not the library: a `confirmationDialog` clears its binding before the task of its button runs. The
+delete question of the contact list read the state it had just cleared, and deleted nothing. `presenting:` gives
+the button the value.
+
+### SwiftUI, not the library: a drop of a type that is only named in code arrives empty
+**Workstream:** WS-64 · **Component:** none (`dropDestination(for:)`, `UTType(exportedAs:)`) · **Severity:** worth knowing
+**Where:** NextcloudMail/System/Info.plist, NextcloudMailTests/Contacts/Groups/ContactGroupsHostedTests.swift
+The row lights up, the drop is accepted, and the action gets an empty list. The type has to be in
+`UTExportedTypeDeclarations`; without it the log has "Failed to instantiate a content type" and nothing else
+says so. Messages dragged onto a folder had the same gap. A test finds it with an `NSDraggingInfo` of its own
+given to the view that registered for drags.

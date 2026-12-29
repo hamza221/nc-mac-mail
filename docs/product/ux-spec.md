@@ -50,7 +50,7 @@ One selection drives the content and detail columns. It is a `SidebarSelection`:
 | `.priorityInbox` | Important, follow-ups, then the rest | the message | WS-28 / WS-29 |
 | `.favorites(inboxId:)` | the starred messages of that Inbox | the message | WS-28 / WS-29 |
 | `.outbox` | the server outbox: scheduled and failed sends | the outbox message | WS-27 |
-| `.contacts(sessionId:, scope:)` | the contact list of one login, `scope` = All, Favorites, one address book, one group, one team, Recently contacted, External invitations ([ADR-0070](../decisions/0070-contacts-sidebar-section.md)) | the contact card | WS-35 |
+| `.contacts(sessionId:, scope:)` | the contact list of one login, `scope` = All, Favorites, one address book, one group, Not grouped, one team, Recently contacted, External invitations ([ADR-0070](../decisions/0070-contacts-sidebar-section.md)) | the contact card | WS-35 |
 
 Every selection now has its view — Contacts last, with WS-35 ([Contacts](#contacts-ws-35)); the
 placeholder the shell showed until then is gone. The sync engine keeps running underneath
@@ -1681,20 +1681,20 @@ accounts and the Outbox. Rows, each with its count: **All contacts**, **Favorite
 enabled address book except Recently contacted, the **contact groups** (every `CATEGORIES`
 value of the login's cards, natural case-insensitive order), and **Recently contacted** while
 the server's `contactsinteraction` book exists and is enabled. The Teams rows follow the
-groups ([Teams, shared items and the organisation chart](#teams-shared-items-and-the-organisation-chart-ws-37)). Web Contacts' "Not grouped" entry has no
-`ContactsScope` case and is not offered
-([ADR-0102](../decisions/0102-no-not-grouped-contacts-entry.md)).
+groups ([Teams, shared items and the organisation chart](#teams-shared-items-and-the-organisation-chart-ws-37)). The groups' menu, "Not grouped" and
+"New group…" are in [Contact groups](#contact-groups-ws-64).
 
 **List** (content column). People only — `KIND:group` cards are not listed, as in web
 Contacts. Favourites first, then by the **sort setting**: web Contacts' `orderKey` (First name,
 Last name, Phonetic first name, Phonetic last name, Display name — the default —, Last
 modified), kept per Mac like the browser keeps it, in the toolbar's sort menu and under the
 same key WS-36's Contacts settings row writes. The row's name follows the order as the web's
-`Contact.displayName` does ("Kim, Lane" by last name), with the first address (else the
-organisation) under it, the address's avatar, and a star on favourites. Ties keep a stable
-order; empty sort values go last; Last modified is newest first. **Search** filters the
-scope through `contactSearch` (every word a prefix of a name, nickname, organisation or
-address). **Multi-select** with ⌘/⇧-click; two or more selected show "*N* contacts selected"
+`Contact.displayName` does ("Kim, Lane" by last name), with the organisation under it, else the
+first address, else the first number, as on the web; the address's avatar, and a star on
+favourites. Ties keep a stable order; empty sort values go last; Last modified is newest first.
+**Search** filters the scope by everything on the card ([ADR-0262](../decisions/0262-one-contact-search-table.md)):
+names, addresses, organisation, numbers in any spelling, groups, title, notes, related people.
+Rows can be dragged onto a group. **Multi-select** with ⌘/⇧-click; two or more selected show "*N* contacts selected"
 in the detail column, where WS-36's batch actions go. Context menu: New message, Add to /
 Remove from favorites, Delete. ⌫ deletes a single selected contact after a confirmation.
 **New contact** (toolbar) opens an empty editor in the detail column; nothing is written until
@@ -1805,6 +1805,44 @@ starts with the web's: Phone, Email, Address, Notes.
 **In mail.** The [contact card](#people-suggestions-bubbles-and-the-contact-card-ws-26) of a person
 who is a contact has **Show details**, which opens the same lines, groups and notes, read-only.
 
+## Contact groups (WS-64)
+
+A group is a `CATEGORIES` value on the cards of its members and nothing else
+([ADR-0154](../decisions/0154-a-contact-group-lives-on-its-cards.md)), so every action here is one
+queued write for each contact. All of it works offline.
+
+**In the sidebar**, after the address books: each group with its count and a ⋯ menu, which is also
+the row's context menu; **Not grouped**, below them, while somebody has no group; **New group…**.
+
+The menu of a group:
+- **Add contacts…** opens a searchable list with a checkbox for each person. Members are not in it,
+  nor are read-only contacts, whose number is under the list.
+- **Rename…** asks for the name. When another group has it, the sheet says how many are in that one
+  and that the two become one, and the button reads **Join groups**. Members that are read-only keep
+  the old name, and the sheet says how many. A group that was open stays open under its new name.
+- **Export…** saves the members as one `.vcf`.
+- **Send email** and **Send email as BCC** open the composer with one address for each member, the
+  preferred one, else the first. People without an address are named first, with **Write to the
+  others** and Cancel. When nobody has one, that is all it says.
+- **Delete…** asks first: "The contacts stay. Only the group is removed from them.", and how many
+  read-only members keep it. While one does, the group stays in the sidebar.
+
+Rename and Delete are disabled when every member is read-only.
+
+**New group…** asks for a name and for people, in one sheet. **Create group** waits for both; the
+sheet says that a group exists only through the people in it. A name that exists adds to that group.
+
+**Dropping** contacts on a group adds them: the dragged row, or the whole selection when it is part
+of it. The group lights up. There is no question, so what was left out as read-only is said afterwards
+in a line under the groups. A group of another login takes nothing. Without a mouse, Add contacts… and
+Add to groups… do the same.
+
+**While it runs**, a bar under the groups says "Renaming “Band”" and "*k* of *n*", from a third of a
+second on. The next group action waits until it is over. A contact that could not be changed does not
+stop the others; the line says how many there were.
+
+**Upper and lower case** make two groups, as on the web.
+
 ## Address books, import, merge (WS-36)
 
 Everything here is a queued write ([ADR-0096](../decisions/0096-address-book-import-and-merge-are-queued-card-writes.md)).
@@ -1855,8 +1893,13 @@ cards already queued stay queued.
 contacts selected" with:
 - **Merge…**, only for exactly two people, both in writable books;
 - **Export…**, which saves the selection as one `.vcf`;
-- **Delete**, which uses the list's own confirmation ("Delete *N* contacts?") and is disabled
-  if any selected contact is read-only.
+- **Add to groups…**, a sheet with a checkbox for each group and a field for a new one. A group
+  that has all of them already is ticked and grey;
+- **Delete**, which uses the list's own confirmation ("Delete *N* contacts?").
+
+Add to groups and Delete work on the contacts that can be changed. The pane says how many are
+read-only and left out, and the sheet and the confirmation say it again. They are disabled only when
+all of them are.
 
 **Merge** sheet:
 - **Keep**: a segmented choice of which contact survives. The default is the fuller card. The

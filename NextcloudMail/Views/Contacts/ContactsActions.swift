@@ -17,6 +17,8 @@ struct ContactsActions {
         case readOnly
         /// The card has no `UID`, which the social-avatar route names a card by.
         case noUID
+        /// The card's text does not parse, so it cannot be changed without losing something.
+        case unreadable
     }
 
     let loginId: Int64
@@ -45,8 +47,25 @@ struct ContactsActions {
     {
         guard let queue else { throw Failure.noQueue }
         guard !book.isReadOnly else { throw Failure.readOnly }
+        var card = draft.card(now: now)
+        var base = contact
+        // Changed here since the editor opened, by a renamed group say, and not sent yet. The queue
+        // folds the two writes and the later text wins, so this one has to have both changes.
+        if let id = contact.id, let current = try await store.contact(id: id),
+            current.vcard != contact.vcard, current.etag == contact.etag,
+            let opened = try? VCardParser.parse(contact.vcard).first,
+            let mine = try? VCardParser.parse(current.vcard).first
+        {
+            card =
+                ContactMerge.reapply(
+                    local: card, onto: mine, base: opened,
+                    editedProperties: ContactMerge.editedProperties(from: opened, to: card)
+                ).merged
+            card.setProperty("REV", to: ContactDraft.revision(now))
+            base = current
+        }
         let payload = ContactWriteHandler.putPayload(
-            loginId: loginId, addressBookId: contact.addressBookId, existing: contact, card: draft.card(now: now))
+            loginId: loginId, addressBookId: base.addressBookId, existing: base, card: card)
         try await queue.perform(.contactPut(payload), loginId: loginId)
     }
 

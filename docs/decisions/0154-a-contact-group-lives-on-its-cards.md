@@ -5,9 +5,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # ADR-0154: A contact group exists only on its cards, so a group action is one write per card
 
-**Status:** Proposed
-**Date:** 2026-12-24
-**Decided by:** v3 contacts plan, to be confirmed by WS-64. Would supersede [ADR-0102](0102-no-not-grouped-contacts-entry.md)
+**Status:** Accepted, extended by [0268](0268-categories-merge-value-by-value.md), [0269](0269-a-group-action-reads-each-card-again.md) and [0270](0270-not-grouped-is-a-scope.md)
+**Date:** 2026-12-24, confirmed 2026-12-28
+**Decided by:** v3 contacts plan, built and run against Nextcloud 36 by WS-64
 
 ## Context
 
@@ -25,7 +25,8 @@ Contacts app rather than CardDAV.
 - **New group** asks for a name and then for people. Without people nothing is created, and
   the sheet says so.
 - **Renaming to a name that exists** joins the two groups, after asking.
-- **Read-only members are left out**, and the count is stated before the action starts. The
+- **Read-only members are left out**, and the count is stated before the action starts, or right
+  after a drop, which has no question to say it in. The
   group stays in the sidebar while one of them carries it.
 - **Delete** removes the group from its members and never deletes a contact. The dialog says
   so.
@@ -34,7 +35,9 @@ Contacts app rather than CardDAV.
 
 ## Consequences
 
-- Every group action works offline and can be discarded per contact.
+- Every group action works offline, and the queue can discard each contact's write alone.
+- Members in an address book that is switched off are not in the list and keep the group, as on the
+  web.
 - Renaming a large group takes a while on the wire: at the measured 0.23 to 0.33 s per PUT,
   200 members are about a minute. The Mac shows the new name at once.
 - Between the first and the last write, other devices see both names.

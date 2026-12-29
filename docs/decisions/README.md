@@ -113,7 +113,7 @@ old one stays.*
 | [0099](0099-spotlight-indexes-the-newest-window-of-the-mirror.md) | Spotlight mirrors the newest 5 000 messages and every contact card, diffed from store observations; envelope fields only | Accepted |
 | [0100](0100-app-group-and-extension-targets.md) | Team-prefixed app group `$(TeamIdentifierPrefix)com.nextcloud.mail.macos` (no profile under ad-hoc signing); extensions signed ad hoc like the app and embedded by it; `NextcloudMailShared/` compiled into all three | Accepted |
 | [0101](0101-an-answered-invitation-shows-its-buttons-again-once-sent.md) | An invitation answered here shows its answer while it is queued and Accept/Decline again once sent, because calendar objects are not mirrored; mirroring them is the revisit trigger | Superseded by 0215 |
-| [0102](0102-no-not-grouped-contacts-entry.md) | The Contacts sidebar has no "Not grouped" entry; a `ContactsScope.notGrouped` case is the revisit trigger | Accepted |
+| [0102](0102-no-not-grouped-contacts-entry.md) | The Contacts sidebar has no "Not grouped" entry; a `ContactsScope.notGrouped` case is the revisit trigger | Superseded by 0270 |
 | [0103](0103-the-test-host-launches-inert.md) | A hosted test run launches inert: in-memory mirror, no `AppSession.start()`, so no Keychain consent prompt and no real engines under the suites | Accepted |
 | [0104](0104-one-fold-for-the-avatar-key.md) | The avatar key is SQLite's `lower()` of the address, computed by SQLite | Accepted |
 | [0105](0105-removed-mail-leaves-the-search-index.md) | Removed mail leaves the file: the search indexes are rebuilt before every removal's `VACUUM` | Accepted |
@@ -153,7 +153,7 @@ old one stays.*
 | [0151](0151-server-features-come-from-the-version-and-the-app-list.md) | A feature the server lacks is hidden: minimum versions are in code, read from release tags; both are read at setup, at every launch and on request; plain CalDAV needs neither | Accepted |
 | [0152](0152-contacts-parity-completion-scope.md) | Contacts parity is completed against the web client's source: rows C14 to C45 | Proposed |
 | [0153](0153-a-contact-moves-with-move-and-is-cloned-as-a-new-card.md) | A contact moves with WebDAV `MOVE`; a clone is a new card with its own UID | Accepted |
-| [0154](0154-a-contact-group-lives-on-its-cards.md) | A contact group exists only on its cards, so a group action is one write per card; "Not grouped" becomes a scope | Proposed — would supersede 0102 |
+| [0154](0154-a-contact-group-lives-on-its-cards.md) | A contact group exists only on its cards, so a group action is one write per card; "Not grouped" becomes a scope | Accepted — extended by 0268 to 0270 |
 | [0155](0155-address-book-shares-are-mirrored-and-can-be-ended.md) | Address book shares are mirrored, and can be changed and ended | Accepted |
 | [0156](0156-every-import-format-becomes-vcards-on-this-mac.md) | Every import format becomes vCards on this Mac, not on the server | Proposed — the readers are built (WS-62) |
 | [0157](0157-external-invitations-are-online-commands.md) | External invitations are a cached list with online commands | Accepted |
@@ -236,6 +236,9 @@ old one stays.*
 | [0264](0264-a-qr-code-holds-the-whole-card-or-none.md) | A QR code holds the whole card without its picture, or there is none | Accepted |
 | [0265](0265-only-what-the-user-typed-is-checked.md) | Only what the user typed is checked, and only the web opens from a card | Accepted |
 | [0266](0266-an-edit-is-saved-over-the-version-it-started-from.md) | An edit is saved over the version it started from | Accepted — extends 0082 |
+| [0268](0268-categories-merge-value-by-value.md) | `CATEGORIES` merges value by value after a 412, so a group added elsewhere survives a rename here | Accepted — extends 0082 |
+| [0269](0269-a-group-action-reads-each-card-again.md) | A group action reads each card again, runs alone, and redraws the list once | Accepted — extends 0154 |
+| [0270](0270-not-grouped-is-a-scope.md) | "Not grouped" is a scope; an older app that finds it saved opens on the start mailbox | Accepted — supersedes 0102 |
 | [0272](0272-what-a-card-says-and-where-it-is-are-folded-apart.md) | What a card says and where it is are folded apart, and a card that moved is looked for | Accepted — extends 0153 |
 | [0273](0273-a-contact-change-the-server-refuses-waits-with-a-reason.md) | A contact or address book change the server refuses waits with a reason | Accepted — extends 0082 |
 | [0274](0274-a-contacts-pass-shows-the-books-as-the-queue-will-leave-them.md) | A contacts pass shows the list of books as it will be once the queue is sent | Accepted |
