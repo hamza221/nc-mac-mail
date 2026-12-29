@@ -55,11 +55,11 @@ struct AddressBooksSheet: View {
             if let addresses = CardDAVAddresses(account: session.accounts.first { $0.id == sessionId }, books: model.books) {
                 Divider()
                 Text("Other apps and devices").font(.headline).accessibilityAddTraits(.isHeader)
-                Form {
+                VStack(spacing: theme.metrics.spacing.standard) {
                     CopyableAddress(title: "CardDAV address", address: addresses.server)
                     CopyableAddress(title: "Server address for iOS and macOS", address: addresses.principal)
                 }
-                .formStyle(.columns)
+                .labeledContentStyle(StackedLabelStyle())
             }
             HStack {
                 Spacer()
@@ -334,6 +334,17 @@ extension AddressBookActions {
 private struct SharedBook: Identifiable {
     let book: AddressBookRecord
     var id: String { book.url }
+}
+
+/// The lines of a label above each other, and what can be done with them on the trailing side.
+private struct StackedLabelStyle: LabeledContentStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 0) { configuration.label }
+            Spacer()
+            configuration.content
+        }
+    }
 }
 
 /// Where other apps find the contacts of a login, as web Contacts shows it in its settings.

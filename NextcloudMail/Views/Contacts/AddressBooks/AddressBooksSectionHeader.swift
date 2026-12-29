@@ -50,9 +50,14 @@ struct AddressBooksSectionHeader: View {
             }
         }
         .task(id: AddressBookActions.needsBook(model.books)) {
-            guard AddressBookActions.needsBook(model.books), let actions = browser.actions(sessionId: model.sessionId),
+            guard AddressBookActions.needsBook(model.books),
                 let account = session.accounts.first(where: { $0.id == model.sessionId })
             else { return }
+            // At launch the address books are there before the login's queue is.
+            while !Task.isCancelled, browser.actions(sessionId: model.sessionId)?.queue == nil {
+                try? await Task.sleep(for: .seconds(1))
+            }
+            guard !Task.isCancelled, let actions = browser.actions(sessionId: model.sessionId) else { return }
             do {
                 try await AddressBookActions(actions).createMissingBook(
                     books: model.books,

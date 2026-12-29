@@ -168,7 +168,7 @@ struct AddressBookShareSheet: View {
     var body: some View {
         CalendarManagementFrame(
             title: String(localized: "Share “\(model.book.displayName ?? String(localized: "Address book"))”"),
-            width: 480
+            width: 520
         ) {
             search
             Divider()
@@ -235,7 +235,7 @@ struct AddressBookShareSheet: View {
         let note = AddressBookSharing.note(row)
         return CalendarPersonRow(name: row.name, detail: nil, kind: row.share.kind) {
             if let note {
-                Text(verbatim: note).font(.caption)
+                Text(verbatim: note).font(.caption).fixedSize()
                     .foregroundStyle(row.problem == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(theme.colors.error.element))
             }
             if row.problem != nil {
@@ -246,7 +246,7 @@ struct AddressBookShareSheet: View {
                     "Can edit",
                     isOn: Binding(get: { row.share.canWrite }, set: { new in Task { await model.setCanWrite(row, new) } })
                 )
-                .toggleStyle(.switch).controlSize(.small)
+                .toggleStyle(.switch).controlSize(.small).fixedSize()
                 .accessibilityLabel(Text("\(row.name) can edit"))
                 Button("Remove") { Task { await model.remove(row) } }
                     .accessibilityLabel(Text("Stop sharing with \(row.name)"))

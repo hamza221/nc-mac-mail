@@ -2335,3 +2335,14 @@ The row lights up, the drop is accepted, and the action gets an empty list. The 
 `UTExportedTypeDeclarations`; without it the log has "Failed to instantiate a content type" and nothing else
 says so. Messages dragged onto a folder had the same gap. A test finds it with an `NSDraggingInfo` of its own
 given to the view that registered for drags.
+
+### Address books, import and merge: a row for a person, and a labelled line with a button
+**Workstream:** WS-66 · **Component:** none; `LabeledContent`, `Form`, `List` · **Severity:** wanted
+**Where:** NextcloudMail/Views/Contacts/AddressBooks/AddressBookShareSheet.swift, AddressBooksSheet.swift,
+NextcloudMail/Views/Contacts/Waiting/ContactChangesSheet.swift
+- Who something is shared with is drawn for calendars, address books, text blocks and teams, each time by hand:
+  avatar or group icon, name, what waits, a switch and Remove. Wanted: `NCShareeRow` with a slot for a note.
+- An address with Copy (the web's `NcFormBoxCopyButton`) is another one. `LabeledContent` with a label of two
+  lines puts them beside each other outside a `Form`, and `.formStyle(.columns)` runs out of its frame.
+- A section header in a macOS `List` cuts its text at one line whatever `fixedSize` says, so a list with an
+  explanation for each group has to be a `LazyVStack`.

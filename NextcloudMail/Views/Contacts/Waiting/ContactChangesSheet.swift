@@ -96,25 +96,29 @@ struct ContactChangesSheet: View {
     }
 
     private func list(_ items: [ContactChanges.Item]) -> some View {
-        List {
-            ForEach(ContactChanges.Reason.allCases, id: \.self) { reason in
-                let group = items.filter { $0.reason == reason }
-                if !group.isEmpty {
-                    Section {
-                        ForEach(group) { row($0) }
-                    } header: {
+        // Not a `List`: its section headers cut the explanation at one line.
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: theme.metrics.spacing.standard) {
+                ForEach(ContactChanges.Reason.allCases, id: \.self) { reason in
+                    let group = items.filter { $0.reason == reason }
+                    if !group.isEmpty {
                         header(reason, group)
+                        ForEach(group) {
+                            row($0)
+                            Divider()
+                        }
                     }
                 }
             }
+            .padding(theme.metrics.spacing.comfortable)
         }
-        .listStyle(.bordered)
+        .overlay { RoundedRectangle(cornerRadius: theme.metrics.radius.element).strokeBorder(.separator) }
     }
 
     private func header(_ reason: ContactChanges.Reason, _ group: [ContactChanges.Item]) -> some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 0) {
-                Text(verbatim: "\(reason.title) (\(group.count))").font(.headline).foregroundStyle(.primary)
+                Text(verbatim: "\(reason.title) (\(group.count))").font(.headline).accessibilityAddTraits(.isHeader)
                 Text(verbatim: reason.explanation).font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -124,8 +128,6 @@ struct ContactChangesSheet: View {
                     .accessibilityLabel(Text("Discard all: \(reason.title)"))
             }
         }
-        .textCase(nil)
-        .padding(.vertical, theme.metrics.spacing.tight)
     }
 
     private func row(_ item: ContactChanges.Item) -> some View {

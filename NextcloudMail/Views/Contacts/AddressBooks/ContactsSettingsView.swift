@@ -26,7 +26,7 @@ struct ContactsSettingsView: View {
 
     var body: some View {
         CalendarManagementFrame(title: String(localized: "Contacts settings")) {
-            Form {
+            VStack(alignment: .leading, spacing: theme.metrics.spacing.comfortable) {
                 Picker("Sort contacts by", selection: $orderKey) {
                     ForEach(ContactsSortOrder.allCases) { order in
                         Text(order.title).tag(order.rawValue)
@@ -34,14 +34,17 @@ struct ContactsSettingsView: View {
                 }
                 if isOffered {
                     Toggle(isOn: Binding(get: { updatesPictures ?? false }, set: set)) {
-                        Text("Update avatars from social media")
-                        Text("Your server looks for new pictures once a week.")
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("Update avatars from social media")
+                            Text("Your server looks for new pictures once a week.")
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .toggleStyle(.switch)
                     .disabled(updatesPictures == nil)
                 }
             }
-            .formStyle(.columns)
             if let failure { CalendarFailureLine(text: failure) }
         } buttons: {
             Spacer()

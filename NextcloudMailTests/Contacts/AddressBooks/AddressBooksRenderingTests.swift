@@ -90,13 +90,13 @@ struct AddressBooksRenderingTests {
             try await store.reschedule(ids: [operation], attempts: 5, nextAttemptAt: .max, lastError: "refused")
             let model = AddressBookSharing(scene.books[1], store: store, queue: scene.queue, drainer: nil)
             try await save(
-                "sharing\(suffix)", look, scene, size: CGSize(width: 480, height: 380),
+                "sharing\(suffix)", look, scene, size: CGSize(width: 520, height: 380),
                 AddressBookShareSheet(sessionId: scene.sessionId, model: model))
         }
         let scene = try await BooksScene()
         let model = AddressBookSharing(scene.books[0], store: scene.mirror.store, queue: scene.queue, drainer: nil)
         try await save(
-            "sharing-nobody", .init(), scene, size: CGSize(width: 480, height: 200),
+            "sharing-nobody", .init(), scene, size: CGSize(width: 520, height: 200),
             AddressBookShareSheet(sessionId: scene.sessionId, model: model))
     }
 
@@ -299,7 +299,8 @@ struct BooksScene {
                 "Sookie St. James", to: 0,
                 [
                     "N:St. James;Sookie;;;", "ORG:Dragonfly Inn", "TITLE:Chef", "item1.EMAIL:sookie@dragonfly.example",
-                    "item1.X-ABLABEL:Kitchen", "TEL;TYPE=CELL:+1 860 555 0101", "NOTE:Allergic to nothing.",
+                    "item1.X-ABLABEL:Kitchen", "TEL;TYPE=CELL:+1 860 555 0101", "X-LIKES:Risotto", "SOUND:https://s.example",
+                    "NOTE:Runs the kitchen at the inn, and wants the vegetables before seven in the morning.",
                     "CATEGORIES:Inn", "BDAY:1968-08-26",
                 ]),
             try await add(
