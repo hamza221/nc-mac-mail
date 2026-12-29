@@ -296,11 +296,21 @@ public struct ContactMoveResult: Sendable, Equatable {
     public struct Skipped: Sendable, Equatable {
         public var contactId: Int64
         public var reason: Reason
+
+        public init(contactId: Int64, reason: Reason) {
+            self.contactId = contactId
+            self.reason = reason
+        }
     }
 
     /// In the order they were asked for.
     public var moved: [Int64] = []
     public var skipped: [Skipped] = []
+
+    public init(moved: [Int64] = [], skipped: [Skipped] = []) {
+        self.moved = moved
+        self.skipped = skipped
+    }
 }
 
 /// Why nothing was queued. Nothing has changed.

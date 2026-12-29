@@ -882,6 +882,9 @@ if [ "${NCMAIL_FIXTURES_ONLY:-}" = address-book-description ]; then
     rawdav MKCOL "$book/" '' '<?xml version="1.0"?><d:mkcol xmlns:d="DAV:" xmlns:card="urn:ietf:params:xml:ns:carddav"><d:set><d:prop><d:resourcetype><d:collection/><card:addressbook/></d:resourcetype><d:displayname>WS66 scratch</d:displayname><card:addressbook-description>Suppliers &amp; guests</card:addressbook-description></d:prop></d:set></d:mkcol>' >/dev/null
     dav dav-addressbook-description-ws66.xml PROPFIND "$book/" 0 \
         '<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:o="http://owncloud.org/ns" xmlns:card="urn:ietf:params:xml:ns:carddav"><d:prop><d:resourcetype/><d:displayname/><d:sync-token/><d:current-user-privilege-set/><o:enabled/><o:read-only/><o:owner-principal/><o:invite/><card:addressbook-description/></d:prop></d:propfind>'
+    echo "done"
+    exit 0
+fi
 
 # --- Teams (WS-67) -----------------------------------------------------------
 # Joining, passwords, the picture, what belongs to a team, groups and the member search. Needs an

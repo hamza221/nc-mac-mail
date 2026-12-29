@@ -25,6 +25,8 @@ struct RootSplitView: View {
     @State private var listPreferences: MessageListPreferenceStore
     /// The Contacts section's shared state: per-login models and the list selection (WS-35).
     @State private var contacts: ContactsBrowser
+    /// Contact changes the server does not have, for the footer (WS-66).
+    @State private var contactChanges: ContactChanges
     /// Where the columns are, for the calendar around them (WS-51).
     @State private var columns = WindowColumns()
 
@@ -48,6 +50,9 @@ struct RootSplitView: View {
         _contacts = State(
             initialValue: ContactsBrowser(
                 store: session.store, queue: { [weak session] in session?.engine.loginQueue(sessionId: $0) }))
+        _contactChanges = State(
+            initialValue: ContactChanges(
+                store: session.store, drainer: { [weak session] in session?.engine.loginDrainer(loginId: $0) }))
     }
 
     var body: some View {
@@ -92,8 +97,10 @@ struct RootSplitView: View {
                             }
                         }
                     UpdateAvailableBanner(updater: updater)
+                    ContactChangesFooter(changes: contactChanges)
                     if session.calendar.conflicts.items.isEmpty {
-                        StatusFooter(status: session.status, retry: { session.engine.retryFailedActions() })
+                        // "Actions waiting" would only say the same with less.
+                        if contactChanges.counts.problems == 0 { StatusFooter(status: session.status, retry: { session.engine.retryFailedActions() }) }
                     } else {
                         CalendarConflictFooter(conflicts: session.calendar.conflicts, clock: session.calendar.clock)
                     }

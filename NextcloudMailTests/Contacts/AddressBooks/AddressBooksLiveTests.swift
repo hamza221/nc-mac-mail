@@ -98,9 +98,9 @@ struct AddressBooksLiveTests {
         }
         var book = try #require(try await store.addressBooks(loginId: loginId).first { $0.url.hasSuffix(href) })
         let plan = try VCardImportPlan.make(
-            data: Self.generatedFile(count: 500, run: run), bookURL: book.url, existing: [])
+            cards: VCardParser.parse(Self.generatedFile(count: 500, run: run)), bookURL: book.url, existing: [])
         let queueStart = ContinuousClock.now
-        try await actions.importCards(plan, into: book) { _ in }
+        try await actions.importCards(plan.items, into: book) { _ in }
         let queued = ContinuousClock.now - queueStart
         let bookId = try #require(book.id)
         #expect(try await store.contacts(addressBookId: bookId).count == 500)
@@ -134,7 +134,7 @@ struct AddressBooksLiveTests {
         if let index = mergePlan.singles.firstIndex(where: { $0.name == "FN" }) {
             mergePlan.singles[index].pick = .other
         }
-        try await actions.merge(mergePlan, kept: kept, other: other, books: [book])
+        try await actions.merge(mergePlan, kept: kept, other: other)
         _ = try await drain()
         let afterMerge = try await dav.propfind(bookURL, depth: .one, properties: [.getetag])
             .filter { $0.href.hasSuffix(".vcf") }
@@ -157,8 +157,7 @@ struct AddressBooksLiveTests {
         let shareUser = environment["NCMAIL_LIVE_SHARE_USER"]
         if let shareUser {
             try await actions.share(
-                book, with: ShareeSuggestion(shareWith: shareUser, type: "user", displayName: shareUser), readOnly: true
-            )
+                book, with: ShareeSuggestion(shareWith: shareUser, type: "user", displayName: shareUser))
         }
         _ = try await drain()
         let props = try #require(

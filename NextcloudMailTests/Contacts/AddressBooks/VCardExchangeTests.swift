@@ -59,7 +59,7 @@ struct VCardExchangeTests {
     @Test func importParsesEveryCardAndFixesUIDs() throws {
         var counter = 0
         let plan = try VCardImportPlan.make(
-            data: Data(Self.mixedFile.utf8), bookURL: Self.bookURL, existing: []
+            cards: VCardParser.parse(Self.mixedFile), bookURL: Self.bookURL, existing: []
         ) {
             counter += 1
             return "fresh-\(counter)"
@@ -75,7 +75,7 @@ struct VCardExchangeTests {
             plan.items.map(\.href) == [
                 base + "alpha.vcf", base + "fresh-1.vcf", base + "fresh-2.vcf", base + "fresh-3.vcf",
             ])
-        #expect(plan.newCount == 4 && plan.updateCount == 0)
+        #expect(plan.items.allSatisfy { $0.existing == nil })
     }
 
     @Test func aUIDAlreadyInTheBookUpdatesThatContact() throws {
@@ -84,25 +84,15 @@ struct VCardExchangeTests {
             etag: "\"e1\"", uid: "alpha", vcard: "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:alpha\r\nFN:Old\r\nEND:VCARD\r\n",
             syncedAt: 0)
         let plan = try VCardImportPlan.make(
-            data: Data(Self.mixedFile.utf8), bookURL: Self.bookURL, existing: [existing])
+            cards: VCardParser.parse(Self.mixedFile), bookURL: Self.bookURL, existing: [existing])
         #expect(plan.items[0].existing == existing)
         #expect(plan.items[0].href == existing.href)
-        #expect(plan.updateCount == 1)
+        #expect(plan.items.dropFirst().allSatisfy { $0.existing == nil })
         let payload = VCardImportPlan.payload(plan.items[0], loginId: 1, addressBookId: 1)
         #expect(payload.etag == "\"e1\"")
         #expect(payload.before.existed)
         let fresh = VCardImportPlan.payload(plan.items[1], loginId: 1, addressBookId: 1)
         #expect(fresh.etag == nil && !fresh.before.existed)
-    }
-
-    @Test func emptyAndGarbageFilesAreRefused() {
-        #expect(throws: VCardImportPlan.Failure.noCards) {
-            try VCardImportPlan.make(data: Data(), bookURL: Self.bookURL, existing: [])
-        }
-        #expect(throws: VCardImportPlan.Failure.self) {
-            try VCardImportPlan.make(
-                data: Data("BEGIN:VCARD\r\nno colon here\r\nEND:VCARD\r\n".utf8), bookURL: Self.bookURL, existing: [])
-        }
     }
 
     @Test func importQueuesOnePutPerCardAndLandsLocally() async throws {
@@ -112,10 +102,10 @@ struct VCardExchangeTests {
             lines += ["BEGIN:VCARD", "VERSION:3.0", "UID:bulk-\(index)", "FN:Person \(index)", "END:VCARD"]
         }
         let plan = try VCardImportPlan.make(
-            data: Data((lines + [""]).joined(separator: "\r\n").utf8), bookURL: f.book.url, existing: [])
+            cards: VCardParser.parse((lines + [""]).joined(separator: "\r\n")), bookURL: f.book.url, existing: [])
         var reported: [Int] = []
         let started = ContinuousClock.now
-        try await f.actions.importCards(plan, into: f.book) { reported.append($0) }
+        try await f.actions.importCards(plan.items, into: f.book) { reported.append($0) }
         let elapsed = ContinuousClock.now - started
         FileHandle.standardError.write(Data("  [measured] WS-36: 120 cards queued offline in \(elapsed)\n".utf8))
         #expect(reported == Array(1...120))
@@ -130,9 +120,9 @@ struct VCardExchangeTests {
         let f = try await fixture()
         var readOnly = f.book
         readOnly.isReadOnly = true
-        let plan = try VCardImportPlan.make(data: Data(Self.mixedFile.utf8), bookURL: f.book.url, existing: [])
+        let plan = try VCardImportPlan.make(cards: VCardParser.parse(Self.mixedFile), bookURL: f.book.url, existing: [])
         await #expect(throws: AddressBookActions.Failure.readOnly) {
-            try await f.actions.importCards(plan, into: readOnly) { _ in }
+            try await f.actions.importCards(plan.items, into: readOnly) { _ in }
         }
     }
 
@@ -217,6 +207,11 @@ struct VCardExchangeTests {
         #expect(
             AddressBookActions.principal(for: ShareeSuggestion(shareWith: "a team", type: "group", displayName: "A"))
                 == "principal:principals/groups/a%20team")
+        // The server reads a bare + as a space, and would share with another group or with none.
+        #expect(
+            AddressBookActions.principal(for: ShareeSuggestion(shareWith: "A+B %/ü", type: "group", displayName: "A"))
+                == "principal:principals/groups/A%2BB%20%25%2F%C3%BC")
+        #expect(AddressBookSharing.lastPart("principal:principals/groups/A%2BB%20%25%2F%C3%BC") == "A+B %/ü")
     }
 
     @Test func bookWritesAreQueuedAndLocal() async throws {
@@ -236,7 +231,7 @@ struct VCardExchangeTests {
         #expect(!work.isEnabled)
 
         try await f.actions.share(
-            work, with: ShareeSuggestion(shareWith: "alice", type: "user", displayName: "Alice"), readOnly: true)
+            work, with: ShareeSuggestion(shareWith: "alice", type: "user", displayName: "Alice"))
         try await f.actions.delete(work)
         #expect(try await f.store.addressBooks(loginId: f.loginId).allSatisfy { $0.url != work.url })
 
@@ -264,8 +259,8 @@ struct VCardExchangeTests {
             "BEGIN:VCARD", "VERSION:3.0", "UID:drop", "FN:Drop Me", "EMAIL:drop@example.org", "TITLE:Chief",
             "CATEGORIES:B", "END:VCARD", "",
         ].joined(separator: "\r\n")
-        let plan = try VCardImportPlan.make(data: Data(file.utf8), bookURL: f.book.url, existing: [])
-        try await f.actions.importCards(plan, into: f.book) { _ in }
+        let plan = try VCardImportPlan.make(cards: VCardParser.parse(file), bookURL: f.book.url, existing: [])
+        try await f.actions.importCards(plan.items, into: f.book) { _ in }
         let bookId = try #require(f.book.id)
         let records = try await f.store.contacts(addressBookId: bookId)
         let kept = try #require(records.first { $0.uid == "keep" })
@@ -273,7 +268,7 @@ struct VCardExchangeTests {
         let mergePlan = ContactMergePlan(
             kept: try #require(try VCardParser.parse(kept.vcard).first),
             other: try #require(try VCardParser.parse(other.vcard).first))
-        try await f.actions.merge(mergePlan, kept: kept, other: other, books: [f.book])
+        try await f.actions.merge(mergePlan, kept: kept, other: other)
 
         let after = try await f.store.contacts(addressBookId: bookId)
         #expect(after.map(\.uid) == ["keep"])
@@ -290,10 +285,59 @@ struct VCardExchangeTests {
         #expect(pending.first?.payload.body?.contains("TITLE:Chief") == true)
     }
 
-    @Test func socialAutoUpdateIsDailyPerCard() {
-        let now = Date(timeIntervalSince1970: 1_000_000)
-        #expect(ContactsSocialAutoUpdate.isDue(uid: "a", stamps: [:], now: now))
-        #expect(!ContactsSocialAutoUpdate.isDue(uid: "a", stamps: ["a": 1_000_000 - 3_600], now: now))
-        #expect(ContactsSocialAutoUpdate.isDue(uid: "a", stamps: ["a": 1_000_000 - 86_400], now: now))
+    @Test func theResultOfAMergeCanStayInAnotherBook() async throws {
+        let f = try await fixture()
+        let bookId = try #require(f.book.id)
+        try await f.actions.create(
+            name: "Work", books: try await f.store.addressBooks(loginId: f.loginId), fallbackHome: nil)
+        let work = try #require(
+            try await f.store.addressBooks(loginId: f.loginId).first { $0.displayName == "Work" }?.id)
+        let file = "BEGIN:VCARD\r\nUID:a\r\nFN:A\r\nEND:VCARD\r\nBEGIN:VCARD\r\nUID:b\r\nFN:B\r\nEND:VCARD\r\n"
+        let cards = try VCardParser.parse(file)
+        try await f.actions.importCards(
+            try VCardImportPlan.make(cards: cards, bookURL: f.book.url, existing: []).items, into: f.book) { _ in }
+        let records = try await f.store.contacts(addressBookId: bookId)
+        let (kept, other) = (try #require(records.first), try #require(records.last))
+        let otherId = try #require(other.id)
+        try await f.store.setContactFavorite(true, contactId: otherId)
+        let starred = try #require(try await f.store.contact(id: otherId))
+        let refusal = try await f.actions.merge(
+            ContactMergePlan(kept: cards[0], other: cards[1]), kept: kept, other: starred, into: work)
+        #expect(refusal == nil)
+        #expect(try await f.store.contacts(addressBookId: bookId).isEmpty)
+        let result = try #require(try await f.store.contacts(addressBookId: work).first)
+        #expect(result.id == kept.id && result.uid == "a" && result.isFavorite)
+    }
+
+    @Test func aBookIsMadeOnlyWhenTheServerHasNoneToWriteTo() async throws {
+        let f = try await fixture()
+        var own = f.book
+        // Not asked yet: an empty mirror knows nothing.
+        #expect(!AddressBookActions.needsBook([]))
+        own.lastSyncAt = 1
+        #expect(!AddressBookActions.needsBook([own]))
+        var shared = own
+        shared.isReadOnly = true
+        #expect(AddressBookActions.needsBook([shared]))
+        #expect(try await f.actions.createMissingBook(books: [shared], fallbackHome: nil))
+        let books = try await f.store.addressBooks(loginId: f.loginId)
+        #expect(books.map(\.displayName) == ["Contacts", "Contacts"])
+        // One is on its way.
+        #expect(try await !f.actions.createMissingBook(books: [shared], fallbackHome: nil))
+    }
+
+    @Test func otherAppsGetTheServersNameForTheUser() throws {
+        let account = AccountSession(
+            server: try #require(URL(string: "https://cloud.example/nc")),
+            credentials: Credentials(
+                server: try #require(URL(string: "https://cloud.example/nc")), loginName: "me@example.org",
+                appPassword: "x"))
+        #expect(CardDAVAddresses(account: account, books: []) == nil)
+        let book = AddressBookRecord(
+            loginId: 1, url: "https://cloud.example/nc/remote.php/dav/addressbooks/users/a%20b/contacts/")
+        let addresses = try #require(CardDAVAddresses(account: account, books: [book]))
+        #expect(addresses.server.absoluteString == "https://cloud.example/nc/remote.php/dav")
+        #expect(
+            addresses.principal.absoluteString == "https://cloud.example/nc/remote.php/dav/principals/users/a%20b/")
     }
 }

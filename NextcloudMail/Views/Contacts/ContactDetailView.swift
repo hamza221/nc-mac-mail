@@ -155,6 +155,7 @@ private struct ContactDetailContent: View {
                     ContactCardView(
                         record: record, card: card, book: login.book(id: record.addressBookId), login: login
                     ) { perform($0, record: record, card: card) }
+                    .editsWhenAdded(record) { perform(.edit, record: record, card: card) }
                 }
             } else if model.hasLoaded {
                 ContentUnavailableView {

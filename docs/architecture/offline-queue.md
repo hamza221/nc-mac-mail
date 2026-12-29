@@ -204,6 +204,11 @@ local row unless it was edited since.
 `transfer`. The delete is held until the drainer of the other login has marked it, in the transaction that
 finishes the put. If that login is removed first, the contact is back where it was.
 
+**A merge** is three rows: the `contactPut` of the result, a `contactFavorite` when only the other card was
+one, and the `contactDelete` of the other with `mergedInto`, the kept contact's row. The deletion waits until
+the result is saved, and comes back with it on **Discard**
+([ADR-0276](../decisions/0276-a-merged-contact-is-deleted-after-the-result-is-saved.md)).
+
 **Problems** come from `ContactProblem.all(in:)` over `store.observePendingOperations(loginId:)`.
 
 ## Calendar writes (WS-50)

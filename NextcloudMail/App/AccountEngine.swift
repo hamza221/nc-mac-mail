@@ -363,6 +363,11 @@ final class AccountEngine {
         logins[sessionId]?.engines.drainer
     }
 
+    /// The same by the login's row, which is what a queued row names.
+    func loginDrainer(loginId: Int64) -> OperationDrainer? {
+        logins.values.first { $0.loginId == loginId }?.engines.drainer
+    }
+
     /// Settings' validated commands for one login, built fresh for each use and not kept:
     /// it has no loop and no state worth sharing
     /// ([ADR-0053](../../docs/decisions/0053-settings-builds-its-own-short-lived-coordinators.md),

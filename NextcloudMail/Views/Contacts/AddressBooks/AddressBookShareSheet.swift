@@ -236,7 +236,7 @@ struct AddressBookShareSheet: View {
         return CalendarPersonRow(name: row.name, detail: nil, kind: row.share.kind) {
             if let note {
                 Text(verbatim: note).font(.caption)
-                    .foregroundStyle(row.problem == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(theme.colors.error))
+                    .foregroundStyle(row.problem == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(theme.colors.error.element))
             }
             if row.problem != nil {
                 Button("Discard") { Task { await model.discard(row) } }

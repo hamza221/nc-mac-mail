@@ -1919,7 +1919,7 @@ stops between cards; those already queued stay.
 **Batch actions.** When two or more contacts are selected, the detail column shows "*N*
 contacts selected" with:
 - **Merge…**, only for exactly two people, both in writable books;
-- **Move or copy**, see [Moving and cloning](#moving-and-cloning-contacts);
+- **Move or copy** ›, see [Moving and cloning](#moving-and-cloning-contacts);
 - **Export…**, which saves the selection as one `.vcf`;
 - **Add to groups…**, a sheet with a checkbox for each group and a field for a new one. A group
   that has all of them already is ticked and grey;
@@ -1967,11 +1967,17 @@ already, 1 is in an address book that does not let contacts go."
 
 ### Refused contact changes
 
-A change of a contact, an address book or a share that the server refuses, or that cannot be joined with
-somebody else's, waits ([ADR-0273](../decisions/0273-a-contact-change-the-server-refuses-waits-with-a-reason.md)).
-The sidebar's footer says "1 contact change was not saved" with **Review…**, in the place of "actions
-waiting". The sheet lists each with the contact or book, what was tried and the reason, and **Discard**.
-**Try Again** sends all of them once more; **Decide Later** closes the sheet.
+Every change of a contact, an address book or a share that is not on the server can be seen and taken back
+([ADR-0278](../decisions/0278-every-waiting-contact-change-can-be-seen-and-taken-back.md)). A line in the
+sidebar's footer says "3 contact changes were not saved" when the server refused some or they cannot be joined
+with somebody else's ([ADR-0273](../decisions/0273-a-contact-change-the-server-refuses-waits-with-a-reason.md)),
+and "200 contact changes are waiting" when others have waited for three seconds, online or not.
+
+**Review…** opens the list, grouped by reason: Not accepted by the server, Already in that address book, Changed
+on the server at the same time, Changed after they were copied, Waiting to be sent. Each group explains itself
+in a sentence. Each line has the contact or address book and what was to happen ("Move to “Work”", "Delete",
+"Share with Lane Kim"), with **Discard**. **Discard All…** takes back a whole group after a question. **Try
+Again** sends everything once more. The sheet closes when nothing is left.
 
 ## Teams, shared items and the organisation chart (WS-37)
 

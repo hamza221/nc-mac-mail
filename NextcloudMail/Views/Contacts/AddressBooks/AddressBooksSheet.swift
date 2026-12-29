@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import AppKit
+import NCMailCore
 import NCMailStore
+import NCMailSync
 import NextcloudUI
 import SwiftUI
 import UniformTypeIdentifiers
@@ -23,6 +25,9 @@ struct AddressBooksSheet: View {
     @State private var renameText = ""
     @State private var sharing: SharedBook?
     @State private var deleting: AddressBookRecord?
+    @State private var leaving: AddressBookRecord?
+    /// How many each book is shared with.
+    @State private var shares: [Int64: Int] = [:]
     @State private var export: VCardFile?
     @State private var status: String?
 
@@ -37,6 +42,7 @@ struct AddressBooksSheet: View {
                 }
             }
             .frame(minHeight: 220)
+            .task(id: sharing == nil ? model.books : []) { await countShares(model.books) }
             HStack {
                 TextField(String(localized: "New address book"), text: $newName)
                     .onSubmit { create(model: model) }
@@ -45,6 +51,15 @@ struct AddressBooksSheet: View {
             }
             if let status {
                 Text(status).font(.caption).foregroundStyle(.secondary)
+            }
+            if let addresses = CardDAVAddresses(account: session.accounts.first { $0.id == sessionId }, books: model.books) {
+                Divider()
+                Text("Other apps and devices").font(.headline).accessibilityAddTraits(.isHeader)
+                Form {
+                    CopyableAddress(title: "CardDAV address", address: addresses.server)
+                    CopyableAddress(title: "Server address for iOS and macOS", address: addresses.principal)
+                }
+                .formStyle(.columns)
             }
             HStack {
                 Spacer()
@@ -56,7 +71,11 @@ struct AddressBooksSheet: View {
         .frame(width: 560)
         .frame(minHeight: 420)
         .sheet(item: $sharing) { item in
-            AddressBookShareSheet(sessionId: sessionId, book: item.book)
+            AddressBookShareSheet(
+                sessionId: sessionId,
+                model: AddressBookSharing(
+                    item.book, store: browser.store, queue: browser.actions(sessionId: sessionId)?.queue,
+                    drainer: session.engine.loginDrainer(sessionId: sessionId)))
         }
         .fileExporter(
             isPresented: Binding(get: { export != nil }, set: { if !$0 { export = nil } }),
@@ -79,6 +98,17 @@ struct AddressBooksSheet: View {
             }
         } message: {
             Text("Every contact in it is deleted from the server too, as soon as this Mac is online.")
+        }
+        .confirmationDialog(
+            String(localized: "Unshare \(leaving?.displayName ?? String(localized: "this address book")) from you?"),
+            isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }),
+            titleVisibility: .visible, presenting: leaving
+        ) { book in
+            Button("Unshare from Me", role: .destructive) { run { try await $0.leave(book) } }
+        } message: { book in
+            let name = book.displayName ?? String(localized: "This address book")
+            let owner = Self.ownerName(book) ?? ""
+            Text("“\(name)” goes from your address books. \(owner) keeps it, with every contact.")
         }
     }
 
@@ -106,6 +136,10 @@ struct AddressBooksSheet: View {
                 } else {
                     Text(book.displayName ?? String(localized: "Address book"))
                 }
+                if let description = book.bookDescription {
+                    Text(verbatim: description).font(.callout).lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Text(subtitle(book)).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
@@ -124,8 +158,12 @@ struct AddressBooksSheet: View {
                     status = String(localized: "CardDAV URL copied.")
                 }
                 Divider()
-                Button("Delete…", role: .destructive) { deleting = book }
-                    .disabled(!isOwn || isRecent)
+                if book.canBeLeft {
+                    Button("Unshare from me…", role: .destructive) { leaving = book }
+                } else {
+                    Button("Delete…", role: .destructive) { deleting = book }
+                        .disabled(!isOwn || isRecent)
+                }
             } label: {
                 MailSymbol.more.view(size: .small, label: .text("Actions for this address book"))
             }
@@ -137,7 +175,7 @@ struct AddressBooksSheet: View {
     }
 
     private static func ownerName(_ book: AddressBookRecord) -> String? {
-        book.sharedBy.map { owner in owner.split(separator: "/").last.map(String.init) ?? owner }
+        book.sharedBy.map(AddressBookSharing.lastPart)
     }
 
     /// Each switch's accessible name by book URL. Two books may share a name — everyone's own is
@@ -158,15 +196,32 @@ struct AddressBooksSheet: View {
     }
 
     private func subtitle(_ book: AddressBookRecord) -> String {
-        let count = book.id.map { id in browser.login(sessionId).entries.count { $0.record.addressBookId == id } }
+        let contacts = browser.login(sessionId).entries.filter { $0.record.addressBookId == book.id }
         var parts: [String] = []
-        if let name = Self.ownerName(book) {
-            parts.append(String(localized: "Shared by \(name)"))
-        }
+        if let name = Self.ownerName(book) { parts.append(String(localized: "Shared by \(name)")) }
         if book.isReadOnly { parts.append(String(localized: "Read-only")) }
-        if book.isEnabled, let count { parts.append(String(localized: "\(count) contacts")) }
-        if !book.isEnabled { parts.append(String(localized: "Hidden")) }
+        if book.isEnabled {
+            let groups = Set(contacts.flatMap(\.categories)).count
+            parts.append(
+                contacts.count == 1 ? String(localized: "1 contact") : String(localized: "\(contacts.count) contacts"))
+            if groups > 0 {
+                parts.append(groups == 1 ? String(localized: "1 group") : String(localized: "\(groups) groups"))
+            }
+        } else {
+            parts.append(String(localized: "Hidden"))
+        }
+        if let count = book.id.flatMap({ shares[$0] }), count > 0 {
+            parts.append(String(localized: "Shared with \(count)"))
+        }
         return parts.joined(separator: " · ")
+    }
+
+    private func countShares(_ books: [AddressBookRecord]) async {
+        var counts: [Int64: Int] = [:]
+        for id in books.filter({ $0.sharedBy == nil }).compactMap(\.id) {
+            counts[id] = (try? await browser.store.addressBookShares(addressBookId: id))?.count
+        }
+        if !Task.isCancelled, !books.isEmpty { shares = counts }
     }
 
     private func create(model: ContactsLoginModel) {
@@ -247,14 +302,24 @@ extension AddressBookActions {
         switch error {
         case Failure.noQueue, ContactsActions.Failure.noQueue:
             String(localized: "Sign in to this account to edit contacts.")
-        case Failure.readOnly, ContactsActions.Failure.readOnly:
+        case Failure.readOnly, ContactsActions.Failure.readOnly, ContactWriteError.readOnly:
             String(localized: "This address book is read-only.")
-        case Failure.notOwner:
+        case Failure.notOwner, ContactWriteError.notOwner:
             String(localized: "Only the owner of a shared address book can change it.")
         case Failure.noHome:
             String(localized: "There is no address book home to create it in.")
         case Failure.emptyName:
             String(localized: "Enter a name.")
+        case ContactWriteError.noSuchAddressBook:
+            String(localized: "This address book is not here any more.")
+        case ContactWriteError.noSuchContact:
+            String(localized: "This contact is not here any more.")
+        case ContactWriteError.unreadable:
+            String(localized: "This contact cannot be read.")
+        case ContactWriteError.changed:
+            String(localized: "One of these contacts has just changed. Look at the choices again.")
+        case ContactWriteError.stillArriving:
+            String(localized: "One of these contacts is still on its way from your other account. Try again in a moment.")
         default:
             {
                 ContactsBrowser.logger.error(
@@ -269,4 +334,29 @@ extension AddressBookActions {
 private struct SharedBook: Identifiable {
     let book: AddressBookRecord
     var id: String { book.url }
+}
+
+/// Where other apps find the contacts of a login, as web Contacts shows it in its settings.
+struct CardDAVAddresses: Equatable {
+    /// For an app that looks for the address books itself.
+    let server: URL
+    /// The user's own address, which Apple's Contacts asks for.
+    let principal: URL
+
+    /// Nil until an address book has said what the server calls the user, which is not always the login name.
+    init?(account: AccountSession?, books: [AddressBookRecord]) {
+        guard let account,
+            let user = books.lazy.compactMap({ book -> String? in
+                guard let home = book.url.range(of: "/addressbooks/users/") else { return nil }
+                return book.url[home.upperBound...].split(separator: "/").first.map(String.init)
+            }).first
+        else { return nil }
+        let base = account.server.absoluteString
+        let root = base + (base.hasSuffix("/") ? "" : "/") + "remote.php/dav"
+        // As text: the user's part is encoded already.
+        guard let server = URL(string: root), let principal = URL(string: "\(root)/principals/users/\(user)/") else {
+            return nil
+        }
+        (self.server, self.principal) = (server, principal)
+    }
 }
