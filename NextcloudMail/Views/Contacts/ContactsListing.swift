@@ -162,8 +162,8 @@ nonisolated enum ContactsListing {
             case .addressBook(let id): return entry.record.addressBookId == id
             case .group(let name): return entry.categories.contains(name)
             case .recent: return recentBookIds.contains(entry.record.addressBookId)
-            // A team's members are not cards: `TeamScopeOverlay` shows the team instead.
-            case .team: return false
+            // Not lists of cards: `TeamScopeOverlay` shows what they are instead.
+            case .team, .userGroup, .organizationChart: return false
             // Not contacts yet: `InvitationsColumn` shows them.
             case .invitations: return false
             }

@@ -1,0 +1,10 @@
+{
+  "ocs": {
+    "meta": {
+      "status": "failure",
+      "statuscode": 400,
+      "message": "Circle name is too short"
+    },
+    "data": []
+  }
+}

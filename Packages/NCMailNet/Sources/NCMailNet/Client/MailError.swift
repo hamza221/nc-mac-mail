@@ -61,7 +61,7 @@ extension MailError: CustomStringConvertible {
 /// puts it at the top level. Both occur on 4xx and 5xx, so both are parsed.
 ///
 /// The Calendar app has two more: `data` is the message itself (its own `JsonResponse::fail`), and
-/// `{"error": …}` from the proposal routes.
+/// `{"error": …}` from the proposal routes. An OCS route puts it into `ocs.meta`.
 struct MailFailureBody: Decodable {
     let status: String?
     let message: String?
@@ -74,6 +74,12 @@ struct MailFailureBody: Decodable {
         case message
         case data
         case error
+        case ocs
+    }
+
+    private struct OCS: Decodable {
+        struct Meta: Decodable { let message: String? }
+        let meta: Meta?
     }
 
     private enum DataKeys: String, CodingKey {
@@ -93,6 +99,7 @@ struct MailFailureBody: Decodable {
                 try container.decodeIfPresent(String.self, forKey: .message)
                 ?? (try? container.decode(String.self, forKey: .data))
                 ?? (try? container.decode(String.self, forKey: .error))
+                ?? (try? container.decode(OCS.self, forKey: .ocs))?.meta?.message.flatMap { $0.isEmpty ? nil : $0 }
         }
         connectReason = try? nested?.decodeIfPresent(String.self, forKey: .error)
         connectService = try? nested?.decodeIfPresent(String.self, forKey: .service)

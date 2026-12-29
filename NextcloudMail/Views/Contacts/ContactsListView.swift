@@ -119,6 +119,8 @@ struct ContactsListView: View {
         case .addressBook(let id): model.book(id: id)?.displayName ?? String(localized: "Address book")
         case .group(let name): name
         case .team: String(localized: "Team")
+        case .userGroup: String(localized: "Group")
+        case .organizationChart: String(localized: "Organization chart")
         case .recent: String(localized: "Recently contacted")
         case .invitations: String(localized: "External invitations")
         }

@@ -37,26 +37,11 @@ private struct ContactOrgSection: View {
 
     @Environment(ContactsBrowser.self) private var browser
     @Environment(\.ncTheme) private var theme
-    @State private var chart: OrgChart?
     @State private var isShowingChart = false
 
     var body: some View {
-        let entries = login.entries.filter { $0.record.addressBookId == record.addressBookId }
-        // A ZStack with an explicit empty branch, not a bare Group: a Group applies its
-        // modifiers to its children, and with no children the `.task` below never runs
-        // (the same trap ContactDetailContent hit), so the chart would never build.
-        ZStack {
-            if let chart, let id = record.id, chart.people[id] != nil {
-                section(chart, id: id)
-            } else {
-                Color.clear.frame(width: 0, height: 0)
-            }
-        }
-        .task(id: Self.version(entries)) {
-            chart = await Task.detached(priority: .userInitiated) {
-                OrgChart(entries.compactMap(OrgPerson.init(entry:)))
-            }.value
-        }
+        let chart = OrgChartModel.model(login).chart
+        if let id = record.id, chart.contains(id) { section(chart, id: id) }
     }
 
     private func section(_ chart: OrgChart, id: Int64) -> some View {
@@ -92,7 +77,7 @@ private struct ContactOrgSection: View {
             .buttonStyle(.secondary)
         }
         .sheet(isPresented: $isShowingChart) {
-            OrgChartSheet(rows: chart.rows(containing: id), highlighted: id) { personId in
+            OrgChartSheet(chart: chart, highlighted: id) { personId in
                 isShowingChart = false
                 browser.reveal(personId)
             }
@@ -108,53 +93,6 @@ private struct ContactOrgSection: View {
             }
         }
     }
-
-    /// Changes whenever a card of the book changes, so the chart is rebuilt then and only then.
-    private static func version(_ entries: [ContactEntry]) -> Int {
-        var hasher = Hasher()
-        for entry in entries {
-            hasher.combine(entry.id)
-            hasher.combine(entry.record.etag)
-            hasher.combine(entry.record.vcard.utf8.count)
-        }
-        return hasher.finalize()
-    }
-}
-
-/// The chart a card sits in, one indented level per reporting step.
-struct OrgChartSheet: View {
-    let rows: [OrgChart.Row]
-    let highlighted: Int64
-    let reveal: (Int64) -> Void
-
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.ncTheme) private var theme
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: theme.metrics.spacing.standard) {
-            Text("Organization chart").font(.headline)
-            List(rows) { row in
-                Button {
-                    reveal(row.person.id)
-                } label: {
-                    NCListItem(row.person.name, subtitle: row.person.subtitle) {
-                        NCAvatar(displayName: row.person.name, size: .small)
-                    }
-                    .fontWeight(row.person.id == highlighted ? .semibold : .regular)
-                }
-                .buttonStyle(.plain)
-                .accessibilityValue(Text(verbatim: row.spokenPlace(isCurrent: row.person.id == highlighted)))
-                .padding(.leading, theme.metrics.spacing.loose * CGFloat(row.depth))
-            }
-            .frame(minHeight: 280)
-            HStack {
-                Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
-            }
-        }
-        .padding(theme.metrics.spacing.loose)
-        .frame(minWidth: 420)
-    }
 }
 
 /// "Shared items": the files shared between the login and this user, both directions,
@@ -168,12 +106,13 @@ private struct ContactSharedItemsSection: View {
     @Environment(\.openURL) private var openURL
     @State private var items: [SharedItem]?
     @State private var hasAnswer = false
+    @State private var related: RelatedItems?
 
     var body: some View {
         VStack(alignment: .leading, spacing: theme.metrics.spacing.tight) {
             Text("Shared items").font(.headline)
             if let items {
-                if items.isEmpty {
+                if items.isEmpty, related.map({ $0 == RelatedItems() }) ?? true {
                     Text("No shared items with this contact").font(.callout).foregroundStyle(.secondary)
                 } else {
                     ForEach(items) { item in row(item) }
@@ -183,8 +122,14 @@ private struct ContactSharedItemsSection: View {
             } else {
                 ProgressView().controlSize(.small)
             }
+            if let related {
+                kind(String(localized: "Talk conversations"), related.talk, .conversation)
+                kind(String(localized: "Calendar events"), related.calendar, .calendar)
+                kind(String(localized: "Deck cards"), related.deck, .task)
+            }
         }
         .task(id: userId) { await observe() }
+        .task(id: userId) { await observeRelated() }
     }
 
     private func row(_ item: SharedItem) -> some View {
@@ -205,8 +150,45 @@ private struct ContactSharedItemsSection: View {
         .disabled(item.fileId == nil || server == nil)
     }
 
+    /// What another app shares, from the `relatedItems` row. No row, and nothing on a server without the
+    /// `related_resources` app.
+    @ViewBuilder
+    private func kind(_ title: String, _ items: [RelatedItems.Item], _ symbol: MailSymbol) -> some View {
+        if !items.isEmpty {
+            Text(verbatim: title).font(.subheadline.weight(.semibold)).padding(.top, theme.metrics.spacing.tight)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(items) { item in
+                let url = WebAddress.url(item.url, on: server)
+                Button {
+                    if let url { openURL(url) }
+                } label: {
+                    NCListItem(item.title) { symbol.view(size: .small, label: .decorative) }
+                }
+                .buttonStyle(.plain)
+                .help(item.detail ?? item.title)
+                .disabled(url == nil)
+            }
+        }
+    }
+
     private var server: URL? {
         session.accounts.first { $0.id == sessionId }?.server
+    }
+
+    private func observeRelated() async {
+        related = nil
+        guard let login = await PeopleLogin.resolve(store: session.store, sessionId: sessionId) else { return }
+        await session.engine.serverResults(sessionId: sessionId)?.request(kind: .relatedItems, key: userId)
+        do {
+            for try await row in session.store.observeServerResult(
+                kind: ServerResultKind.relatedItems.rawValue, key: userId, loginId: login.loginId)
+            {
+                related = row?.answer(as: RelatedItems.self)
+            }
+        } catch {
+            TeamsModel.logger.error(
+                "related items observation ended: \(String(describing: type(of: error)), privacy: .public)")
+        }
     }
 
     private func observe() async {

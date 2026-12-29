@@ -56,6 +56,20 @@ public enum ServerResultKind: String, Sendable, CaseIterable {
     /// What accepting an invitation sends to the other server: `GET /ocs/v2.php/cloud/user`. Key:
     /// ``ownDetailsKey``; data `{"id", "name", "email"}`.
     case ownDetails
+    /// Who could be added to a team. Key: the search term, or nothing for the people the server
+    /// recommends; data `[TeamCandidate]`.
+    case teamCandidates
+    /// The files, conversations and collectives of a team. Key: the team id; data `[TeamResourceItem]`.
+    case teamResources
+    /// Key: the team id; data a ``TeamPicture``. `empty` means that the team has none.
+    case teamPicture
+    /// The groups an administrator put the login in. Key: ``teamsKey``; data `[UserGroup]`.
+    case userGroups
+    /// Key: the group id; data the user ids, `[String]`.
+    case groupMembers
+    /// Talk conversations, calendar events and Deck cards shared between the login and one user. Key: the
+    /// user id; data ``RelatedItems``. `empty` means that the server does not have the app.
+    case relatedItems
 
     /// How long a `ready` row answers a request without asking again, in seconds. Each
     /// kind's owner set it from how often the answer can change. An `empty` row is capped
@@ -66,10 +80,10 @@ public enum ServerResultKind: String, Sendable, CaseIterable {
         case .smartReply: 86_400
         // A body never changes once delivered, so neither does what it says.
         case .translation, .itinerary, .messageSource: 30 * 86_400
-        case .autoComplete, .quota, .sharees, .absence: 3_600
+        case .autoComplete, .quota, .sharees, .absence, .teamCandidates, .teamPicture: 3_600
         // A team or a share changed in the web client should show up the next time the
         // section is opened, not an hour later.
-        case .teams, .sharedItems, .invitations: 300
+        case .teams, .sharedItems, .teamResources, .userGroups, .groupMembers, .relatedItems, .invitations: 300
         // Read by somebody about to send it.
         case .ownDetails: 0
         // Asked only while the follow-up section is on screen, and the whole point is to

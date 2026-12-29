@@ -2294,3 +2294,13 @@ No views, so nothing new for `NextcloudUI`. `XMLParser` with external entities o
 not tell its delegate that they were declared either, so refusing such a file needs a look at the bytes. And
 `"\r\n"` is one `Character`, equal to neither `"\r"` nor `"\n"`: an escape that switches over characters lets
 it through, and a pasted text then writes a property of its own into the card.
+
+### Teams: a changed picture, a third line, and buttons that wrap
+**Workstream:** WS-67 · **Component:** `NCAvatar`, `NCListItem`; SwiftUI `Menu` · **Severity:** friction
+**Where:** NextcloudMail/Views/Contacts/Teams/TeamDetailView.swift, OrgChartView.swift
+`NCAvatar` keeps a picture by the identity of its user, so a team whose picture was just replaced shows the old
+one until the `user` value differs: ours carries a hash of the picture. What would have helped: a picture version
+in `NCAvatar`. `NCListItem` has a title and a subtitle; "Manages 2 · Oversees 4" under a person's title needs a
+third line, so the chart's rows are our own. Five buttons over a narrow column need a layout that wraps, as the
+chips of the composer do: an `NCFlow` in the library would save each app its own. From SwiftUI: a borderless
+`Menu` is lower than a button beside it and lines up only in an `HStack`.

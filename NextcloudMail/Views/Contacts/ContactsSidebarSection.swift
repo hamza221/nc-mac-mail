@@ -34,6 +34,7 @@ private struct ContactsLoginSection: View {
     var body: some View {
         Section {
             row(String(localized: "All contacts"), .allContacts, .all, count: people.count)
+            OrgChartSidebarRow(login: model)
             row(String(localized: "Favorites"), .star, .favorites, count: people.filter(\.isFavorite).count)
             ForEach(ownBooks, id: \.id) { book in
                 if let id = book.id {

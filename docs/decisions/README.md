@@ -236,6 +236,11 @@ old one stays.*
 | [0272](0272-what-a-card-says-and-where-it-is-are-folded-apart.md) | What a card says and where it is are folded apart, and a card that moved is looked for | Accepted — extends 0153 |
 | [0273](0273-a-contact-change-the-server-refuses-waits-with-a-reason.md) | A contact or address book change the server refuses waits with a reason | Accepted — extends 0082 |
 | [0274](0274-a-contacts-pass-shows-the-books-as-the-queue-will-leave-them.md) | A contacts pass shows the list of books as it will be once the queue is sent | Accepted |
+| [0280](0280-an-app-without-an-entry-is-found-by-its-route.md) | An app without an entry is found by its own route | Accepted — extends 0151 |
+| [0281](0281-what-is-made-for-a-team-is-shared-or-gone.md) | What is made for a team is shared with it, or gone again | Accepted — extends 0068, 0097 |
+| [0282](0282-team-members-are-chosen-in-one-search-and-added-together.md) | Team members are chosen in one search and added together | Accepted — extends 0097 |
+| [0283](0283-a-teams-password-and-invitation-code-are-not-kept.md) | A team's password and invitation code are not kept | Accepted — extends 0018, 0067 |
+| [0284](0284-groups-and-the-chart-are-contact-scopes.md) | Groups and the organization chart are scopes of the contact list | Accepted — extends 0097 |
 | [0285](0285-the-invitation-token-is-not-stored.md) | The invitation token is not stored | Accepted — an exception to 0067 |
 
 ## Which ones matter most

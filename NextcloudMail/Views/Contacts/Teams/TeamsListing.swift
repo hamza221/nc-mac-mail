@@ -22,17 +22,37 @@ nonisolated struct TeamSummary: Sendable, Equatable, Identifiable {
     let name: String
     let description: String
     let config: TeamConfig
-    let population: Int
-    /// The login's own level in the team (the circle's `initiator`); 0 when it only sees it.
+    /// Everybody once, the members of nested teams and groups included.
+    let memberCount: Int
+    /// The login's own level in the team (the circle's `initiator`); 0 when it is not in it.
     let myLevel: Int
+    let standing: Standing
     /// The login's `singleId`, which a member row carries too: how "this row is me" is told.
     let mySingleId: String?
     let ownerName: String?
-    /// The server's link to the team in the web Teams app.
-    let url: URL?
+    /// The server's page of the team: an address, or before Nextcloud 36 only a path.
+    let page: String?
+    /// Files shared with the team need a password.
+    let enforcesPassword: Bool
+    /// All of them have the same one.
+    let usesOnePassword: Bool
+    /// One was set. What it is stays on the server.
+    let hasPassword: Bool
+    /// What the Collectives app knows the team by.
+    let collectiveName: String
     let members: [TeamMemberSummary]
 
     var id: String { remoteId }
+
+    /// How the login relates to the team.
+    enum Standing: Sendable, Equatable {
+        case member
+        /// Waits for a moderator.
+        case requesting
+        case invited
+        /// The team is visible to everyone, and the login has nothing to do with it.
+        case outside
+    }
 
     init(record: TeamRecord, members: [TeamMemberRecord]) {
         let raw = (try? JSONDecoder().decode(RawTeam.self, from: Data(record.rawJSON.utf8))) ?? RawTeam()
@@ -40,12 +60,34 @@ nonisolated struct TeamSummary: Sendable, Equatable, Identifiable {
         name = record.displayName
         description = raw.description ?? ""
         config = TeamConfig(rawValue: raw.config ?? 0)
-        population = raw.population ?? members.count
+        memberCount = raw.populationInherited ?? raw.population ?? members.count
         myLevel = raw.initiator?.level ?? 0
+        standing =
+            switch (myLevel, raw.initiator?.status) {
+            case (1..., _): .member
+            case (_, "Requesting"): .requesting
+            case (_, "Invited"): .invited
+            default: .outside
+            }
         mySingleId = raw.initiator?.singleId
         ownerName = raw.owner?.displayName
-        url = raw.url.flatMap(URL.init(string:))
+        page = raw.url
+        // An empty PHP array where there are none.
+        let settings = raw.settings?.objectValue ?? [:]
+        func isOn(_ setting: TeamSetting) -> Bool { ["1", "true"].contains(settings[setting.rawValue]?.stringValue) }
+        enforcesPassword = isOn(.enforcePassword)
+        usesOnePassword = isOn(.onePassword)
+        hasPassword = settings["hasPassword"] == .bool(true)
+        collectiveName = raw.sanitizedName.flatMap { $0.isEmpty ? nil : $0 } ?? record.displayName
         self.members = members.compactMap(TeamMemberSummary.init(record:)).sorted(by: TeamMemberSummary.precedes)
+    }
+
+    func webURL(server: URL?) -> URL? { WebAddress.url(page, on: server) }
+
+    /// The web client's order: the login's own teams, highest level first, then the others.
+    static func precedes(_ lhs: TeamSummary, _ rhs: TeamSummary) -> Bool {
+        if lhs.myLevel != rhs.myLevel { return lhs.myLevel > rhs.myLevel }
+        return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
     }
 
     // The rules below are web Contacts' (`Circle` model, `MemberListItem.vue`), kept as they
@@ -57,7 +99,13 @@ nonisolated struct TeamSummary: Sendable, Equatable, Identifiable {
         (isOwner || myLevel == TeamMemberLevel.admin.rawValue) && !config.contains(.personal)
     }
     /// Add and remove members: moderators and up, or anyone when members may invite.
-    var canManageMembers: Bool { myLevel >= TeamMemberLevel.moderator.rawValue || config.contains(.friend) }
+    var canManageMembers: Bool {
+        myLevel >= TeamMemberLevel.moderator.rawValue || (isMember && config.contains(.friend))
+    }
+    var isMember: Bool { standing == .member }
+    /// Whether **Request to join** can do something. Somebody who is not in the team is not told whether
+    /// a moderator has to agree.
+    var canJoin: Bool { standing == .invited || (standing == .outside && config.contains(.open)) }
     var canDelete: Bool { isOwner }
     /// The owner cannot leave; ownership has to move first.
     var canLeave: Bool { myLevel > 0 && !isOwner }
@@ -118,15 +166,29 @@ nonisolated struct TeamSummary: Sendable, Equatable, Identifiable {
         var description: String?
         var config: Int?
         var population: Int?
+        var populationInherited: Int?
         var initiator: RawMember?
         var owner: RawMember?
         var url: String?
+        var sanitizedName: String?
+        var settings: AnyJSON?
     }
 
     struct RawMember: Decodable {
         var level: Int?
         var displayName: String?
         var singleId: String?
+        var status: String?
+    }
+}
+
+/// An address a server or a card names, for the browser. Nothing but the web is opened.
+nonisolated enum WebAddress {
+    static func url(_ address: String?, on server: URL?) -> URL? {
+        guard let address, !address.isEmpty, let url = URL(string: address, relativeTo: server)?.absoluteURL,
+            ["https", "http"].contains(url.scheme?.lowercased() ?? ""), url.host() != nil
+        else { return nil }
+        return url
     }
 }
 
@@ -134,8 +196,12 @@ nonisolated struct TeamSummary: Sendable, Equatable, Identifiable {
 nonisolated struct TeamMemberSummary: Sendable, Equatable, Identifiable {
     /// The Circles member id the level and removal routes take.
     let memberId: String
-    /// The user id, group id, address or team name.
+    /// The user id, address, or the name of a group or team.
     let userId: String
+    /// The id behind a group's name.
+    let groupId: String?
+    /// Where a user of another server is.
+    let instance: String?
     let kind: TeamMemberType
     /// The raw level: 0 for a join request or an invitation not yet accepted.
     let levelValue: Int
@@ -152,10 +218,25 @@ nonisolated struct TeamMemberSummary: Sendable, Equatable, Identifiable {
         memberId = id
         userId = raw.userId ?? ""
         kind = TeamMemberType(rawValue: raw.basedOn?.source ?? raw.userType ?? 1) ?? .user
+        groupId = raw.basedOn?.name.flatMap { $0.hasPrefix("group:") ? String($0.dropFirst(6)) : nil }
+        instance = raw.local == false ? raw.instance : nil
         levelValue = raw.level ?? 1
         singleId = raw.singleId
         displayName = record.displayName ?? raw.displayName ?? userId
         status = raw.status ?? "Member"
+    }
+
+    /// Whether adding `candidate` would add this member.
+    func isSame(as candidate: TeamCandidate) -> Bool {
+        guard kind == candidate.type else { return false }
+        switch kind {
+        case .user: return (instance.map { "\(userId)@\($0)" } ?? userId) == candidate.id
+        case .group: return (groupId ?? userId) == candidate.id
+        case .team: return singleId == candidate.id
+        // The server keeps addresses in lower case.
+        case .mail: return userId.caseInsensitiveCompare(candidate.id) == .orderedSame
+        case .contact: return false
+        }
     }
 
     var level: TeamMemberLevel? { TeamMemberLevel(rawValue: levelValue) }
@@ -193,8 +274,13 @@ nonisolated struct TeamMemberSummary: Sendable, Equatable, Identifiable {
         var singleId: String?
         var status: String?
         var displayName: String?
+        var instance: String?
+        var local: Bool?
         var basedOn: Source?
-        struct Source: Decodable { var source: Int? }
+        struct Source: Decodable {
+            var source: Int?
+            var name: String?
+        }
     }
 }
 
@@ -205,6 +291,37 @@ extension TeamMemberLevel {
         case .moderator: String(localized: "Moderator")
         case .admin: String(localized: "Admin")
         case .owner: String(localized: "Owner")
+        }
+    }
+}
+
+/// Which of the people the server found can be chosen for a team.
+nonisolated enum TeamCandidates {
+    /// Not who is in the team already, and users of other servers only as the team and the
+    /// administrator allow. The server accepts an untrusted one and nothing works afterwards.
+    static func offered(_ found: [TeamCandidate], for team: TeamSummary) -> [TeamCandidate] {
+        found.filter { candidate in
+            if candidate.isRemote, !(team.config.contains(.federated) && candidate.isTrusted) { return false }
+            if candidate.type == .team, candidate.id == team.remoteId { return false }
+            return !team.members.contains { $0.isSame(as: candidate) }
+        }
+    }
+
+    /// Who was chosen and is not in the team after all: the server leaves them out without a word.
+    static func missing(_ chosen: [TeamCandidate], in team: TeamSummary) -> [TeamCandidate] {
+        chosen.filter { candidate in !team.members.contains { $0.isSame(as: candidate) } }
+    }
+}
+
+extension TeamCandidate {
+    nonisolated var kindTitle: String {
+        if isRemote { return String(localized: "User of another server") }
+        return switch type {
+        case .user: String(localized: "User")
+        case .group: String(localized: "Group")
+        case .mail: String(localized: "Email")
+        case .contact: String(localized: "Contact")
+        case .team: String(localized: "Team")
         }
     }
 }

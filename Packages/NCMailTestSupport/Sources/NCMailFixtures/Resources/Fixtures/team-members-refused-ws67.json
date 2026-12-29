@@ -1,0 +1,12 @@
+{
+  "ocs": {
+    "meta": {
+      "status": "failure",
+      "statuscode": 403,
+      "message": ""
+    },
+    "data": {
+      "message": "Insufficient permissions to perform this action"
+    }
+  }
+}

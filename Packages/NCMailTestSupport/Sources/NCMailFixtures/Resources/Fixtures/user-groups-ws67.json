@@ -1,0 +1,21 @@
+{
+  "ocs": {
+    "meta": {
+      "status": "ok",
+      "statuscode": 200,
+      "message": "OK"
+    },
+    "data": {
+      "groups": [
+        {
+          "id": "ncmail ws67 A+B %/x",
+          "displayname": "Crew",
+          "usercount": 1,
+          "disabled": 0,
+          "canAdd": true,
+          "canRemove": true
+        }
+      ]
+    }
+  }
+}

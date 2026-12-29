@@ -753,7 +753,9 @@ The Contacts app's own routes, from 8.9 and recorded on 8.11 (`invitation*-ws68.
   `{id, name, displayName, sanitizedName, source, population, populationInherited, config,
   description, url, creation, initiator, owner, settings, invitationCode}`. `id` is the
   circle's string id. `initiator` is the asking user's own membership (`level`, `singleId`);
-  the list holds only teams the user belongs to (alice saw none of admin's).
+  it is `null` for a team the user can only see: visible teams are listed for everybody. `settings` holds a
+  hash of the password for shared files and `invitationCode` a way in; the app stores neither (ADR-0283).
+  Before Nextcloud 36 `url` is only a path, or empty.
 - Confirmed live by WS-37 (Nextcloud 36; fixtures `circle-*-ws37.json`), each answering the
   OCS wrapper with the changed circle or member under `data` (`[]` for a member removal):
   - `POST …/circles` `{name, personal, local}` → the new circle (`creation` 0 until listed).
@@ -769,6 +771,24 @@ The Contacts app's own routes, from 8.9 and recorded on 8.11 (`invitation*-ws68.
     (1 member, 4 moderator, 8 admin, 9 owner).
   - `PUT …/circles/{id}/members/{memberId}` (no body) accepts a join request (a member at
     level 0, status `Requesting`); `DELETE` the same path removes or rejects.
+- Confirmed live by WS-67 (Nextcloud 36; fixtures `*-ws67.*`, recorder section `record_teams`):
+  - `PUT …/circles/{id}/join` (no body) → the new membership, at level 1, or 0 and status `Requesting` when the
+    team asks for approval. `PUT …/leave` takes a request back.
+  - `POST …/circles/{id}/members/multi` `{members: [{id, type}]}` → the members. **Names that the server does not
+    know are left out without an error.**
+  - `PUT …/circles/{id}/setting` `{setting, value}`, `value` a string: `enforce_password`,
+    `password_single_enabled`, `password_single`.
+  - `GET|POST|DELETE …/circles/{id}/avatar` (34 and later). The picture may be kept for a day by HTTP caches
+    (`immutable`). A file that is no picture is a **500** with "Invalid image".
+  - `GET …/circles/{id}/members` for a team one is not in is a 403, and counts for brute-force protection.
+  - A failure has its sentence in `ocs.meta.message`, for example "Circle name is too short".
+  - Creating a team also makes a team folder where the `groupfolders` app is. A team with a collective has the
+    config bit 131072 and cannot be deleted before the collective is.
+  - `GET /ocs/v2.php/teams/{id}/resources` → `{resources: [{id, label, url, iconSvg, iconURL, iconEmoji, provider:
+    {id, name}}]}` (29 and later).
+  - `GET /ocs/v2.php/cloud/users/{id}/groups/details` → `{groups: [{id, displayname, usercount, …}]}`;
+    `GET …/cloud/groups/{id}/users`, for members of the group too. **An id with `/` or `%` is escaped twice**: escaped once it is a 404.
+  - `GET /ocs/v2.php/apps/related_resources/related/…` without the app is OCS 998, HTTP 404.
 - Circles is present when `GET /ocs/v2.php/cloud/capabilities` lists `circles` (with
   `settings.frontendEnabled`, `allowedCircles` …). That is how the client gates Teams
   (ADR-0097).
