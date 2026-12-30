@@ -122,6 +122,35 @@ struct ContactTransferTests {
         for f in [here, there] { try await f.expectSettled() }
     }
 
+    /// Whichever half is out, a discard of the other half waits for it: half a move would lose the contact
+    /// or keep it twice.
+    @Test(arguments: [true, false])
+    func nothingIsTakenBackWhileOneHalfIsBeingSent(isCopyOut: Bool) async throws {
+        let (here, there) = try await pair()
+        let id = try await here.seed()
+        try await here.contacts.move([id], to: there.work)
+        if !isCopyOut { await there.drainer.drain() }
+        let (sender, method) = isCopyOut ? (there, "PUT") : (here, "DELETE")
+        async let reached: Void = sender.server.hold(method)
+        await sender.server.waitUntilHolding()
+        async let drained: Void = sender.drainer.drain()
+        await reached
+
+        try await here.discard(.contactDelete)
+        #expect(try await here.contact(id).addressBookId == there.work)
+        await sender.server.release()
+        await drained
+        await there.drainer.drain()
+        await here.drainer.drain()
+
+        #expect(await here.server.cards.isEmpty)
+        #expect(await there.server.cards.count == 1)
+        for f in [here, there] {
+            _ = try await f.sync.runPass()
+            try await f.expectSettled()
+        }
+    }
+
     /// The copy does not have what somebody wrote into the original since.
     @Test func anOriginalThatChangedSinceIsNotDeleted() async throws {
         let (here, there) = try await pair()
