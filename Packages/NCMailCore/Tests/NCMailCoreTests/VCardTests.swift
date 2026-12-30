@@ -150,6 +150,24 @@ struct VCardTests {
 
     // MARK: - vCard 2.1 import habits
 
+    /// A picture is one line folded into thousands. Each piece used to copy all before it: a megabyte of
+    /// quoted-printable text took 19 seconds in a release build.
+    @Test(
+        .timeLimit(.minutes(1)),
+        arguments: [
+            ("PHOTO;ENCODING=b:", " ", ""), ("NOTE;ENCODING=QUOTED-PRINTABLE:", "", "="),
+        ])
+    func aLineOfManyPiecesIsReadInOneGo(_ start: String, _ lead: String, _ trail: String) throws {
+        let piece = String(repeating: "QUJD", count: 18)
+        let count = 40_000
+        let text =
+            "BEGIN:VCARD\r\nVERSION:3.0\r\n\(start)\(piece)\(trail)\r\n"
+            + String(repeating: "\(lead)\(piece)\(trail)\r\n", count: count) + "\(lead)end\r\nEND:VCARD\r\n"
+        let card = try #require(try VCardParser.parse(text).first)
+        #expect(card.properties[1].rawValue.utf8.count == (count + 1) * piece.utf8.count + 3)
+        #expect(card.properties[1].rawValue.hasSuffix("QUJDend"))
+    }
+
     @Test func decodesQuotedPrintableWithSoftLineBreaks() throws {
         // A 2.1-era export: QP value continued over a soft line break (the
         // trailing `=`), plus a bare TYPE token. Inline because Nextcloud can

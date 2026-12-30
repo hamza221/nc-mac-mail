@@ -85,11 +85,12 @@ struct ContactsActions {
         return try await store.contacts(addressBookId: bookId).first { $0.href == href }?.id
     }
 
-    /// Deletes cards, one queued `contactDelete` each so Discard restores them one by one.
+    /// Deletes cards, one queued `contactDelete` each so Discard restores them one by one. An address book
+    /// can let cards out that nobody may edit: Recently contacted does, as on the web.
     func delete(_ contacts: [ContactRecord], books: [AddressBookRecord]) async throws {
         guard let queue else { throw Failure.noQueue }
         for contact in contacts {
-            guard let book = books.first(where: { $0.id == contact.addressBookId }), !book.isReadOnly else {
+            guard let book = books.first(where: { $0.id == contact.addressBookId }), book.canRemoveCards else {
                 throw Failure.readOnly
             }
             let payload = DAVWritePayload(
@@ -140,7 +141,9 @@ struct ContactsActions {
         guard let book else { return String(localized: "This contact's address book is not on this Mac.") }
         guard book.isReadOnly else { return nil }
         let name = book.displayName ?? String(localized: "This address book")
-        if let owner = book.sharedBy, !owner.isEmpty {
+        // The server names the owner as `principals/users/bob`, and itself as `principals/system/system`.
+        if book.canBeLeft, let owner = book.sharedBy?.split(separator: "/").last {
+            let owner = String(owner).removingPercentEncoding ?? String(owner)
             return String(localized: "\(name) is shared read-only by \(owner), so its contacts cannot be edited.")
         }
         return String(localized: "\(name) is read-only, so its contacts cannot be edited.")

@@ -179,7 +179,7 @@ struct ContactCardView: View {
             ContactMovingMenu(contacts: [record], sessionId: login.sessionId)
             Divider()
             Button("Delete contact", role: .destructive) { browser.requestDelete([record]) }
-                .disabled(!canEdit)
+                .disabled(book?.canRemoveCards != true)
         } label: {
             MailSymbol.more.view(size: .small, label: .text("More actions"))
         }

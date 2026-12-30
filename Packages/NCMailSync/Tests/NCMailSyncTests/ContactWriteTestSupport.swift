@@ -69,7 +69,8 @@ actor FakeCardDAV: MailTransport {
     func refuse(_ key: String, with status: Int) { refusals[key] = status }
     func accept(_ key: String) { refusals[key] = nil }
 
-    /// Carries out the next request that matches this `METHOD` or `METHOD path` and keeps its answer
+    /// Carries out the next request that matches this `METHOD` or `METHOD path`, or `write` for whichever
+    /// changes something first, and keeps its answer
     /// until ``release()``. Returns when it has arrived.
     func hold(_ key: String) async { await withCheckedContinuation { gate = (key, $0) } }
     func waitUntilHolding() async { while gate == nil { await Task.yield() } }
@@ -97,7 +98,8 @@ actor FakeCardDAV: MailTransport {
         let answer =
             try (refusals["\(method) \(path)"] ?? refusals[method]).map { StubResponse.status($0) }
             ?? answer(request, method, path)
-        if let gate, gate.key == method || gate.key == "\(method) \(path)" {
+        let isWrite = !["PROPFIND", "REPORT", "GET"].contains(method)
+        if let gate, gate.key == method || gate.key == "\(method) \(path)" || (gate.key == "write" && isWrite) {
             self.gate = nil
             await withCheckedContinuation { continuation in
                 held = continuation

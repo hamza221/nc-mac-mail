@@ -38,11 +38,15 @@ nonisolated enum ContactGroupChange: Equatable, Sendable {
 nonisolated struct ContactsByRight: Equatable, Sendable {
     let writable: [ContactEntry]
     let readOnly: [ContactEntry]
+    /// Those that can be deleted: Recently contacted lets go of contacts nobody can edit.
+    let removable: [ContactEntry]
 
     init(_ entries: [ContactEntry], books: [AddressBookRecord]) {
         let ids = Self.writableBooks(books)
         writable = entries.filter { ids.contains($0.record.addressBookId) }
         readOnly = entries.filter { !ids.contains($0.record.addressBookId) }
+        let open = Set(books.filter(\.canRemoveCards).compactMap(\.id))
+        removable = entries.filter { open.contains($0.record.addressBookId) }
     }
 
     static func writableBooks(_ books: [AddressBookRecord]) -> Set<Int64> {

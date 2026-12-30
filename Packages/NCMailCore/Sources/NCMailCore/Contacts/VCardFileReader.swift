@@ -9,8 +9,17 @@ public import Foundation
 /// download may be called anything.
 public enum VCardFileReader {
     public static func read(
-        _ data: Data, maximumBytes: Int = VCardFileContents.maximumBytes
+        _ data: Data, maximumBytes: Int = VCardFileContents.maximumBytes,
+        maximumCards: Int = VCardFileContents.maximumCards
     ) throws(VCardFileError) -> VCardFileContents {
+        let contents = try contents(data, maximumBytes: maximumBytes)
+        guard contents.cards.count + contents.skippedCount <= maximumCards else {
+            throw .tooManyCards(maximum: maximumCards)
+        }
+        return contents
+    }
+
+    private static func contents(_ data: Data, maximumBytes: Int) throws(VCardFileError) -> VCardFileContents {
         guard data.count <= maximumBytes else { throw .tooLarge(maximumBytes: maximumBytes) }
         let blanks = Data([0x20, 0x09, 0x0A, 0x0D, 0xEF, 0xBB, 0xBF, 0xFE, 0xFF, 0x00])
         switch data.first(where: { !blanks.contains($0) }) {

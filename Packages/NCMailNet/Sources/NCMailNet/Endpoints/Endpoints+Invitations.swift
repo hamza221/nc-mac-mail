@@ -159,6 +159,9 @@ extension InvitationToken {
     /// `token@server`, for a server that is not in anybody's list.
     public func code(server: URL) -> String { "\(value)@\(Self.host(of: server))" }
 
+    /// The code in Base64, which the server's own emails have as "Encoded invite". It hides nothing.
+    public func encodedCode(server: URL) -> String { Data(code(server: server).utf8).base64EncodedString() }
+
     private static func host(of server: URL) -> String {
         let host = server.host(percentEncoded: true) ?? ""
         return server.port.map { "\(host):\($0)" } ?? host

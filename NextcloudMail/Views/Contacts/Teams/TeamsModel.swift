@@ -45,22 +45,22 @@ final class TeamsModel {
             var following: Task<Void, Never>?
             defer { following?.cancel() }
             do {
-                for try await logins in store.observeLogins() {
-                    let id = logins.first {
-                        AccountSession.identifier(server: $0.serverURL, loginName: $0.loginName) == sessionId
-                    }?.id
-                    guard let self, id != loginId else { continue }
+                try await PeopleLogin.follow(store: store, sessionId: sessionId) { login in
                     following?.cancel()
-                    loginId = id
-                    isAvailable = false
-                    teams = []
-                    groups = []
-                    following = id.map { id in Task { [weak self] in await self?.follow(loginId: id) } }
+                    self?.reset(to: login?.id)
+                    following = login?.id.map { id in Task { [weak self] in await self?.follow(loginId: id) } }
                 }
             } catch {
                 Self.logger.error("login observation ended: \(String(describing: type(of: error)), privacy: .public)")
             }
         }
+    }
+
+    private func reset(to loginId: Int64?) {
+        self.loginId = loginId
+        isAvailable = false
+        teams = []
+        groups = []
     }
 
     private func follow(loginId: Int64) async {

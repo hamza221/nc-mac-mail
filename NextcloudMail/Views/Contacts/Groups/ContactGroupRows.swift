@@ -243,8 +243,13 @@ nonisolated enum ContactGroupWording {
             : String(localized: "\(count) contacts could not be changed. Try again.")
     }
 
-    static func batch(readOnly count: Int) -> String {
-        count == 1
+    static func batch(readOnly count: Int, canDeleteAll: Bool = false) -> String {
+        if canDeleteAll {
+            return count == 1
+                ? String(localized: "1 contact is read-only. Add to groups leaves it out.")
+                : String(localized: "\(count) contacts are read-only. Add to groups leaves them out.")
+        }
+        return count == 1
             ? String(localized: "1 contact is read-only. Add to groups and Delete leave it out.")
             : String(localized: "\(count) contacts are read-only. Add to groups and Delete leave them out.")
     }

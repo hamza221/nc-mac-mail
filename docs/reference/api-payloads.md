@@ -788,7 +788,8 @@ The Contacts app's own routes, from 8.9 and recorded on 8.11 (`invitation*-ws68.
     {id, name}}]}` (29 and later).
   - `GET /ocs/v2.php/cloud/users/{id}/groups/details` → `{groups: [{id, displayname, usercount, …}]}`;
     `GET …/cloud/groups/{id}/users`, for members of the group too. **An id with `/` or `%` is escaped twice**: escaped once it is a 404.
-  - `GET /ocs/v2.php/apps/related_resources/related/…` without the app is OCS 998, HTTP 404.
+  - `GET /ocs/v2.php/apps/related_resources/related/…` without the app is OCS 998, HTTP 404. The `related-*-ws69.json`
+    fixtures are its answers on Nextcloud 35, with the error of server finding 60 taken out.
 - Circles is present when `GET /ocs/v2.php/cloud/capabilities` lists `circles` (with
   `settings.frontendEnabled`, `allowedCircles` …). That is how the client gates Teams
   (ADR-0097).

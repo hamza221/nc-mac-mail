@@ -109,8 +109,11 @@ struct InvitationTests {
                 == "https://cloud.example.org:8443/nextcloud/index.php/apps/contacts/wayf?token=\(Self.token)"
                 + "&providerDomain=cloud.example.org%3A8443")
         #expect(token.code(server: server) == "\(Self.token)@cloud.example.org:8443")
+        #expect(
+            token.encodedCode(server: server)
+                == Data("\(Self.token)@cloud.example.org:8443".utf8).base64EncodedString())
         // Whoever gets them can read them.
-        for text in [try token.link(server: server), token.code(server: server)] {
+        for text in [try token.link(server: server), token.code(server: server), token.encodedCode(server: server)] {
             let read = try #require(InvitationReference(pasted: text))
             #expect(read.token == token)
             #expect(read.server == "cloud.example.org:8443")

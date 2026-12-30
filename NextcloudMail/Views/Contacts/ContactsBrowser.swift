@@ -214,7 +214,10 @@ final class ContactsLoginModel {
     private(set) var counts = ContactCounts()
     /// Moves with every new ``entries``, for a view that derives something from them.
     private(set) var revision = 0
-    private(set) var hasLoaded = false
+    /// The cards alone are not enough: without its book a contact looks read-only.
+    var hasLoaded: Bool { hasCards && hasBooks }
+    private var hasCards = false
+    private var hasBooks = false
 
     private let store: MailStore
     private var task: Task<Void, Never>?
@@ -236,14 +239,38 @@ final class ContactsLoginModel {
     func start() {
         guard task == nil else { return }
         task = Task { [weak self, store, sessionId] in
-            guard let login = await PeopleLogin.resolve(store: store, sessionId: sessionId) else {
-                self?.hasLoaded = true
-                return
+            var following: Task<Void, Never>?
+            defer { following?.cancel() }
+            do {
+                try await PeopleLogin.follow(store: store, sessionId: sessionId) { login in
+                    following?.cancel()
+                    self?.reset(to: login?.id)
+                    following = login?.id.map { id in Task { [weak self] in await self?.follow(loginId: id) } }
+                }
+            } catch {
+                ContactsBrowser.logger.error(
+                    "login observation ended: \(String(describing: type(of: error)), privacy: .public)")
             }
-            self?.loginId = login.loginId
-            self?.accountIds = login.accountIds
-            self?.watchCards()
-            await self?.observeBooks(loginId: login.loginId)
+        }
+    }
+
+    private func reset(to loginId: Int64?) {
+        self.loginId = loginId
+        accountIds = []
+        books = []
+        entries = []
+        groups = []
+        counts = ContactCounts()
+        revision += 1
+        hasCards = loginId == nil
+        hasBooks = loginId == nil
+        watchCards()
+    }
+
+    private func follow(loginId: Int64) async {
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { await self.observeBooks(loginId: loginId) }
+            group.addTask { await self.observeAccounts() }
         }
     }
 
@@ -257,15 +284,32 @@ final class ContactsLoginModel {
     }
 
     private func watchCards() {
-        guard let loginId else { return }
         cards?.cancel()
+        guard let loginId else { return }
         cards = Task { [weak self] in await self?.observeCards(loginId: loginId) }
+    }
+
+    /// The login's row is there before its mail accounts are.
+    private func observeAccounts() async {
+        do {
+            for try await accounts in store.observeAccounts() {
+                let ids = accounts.filter {
+                    AccountSession.identifier(server: $0.serverURL, loginName: $0.loginName) == sessionId
+                }.map(\.id).sorted()
+                // The observation also answers for every sync of a mailbox.
+                if ids != accountIds { accountIds = ids }
+            }
+        } catch {
+            ContactsBrowser.logger.error(
+                "accounts observation ended: \(String(describing: type(of: error)), privacy: .public)")
+        }
     }
 
     private func observeBooks(loginId: Int64) async {
         do {
             for try await books in store.observeAddressBooks(loginId: loginId) {
                 self.books = books
+                hasBooks = true
             }
         } catch {
             ContactsBrowser.logger.error(
@@ -296,7 +340,7 @@ final class ContactsLoginModel {
                 groups = parsed.1
                 counts = parsed.2
                 revision += 1
-                hasLoaded = true
+                hasCards = true
                 let elapsed = ContinuousClock.now - started
                 ContactsBrowser.logger.debug(
                     "contacts: \(records.count, privacy: .public) cards parsed in \(elapsed, privacy: .public)")

@@ -151,7 +151,7 @@ old one stays.*
 | [0149](0149-calendar-and-contact-writes-belong-to-the-login.md) | Calendar and contact writes belong to the Nextcloud login, not to a mail account | Accepted |
 | [0150](0150-stable-from-prod-beta-from-main.md) | Stable versions are released from `prod`, betas from `main`; the feed stays on `main`, and version order must match build order | Accepted — refines 0108 |
 | [0151](0151-server-features-come-from-the-version-and-the-app-list.md) | A feature the server lacks is hidden: minimum versions are in code, read from release tags; both are read at setup, at every launch and on request; plain CalDAV needs neither | Accepted |
-| [0152](0152-contacts-parity-completion-scope.md) | Contacts parity is completed against the web client's source: rows C14 to C45 | Proposed |
+| [0152](0152-contacts-parity-completion-scope.md) | Contacts parity is completed against the web client's source: rows C14 to C45 | Accepted |
 | [0153](0153-a-contact-moves-with-move-and-is-cloned-as-a-new-card.md) | A contact moves with WebDAV `MOVE`; a clone is a new card with its own UID | Accepted |
 | [0154](0154-a-contact-group-lives-on-its-cards.md) | A contact group exists only on its cards, so a group action is one write per card; "Not grouped" becomes a scope | Accepted — extended by 0268 to 0270 |
 | [0155](0155-address-book-shares-are-mirrored-and-can-be-ended.md) | Address book shares are mirrored, and can be changed and ended | Accepted |
@@ -252,6 +252,9 @@ old one stays.*
 | [0283](0283-a-teams-password-and-invitation-code-are-not-kept.md) | A team's password and invitation code are not kept | Accepted — extends 0018, 0067 |
 | [0284](0284-groups-and-the-chart-are-contact-scopes.md) | Groups and the organization chart are scopes of the contact list | Accepted — extends 0097 |
 | [0285](0285-the-invitation-token-is-not-stored.md) | The invitation token is not stored | Accepted — an exception to 0067 |
+| [0289](0289-the-encoded-code-and-the-email-preview-are-made-here.md) | The encoded invitation code and the email preview are made here | Accepted — extends 0157 |
+| [0290](0290-a-contact-file-is-bounded-in-what-it-costs.md) | A contact file is bounded in what it costs, not only in size | Accepted — extends 0156 |
+| [0291](0291-a-log-names-the-field-and-quotes-nothing.md) | A log names the field that was wrong and quotes nothing of the answer | Accepted |
 
 ## Which ones matter most
 

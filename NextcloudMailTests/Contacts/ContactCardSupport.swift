@@ -39,13 +39,15 @@ struct ContactCardFixture {
         "TZ:Europe/Berlin", "CATEGORIES:Kitchen,Suppliers", "X-CUSTOM:kept", "REV:20261201T080000Z",
     ]
 
-    init() async throws {
-        mirror = try await ShellMirror.seed(calendars: false, messages: 1)
+    /// - Parameter name: one of its own for a test with teams or invitations, whose models are kept for each
+    ///   login as long as the process runs.
+    init(name: String = "lorelai") async throws {
+        mirror = try await ShellMirror.seed(calendars: false, messages: 1, names: [name])
         let store = mirror.store
         let identity = try #require(mirror.identities.first)
         loginId = try #require(try await store.ensureLogin(identity).id)
         sessionId = AccountSession.identifier(server: identity.serverURL, loginName: identity.loginName)
-        let root = "\(identity.serverURL)/remote.php/dav/addressbooks/users/lorelai/"
+        let root = "\(identity.serverURL)/remote.php/dav/addressbooks/users/\(name)/"
         let books = try await store.syncAddressBooks(
             [
                 AddressBookRecord(loginId: loginId, url: root + "contacts/", displayName: "Contacts"),
@@ -59,7 +61,7 @@ struct ContactCardFixture {
         (own, shared, system) = (books[0], books[1], books[2])
         let client = DAVClient(
             server: try #require(URL(string: identity.serverURL)),
-            credentials: BasicCredentials(loginName: "lorelai", appPassword: "x"))
+            credentials: BasicCredentials(loginName: name, appPassword: "x"))
         queue = MutationQueue(
             store: store,
             configuration: MutationQueueConfiguration(dav: ContactWriteHandler(store: store, client: client)))

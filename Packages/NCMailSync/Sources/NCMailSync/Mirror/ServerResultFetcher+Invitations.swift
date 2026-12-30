@@ -43,6 +43,7 @@ extension ServerResultFetcher {
             switch form {
             case .link: return .success(try token.link(server: server))
             case .code: return .success(token.code(server: server))
+            case .encodedCode: return .success(token.encodedCode(server: server))
             }
         } catch {
             let error = withoutAddress(error)
@@ -94,10 +95,13 @@ extension ServerResultFetcher {
         return found.token
     }
 
-    /// `URLError` carries the address it failed on, and here the address holds the token.
+    /// `URLError` carries the address it failed on, and here the address holds the token. A decoding error
+    /// can quote the answer, which has every token of the list.
     private func withoutAddress(_ error: any Error) -> MailError {
         switch error {
         case MailError.transport(let cause): .transport(URLError((cause as? URLError)?.code ?? .unknown))
+        case MailError.decoding(_, let endpoint):
+            .decoding(URLError(.cannotParseResponse), endpoint: endpoint)
         case let error as MailError: error
         default: .transport(URLError((error as? URLError)?.code ?? .unknown))
         }
@@ -170,4 +174,6 @@ public enum InvitationForm: Sendable {
     /// Opens a page where the invited person picks their server.
     case link
     case code
+    /// The code in Base64, for a server that asks for it like that.
+    case encodedCode
 }

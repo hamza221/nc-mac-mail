@@ -219,7 +219,9 @@ struct InvitationsFetcherTests {
 
         let link = try await f.fetcher.copy(.link, of: key).get()
         let code = try await f.fetcher.copy(.code, of: key).get()
+        let encoded = try await f.fetcher.copy(.encodedCode, of: key).get()
 
+        #expect(Data(base64Encoded: encoded) == Data(code.utf8))
         #expect(InvitationReference(pasted: link) == InvitationReference(pasted: code))
         #expect(code.hasPrefix("\(Self.first)@"))
         let row = try await f.seeded.store.serverResult(
@@ -251,6 +253,31 @@ struct InvitationsFetcherTests {
         for text in ["\(command)", "\(error)", String(reflecting: error), "\((cause as NSError).userInfo)"] {
             #expect(!text.contains(Self.first))
         }
+    }
+
+    @Test(
+        "an answer that cannot be read says so without quoting itself",
+        arguments: [
+            #"[{"token":18446744073709551616999,"createdAt":1}]"#, #"[{"token":"18446744073709551616999"#,
+            #"{"18446744073709551616999":[{"token":1}]}"#, #"["18446744073709551616999"]"#,
+        ])
+    func malformedAnswerHasNoToken(_ answer: String) async throws {
+        let f = try await Self.fixture()
+        await f.transport.stub(Self.list, with: StubResponse(body: Data(answer.utf8)))
+        for result in [
+            await f.fetcher.copy(.link, of: "key").map { _ in },
+            await f.fetcher.run(InvitationCommand.revoke(key: "key")).map { _ in },
+        ] {
+            guard case .failure(let error) = result, case .decoding(let cause, _) = error else {
+                Issue.record("expected a decoding failure")
+                return
+            }
+            for text in ["\(error)", String(reflecting: error), "\(cause)", "\((cause as NSError).userInfo)"] {
+                #expect(!text.contains("18446744073709551616999"))
+            }
+        }
+        let row = try await Self.ask(f)
+        #expect(!String(describing: row).contains("18446744073709551616999"))
     }
 
     @Test("what an accept sends is read from the server")

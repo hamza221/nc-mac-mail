@@ -1905,7 +1905,8 @@ own. The app offers itself for these files and never becomes their default. Noth
 
 Each file has:
 - its name, "*n* contacts", and how many cards in it cannot be read. A file that cannot be read at all
-  says why, stays in the list and does not stop the others;
+  says why, stays in the list and does not stop the others. So does one of more than 64 MB or 50,000
+  contacts ([ADR-0290](../decisions/0290-a-contact-file-is-bounded-in-what-it-costs.md));
 - **Import into**: the writable books, hidden ones too, and **New address book**, which asks for a name
   and suggests the file's. Files that name the same new book share it. With several logins each target
   says whose it is;
@@ -2064,8 +2065,8 @@ its name.
 other than the login's own: the files shared between the login and that user, both
 directions, newest first — name, "Shared with you · *date*" or "You shared · *date*". A click
 opens the file in the web Files app. "No shared items with this contact" when there are none.
-On a server with the `related_resources` app (WS-67) up to five **Talk conversations**, **Calendar
-events** and **Deck cards** each follow under their own heading, and open in the browser. Without the
+On a server with the `related_resources` app (WS-67) up to five **Talk conversations**, **Calendars**
+and **Deck boards** each follow under their own heading, and open in the browser. Without the
 app there are no headings and nothing is said
 ([ADR-0280](../decisions/0280-an-app-without-an-entry-is-found-by-its-route.md)).
 
@@ -2102,8 +2103,9 @@ only", and "Expires *date*". With none: "No open invitations" and one line on wh
 **Invitation** (detail column): who it is for, **Sent to**, **Created**, **Expires**, and
 
 - **Resend email** for one with an address, **Send by email…** for one without;
-- **Copy link** and **Copy code**, which say "Link copied" or "Code copied" for a moment. Neither
-  is ever shown on screen. A line below says that anybody who has them can accept;
+- **Copy link**, **Copy code** and **Copy encoded code**, the code in Base64 for a server that asks for it
+  like that. They say "Link copied" and the like for a moment. None is ever shown on screen. A line
+  below says that anybody who has them can accept;
 - **Revoke…**, after a question: "The link and the code stop working."
 
 An error appears under the buttons, in the server's words when it sent any. An invitation that is
@@ -2114,6 +2116,9 @@ no longer open says so and leaves the list.
 **Create invitation** without, and then a line says to copy the link or the code and pass it on.
 Some servers insist on an address; their message appears under the fields. The new invitation is
 selected when the sheet closes. **Send by email…** opens the same sheet with the address required.
+**Email preview** folds out once there is an address: the sentences the recipient will read, with the
+sender's name and the message
+([ADR-0289](../decisions/0289-the-encoded-code-and-the-email-preview-are-made-here.md)).
 
 **Accept invitation** sheet, in two steps:
 

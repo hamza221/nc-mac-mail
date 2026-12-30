@@ -123,16 +123,17 @@ enum ContentLine {
     /// of life in imports.
     static func unfold(_ text: String) -> [String] {
         var logical: [String] = []
-        var current: String?
+        // Grown in place, because an attachment is one line folded into thousands.
+        var current = ""
         for physical in physicalLines(text) {
             if let first = physical.first, first == " " || first == "\t" {
-                current = (current ?? "") + physical.dropFirst()
+                current.append(contentsOf: physical.dropFirst())
             } else {
-                if let line = current, !line.isEmpty { logical.append(line) }
+                if !current.isEmpty { logical.append(current) }
                 current = String(physical)
             }
         }
-        if let line = current, !line.isEmpty { logical.append(line) }
+        if !current.isEmpty { logical.append(current) }
         return logical
     }
 

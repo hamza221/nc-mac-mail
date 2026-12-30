@@ -80,7 +80,7 @@ plain CardDAV and need no app.
 | Team picture | 34.0.0, and capability `circles` | Circles `uploadAvatar` | The team icon, as today |
 | Social picture setting | `contacts` in the app list | `social_api#get_user_config`, in every tag read from 5.0.0 | No switch |
 | External invitations | `contacts` in the app list, from 8.9.0 (not in 8.8.0), and switched on: the list answers 403 `ocm_invites_disabled` otherwise, and before 8.9.0 the app's web page with 200 | `FederatedInvitesController` | Nothing shows |
-| Talk, calendar and Deck items shared with a user | The `related_resources` app, which is in no list: its route answers 404 without it ([ADR-0280](../decisions/0280-an-app-without-an-entry-is-found-by-its-route.md)) | Web Contacts' panels | Files only |
+| Talk conversations, calendars and Deck boards shared with a user | The `related_resources` app, which is in no list: its route answers 404 without it ([ADR-0280](../decisions/0280-an-app-without-an-entry-is-found-by-its-route.md)). In 31.0.14 and 35.0.4 it is there and answers with nothing ([server finding 60](../feedback/server-findings.md)) | Web Contacts' panels | Files only |
 | Collective for a team | `collectives` in the app list | `apps/collectives` | "Collective…" is not offered |
 | Calendar for a team | `calendar` in the app list, as on the web | `principals/circles` | "Calendar…" is not offered |
 | Local team | Capability `circles.status.globalScale` | Circles `ConfigService` | No "Local team" switch |

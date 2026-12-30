@@ -348,6 +348,22 @@ struct TeamRowsTests {
         #expect(await f.transport.sendCount == 0)
     }
 
+    /// Recorded on Nextcloud 35 with Talk, Calendar and Deck.
+    @Test func whatTwoPeopleShareIsNamedAndLinked() async throws {
+        let f = try await Self.fixture()
+        for type in ["talk", "calendar", "deck"] {
+            await f.transport.stub(
+                Self.related && RequestMatcher(type) { $0.url?.query?.contains("resourceType=\(type)") == true },
+                with: try .fixture("related-\(type)-ws69.json"))
+        }
+        let found = try #require(try await Self.answer(f, .relatedItems, "alice", as: RelatedItems.self))
+        #expect(found.talk.map(\.title) == ["ws69 group talk"])
+        #expect(found.calendar.map(\.title) == ["Personal"])
+        #expect(found.deck.map(\.title) == ["ws69 board"])
+        #expect(found.deck.first?.url == "https://cloud.example.com/apps/deck/#/board/2")
+        #expect(found.calendar.first?.detail == "Calendar \"Personal\"")
+    }
+
     /// The items follow `RelatedResource::cleanData` in the source of nextcloud/related_resources.
     @Test func oneKindThatFailsDoesNotHideTheOthers() async throws {
         let f = try await Self.fixture()

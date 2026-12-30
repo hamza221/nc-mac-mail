@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # ADR-0152: Contacts parity is completed against the web client's source
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-24
 **Decided by:** v3 contacts plan; the comparison was requested by the product owner
 

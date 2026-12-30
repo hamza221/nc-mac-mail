@@ -240,6 +240,9 @@ final class ContactImportModel {
         } catch {
             return switch error {
             case .tooLarge: .failure(String(localized: "This file is larger than 64 MB. Split it and try again."))
+            case .tooManyCards(let maximum):
+                .failure(
+                    String(localized: "This file has more than \(maximum) contacts. Split it and try again."))
             case .unreadable:
                 .failure(String(localized: "This is not a vCard, jCard or xCard file this app can read."))
             }

@@ -43,16 +43,17 @@ struct ContactBatchActions: View {
                     export = VCardFile(data: VCardExport.data(records), name: VCardExport.fileName(nil))
                 }
                 Button("Delete", role: .destructive) {
-                    browser.requestDelete(split.writable.map(\.record), leftOut: split.readOnly.count)
+                    browser.requestDelete(split.removable.map(\.record), leftOut: records.count - split.removable.count)
                 }
-                .disabled(split.writable.isEmpty)
-                .help(String(localized: "Delete \(split.writable.count) contacts"))
+                .disabled(split.removable.isEmpty)
+                .help(String(localized: "Delete \(split.removable.count) contacts"))
             }
             if readOnly {
                 Text(
                     split.writable.isEmpty
                         ? String(localized: "All of them are in a read-only address book.")
-                        : ContactGroupWording.batch(readOnly: split.readOnly.count)
+                        : ContactGroupWording.batch(
+                            readOnly: split.readOnly.count, canDeleteAll: split.removable.count == records.count)
                 )
                 .font(.callout).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

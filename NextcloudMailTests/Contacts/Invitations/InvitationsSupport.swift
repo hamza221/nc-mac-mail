@@ -46,10 +46,11 @@ actor InvitationServer: MailTransport {
 final class InvitationsFixture {
     let mirror: ShellMirror
     let server = InvitationServer()
-    let loginId: Int64
+    private(set) var loginId: Int64
     let sessionId: String
     let model: InvitationsModel
     private(set) var contactSyncs = 0
+    private var fetcher: ServerResultFetcher?
 
     private final class Box { weak var fixture: InvitationsFixture? }
 
@@ -61,17 +62,34 @@ final class InvitationsFixture {
         let identity = mirror.identities[0]
         loginId = try #require(try await mirror.store.ensureLogin(identity).id)
         sessionId = AccountSession.identifier(server: identity.serverURL, loginName: identity.loginName)
+        let box = Box()
+        model = InvitationsModel(
+            sessionId: sessionId, store: mirror.store, fetcher: { box.fixture?.fetcher },
+            syncContacts: { box.fixture?.contactSyncs += 1 })
+        box.fixture = self
+        fetcher = try makeFetcher()
+        if let apps { try await check(apps: apps) }
+    }
+
+    private func makeFetcher() throws -> ServerResultFetcher {
+        let identity = mirror.identities[0]
         let client = MailClient(
             server: try #require(URL(string: identity.serverURL)),
             credentials: BasicCredentials(loginName: identity.loginName, appPassword: "secret"),
             transport: server, retryPolicy: .none)
-        let fetcher = ServerResultFetcher(store: mirror.store, client: client, identity: identity)
-        let box = Box()
-        model = InvitationsModel(
-            sessionId: sessionId, store: mirror.store, fetcher: { fetcher },
-            syncContacts: { box.fixture?.contactSyncs += 1 })
-        box.fixture = self
-        if let apps { try await check(apps: apps) }
+        return ServerResultFetcher(store: mirror.store, client: client, identity: identity)
+    }
+
+    /// Signs out with the local copies, which ends the login's engines, and in again.
+    func signInAgain(whileOut: () async throws -> Void) async throws {
+        fetcher = nil
+        try await mirror.store.deleteLogin(mirror.identities[0])
+        try await whileOut()
+        let loginId = try #require(try await mirror.store.ensureLogin(mirror.identities[0]).id)
+        #expect(loginId != self.loginId)
+        self.loginId = loginId
+        fetcher = try makeFetcher()
+        try await check(apps: ["contacts"])
     }
 
     func check(apps: [String]) async throws {

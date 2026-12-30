@@ -38,7 +38,11 @@ older than the first one with the updater have to be replaced by hand once.
 - Everything is mirrored locally — read, full-text search and triage your mail offline;
   your actions queue up and sync back when you reconnect.
 - Compose with send-later and undo send; drafts stay on the server.
-- Contacts have their own section in the sidebar.
+- Contacts have their own section in the sidebar: address books, groups, everything a card can hold, a
+  contact as a QR code, and the organization chart. Import vCard, jCard and xCard files, merge two
+  contacts, move them between address books, and share a book.
+- Teams are there too, where your server has them: ask to join, manage members, and make a folder, a
+  conversation, a collective or a calendar for a team. So are invitations to people on other servers.
 - Settings ▸ accounts, signatures, filters and app preferences.
 
 The full specification — architecture, UX spec and every decision — is in

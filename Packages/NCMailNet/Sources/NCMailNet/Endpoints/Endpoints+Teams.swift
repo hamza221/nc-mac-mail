@@ -163,9 +163,10 @@ extension Endpoint where Response == OCSResponse<AnyJSON> {
             query: sharedWithMe ? [URLQueryItem(name: "shared_with_me", value: "true")] : [])
     }
 
-    /// What one kind of app shares between the login and `userId`. From the source of
-    /// nextcloud/related_resources and web Contacts, not recorded: the development server does not have
-    /// it. Without the app the route is not there, which is a 404.
+    /// What one kind of app shares between exactly the login and `userId`: conversations, calendars and
+    /// boards. Without the app the route is not there, which is a 404. The app as released answers with an
+    /// empty list for every user (6.0.0 on Nextcloud 35 and the one on 31): it looks for an app called
+    /// `account` first. The recordings are from a server without that line.
     ///
     /// - Parameter type: `talk`, `calendar`, `deck`.
     public static func relatedItems(userId: String, type: String) -> Endpoint<OCSResponse<AnyJSON>> {
