@@ -107,6 +107,9 @@ struct InvitationsRenderingTests {
             let linkOnly = try #require(f.model.invitations.first { $0.email == nil })
             try await save("invite\(suffix)", look, size: size, InviteSheet(model: f.model, invitation: nil))
             try await save("send\(suffix)", look, size: size, InviteSheet(model: f.model, invitation: linkOnly))
+            try await save(
+                "email-preview\(suffix)", look, size: size, pressing: "Email preview",
+                InvitationEmailPreview(model: f.model, address: "lane@example.org", message: "Shall we share?"))
             await f.server.answer("POST invitations", "invitation-address-required-ws68.json", status: 400)
             try await save(
                 "invite-refused\(suffix)", look, size: size, pressing: "Create invitation",
