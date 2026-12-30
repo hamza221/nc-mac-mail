@@ -29,6 +29,8 @@ public struct AddressBookRecord: Codable, FetchableRecord, MutablePersistableRec
     /// `principals/users/alice`); nil for the login's own book.
     public var sharedBy: String?
     public var position: Int
+    /// `card:addressbook-description`. Written by other clients; the web and this app only show it.
+    public var bookDescription: String?
     /// RFC 6578 sync token. nil means never synced; `syncAddressBooks` preserves it.
     public var syncToken: String?
     public var lastSyncAt: Int64?
@@ -45,6 +47,7 @@ public struct AddressBookRecord: Codable, FetchableRecord, MutablePersistableRec
         isEnabled: Bool = true,
         sharedBy: String? = nil,
         position: Int = 0,
+        bookDescription: String? = nil,
         syncToken: String? = nil,
         lastSyncAt: Int64? = nil
     ) {
@@ -57,6 +60,7 @@ public struct AddressBookRecord: Codable, FetchableRecord, MutablePersistableRec
         self.isEnabled = isEnabled
         self.sharedBy = sharedBy
         self.position = position
+        self.bookDescription = bookDescription
         self.syncToken = syncToken
         self.lastSyncAt = lastSyncAt
     }

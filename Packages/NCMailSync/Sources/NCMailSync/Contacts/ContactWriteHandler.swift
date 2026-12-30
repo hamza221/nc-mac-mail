@@ -379,8 +379,8 @@ public struct ContactWriteHandler: DAVWriteHandling {
 
     /// DELETE with the base ETag, wherever an earlier move may have left the card. A 412 means the
     /// server's copy is newer: the user's delete still wins, against the fresh ETag, and that is
-    /// logged. It does not win when the delete is the end of a move to another login, because
-    /// the copy there does not have what is new here.
+    /// logged. It does not win when the delete is the end of a move to another login or of a merge,
+    /// because the copy does not have what is new here.
     private func sendDelete(_ write: DAVWrite) async throws {
         let payload = write.payload
         guard let href = payload.href else { throw DAVError.notFound }
@@ -399,9 +399,8 @@ public struct ContactWriteHandler: DAVWriteHandling {
         } catch DAVError.preconditionFailed {
             // Also the answer for a card that is gone (measured).
             guard let server = try await fetchServerCopy(url) else { return false }
-            if let transfer = payload.transfer, transfer.isCopied, let copied = payload.body,
-                !ContactMerge.isSameContent(copied, server.text)
-            {
+            let isCopied = payload.transfer?.isCopied == true || payload.mergedInto != nil
+            if isCopied, let copied = payload.body, !ContactMerge.isSameContent(copied, server.text) {
                 throw ContactStop(reason: .changedSinceCopied)
             }
             func log(_ outcome: ContactConflictLog.Entry.Outcome) async {

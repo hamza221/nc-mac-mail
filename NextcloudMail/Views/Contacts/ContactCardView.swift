@@ -176,6 +176,8 @@ struct ContactCardView: View {
                 .disabled(!canEdit)
             }
             Divider()
+            ContactMovingMenu(contacts: [record], sessionId: login.sessionId)
+            Divider()
             Button("Delete contact", role: .destructive) { browser.requestDelete([record]) }
                 .disabled(book?.canRemoveCards != true)
         } label: {

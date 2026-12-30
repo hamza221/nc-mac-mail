@@ -5,9 +5,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # ADR-0156: Every import format becomes vCards on this Mac, not on the server
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-24
-**Decided by:** v3 contacts plan. The readers were built by WS-62 (2026-12-28); WS-66 confirms the import
+**Decided by:** v3 contacts plan. The readers were built by WS-62 and the import by WS-66, which completes it with [ADR-0279](0279-an-import-goes-to-books-of-any-login.md)
 
 ## Context
 

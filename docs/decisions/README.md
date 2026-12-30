@@ -155,7 +155,7 @@ old one stays.*
 | [0153](0153-a-contact-moves-with-move-and-is-cloned-as-a-new-card.md) | A contact moves with WebDAV `MOVE`; a clone is a new card with its own UID | Accepted |
 | [0154](0154-a-contact-group-lives-on-its-cards.md) | A contact group exists only on its cards, so a group action is one write per card; "Not grouped" becomes a scope | Accepted — extended by 0268 to 0270 |
 | [0155](0155-address-book-shares-are-mirrored-and-can-be-ended.md) | Address book shares are mirrored, and can be changed and ended | Accepted |
-| [0156](0156-every-import-format-becomes-vcards-on-this-mac.md) | Every import format becomes vCards on this Mac, not on the server | Proposed — the readers are built (WS-62) |
+| [0156](0156-every-import-format-becomes-vcards-on-this-mac.md) | Every import format becomes vCards on this Mac, not on the server | Accepted |
 | [0157](0157-external-invitations-are-online-commands.md) | External invitations are a cached list with online commands | Accepted |
 | [0158](0158-the-social-picture-switch-is-the-servers.md) | "Update avatars from social media" is the server's setting, not this Mac's | Accepted — replaces point 6 of 0096 |
 | [0159](0159-shortcuts-are-configurable-and-unique.md) | Shortcuts are configurable, kept per Mac, and never shared by two commands | Accepted — extends 0049 |
@@ -242,6 +242,10 @@ old one stays.*
 | [0272](0272-what-a-card-says-and-where-it-is-are-folded-apart.md) | What a card says and where it is are folded apart, and a card that moved is looked for | Accepted — extends 0153 |
 | [0273](0273-a-contact-change-the-server-refuses-waits-with-a-reason.md) | A contact or address book change the server refuses waits with a reason | Accepted — extends 0082 |
 | [0274](0274-a-contacts-pass-shows-the-books-as-the-queue-will-leave-them.md) | A contacts pass shows the list of books as it will be once the queue is sent | Accepted |
+| [0276](0276-a-merged-contact-is-deleted-after-the-result-is-saved.md) | A merged contact is deleted only after the result is saved | Accepted — extends 0096 |
+| [0277](0277-a-merge-loses-only-what-the-user-unticks.md) | A merge loses only what the user unticks | Accepted — extends 0096 |
+| [0278](0278-every-waiting-contact-change-can-be-seen-and-taken-back.md) | Every waiting contact change is listed with its reason, and can be taken back | Accepted — extends 0273 |
+| [0279](0279-an-import-goes-to-books-of-any-login.md) | An import takes files of any format into address books of any login, and names its new ones | Accepted — completes 0156 |
 | [0280](0280-an-app-without-an-entry-is-found-by-its-route.md) | An app without an entry is found by its own route | Accepted — extends 0151 |
 | [0281](0281-what-is-made-for-a-team-is-shared-or-gone.md) | What is made for a team is shared with it, or gone again | Accepted — extends 0068, 0097 |
 | [0282](0282-team-members-are-chosen-in-one-search-and-added-together.md) | Team members are chosen in one search and added together | Accepted — extends 0097 |

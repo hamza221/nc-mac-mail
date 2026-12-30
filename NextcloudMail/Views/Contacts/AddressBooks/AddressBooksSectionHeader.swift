@@ -6,18 +6,17 @@ import NCMailStore
 import NextcloudUI
 import SwiftUI
 
-/// The Contacts section's caption with its ⋯ menu: Manage address books…, Import vCard…,
+/// The Contacts section's caption with its ⋯ menu: Manage address books…, Import contacts…,
 /// Contacts settings… ([ux-spec.md](../../../../docs/product/ux-spec.md#address-books-import-merge-ws-36)).
 ///
-/// Also where the social-avatar auto-update runs, because it is on screen for as long as the
-/// Contacts section is: see ``ContactsSocialAutoUpdate``.
+/// Also where a missing address book is created, because it is there for as long as the Contacts section is.
 struct AddressBooksSectionHeader: View {
     let title: String
     let model: ContactsLoginModel
 
+    @Environment(AppSession.self) private var session
     @Environment(ContactsBrowser.self) private var browser
     @State private var route: Route?
-    @AppStorage(ContactsSocialAutoUpdate.storageKey) private var autoUpdate = false
 
     enum Route: String, Identifiable {
         case manage
@@ -32,8 +31,7 @@ struct AddressBooksSectionHeader: View {
             Spacer()
             Menu {
                 Button("Manage address books…") { route = .manage }
-                Button("Import vCard…") { route = .importCards }
-                    .disabled(model.books.allSatisfy { $0.isReadOnly || ContactsListing.isRecentlyContacted($0) })
+                Button("Import contacts…") { route = .importCards }
                 Divider()
                 Button("Contacts settings…") { route = .settings }
             } label: {
@@ -47,15 +45,27 @@ struct AddressBooksSectionHeader: View {
         .sheet(item: $route) { route in
             switch route {
             case .manage: AddressBooksSheet(sessionId: model.sessionId)
-            case .importCards: VCardImportSheet(sessionId: model.sessionId)
-            case .settings: ContactsSettingsView()
+            case .importCards: ContactImportSheet(sessionId: model.sessionId)
+            case .settings: ContactsSettingsView(sessionId: model.sessionId)
             }
         }
-        .task(id: autoUpdate ? browser.selection : []) {
-            guard autoUpdate, browser.selection.count == 1, let id = browser.selection.first,
-                let entry = model.entry(id: id)
+        .task(id: AddressBookActions.needsBook(model.books)) {
+            guard AddressBookActions.needsBook(model.books),
+                let account = session.accounts.first(where: { $0.id == model.sessionId })
             else { return }
-            await ContactsSocialAutoUpdate.viewed(entry.record, model: model, browser: browser)
+            // At launch the address books are there before the login's queue is.
+            while !Task.isCancelled, browser.actions(sessionId: model.sessionId)?.queue == nil {
+                try? await Task.sleep(for: .seconds(1))
+            }
+            guard !Task.isCancelled, let actions = browser.actions(sessionId: model.sessionId) else { return }
+            do {
+                try await AddressBookActions(actions).createMissingBook(
+                    books: model.books,
+                    fallbackHome: AddressBookActions.fallbackHome(serverURL: account.server, userId: account.loginName))
+            } catch {
+                ContactsBrowser.logger.error(
+                    "no address book created: \(String(describing: type(of: error)), privacy: .public)")
+            }
         }
     }
 }

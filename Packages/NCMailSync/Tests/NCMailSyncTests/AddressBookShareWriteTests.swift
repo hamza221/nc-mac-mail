@@ -24,6 +24,22 @@ struct AddressBookShareWriteTests {
 
     // MARK: - Reading
 
+    @Test func aBookKeepsTheDescriptionTheServerHas() async throws {
+        let harness = try await ContactsHarness()
+        await harness.transport.stub(
+            .propfind && .path("/remote.php/dav"), with: try .fixture("dav-current-user-principal.xml", status: 207))
+        await harness.transport.stub(
+            .propfind && .pathContains("/principals/users/") && .bodyContains("addressbook-home-set"),
+            with: try .fixture("dav-principal-home-sets.xml", status: 207))
+        await harness.transport.stub(
+            .propfind && .pathSuffix("/addressbooks/users/user") && .bodyContains("addressbook-description"),
+            with: try .fixture("dav-addressbook-description-ws66.xml", status: 207))
+        try await harness.stubOtherBooksEmpty()
+        _ = try await harness.sync().runPass()
+        let books = try await harness.store.addressBooks(loginId: harness.loginId)
+        #expect(books.map(\.bookDescription) == ["Suppliers & guests"])
+    }
+
     @Test func theRecordedListingHasSharesAndPrivileges() async throws {
         let harness = try await ContactsHarness()
         await harness.transport.stub(

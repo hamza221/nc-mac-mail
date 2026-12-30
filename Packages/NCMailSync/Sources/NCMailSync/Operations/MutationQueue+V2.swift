@@ -653,7 +653,7 @@ extension MutationQueue {
     }
 
     /// Owned by the login and not by the account it was asked through (ADR-0149).
-    private func davUnit(_ kind: OperationKind, _ payload: DAVWritePayload) async throws -> Unit {
+    func davUnit(_ kind: OperationKind, _ payload: DAVWritePayload) async throws -> Unit {
         let dav = try await prepared(payload, for: kind)
         let now = configuration.now()
         return Unit(

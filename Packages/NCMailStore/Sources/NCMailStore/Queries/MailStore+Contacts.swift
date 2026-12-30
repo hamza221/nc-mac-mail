@@ -32,16 +32,18 @@ extension MailStore {
                 try db.execute(
                     sql: """
                         INSERT INTO addressBook
-                            (loginId, url, displayName, isReadOnly, canRemoveCards, isEnabled, sharedBy, position)
+                            (loginId, url, displayName, isReadOnly, canRemoveCards, isEnabled, sharedBy, position,
+                             bookDescription)
                         VALUES
                             (:loginId, :url, :displayName, :isReadOnly, :canRemoveCards, :isEnabled, :sharedBy,
-                             :position)
+                             :position, :bookDescription)
                         ON CONFLICT (loginId, url) DO UPDATE SET
                             displayName = excluded.displayName,
                             isReadOnly = excluded.isReadOnly,
                             canRemoveCards = excluded.canRemoveCards,
                             sharedBy = excluded.sharedBy,
-                            position = excluded.position
+                            position = excluded.position,
+                            bookDescription = excluded.bookDescription
                         """,
                     arguments: [
                         "loginId": loginId,
@@ -52,6 +54,7 @@ extension MailStore {
                         "isEnabled": book.isEnabled,
                         "sharedBy": book.sharedBy,
                         "position": book.position,
+                        "bookDescription": book.bookDescription,
                     ]
                 )
             }

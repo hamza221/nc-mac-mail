@@ -35,6 +35,8 @@ final class ContactsBrowser {
 
     /// The group action under way (WS-64).
     let groupWork = ContactGroupWork()
+    /// The contact that is to be edited once it has arrived in its address book.
+    let moving = ContactMoving()
 
     let store: MailStore
     private let queue: @MainActor (String) -> MutationQueue?
