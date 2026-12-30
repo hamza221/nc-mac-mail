@@ -98,7 +98,7 @@ public struct MailClient: Sendable {
             }
         } catch {
             MailLog.net.error(
-                "decode failed for \(endpoint.name, privacy: .public): \(String(describing: error), privacy: .public)"
+                "decode failed for \(endpoint.name, privacy: .public): \(MailLog.shape(of: error), privacy: .public)"
             )
             throw MailError.decoding(error, endpoint: endpoint.name)
         }
@@ -154,7 +154,7 @@ public struct MailClient: Sendable {
             return try JSONDecoder().decode(T.self, from: data)
         } catch {
             MailLog.net.error(
-                "decode failed for \(endpoint.name, privacy: .public): \(String(describing: error), privacy: .public)"
+                "decode failed for \(endpoint.name, privacy: .public): \(MailLog.shape(of: error), privacy: .public)"
             )
             throw MailError.decoding(error, endpoint: endpoint.name)
         }
@@ -308,4 +308,28 @@ public struct MailClient: Sendable {
 /// they are marked public: everything that could carry mail is simply absent.
 enum MailLog {
     static let net = Logger(subsystem: "com.nextcloud.mail", category: "net")
+
+    /// Which field an answer got wrong, and how. Foundation's own description has pieces of the answer in it:
+    /// a value no case of an enum has, a number that is too large, and the keys of a dictionary, which can be
+    /// anything a user wrote.
+    static func shape(of error: any Error) -> String {
+        guard let error = error as? DecodingError else { return String(describing: type(of: error)) }
+        switch error {
+        case .typeMismatch(let type, let context): return "not \(type) at \(path(context.codingPath))"
+        case .valueNotFound(let type, let context): return "no \(type) at \(path(context.codingPath))"
+        case .keyNotFound(let key, let context): return "missing \(path(context.codingPath + [key]))"
+        case .dataCorrupted(let context): return "corrupted at \(path(context.codingPath))"
+        @unknown default: return "DecodingError"
+        }
+    }
+
+    /// Only the names our own types give to fields. Those are cases without a value.
+    private static func path(_ keys: [any CodingKey]) -> String {
+        guard !keys.isEmpty else { return "the top" }
+        return keys.map { key in
+            if let index = key.intValue, key.stringValue == "Index \(index)" { return "\(index)" }
+            let mirror = Mirror(reflecting: key)
+            return mirror.displayStyle == .enum && mirror.children.isEmpty ? key.stringValue : "*"
+        }.joined(separator: ".")
+    }
 }

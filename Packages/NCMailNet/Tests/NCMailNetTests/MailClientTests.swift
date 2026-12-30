@@ -301,6 +301,28 @@ struct ClientDecodingTests {
         #expect(await transport.sendCount == 1)
     }
 
+    private enum Kind: String, Decodable { case known }
+    private struct Item: Decodable {
+        let id: Int
+        let kind: Kind?
+    }
+
+    @Test(
+        "the log says which field is wrong, and quotes nothing of the answer",
+        arguments: [
+            (#"{"secret":[{"id":"secret"}]}"#, "not Int at *.0.id"),
+            (#"{"secret":[{"id":1},{"kind":"known"}]}"#, "missing *.1.id"),
+            (#"{"secret":[{"id":1,"kind":"secret"}]}"#, "corrupted at *.0.kind"),
+            (#"{"7":[{"id":null}]}"#, "no Int at *.0.id"),
+            (#"{"a":[{"id":18446744073709551616999}]}"#, "corrupted at the top"),
+        ])
+    func shapeOfADecodingError(_ answer: String, _ shape: String) throws {
+        let error = #expect(throws: DecodingError.self) {
+            try JSONDecoder().decode([String: [Item]].self, from: Data(answer.utf8))
+        }
+        #expect(MailLog.shape(of: try #require(error)) == shape)
+    }
+
     @Test("every JSON fixture replays through the client and decodes")
     func replaysFixtures() async throws {
         let accounts = try await client(fixture: "accounts.json").get(.accounts)
