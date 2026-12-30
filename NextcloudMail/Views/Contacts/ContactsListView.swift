@@ -159,7 +159,7 @@ struct ContactsListView: View {
         ContactMovingMenu(contacts: [entry.record], sessionId: sessionId)
         Divider()
         Button("Delete", role: .destructive) { browser.requestDelete([entry.record]) }
-            .disabled(!canEdit)
+            .disabled(book?.canRemoveCards != true)
     }
 
     @ViewBuilder

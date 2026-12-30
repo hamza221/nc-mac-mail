@@ -157,4 +157,65 @@ struct ContactsServersLiveTests {
             })
         session.engine.stopAll()
     }
+
+    /// What WS-66 could not try: a login without any address book gets one, and an xCard file goes into it.
+    /// Deletes every address book of the user named by `NCMAIL_LIVE_BOOKLESS_USER`, so only on a server made
+    /// for tests.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["NCMAIL_LIVE_BOOKLESS_USER"] != nil))
+    func aLoginWithoutABookGetsOneAndTakesAnXCard() async throws {
+        let server = try #require(environment["NCMAIL_LIVE_CONTACTS"].flatMap(URL.init(string:)))
+        let name = try #require(environment["NCMAIL_LIVE_BOOKLESS_USER"])
+        let password = try #require(environment["NCMAIL_LIVE_PASSWORD"])
+        let dav = DAVClient(server: server, credentials: BasicCredentials(loginName: name, appPassword: password))
+        let home = dav.davRoot.appending(path: "addressbooks/users/\(name)", directoryHint: .isDirectory)
+        for book in try await dav.propfind(home, depth: .one, properties: [.resourcetype])
+        where !book.href.contains("/z-") && !book.href.hasSuffix("/users/\(name)/") {
+            try await dav.delete(dav.resolve(href: book.href))
+        }
+
+        let account = AccountSession(
+            server: server, credentials: Credentials(server: server, loginName: name, appPassword: password))
+        let store = try MailStore.inMemory()
+        let loginId = try #require(try await store.ensureLogin(account.identity).id)
+        let session = AppSession(store: store, initialTheme: .nextcloud, accounts: [account])
+        let main = try window(
+            RootSplitView(session: session), session: session, size: CGSize(width: 1_300, height: 1_000))
+        defer { main.close() }
+        session.engine.start(accounts: [account])
+        session.navigation.select(.contacts(sessionId: account.id, scope: .all))
+        #expect(
+            await awake {
+                let books = try await store.addressBooks(loginId: loginId)
+                let waiting = try await store.pendingOperations(loginId: loginId)
+                return books.contains { $0.displayName == "Contacts" } && waiting.isEmpty
+            })
+
+        let file = FileManager.default.temporaryDirectory.appending(path: "ws69-\(UUID().uuidString).xml")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try Data(
+            """
+            <?xml version="1.0"?><vcards xmlns="urn:ietf:params:xml:ns:vcard-4.0"><vcard><uid><text>ws69-x</text></uid>\
+            <fn><text>Lane Kim, drums</text></fn><n><surname>Kim</surname><given>Lane</given></n>\
+            <email><text>lane@example.com</text></email></vcard></vcards>
+            """.utf8
+        ).write(to: file)
+        let model = ContactImportModel(
+            logins: ContactImportLogin.all([account]), store: store,
+            queue: { session.engine.loginQueue(sessionId: $0) })
+        let following = Task { await model.observe() }
+        defer { following.cancel() }
+        #expect(await awake { !model.books.isEmpty })
+        await model.add([file])
+        #expect(await awake { model.canStart })
+        model.start()
+        await model.finish()
+        #expect(await awake { try await store.pendingOperations(loginId: loginId).isEmpty })
+        let book = try #require(
+            try await store.addressBooks(loginId: loginId).first { $0.displayName == "Contacts" })
+        let bookId = try #require(book.id)
+        let href = try #require(try await store.contacts(addressBookId: bookId).first { $0.uid == "ws69-x" }?.href)
+        let card = try await dav.addressbookMultiget(dav.resolve(href: book.url), hrefs: [href]).first?.addressData
+        #expect(card?.contains("Lane Kim\\, drums") == true && card?.contains("lane@example.com") == true)
+        session.engine.stopAll()
+    }
 }

@@ -29,6 +29,8 @@ An import takes a file of up to 64 MB. That says little about time and memory. M
 
 - Unfolding grows one string instead of copying it for every piece. It is the same code a sync uses.
 - An xCard file is unreadable when one card has more than 100,000 elements, or one tag is longer than 8 kB.
+- A file has at most 50,000 contacts. Each is a request of its own, and at 0.3 seconds that many take four hours. The
+  smallest cards fit two million times into 64 MB.
 - The limit of 64 MB stays. A thousand contacts with pictures come close to it.
 
 ## Consequences

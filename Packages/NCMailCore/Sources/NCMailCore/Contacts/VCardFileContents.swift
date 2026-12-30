@@ -11,11 +11,15 @@ public struct VCardFileContents: Sendable, Equatable {
 
     /// Far more than an address book with pictures, far less than what stops the app.
     public static let maximumBytes = 64 * 1024 * 1024
+    /// Each becomes a request of its own. This many take a server some hours, and a file of the size above can
+    /// have two million (ADR-0290).
+    public static let maximumCards = 50_000
 }
 
 /// Why a file as a whole gives nothing.
 public enum VCardFileError: Error, Sendable, Equatable {
     case tooLarge(maximumBytes: Int)
+    case tooManyCards(maximum: Int)
     /// Not the format, damaged, or with declarations no address book needs.
     case unreadable
 }

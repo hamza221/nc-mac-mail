@@ -214,7 +214,10 @@ final class ContactsLoginModel {
     private(set) var counts = ContactCounts()
     /// Moves with every new ``entries``, for a view that derives something from them.
     private(set) var revision = 0
-    private(set) var hasLoaded = false
+    /// The cards alone are not enough: without its book a contact looks read-only.
+    var hasLoaded: Bool { hasCards && hasBooks }
+    private var hasCards = false
+    private var hasBooks = false
 
     private let store: MailStore
     private var task: Task<Void, Never>?
@@ -259,7 +262,8 @@ final class ContactsLoginModel {
         groups = []
         counts = ContactCounts()
         revision += 1
-        hasLoaded = loginId == nil
+        hasCards = loginId == nil
+        hasBooks = loginId == nil
         watchCards()
     }
 
@@ -305,6 +309,7 @@ final class ContactsLoginModel {
         do {
             for try await books in store.observeAddressBooks(loginId: loginId) {
                 self.books = books
+                hasBooks = true
             }
         } catch {
             ContactsBrowser.logger.error(
@@ -335,7 +340,7 @@ final class ContactsLoginModel {
                 groups = parsed.1
                 counts = parsed.2
                 revision += 1
-                hasLoaded = true
+                hasCards = true
                 let elapsed = ContinuousClock.now - started
                 ContactsBrowser.logger.debug(
                     "contacts: \(records.count, privacy: .public) cards parsed in \(elapsed, privacy: .public)")

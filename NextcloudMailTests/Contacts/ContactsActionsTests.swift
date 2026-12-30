@@ -59,6 +59,18 @@ struct ContactsActionsTests {
 
     /// The browser keeps its model of a login for the whole launch. An account that is removed and signed in
     /// again has another row, and its mail accounts arrive after that.
+    /// The cards can be read before the address books are, and every contact would look read-only.
+    @Test func contactsAreNotLoadedBeforeTheirAddressBooks() async throws {
+        let f = try await ContactCardFixture()
+        _ = try await f.add(["UID:a", "FN:Ada"])
+        for _ in 0..<50 {
+            let login = ContactsLoginModel(sessionId: f.sessionId, store: f.mirror.store)
+            login.start()
+            try #require(await waitUntil { login.hasLoaded })
+            #expect(!login.books.isEmpty && !login.entries.isEmpty)
+        }
+    }
+
     @Test func anAccountThatComesAgainShowsAndWritesItsContacts() async throws {
         let f = try await fixture()
         let browser = ContactsBrowser(store: f.store, queue: { _ in f.queue })
@@ -131,6 +143,17 @@ struct ContactsActionsTests {
             #expect(try await f.store.contacts(addressBookId: bookId).isEmpty == isRemoved)
         }
         #expect(try await f.queue.pendingDAVWrites(loginId: f.loginId).map(\.kind) == [.contactDelete])
+
+        let entries = try books.map { book in
+            let bookId = try #require(book.id)
+            return try #require(
+                ContactEntry(
+                    record: ContactRecord(
+                        id: Int64(book.position), addressBookId: bookId, href: "", vcard: "", syncedAt: 1)))
+        }
+        let split = ContactsByRight(entries, books: books)
+        #expect(split.writable.map(\.id) == [0] && split.readOnly.map(\.id) == [1, 2])
+        #expect(split.removable.map(\.id) == [0, 2])
     }
 
     @Test func createLandsLocallyAtTheWebContactsHref() async throws {
