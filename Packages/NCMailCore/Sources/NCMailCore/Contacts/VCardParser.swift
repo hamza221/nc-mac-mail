@@ -46,20 +46,21 @@ public enum VCardParser {
     /// is removed as the lines join, so the stored raw value decodes directly.
     static func unfoldWithQuotedPrintable(_ text: String) -> [String] {
         var logical: [String] = []
-        var current: String?
+        // Grown in place: a picture is one line folded into thousands, and copying it for each of them
+        // took minutes for the largest file an import takes.
+        var current = ""
         for physical in ContentLine.physicalLines(text) {
             if let first = physical.first, first == " " || first == "\t" {
-                current = (current ?? "") + physical.dropFirst()
-                continue
+                current.append(contentsOf: physical.dropFirst())
+            } else if current.utf8.last == UInt8(ascii: "="), isQuotedPrintable(current) {
+                current.removeLast()
+                current.append(contentsOf: physical)
+            } else {
+                if !current.isEmpty { logical.append(current) }
+                current = String(physical)
             }
-            if let line = current, isQuotedPrintable(line), line.hasSuffix("=") {
-                current = String(line.dropLast()) + physical
-                continue
-            }
-            if let line = current, !line.isEmpty { logical.append(line) }
-            current = String(physical)
         }
-        if let line = current, !line.isEmpty { logical.append(line) }
+        if !current.isEmpty { logical.append(current) }
         return logical
     }
 

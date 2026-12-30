@@ -16,7 +16,7 @@ public enum XCardReader {
         // `XMLParser` does not tell its delegate about every declaration. A document type comes
         // before the root, so the same text inside a note is not one.
         let root = data.range(of: Data("<vcard".utf8))?.lowerBound ?? data.endIndex
-        guard data[..<root].range(of: Data("<!DOCTYPE".utf8)) == nil else { throw .unreadable }
+        guard data[..<root].range(of: Data("<!DOCTYPE".utf8)) == nil, !hasEndlessTag(data) else { throw .unreadable }
         let delegate = XCardDelegate()
         let parser = XMLParser(data: data)
         parser.shouldProcessNamespaces = true
@@ -26,6 +26,25 @@ public enum XCardReader {
         guard parser.parse(), !delegate.isRefused else { throw .unreadable }
         return VCardFileContents(cards: delegate.cards, skippedCount: delegate.skippedCount)
     }
+
+    /// The parser compares each attribute of an element with all the others: two megabytes of them in one
+    /// tag took 14 seconds, and 64 would not end. A tag of an xCard has one short attribute at most.
+    private static func hasEndlessTag(_ data: Data) -> Bool {
+        var length: Int?
+        for byte in data {
+            switch byte {
+            case UInt8(ascii: "<"): length = 0
+            case UInt8(ascii: ">"): length = nil
+            default:
+                guard let known = length else { continue }
+                if known == maximumTagLength { return true }
+                length = known + 1
+            }
+        }
+        return false
+    }
+
+    private static let maximumTagLength = 8 * 1024
 }
 
 private final class XCardDelegate: NSObject, XMLParserDelegate {
@@ -39,6 +58,9 @@ private final class XCardDelegate: NSObject, XMLParserDelegate {
     private static let namespace = "urn:ietf:params:xml:ns:vcard-4.0"
     /// vcard, group, property, parameters, parameter, value: a card is never deeper than this.
     private static let maximumDepth = 8
+    /// In one card. Each element costs a hundred times its shortest spelling in memory, and a file full of
+    /// them in one card took 5 GB.
+    private static let maximumElements = 100_000
 
     private(set) var cards: [VCard] = []
     private(set) var skippedCount = 0
@@ -47,6 +69,7 @@ private final class XCardDelegate: NSObject, XMLParserDelegate {
     private var hasRoot = false
     /// Open elements from `<vcard>` down; empty between cards.
     private var open: [Element] = []
+    private var elementCount = 0
     /// How deep inside an element of another namespace, which is an extension and left out.
     private var foreignDepth = 0
 
@@ -67,7 +90,8 @@ private final class XCardDelegate: NSObject, XMLParserDelegate {
         if foreignDepth > 0 || !isOurs {
             foreignDepth += 1
         } else if !open.isEmpty || elementName == "vcard" {
-            guard open.count < Self.maximumDepth else { return refuse(parser) }
+            elementCount = open.isEmpty ? 1 : elementCount + 1
+            guard open.count < Self.maximumDepth, elementCount <= Self.maximumElements else { return refuse(parser) }
             open.append(Element(name: elementName, attributes: attributes))
         }
     }

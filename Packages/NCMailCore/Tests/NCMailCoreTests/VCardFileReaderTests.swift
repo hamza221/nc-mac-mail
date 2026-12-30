@@ -108,6 +108,25 @@ struct VCardFileReaderTests {
         }
     }
 
+    /// Before, each of these took minutes or gigabytes at the size limit, far below which they are here.
+    @Test func whatOnlyCostsTimeOrMemoryIsRefused() {
+        func file(_ inside: String) -> Data {
+            Data("<vcards xmlns=\"urn:ietf:params:xml:ns:vcard-4.0\"><vcard>\(inside)</vcard></vcards>".utf8)
+        }
+        let attributes = (0..<20_000).map { " a\($0)=\"\"" }.joined()
+        #expect(throws: VCardFileError.unreadable) {
+            try XCardReader.read(file("<fn\(attributes)><text>Ada</text></fn>"))
+        }
+        #expect(throws: VCardFileError.unreadable) {
+            try XCardReader.read(file(String(repeating: "<a/>", count: 100_001)))
+        }
+        // A long text, with what looks like a tag in a comment, is none of that.
+        let note = String(repeating: "long ", count: 20_000)
+        #expect(throws: Never.self) {
+            try XCardReader.read(file("<!-- a <b --><note><text>\(note)</text></note>"))
+        }
+    }
+
     @Test(arguments: ["", "{}", "[1,2]", #"["vcalendar",[]]"#, #"["vcard""#, "BEGIN:VCARD"])
     func whatIsNoJCardIsUnreadable(_ text: String) {
         #expect(throws: VCardFileError.unreadable) { try JCardReader.read(Data(text.utf8)) }
