@@ -1905,7 +1905,8 @@ own. The app offers itself for these files and never becomes their default. Noth
 
 Each file has:
 - its name, "*n* contacts", and how many cards in it cannot be read. A file that cannot be read at all
-  says why, stays in the list and does not stop the others;
+  says why, stays in the list and does not stop the others. So does one of more than 64 MB or 50,000
+  contacts ([ADR-0290](../decisions/0290-a-contact-file-is-bounded-in-what-it-costs.md));
 - **Import into**: the writable books, hidden ones too, and **New address book**, which asks for a name
   and suggests the file's. Files that name the same new book share it. With several logins each target
   says whose it is;
@@ -2064,8 +2065,8 @@ its name.
 other than the login's own: the files shared between the login and that user, both
 directions, newest first — name, "Shared with you · *date*" or "You shared · *date*". A click
 opens the file in the web Files app. "No shared items with this contact" when there are none.
-On a server with the `related_resources` app (WS-67) up to five **Talk conversations**, **Calendar
-events** and **Deck cards** each follow under their own heading, and open in the browser. Without the
+On a server with the `related_resources` app (WS-67) up to five **Talk conversations**, **Calendars**
+and **Deck boards** each follow under their own heading, and open in the browser. Without the
 app there are no headings and nothing is said
 ([ADR-0280](../decisions/0280-an-app-without-an-entry-is-found-by-its-route.md)).
 

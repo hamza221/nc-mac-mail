@@ -2346,3 +2346,9 @@ NextcloudMail/Views/Contacts/Waiting/ContactChangesSheet.swift
   lines puts them beside each other outside a `Form`, and `.formStyle(.columns)` runs out of its frame.
 - A section header in a macOS `List` cuts its text at one line whatever `fixedSize` says, so a list with an
   explanation for each group has to be a `LazyVStack`.
+
+### A preview of a message that somebody else will get
+**Workstream:** WS-69 · **Component:** none (`DisclosureGroup`, `Text`) · **Severity:** nice to have
+**Where:** NextcloudMail/Views/Contacts/Invitations/InvitationSheets.swift
+The invitation email is shown before it is sent, as plain text that can be selected. Wanted: a quiet, framed block
+for text that is quoted and not edited, with the colours of a card.

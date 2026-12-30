@@ -9,8 +9,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 C14 to C45 in [parity.md](../product/parity.md#contacts-what-is-missing). The decisions are
 ADR-0152 to ADR-0158, and ADR-0260 to ADR-0291 from building it.*
 
-**Status: built** on `claude/contacts-build`, not merged, except the views of WS-66 (address books, import, merge
-and moving: C19, C20, C28 and C30 to C35), which are being finished. Every other row was audited by WS-69. The
+**Status: built** on `claude/contacts-build`, not merged into `main`. WS-69 audited every row. The
 plan builds on the [calendar plan](v3-calendar-plan.md): it uses the login's
 queue ([ADR-0149](../decisions/0149-calendar-and-contact-writes-belong-to-the-login.md)) and
 the server feature check
@@ -121,8 +120,7 @@ flowchart LR
 | M23 | Contacts go where they belong | 65, 66 | Move ten contacts to another book; see who a book is shared with and stop it; import a jCard file into a new book |
 | M24 | It is at contacts parity | 67, 68, 69 | Ask to join a team, set its picture, create its folder; accept an external invitation; C14 to C45 are `Done` with evidence or `Excluded` with an ADR |
 
-**State, 2026-12-30.** M22 is met. M23 has its engine, tested live, and waits for WS-66's views. M24 is met but for the
-rows of WS-66: their evidence is in [parity.md](../product/parity.md#contacts-what-is-missing). All of it ships with the
+**State, 2026-12-30.** M22, M23 and M24 are met. The evidence is in [parity.md](../product/parity.md#contacts-what-is-missing). All of it ships with the
 calendar, as a beta from `main`.
 
 Tried on Nextcloud 36 (dev server), 35.0.4 with every app, and 31.0.14 as it is installed, without Teams, and with Contacts
