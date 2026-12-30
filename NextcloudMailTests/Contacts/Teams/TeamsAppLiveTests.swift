@@ -360,7 +360,42 @@ struct TeamsAppLiveTests {
         #expect(try await theirs.calendarHome(home).calendars.contains { $0.displayName?.contains(live.title) == true })
     }
 
-    /// The development server does not have the app: nothing shows, and the snapshot remembers it.
+    /// A conversation the whole team is in. The second user has to see it, and one for a team that is not
+    /// there must not stay behind.
+    private func talking(_ live: Live) async throws {
+        let failure = await send(live, .make(.conversation(name: Self.conversation), teamId: live.id))
+        #expect(failure == nil, "\(failure ?? "")")
+        #expect(
+            await send(live, .make(.conversation(name: "ws67-live orphan"), teamId: "ws67-nobody")) != nil)
+        #expect(
+            try await rooms(live.client).filter { $0.name.hasPrefix("ws67-live") }.map(\.name) == [Self.conversation])
+        let second = try await Other(
+            live.server, try #require(environment["NCMAIL_LIVE_SECOND_USER"]),
+            try #require(environment["NCMAIL_LIVE_SECOND_PASSWORD"]))
+        #expect(try await rooms(second.client).contains { $0.name == Self.conversation })
+        let row = try await live.teams.store.serverResult(
+            kind: ServerResultKind.teamResources.rawValue, key: live.id, loginId: try #require(live.teams.loginId))
+        let items = row?.answer(as: [TeamResourceItem].self) ?? []
+        #expect(items.contains { $0.provider == "talk" && $0.name == Self.conversation })
+    }
+
+    private static let conversation = "ws67-live talk"
+
+    private func rooms(_ client: MailClient) async throws -> [(name: String, token: String)] {
+        await wake.moment()
+        let answer = try await client.get(
+            Endpoint<OCSResponse<AnyJSON>>(
+                name: "live.rooms", method: .get, base: .server, encodedPath: "ocs/v2.php/apps/spreed/api/v4/room",
+                isRetryable: true)
+        ).data
+        guard case .array(let rooms) = answer else { return [] }
+        return rooms.compactMap(\.objectValue).compactMap { room in
+            room["displayName"]?.stringValue.flatMap { name in room["token"]?.stringValue.map { (name, $0) } }
+        }
+    }
+
+    /// With the app the answer is ready. Without it, as on the development server, nothing shows and the
+    /// snapshot remembers it.
     private func groupsAndRelated(_ live: Live) async throws {
         let second = try #require(environment["NCMAIL_LIVE_SECOND_USER"])
         let loginId = try #require(live.teams.loginId)

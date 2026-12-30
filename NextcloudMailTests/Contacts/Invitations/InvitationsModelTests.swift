@@ -161,6 +161,14 @@ struct InvitationsModelTests {
         #expect(sender.email == nil)
     }
 
+    @Test func theEmailPreviewHasTheMessageOnlyWhenThereIsOne() {
+        let plain = InvitationEmailPreview.text(name: "Lane Kim", message: " \n")
+        #expect(plain.hasPrefix("Lane Kim invites you to exchange contact information."))
+        #expect(!plain.contains("Message:"))
+        #expect(
+            InvitationEmailPreview.text(name: "Lane Kim", message: "Hi\nthere\n").contains("Message: Hi\nthere\n\n"))
+    }
+
     // MARK: - On screen
 
     private func host(_ content: some View) async throws -> ShellHost {
