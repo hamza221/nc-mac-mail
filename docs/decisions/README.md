@@ -248,6 +248,9 @@ old one stays.*
 | [0283](0283-a-teams-password-and-invitation-code-are-not-kept.md) | A team's password and invitation code are not kept | Accepted — extends 0018, 0067 |
 | [0284](0284-groups-and-the-chart-are-contact-scopes.md) | Groups and the organization chart are scopes of the contact list | Accepted — extends 0097 |
 | [0285](0285-the-invitation-token-is-not-stored.md) | The invitation token is not stored | Accepted — an exception to 0067 |
+| [0289](0289-the-encoded-code-and-the-email-preview-are-made-here.md) | The encoded invitation code and the email preview are made here | Accepted — extends 0157 |
+| [0290](0290-a-contact-file-is-bounded-in-what-it-costs.md) | A contact file is bounded in what it costs, not only in size | Accepted — extends 0156 |
+| [0291](0291-a-log-names-the-field-and-quotes-nothing.md) | A log names the field that was wrong and quotes nothing of the answer | Accepted |
 
 ## Which ones matter most
 

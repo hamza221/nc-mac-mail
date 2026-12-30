@@ -2047,8 +2047,9 @@ only", and "Expires *date*". With none: "No open invitations" and one line on wh
 **Invitation** (detail column): who it is for, **Sent to**, **Created**, **Expires**, and
 
 - **Resend email** for one with an address, **Send by email…** for one without;
-- **Copy link** and **Copy code**, which say "Link copied" or "Code copied" for a moment. Neither
-  is ever shown on screen. A line below says that anybody who has them can accept;
+- **Copy link**, **Copy code** and **Copy encoded code**, the code in Base64 for a server that asks for it
+  like that. They say "Link copied" and the like for a moment. None is ever shown on screen. A line
+  below says that anybody who has them can accept;
 - **Revoke…**, after a question: "The link and the code stop working."
 
 An error appears under the buttons, in the server's words when it sent any. An invitation that is
@@ -2059,6 +2060,9 @@ no longer open says so and leaves the list.
 **Create invitation** without, and then a line says to copy the link or the code and pass it on.
 Some servers insist on an address; their message appears under the fields. The new invitation is
 selected when the sheet closes. **Send by email…** opens the same sheet with the address required.
+**Email preview** folds out once there is an address: the sentences the recipient will read, with the
+sender's name and the message
+([ADR-0289](../decisions/0289-the-encoded-code-and-the-email-preview-are-made-here.md)).
 
 **Accept invitation** sheet, in two steps:
 

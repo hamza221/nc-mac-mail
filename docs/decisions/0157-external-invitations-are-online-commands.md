@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # ADR-0157: External invitations are a cached list with online commands
 
-**Status:** Accepted
+**Status:** Accepted, extended by [0289](0289-the-encoded-code-and-the-email-preview-are-made-here.md)
 **Date:** 2026-12-24
 **Decided by:** v3 contacts plan; confirmed on 2026-12-28 by WS-68, which implements it
 

@@ -177,6 +177,21 @@ Calendars belong to the Nextcloud login, not to a mail account
 - **Asking.** Free/busy, absences, the trash bin and rooms are `serverResult` rows. Sharing, publishing,
   appointments and proposals are commands that need a connection.
 
+### Contacts
+
+Contacts belong to the login as well, and take the same paths.
+
+- **Filling.** `ContactsSync` stores each card as the server sent it, by sync token. Groups, addresses and what a search
+  finds are columns and tables made from it.
+- **Writing.** A card has at most one waiting edit and one waiting move, whatever was done to it
+  ([ADR-0272](../decisions/0272-what-a-card-says-and-where-it-is-are-folded-apart.md)). A group is a word on each of its
+  cards, so changing one is a write for each.
+- **Asking.** Teams, their picture and things, invitations and what is shared with somebody are `serverResult`
+  rows. Changing them needs a connection.
+
+What the models of a login show follows its row in `login`: an account that is removed and added again has the
+same name and another row.
+
 ## Where things run
 
 See [concurrency.md](concurrency.md) for the rules. The short version:

@@ -90,6 +90,7 @@ Every brief has the same shape:
 | [WS-65](WS-65-contact-writes.md) | Contact writes: move, clone, shares, social setting | v3 contacts, 2 |
 | [WS-67](WS-67-teams-and-chart.md) | Teams, user groups, organisation chart, shared items | v3 contacts, 2 |
 | [WS-68](WS-68-external-invitations.md) | External invitations | v3 contacts, 2 |
+| [WS-69](WS-69-contacts-parity-audit.md) | Contacts parity audit | v3 contacts, end |
 
 ## Rules that apply to every brief
 

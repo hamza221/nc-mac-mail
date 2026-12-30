@@ -44,8 +44,7 @@ workstreams WS-45 to WS-61, measurements and open questions are in
 ## v3 — the rest of contacts (M22–M24)
 
 What web Contacts can do and v2 did not build. Milestones and workstreams WS-62 to WS-69 are in
-[v3-contacts-plan.md](v3-contacts-plan.md) while it is a draft. M22 needs nothing from the
-calendar and can come first.
+[v3-contacts-plan.md](v3-contacts-plan.md).
 
 ## Order, and what it buys
 
