@@ -41,6 +41,7 @@ struct InviteSheet: View {
                 TextField(label, text: $message, prompt: Text(verbatim: ""), axis: .vertical).lineLimit(3...6)
             }
             .disabled(address.isEmpty)
+            if !address.isEmpty { InvitationEmailPreview(model: model, address: address, message: message) }
             if invitation == nil, address.isEmpty {
                 Text("Without an address nothing is sent. Copy the link or the code afterwards and pass it on.")
                     .font(.callout)
@@ -90,6 +91,57 @@ struct InviteSheet: View {
                 failure = error.text
             }
             isWorking = false
+        }
+    }
+}
+
+/// What the recipient will read, folded away until asked for. The server writes the email itself, in the
+/// sender's language there, so this has its words and not its layout
+/// ([ADR-0289](../../../../docs/decisions/0289-the-encoded-code-and-the-email-preview-are-made-here.md)).
+struct InvitationEmailPreview: View {
+    let model: InvitationsModel
+    let address: String
+    let message: String
+
+    @Environment(\.ncTheme) private var theme
+    @State private var isShown = false
+    @State private var name: String?
+
+    /// - Parameter name: the sender's, as the server has it.
+    static func text(name: String, message: String) -> String {
+        let message = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        return [
+            String(localized: "\(name) invites you to exchange contact information."),
+            String(localized: "This will allow you to share data with each other."),
+            message.isEmpty ? nil : String(localized: "Message: \(message)"),
+            String(localized: "To accept this invite, click the button below and sign in with your cloud provider:"),
+            String(localized: "[Accept invitation]"),
+            String(localized: "Your server adds the link and the code when it sends the email."),
+        ].compactMap(\.self).joined(separator: "\n\n")
+    }
+
+    var body: some View {
+        DisclosureGroup("Email preview", isExpanded: $isShown) {
+            VStack(alignment: .leading, spacing: theme.metrics.spacing.tight) {
+                Text("This is what \(address) will receive:").font(.callout).foregroundStyle(.secondary)
+                if let name {
+                    ScrollView {
+                        Text(verbatim: Self.text(name: name, message: message))
+                            .font(.callout)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(theme.metrics.spacing.standard)
+                    }
+                    .frame(height: 180)
+                    .background(.quinary, in: .rect(cornerRadius: theme.metrics.radius.element))
+                } else {
+                    ProgressView().controlSize(.small)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .task(id: isShown) {
+            if isShown, name == nil { name = await model.senderName() }
         }
     }
 }

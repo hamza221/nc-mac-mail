@@ -41,6 +41,24 @@ nonisolated struct PeopleLogin: Sendable, Equatable {
         return nil
     }
 
+    /// Tells `changed` the number of a session's login row, now and each time it is another one, for as long
+    /// as the calling task lives. Nil is no row.
+    ///
+    /// For a model that is kept for the whole launch: an account that is removed and added again has the
+    /// same session id and a new row.
+    @MainActor
+    static func follow(store: MailStore, sessionId: String, changed: @MainActor (LoginRecord?) -> Void) async throws {
+        var known: Int64??
+        for try await logins in store.observeLogins() {
+            let login = logins.first {
+                AccountSession.identifier(server: $0.serverURL, loginName: $0.loginName) == sessionId
+            }
+            guard known != .some(login?.id) else { continue }
+            known = login?.id
+            changed(login)
+        }
+    }
+
     private static func resolve(store: MailStore, identity: ServerIdentity) async throws -> PeopleLogin? {
         guard let loginId = try await store.login(for: identity)?.id else { return nil }
         let accounts = try await store.accounts(identity: identity)

@@ -120,6 +120,9 @@ struct InvitationDetail: View {
             .buttonStyle(.primary)
             Button("Copy link") { copy(.link, String(localized: "Link copied")) }.buttonStyle(.secondary)
             Button("Copy code") { copy(.code, String(localized: "Code copied")) }.buttonStyle(.secondary)
+            Button("Copy encoded code") { copy(.encodedCode, String(localized: "Encoded code copied")) }
+                .buttonStyle(.secondary)
+                .help("The same code in Base64, for a server that asks for it like that")
             Button("Revoke…", role: .destructive) { isRevoking = true }.buttonStyle(.error)
             if isWorking {
                 ProgressView().controlSize(.small)

@@ -124,7 +124,7 @@ struct ContactsListingTests {
     @Test func defaultBookAndReadOnlyReason() {
         let own = AddressBookRecord(id: 1, loginId: 1, url: "https://x.example/addressbooks/users/u/contacts/")
         let other = AddressBookRecord(id: 2, loginId: 1, url: "https://x.example/addressbooks/users/u/work/")
-        let shared = AddressBookRecord(
+        var shared = AddressBookRecord(
             id: 3, loginId: 1, url: "https://x.example/addressbooks/users/u/team_shared_by_b/", displayName: "Team",
             isReadOnly: true, sharedBy: "Bob")
         #expect(ContactsActions.defaultBook(for: .all, books: [other, own, shared])?.id == 1)
@@ -132,5 +132,10 @@ struct ContactsListingTests {
         #expect(ContactsActions.defaultBook(for: .addressBook(3), books: [shared]) == nil)
         #expect(ContactsActions.readOnlyReason(own) == nil)
         #expect(ContactsActions.readOnlyReason(shared)?.contains("Bob") == true)
+        shared.sharedBy = "principals/users/bob%20b"
+        #expect(ContactsActions.readOnlyReason(shared)?.contains("by bob b,") == true)
+        // The accounts of the server are nobody's.
+        shared.sharedBy = "principals/system/system"
+        #expect(ContactsActions.readOnlyReason(shared)?.contains("system") == false)
     }
 }

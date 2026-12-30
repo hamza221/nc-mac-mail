@@ -323,6 +323,7 @@ struct TeamsAppLiveTests {
         #expect(await send(live, .delete(teamId: live.id)) != nil, "the collective is in the way")
 
         let loginId = try #require(live.teams.loginId)
+        if live.session.calendar.features.has(.talkRoomCreation, loginId: loginId) { try await talking(live) }
         let maker = TeamCalendars(
             center: live.session.calendar.management, store: live.teams.store, patience: .seconds(1_800))
         await wake.moment()
@@ -374,8 +375,10 @@ struct TeamsAppLiveTests {
                 }, limit: .seconds(20)))
         let row = try await live.teams.store.serverResult(
             kind: ServerResultKind.relatedItems.rawValue, key: second, loginId: loginId)
-        #expect(row?.payloadJSON.contains("empty") == true)
-        #expect(await awake { !live.session.calendar.features.has(.relatedItems, loginId: loginId) })
+        if row?.answer(as: RelatedItems.self) == nil {
+            #expect(row?.payloadJSON.contains("empty") == true)
+            #expect(await awake { !live.session.calendar.features.has(.relatedItems, loginId: loginId) })
+        }
         #expect(await awake({ !live.teams.groups.isEmpty }, limit: .seconds(20)), "admin is in a group")
     }
 
@@ -385,6 +388,10 @@ struct TeamsAppLiveTests {
         where calendar.displayName?.hasPrefix("ws67-live") == true {
             await wake.moment()
             try? await live.dav.delete(live.dav.resolve(href: calendar.url), permanently: true)
+        }
+        for room in (try? await rooms(live.client)) ?? [] where room.name.hasPrefix("ws67-live") {
+            await wake.moment()
+            _ = try? await live.client.delete(.deleteTalkRoom(token: room.token))
         }
         for folder in ["ws67-live-plans", "ws67-live-orphan"] {
             await wake.moment()

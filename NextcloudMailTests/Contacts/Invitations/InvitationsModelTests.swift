@@ -66,6 +66,20 @@ struct InvitationsModelTests {
         #expect(f.model.invitations.map(\.key) == ["b"])
     }
 
+    /// Removed and signed in again without a relaunch: the model is the same and the row is another.
+    @Test func anAccountThatComesAgainShowsItsList() async throws {
+        let f = try await InvitationsFixture()
+        await f.load()
+        f.model.selection = f.model.invitations.first?.key
+        try await f.signInAgain {
+            #expect(await waitUntil { f.model.visibility == .unknown })
+            #expect(f.model.invitations.isEmpty && f.model.selection == nil)
+        }
+        #expect(await waitUntil { f.model.invitations.count == 2 })
+        #expect(f.model.visibility == .shown)
+        #expect(await f.model.sender()?.name == "Fixture inviter")
+    }
+
     // MARK: - Commands
 
     @Test func aNewOneIsSelected() async throws {

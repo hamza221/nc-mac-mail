@@ -234,14 +234,37 @@ final class ContactsLoginModel {
     func start() {
         guard task == nil else { return }
         task = Task { [weak self, store, sessionId] in
-            guard let login = await PeopleLogin.resolve(store: store, sessionId: sessionId) else {
-                self?.hasLoaded = true
-                return
+            var following: Task<Void, Never>?
+            defer { following?.cancel() }
+            do {
+                try await PeopleLogin.follow(store: store, sessionId: sessionId) { login in
+                    following?.cancel()
+                    self?.reset(to: login?.id)
+                    following = login?.id.map { id in Task { [weak self] in await self?.follow(loginId: id) } }
+                }
+            } catch {
+                ContactsBrowser.logger.error(
+                    "login observation ended: \(String(describing: type(of: error)), privacy: .public)")
             }
-            self?.loginId = login.loginId
-            self?.accountIds = login.accountIds
-            self?.watchCards()
-            await self?.observeBooks(loginId: login.loginId)
+        }
+    }
+
+    private func reset(to loginId: Int64?) {
+        self.loginId = loginId
+        accountIds = []
+        books = []
+        entries = []
+        groups = []
+        counts = ContactCounts()
+        revision += 1
+        hasLoaded = loginId == nil
+        watchCards()
+    }
+
+    private func follow(loginId: Int64) async {
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { await self.observeBooks(loginId: loginId) }
+            group.addTask { await self.observeAccounts() }
         }
     }
 
@@ -255,9 +278,25 @@ final class ContactsLoginModel {
     }
 
     private func watchCards() {
-        guard let loginId else { return }
         cards?.cancel()
+        guard let loginId else { return }
         cards = Task { [weak self] in await self?.observeCards(loginId: loginId) }
+    }
+
+    /// The login's row is there before its mail accounts are.
+    private func observeAccounts() async {
+        do {
+            for try await accounts in store.observeAccounts() {
+                let ids = accounts.filter {
+                    AccountSession.identifier(server: $0.serverURL, loginName: $0.loginName) == sessionId
+                }.map(\.id).sorted()
+                // The observation also answers for every sync of a mailbox.
+                if ids != accountIds { accountIds = ids }
+            }
+        } catch {
+            ContactsBrowser.logger.error(
+                "accounts observation ended: \(String(describing: type(of: error)), privacy: .public)")
+        }
     }
 
     private func observeBooks(loginId: Int64) async {

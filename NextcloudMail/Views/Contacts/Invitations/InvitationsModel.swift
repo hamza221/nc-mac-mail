@@ -104,7 +104,7 @@ final class InvitationsModel {
     private let store: MailStore
     private let fetcher: @MainActor () -> ServerResultFetcher?
     private let syncContacts: @MainActor () async -> Void
-    @ObservationIgnored private var login: (id: Int64, server: String)?
+    @ObservationIgnored private var login: (id: Int64, server: String, name: String)?
     @ObservationIgnored private var task: Task<Void, Never>?
 
     init(
@@ -128,14 +128,36 @@ final class InvitationsModel {
     func start() {
         guard task == nil else { return }
         task = Task { [weak self, store, sessionId] in
-            guard let login = await PeopleLogin.resolve(store: store, sessionId: sessionId),
-                let server = try? await store.logins().first(where: { $0.id == login.loginId })?.serverURL
-            else { return }
-            self?.login = (login.loginId, server)
-            await withTaskGroup(of: Void.self) { group in
-                group.addTask { await self?.observeServer(loginId: login.loginId) }
-                group.addTask { await self?.observeList(loginId: login.loginId) }
+            var following: Task<Void, Never>?
+            defer { following?.cancel() }
+            do {
+                try await PeopleLogin.follow(store: store, sessionId: sessionId) { login in
+                    following?.cancel()
+                    self?.reset(to: login)
+                    following = login?.id.map { id in Task { [weak self] in await self?.follow(loginId: id) } }
+                }
+            } catch {
+                Self.logger.error("login observation ended: \(String(describing: type(of: error)), privacy: .public)")
             }
+        }
+    }
+
+    private func reset(to login: LoginRecord?) {
+        // What the window already chose for this login stays when its row is first found.
+        if self.login != nil {
+            selection = nil
+            accepted = nil
+        }
+        self.login = login.flatMap { login in login.id.map { ($0, login.serverURL, login.loginName) } }
+        isOffered = nil
+        payload = nil
+        invitations = []
+    }
+
+    private func follow(loginId: Int64) async {
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { await self.observeServer(loginId: loginId) }
+            group.addTask { await self.observeList(loginId: loginId) }
         }
     }
 
@@ -191,6 +213,13 @@ final class InvitationsModel {
             kind: ServerResultKind.ownDetails.rawValue, key: ServerResultKind.ownDetailsKey, loginId: login.id)
         return row.flatMap { try? ServerResultPayload(payloadJSON: $0.payloadJSON) }
             .flatMap { InvitationSender($0, server: login.server) }
+    }
+
+    /// The name on an invitation's email: the one of the account, or what the user signs in with when the
+    /// server does not answer. Nil once signed out.
+    func senderName() async -> String? {
+        guard let login else { return nil }
+        return await sender()?.name ?? login.name
     }
 
     private func running() throws(InvitationRefusal) -> ServerResultFetcher {

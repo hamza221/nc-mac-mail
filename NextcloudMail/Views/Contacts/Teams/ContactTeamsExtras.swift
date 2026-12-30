@@ -124,8 +124,8 @@ private struct ContactSharedItemsSection: View {
             }
             if let related {
                 kind(String(localized: "Talk conversations"), related.talk, .conversation)
-                kind(String(localized: "Calendar events"), related.calendar, .calendar)
-                kind(String(localized: "Deck cards"), related.deck, .task)
+                kind(String(localized: "Calendars"), related.calendar, .calendar)
+                kind(String(localized: "Deck boards"), related.deck, .task)
             }
         }
         .task(id: userId) { await observe() }

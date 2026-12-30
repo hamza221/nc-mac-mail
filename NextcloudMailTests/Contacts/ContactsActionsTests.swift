@@ -57,6 +57,43 @@ struct ContactsActionsTests {
             loginId: loginId)
     }
 
+    /// The browser keeps its model of a login for the whole launch. An account that is removed and signed in
+    /// again has another row, and its mail accounts arrive after that.
+    @Test func anAccountThatComesAgainShowsAndWritesItsContacts() async throws {
+        let f = try await fixture()
+        let browser = ContactsBrowser(store: f.store, queue: { _ in f.queue })
+        let sessionId = AccountSession.identifier(server: Self.identity.serverURL, loginName: "me")
+        let model = browser.login(sessionId)
+        #expect(await waitUntil { model.books.count == 2 && model.accountIds.count == 1 })
+        _ = try await newPerson(f)
+        #expect(await waitUntil { model.entries.count == 1 })
+        let before = model.accountIds
+
+        try await f.store.deleteLogin(Self.identity)
+        #expect(await waitUntil { model.loginId == nil && model.books.isEmpty && model.entries.isEmpty })
+        #expect(browser.actions(sessionId: sessionId) == nil)
+
+        let loginId = try #require(try await f.store.ensureLogin(Self.identity).id)
+        #expect(loginId != f.loginId)
+        #expect(await waitUntil { model.loginId == loginId })
+        _ = try await f.store.upsert(accounts: [
+            AccountWrite(
+                identity: Self.identity, remoteId: 1, name: "Me", emailAddress: "me@example.invalid", rawJSON: "{}")
+        ])
+        let book = try #require(
+            try await f.store.syncAddressBooks(
+                [AddressBookRecord(loginId: loginId, url: "/books/again/", displayName: "Again")], loginId: loginId
+            ).first)
+        #expect(await waitUntil { model.books.map(\.displayName) == ["Again"] })
+        #expect(await waitUntil { model.accountIds.count == 1 && model.accountIds != before })
+        let actions = try #require(browser.actions(sessionId: sessionId))
+        var draft = ContactDraft.new(uid: "ws69-lane")
+        draft.given = "Lane"
+        _ = try await actions.create(draft, in: book)
+        #expect(await waitUntil { model.entries.count == 1 })
+        #expect(try await !f.store.pendingOperations(loginId: loginId).isEmpty)
+    }
+
     private func newPerson(_ f: Fixture, given: String = "Rory") async throws -> ContactRecord {
         var draft = ContactDraft.new(uid: "ws35-\(given)")
         draft.given = given
@@ -64,6 +101,36 @@ struct ContactsActionsTests {
         draft.rows.append(.init(.email, value: "\(given.lowercased())@example.invalid"))
         let id = try #require(try await f.actions.create(draft, in: f.book))
         return try #require(try await f.store.contact(id: id))
+    }
+
+    /// What Nextcloud grants on Recently contacted: `unbind` and `read`.
+    @Test func aContactCanLeaveABookThatCannotBeEdited() async throws {
+        let f = try await fixture()
+        let books = try await f.store.syncAddressBooks(
+            [
+                f.book, f.readOnly,
+                AddressBookRecord(
+                    loginId: f.loginId, url: "/books/z-app-generated--contactsinteraction--recent/",
+                    displayName: "Recently contacted", isReadOnly: true, canRemoveCards: true, position: 2),
+            ], loginId: f.loginId)
+        for (index, isRemoved) in [(1, false), (2, true)] {
+            let bookId = try #require(books.first { $0.position == index }?.id)
+            try await f.store.upsert(
+                contact: ContactRecord(
+                    addressBookId: bookId, href: "/books/\(index).vcf", uid: "u\(index)",
+                    vcard: "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:u\(index)\r\nFN:Rory\r\nEND:VCARD\r\n", syncedAt: 1),
+                emails: [])
+            let record = try #require(try await f.store.contacts(addressBookId: bookId).first)
+            if isRemoved {
+                try await f.actions.delete([record], books: books)
+            } else {
+                await #expect(throws: ContactsActions.Failure.readOnly) {
+                    try await f.actions.delete([record], books: books)
+                }
+            }
+            #expect(try await f.store.contacts(addressBookId: bookId).isEmpty == isRemoved)
+        }
+        #expect(try await f.queue.pendingDAVWrites(loginId: f.loginId).map(\.kind) == [.contactDelete])
     }
 
     @Test func createLandsLocallyAtTheWebContactsHref() async throws {
