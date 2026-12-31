@@ -56,6 +56,7 @@ is in [upstream-issues.md](upstream-issues.md).
 | 27 | Scheduling URL on the principal; birthday calendar not marked read-only | Server: dav (CalDAV) | `nextcloud/server` | Yes, small. Draft S-3 |
 | 36 | Circles reports a group member as a team; level takes `{level}` | Circles | `nextcloud/circles` | Yes. Draft C-1 |
 | 37 | Web Contacts' shared-items panel needs `related_resources` | Contacts (web) | `nextcloud/contacts` | Optional. Draft K-1 |
+| 60 | `related_resources` answers with nothing for an account | related_resources | `nextcloud/related_resources` | **Yes, bug.** Not drafted yet |
 | 41 | OCS serialises an empty map as `[]`; share ids are strings | Server: OCS | `nextcloud/server` | **No.** Same PHP class as finding 7; documented, and a client decodes leniently once |
 | 42 | The Calendar app's settings can be written and never read | Calendar | `nextcloud/calendar` | **Yes.** Not drafted yet |
 | 43 | A 429 does not say when to come back | Server: rate limiting | `nextcloud/server` | **Yes.** Not drafted yet |
@@ -832,6 +833,23 @@ files_sharing listings instead, which every server has (ADR-0097).
 
 **Suggestion:** web Contacts could fall back to the files_sharing listing when
 `related_resources` is absent, or say that the panel needs the app.
+
+### 60. `related_resources` answers with nothing for an account
+
+**Found by:** WS-69, live 2026-12-29 on Nextcloud 35.0.4 with `related_resources` 6.0.0 and Talk, Calendar and Deck. The
+same line is in the app that comes with 31.0.14, read there and not run. `GET
+/ocs/v2.php/apps/related_resources/related/account?itemId=bob&resourceType=talk` answers `[]` for two people who share a
+conversation, a calendar and a board. `RelatedService::retrieveRelatedToItem` begins with
+
+```php
+if ($providerId && !$this->appManager->isInstalled($providerId)) { return []; }
+```
+
+and there is no app called `account`, although there is an `AccountRelatedResourceProvider`. With that provider let
+through, all three kinds come back. So the panels of web Contacts, and ours, are always empty.
+
+**Suggestion:** ask the provider whether its app is there, or leave `account` out of the check. A new share shows only after
+the ten minutes the app caches its lists.
 
 ## Server: OCS
 

@@ -29,9 +29,14 @@ final class ContactsBrowser {
     /// A new contact being written in the detail pane, not saved yet.
     private(set) var newContact: NewContactRequest?
     /// Cards waiting for the delete confirmation.
-    var pendingDelete: [ContactRecord] = []
+    var pendingDelete: ContactDeletion?
     /// The last write that could not be queued, for the list's alert.
     var failure: String?
+
+    /// The group action under way (WS-64).
+    let groupWork = ContactGroupWork()
+    /// The contact that is to be edited once it has arrived in its address book.
+    let moving = ContactMoving()
 
     let store: MailStore
     private let queue: @MainActor (String) -> MutationQueue?
@@ -42,6 +47,12 @@ final class ContactsBrowser {
         let id = UUID()
         let sessionId: String
         let scope: ContactsScope
+    }
+
+    /// The cards a confirmed delete takes, and how many of the selection it leaves.
+    struct ContactDeletion: Equatable {
+        let records: [ContactRecord]
+        let leftOut: Int
     }
 
     init(store: MailStore, queue: @escaping @MainActor (String) -> MutationQueue?) {
@@ -94,18 +105,35 @@ final class ContactsBrowser {
         if let created { selection = [created] }
     }
 
-    func requestDelete(_ records: [ContactRecord]) {
-        pendingDelete = records
+    /// - Parameter leftOut: how many more were selected that cannot be deleted; the question says so.
+    func requestDelete(_ records: [ContactRecord], leftOut: Int = 0) {
+        pendingDelete = records.isEmpty ? nil : ContactDeletion(records: records, leftOut: leftOut)
     }
 
-    func confirmDelete(sessionId: String) async {
-        let records = pendingDelete
-        pendingDelete = []
-        let ids = Set(records.compactMap(\.id))
+    /// Deletes what the confirmation asked about. The dialog has forgotten it by now, so it is
+    /// passed in. One contact that cannot be deleted does not keep the others.
+    func confirmDelete(_ deletion: ContactDeletion, sessionId: String) async {
+        var kept = 0
         await perform(sessionId: sessionId) { actions, model in
-            try await actions.delete(records, books: model.books)
+            try await model.updatingOnce {
+                for record in deletion.records {
+                    do {
+                        try await actions.delete([record], books: model.books)
+                        if let id = record.id { selection.remove(id) }
+                    } catch ContactsActions.Failure.noQueue {
+                        throw ContactsActions.Failure.noQueue
+                    } catch {
+                        kept += 1
+                    }
+                }
+            }
         }
-        selection.subtract(ids)
+        if kept > 0 {
+            failure =
+                kept == 1
+                ? String(localized: "1 contact could not be deleted.")
+                : String(localized: "\(kept) contacts could not be deleted.")
+        }
     }
 
     func toggleFavorite(_ record: ContactRecord, sessionId: String) {
@@ -139,22 +167,23 @@ final class ContactsBrowser {
         }
     }
 
-    /// Runs the list's search through `contactSearch` (FTS5, prefix per word), every enabled
-    /// book of the login. Empty text ends the search.
+    /// Runs the list's search. Empty text ends it.
     func search(_ text: String, sessionId: String) async {
+        let matches = await matches(text, sessionId: sessionId)
+        guard !Task.isCancelled else { return }
+        searchMatches = matches
+    }
+
+    /// The contacts of the login's enabled books with these words anywhere on the card, numbers in
+    /// any spelling (ADR-0262). Nil for no text, which is no search.
+    func matches(_ text: String, sessionId: String) async -> Set<Int64>? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, let loginId = login(sessionId).loginId else {
-            searchMatches = nil
-            return
-        }
+        guard !trimmed.isEmpty, let loginId = login(sessionId).loginId else { return nil }
         do {
-            // One row per address; the limit only has to exceed any real address count.
-            let rows = try await store.contactSuggestions(matching: trimmed, loginId: loginId, limit: 50_000)
-            guard !Task.isCancelled else { return }
-            searchMatches = Set(rows.map(\.contactId))
+            return try await store.contactIds(matching: trimmed, loginId: loginId)
         } catch {
             Self.logger.error("contact search failed: \(String(describing: type(of: error)), privacy: .public)")
-            searchMatches = []
+            return []
         }
     }
 
@@ -182,10 +211,17 @@ final class ContactsLoginModel {
     /// Every card of the login's enabled books, parsed.
     private(set) var entries: [ContactEntry] = []
     private(set) var groups: [ContactGroupSummary] = []
-    private(set) var hasLoaded = false
+    private(set) var counts = ContactCounts()
+    /// Moves with every new ``entries``, for a view that derives something from them.
+    private(set) var revision = 0
+    /// The cards alone are not enough: without its book a contact looks read-only.
+    var hasLoaded: Bool { hasCards && hasBooks }
+    private var hasCards = false
+    private var hasBooks = false
 
     private let store: MailStore
     private var task: Task<Void, Never>?
+    private var cards: Task<Void, Never>?
 
     init(sessionId: String, store: MailStore) {
         self.sessionId = sessionId
@@ -203,16 +239,69 @@ final class ContactsLoginModel {
     func start() {
         guard task == nil else { return }
         task = Task { [weak self, store, sessionId] in
-            guard let login = await PeopleLogin.resolve(store: store, sessionId: sessionId) else {
-                self?.hasLoaded = true
-                return
+            var following: Task<Void, Never>?
+            defer { following?.cancel() }
+            do {
+                try await PeopleLogin.follow(store: store, sessionId: sessionId) { login in
+                    following?.cancel()
+                    self?.reset(to: login?.id)
+                    following = login?.id.map { id in Task { [weak self] in await self?.follow(loginId: id) } }
+                }
+            } catch {
+                ContactsBrowser.logger.error(
+                    "login observation ended: \(String(describing: type(of: error)), privacy: .public)")
             }
-            self?.loginId = login.loginId
-            self?.accountIds = login.accountIds
-            await withTaskGroup(of: Void.self) { group in
-                group.addTask { await self?.observeBooks(loginId: login.loginId) }
-                group.addTask { await self?.observeCards(loginId: login.loginId) }
+        }
+    }
+
+    private func reset(to loginId: Int64?) {
+        self.loginId = loginId
+        accountIds = []
+        books = []
+        entries = []
+        groups = []
+        counts = ContactCounts()
+        revision += 1
+        hasCards = loginId == nil
+        hasBooks = loginId == nil
+        watchCards()
+    }
+
+    private func follow(loginId: Int64) async {
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { await self.observeBooks(loginId: loginId) }
+            group.addTask { await self.observeAccounts() }
+        }
+    }
+
+    /// Runs many writes with one new list at the end. The observation reads every card of the login
+    /// again for each commit, and the next write waits for that: 200 changes among 5,000 contacts
+    /// took 17 seconds with it (ADR-0269).
+    func updatingOnce<Result>(_ writes: () async throws -> Result) async rethrows -> Result {
+        cards?.cancel()
+        defer { watchCards() }
+        return try await writes()
+    }
+
+    private func watchCards() {
+        cards?.cancel()
+        guard let loginId else { return }
+        cards = Task { [weak self] in await self?.observeCards(loginId: loginId) }
+    }
+
+    /// The login's row is there before its mail accounts are.
+    private func observeAccounts() async {
+        do {
+            for try await accounts in store.observeAccounts() {
+                let ids = accounts.filter {
+                    AccountSession.identifier(server: $0.serverURL, loginName: $0.loginName) == sessionId
+                }.map(\.id).sorted()
+                // The observation also answers for every sync of a mailbox.
+                if ids != accountIds { accountIds = ids }
             }
+        } catch {
+            ContactsBrowser.logger.error(
+                "accounts observation ended: \(String(describing: type(of: error)), privacy: .public)")
         }
     }
 
@@ -220,6 +309,7 @@ final class ContactsLoginModel {
         do {
             for try await books in store.observeAddressBooks(loginId: loginId) {
                 self.books = books
+                hasBooks = true
             }
         } catch {
             ContactsBrowser.logger.error(
@@ -230,11 +320,12 @@ final class ContactsLoginModel {
     private func observeCards(loginId: Int64) async {
         do {
             for try await records in store.observeContacts(loginId: loginId) {
-                let previous = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                let current = entries
                 let started = ContinuousClock.now
                 // Parsing is the cost (a vCard per card); off the main actor, and only for
                 // cards whose text changed since the last answer.
                 let parsed = await Task.detached(priority: .userInitiated) {
+                    let previous = Dictionary(current.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
                     let entries = records.compactMap { record -> ContactEntry? in
                         if let id = record.id, var reused = previous[id], reused.record.vcard == record.vcard {
                             reused.record = record
@@ -242,15 +333,23 @@ final class ContactsLoginModel {
                         }
                         return ContactEntry(record: record)
                     }
-                    return (entries, ContactsListing.groups(entries))
+                    return (entries, ContactsListing.groups(entries), ContactCounts(entries))
                 }.value
+                guard !Task.isCancelled else { return }
                 entries = parsed.0
                 groups = parsed.1
-                hasLoaded = true
+                counts = parsed.2
+                revision += 1
+                hasCards = true
                 let elapsed = ContinuousClock.now - started
                 ContactsBrowser.logger.debug(
                     "contacts: \(records.count, privacy: .public) cards parsed in \(elapsed, privacy: .public)")
+                // While a long queue drains, every sent card is a commit. Only the newest list waits
+                // meanwhile, so nothing is missed and the window sorts a few lists a second, not all.
+                try await Task.sleep(for: .milliseconds(200))
             }
+        } catch is CancellationError {
+            return
         } catch {
             ContactsBrowser.logger.error(
                 "contacts observation ended: \(String(describing: type(of: error)), privacy: .public)")

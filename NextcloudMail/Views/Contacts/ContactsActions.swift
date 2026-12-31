@@ -17,6 +17,8 @@ struct ContactsActions {
         case readOnly
         /// The card has no `UID`, which the social-avatar route names a card by.
         case noUID
+        /// The card's text does not parse, so it cannot be changed without losing something.
+        case unreadable
     }
 
     let loginId: Int64
@@ -45,8 +47,25 @@ struct ContactsActions {
     {
         guard let queue else { throw Failure.noQueue }
         guard !book.isReadOnly else { throw Failure.readOnly }
+        var card = draft.card(now: now)
+        var base = contact
+        // Changed here since the editor opened, by a renamed group say, and not sent yet. The queue
+        // folds the two writes and the later text wins, so this one has to have both changes.
+        if let id = contact.id, let current = try await store.contact(id: id),
+            current.vcard != contact.vcard, current.etag == contact.etag,
+            let opened = try? VCardParser.parse(contact.vcard).first,
+            let mine = try? VCardParser.parse(current.vcard).first
+        {
+            card =
+                ContactMerge.reapply(
+                    local: card, onto: mine, base: opened,
+                    editedProperties: ContactMerge.editedProperties(from: opened, to: card)
+                ).merged
+            card.setProperty("REV", to: ContactDraft.revision(now))
+            base = current
+        }
         let payload = ContactWriteHandler.putPayload(
-            loginId: loginId, addressBookId: contact.addressBookId, existing: contact, card: draft.card(now: now))
+            loginId: loginId, addressBookId: base.addressBookId, existing: base, card: card)
         try await queue.perform(.contactPut(payload), loginId: loginId)
     }
 
@@ -66,11 +85,12 @@ struct ContactsActions {
         return try await store.contacts(addressBookId: bookId).first { $0.href == href }?.id
     }
 
-    /// Deletes cards, one queued `contactDelete` each so Discard restores them one by one.
+    /// Deletes cards, one queued `contactDelete` each so Discard restores them one by one. An address book
+    /// can let cards out that nobody may edit: Recently contacted does, as on the web.
     func delete(_ contacts: [ContactRecord], books: [AddressBookRecord]) async throws {
         guard let queue else { throw Failure.noQueue }
         for contact in contacts {
-            guard let book = books.first(where: { $0.id == contact.addressBookId }), !book.isReadOnly else {
+            guard let book = books.first(where: { $0.id == contact.addressBookId }), book.canRemoveCards else {
                 throw Failure.readOnly
             }
             let payload = DAVWritePayload(
@@ -121,7 +141,9 @@ struct ContactsActions {
         guard let book else { return String(localized: "This contact's address book is not on this Mac.") }
         guard book.isReadOnly else { return nil }
         let name = book.displayName ?? String(localized: "This address book")
-        if let owner = book.sharedBy, !owner.isEmpty {
+        // The server names the owner as `principals/users/bob`, and itself as `principals/system/system`.
+        if book.canBeLeft, let owner = book.sharedBy?.split(separator: "/").last {
+            let owner = String(owner).removingPercentEncoding ?? String(owner)
             return String(localized: "\(name) is shared read-only by \(owner), so its contacts cannot be edited.")
         }
         return String(localized: "\(name) is read-only, so its contacts cannot be edited.")

@@ -5,7 +5,7 @@ import Foundation
 
 /// Every way the system can point the app at something, as one value: a URL the app was
 /// asked to open (Info.plist registers `mailto:`, `ncmail:`, `webcal:` and `webcals:`), a
-/// calendar file, a Spotlight result, a widget tap, a reminder's action, a Share extension's
+/// calendar or contact file, a Spotlight result, a widget tap, a reminder's action, a Share extension's
 /// hand-off and the Services menu.
 ///
 /// The `ncmail:` spellings:
@@ -34,6 +34,8 @@ nonisolated enum SystemLink: Equatable, Sendable {
     /// An event's address in the web calendar.
     case webEvent(WebEventLink)
     case calendarFile(URL)
+    /// Files with contacts, reviewed together.
+    case contactFiles([URL])
     /// A `webcal:` or `webcals:` address.
     case subscribe(URL)
     case sharedEvent(inboxItemId: String)
@@ -42,6 +44,7 @@ nonisolated enum SystemLink: Equatable, Sendable {
 
     static let scheme = "ncmail"
     static let calendarFileExtensions: Set<String> = ["ics", "ical", "icalendar"]
+    static let contactFileExtensions: Set<String> = ["vcf", "vcard"]
 
     init?(url: URL) {
         switch url.scheme?.lowercased() {
@@ -57,8 +60,14 @@ nonisolated enum SystemLink: Equatable, Sendable {
             guard let link = WebEventLink(url: url) else { return nil }
             self = .webEvent(link)
         case "file":
-            guard Self.calendarFileExtensions.contains(url.pathExtension.lowercased()) else { return nil }
-            self = .calendarFile(url)
+            let ending = url.pathExtension.lowercased()
+            if Self.contactFileExtensions.contains(ending) {
+                self = .contactFiles([url])
+            } else if Self.calendarFileExtensions.contains(ending) {
+                self = .calendarFile(url)
+            } else {
+                return nil
+            }
         default:
             return nil
         }
@@ -81,7 +90,7 @@ nonisolated enum SystemLink: Equatable, Sendable {
         case .sharedEvent(let itemId): return URL(string: "ncmail://shared-event/\(itemId)")
         case .webEvent(let link): return link.url
         case .calendarFile(let url), .subscribe(let url): return url
-        case .composeFrom, .newEvent: return nil
+        case .composeFrom, .newEvent, .contactFiles: return nil
         }
     }
 

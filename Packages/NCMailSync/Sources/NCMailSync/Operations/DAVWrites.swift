@@ -12,11 +12,13 @@ public import NCMailStore
 /// | Kind | Uses |
 /// | --- | --- |
 /// | `contactPut` | `href`, `body` (the full vCard), `etag` (nil creates), `editedProperties` |
-/// | `contactDelete` | `href`, `etag` |
+/// | `contactDelete` | `href`, `etag`, `transfer` when it is half of a move to another login, `mergedInto` |
+/// | `contactMove` | `contactId`, `href` (where it was), `etag`, `destinationHref`, `destinationAddressBookId` |
 /// | `addressBookCreate` | `href` (the new collection), `displayName`, `color` |
 /// | `addressBookUpdate` | `href`, `displayName`, `color` |
-/// | `addressBookDelete` | `href` |
-/// | `addressBookShare` | `href`, `sharee`, `shareReadOnly` |
+/// | `addressBookDelete` | `href`, `before.addressBook`; also how somebody leaves a book shared with them |
+/// | `addressBookShare` | `href`, `sharee`, `shareReadOnly`, `displayName` (the sharee's), `before.share` |
+/// | `addressBookUnshare` | `href`, `sharee`, `before.share` |
 /// | `calendarCreate`, `calendarUpdate`, `calendarDelete`, `calendarMove`, `calendarSplit` | `href`, \
 /// `body`, `etag`, `destinationHref`, `created`: one change of one object |
 /// | `calendarAnswer` | the same, and `attendee`, `joining`, `scheduleReply` |
@@ -26,6 +28,7 @@ public import NCMailStore
 /// | `calendarBirthdays` | `calendarId`, `href` (the birthday calendar) |
 /// | `contactFavorite` | `contactId`, `href`, `enabled` (the new favourite state), `before.isFavorite` |
 /// | `contactSocialAvatar` | `href`, `collectionHref`, `contactUID`, `socialNetwork` |
+/// | `contactSocialSetting` | `enabled`, `before.isEnabled`; not DAV, and sent by the same handler |
 ///
 /// Every `href` is the server's host-relative path, as a multistatus spells it.
 public struct DAVWritePayload: Codable, Sendable, Equatable {
@@ -55,10 +58,13 @@ public struct DAVWritePayload: Codable, Sendable, Equatable {
     public var socialNetwork: String?
     /// The card's vCard `UID`, which the Contacts app's social route names a card by.
     public var contactUID: String?
-    /// Where a `calendarMove` puts the object. `href` stays where it was, which is what the
-    /// server still knows it by.
+    /// Where a `calendarMove` or `contactMove` puts the object. `href` stays where it was, which
+    /// is what the server still knows it by.
     public var destinationHref: String?
     public var destinationCalendarId: Int64?
+    public internal(set) var destinationAddressBookId: Int64?
+    /// Other places an earlier attempt or an earlier move may have left the card in.
+    var via: [String]?
     /// New objects that belong to this change and are sent before it: the second half of
     /// "this and future".
     public var created: [CalendarNewObject]?
@@ -73,6 +79,9 @@ public struct DAVWritePayload: Codable, Sendable, Equatable {
     /// Set while the row waits for the user's decision.
     var conflict: CalendarStop?
     var transfer: CalendarTransfer?
+    /// On a deletion: the row of the contact this one was merged into. It waits until that one is saved,
+    /// because until then this card is the only one that has what came from it (ADR-0276).
+    var mergedInto: Int64?
     /// Which requests of this write went out. Nil until the first one.
     var progress: CalendarProgress?
     /// Undoes on the server what a discarded write had done there. The mirror is as it should be
@@ -151,6 +160,8 @@ public struct DAVWritePayload: Codable, Sendable, Equatable {
         merged.displayName = later.displayName ?? displayName
         merged.enabled = later.enabled ?? enabled
         merged.color = later.color ?? color
+        // An edit of a card on its way from another login is still that card.
+        merged.transfer = transfer ?? later.transfer
         return merged
     }
 }
@@ -158,7 +169,7 @@ public struct DAVWritePayload: Codable, Sendable, Equatable {
 extension DAVWritePayload {
     /// Every path this row touches on the server.
     var hrefs: Set<String> {
-        Set([href, destinationHref].compactMap(\.self) + (created ?? []).map(\.href))
+        Set([href, destinationHref].compactMap(\.self) + (created ?? []).map(\.href) + (via ?? []))
     }
 }
 
@@ -188,6 +199,12 @@ public struct DAVWriteSnapshot: Codable, Sendable, Equatable {
     public var isFavorite: Bool?
     /// The calendar before a change of its own.
     public internal(set) var calendar: CalendarRecord?
+    /// The address book before it was deleted or left.
+    public internal(set) var addressBook: AddressBookRecord?
+    /// The share before it was changed or taken back. Nil when there was none.
+    public internal(set) var share: AddressBookShareRecord?
+    /// The switch before a `contactSocialSetting`.
+    public internal(set) var isEnabled: Bool?
 
     public init(
         existed: Bool = true,
@@ -246,7 +263,7 @@ public struct DAVWrite: Sendable, Equatable {
             operationId: id,
             kind: kind,
             payload: payload,
-            isConflicted: record.lastError == DAVWrite.conflictMarker
+            isConflicted: record.lastError.map(DAVWrite.parkedMarkers.contains) ?? false
         )
     }
 
@@ -259,6 +276,9 @@ public struct DAVWrite: Sendable, Equatable {
 
     /// `pendingOperation.lastError` of a parked conflict.
     public static let conflictMarker = "conflict"
+
+    /// What `lastError` says of a row that waits for the user and is not retried by itself.
+    static let parkedMarkers = Set(ContactProblem.Reason.allCases.map(\.rawValue) + [CalendarStop.refusedMarker])
 }
 
 /// Who applies, sends and reverts the contact kinds: the contacts sync (WS-24). The calendar
@@ -314,6 +334,9 @@ public struct DAVWriteSender: Sendable {
         case .addressBookShare:
             guard let sharee = payload.sharee else { throw DAVError.notFound }
             try await client.share(url, with: sharee, readOnly: payload.shareReadOnly ?? false)
+        case .addressBookUnshare:
+            guard let sharee = payload.sharee else { throw DAVError.notFound }
+            try await client.unshare(url, from: sharee)
         default:
             throw DAVError.invalidResponse("not a DAV kind")
         }

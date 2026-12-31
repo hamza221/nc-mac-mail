@@ -1,0 +1,26 @@
+[
+  {
+    "accepted": false,
+    "acceptedAt": null,
+    "createdAt": 1798470073,
+    "expiredAt": 1801062073,
+    "recipientEmail": null,
+    "recipientName": null,
+    "recipientProvider": null,
+    "recipientUserId": null,
+    "token": "00000000-0000-4000-8000-000000000001",
+    "userId": "ws68-inviter"
+  },
+  {
+    "accepted": false,
+    "acceptedAt": null,
+    "createdAt": 1798470073,
+    "expiredAt": 1801062073,
+    "recipientEmail": "lane@example.com",
+    "recipientName": null,
+    "recipientProvider": null,
+    "recipientUserId": null,
+    "token": "00000000-0000-4000-8000-000000000002",
+    "userId": "ws68-inviter"
+  }
+]

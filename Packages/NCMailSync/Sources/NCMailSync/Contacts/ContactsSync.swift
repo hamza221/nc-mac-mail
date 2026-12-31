@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 public import Foundation
+public import NCMailCore
 public import NCMailNet
 public import NCMailStore
 internal import OSLog
@@ -45,6 +46,7 @@ public actor ContactsSync {
     private let client: DAVClient
     private let loginId: Int64
     private let pendingWrites: @Sendable () async throws -> [DAVWrite]
+    private let snapshot: @Sendable () async -> ServerSnapshot?
     private let now: @Sendable () -> Date
 
     private var conditions = MirrorConditions()
@@ -56,17 +58,21 @@ public actor ContactsSync {
     /// - Parameter pendingWrites: the login's queued DAV writes —
     ///   `{ try await queue.pendingDAVWrites(loginId:) }` in the app. A card one of them
     ///   touches is never overwritten by a sync.
+    /// - Parameter snapshot: what the server has. The social picture setting is read only from one
+    ///   that has the Contacts app.
     public init(
         store: MailStore,
         client: DAVClient,
         loginId: Int64,
         pendingWrites: @escaping @Sendable () async throws -> [DAVWrite],
+        snapshot: @escaping @Sendable () async -> ServerSnapshot? = { nil },
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.store = store
         self.client = client
         self.loginId = loginId
         self.pendingWrites = pendingWrites
+        self.snapshot = snapshot
         self.now = now
     }
 
@@ -132,6 +138,9 @@ public actor ContactsSync {
         let homes = try await discoveredHomes()
         guard let home = homes.addressbookHome else { return report }
 
+        // Before the listing as well as after it: a write that is sent in between is in only one of the
+        // two, and the listing may be from before it.
+        let pendingBefore = try await pendingWrites()
         let resources: [DAVResource]
         do {
             resources = try await client.propfind(home, depth: .one, properties: AddressBookListing.properties)
@@ -144,17 +153,16 @@ public actor ContactsSync {
             resources, client: client, ownPrincipalPath: homes.principal.path(percentEncoded: false))
         report.booksListed = listing.count
 
-        let pending = try await pendingWrites()
-        let heldHrefs = Set(
-            pending.filter { $0.kind == .contactPut || $0.kind == .contactDelete }.compactMap(\.payload.href))
+        let pending = pendingBefore + (try await pendingWrites())
+        let heldHrefs = Self.heldHrefs(pending)
         let pendingBookUpdates = Set(
             pending.filter { $0.kind == .addressBookUpdate }.compactMap(\.payload.addressBookId))
-        let heldFavorites = Set(pending.filter { $0.kind == .contactFavorite }.compactMap(\.payload.href))
+        // The favourite of a card that is being moved is where it was, not where it is here.
+        let heldFavorites = Set(
+            pending.filter { $0.kind == .contactFavorite || $0.kind == .contactMove }.flatMap(\.hrefs))
 
         let rows = try await store.syncAddressBooks(
-            listing.enumerated().map { $1.record(loginId: loginId, position: $0) },
-            loginId: loginId
-        )
+            try await books(listing, keeping: pending), loginId: loginId)
         let byURL = Dictionary(listing.map { ($0.url, $0) }, uniquingKeysWith: { first, _ in first })
 
         for var row in rows {
@@ -165,6 +173,12 @@ public actor ContactsSync {
                 try await store.setAddressBookEnabled(listed.isEnabled, addressBookId: id)
                 row.isEnabled = listed.isEnabled
             }
+            try await store.syncAddressBookShares(
+                listed.shares.map {
+                    AddressBookShareRecord(
+                        addressBookId: id, principal: $0.principal, displayName: $0.displayName,
+                        canWrite: $0.canWrite)
+                }, addressBookId: id, held: heldSharees(in: id, among: pending, listed: listed.shares))
             try Task.checkCancellation()
             do {
                 if listed.syncToken == nil {
@@ -192,6 +206,8 @@ public actor ContactsSync {
             }
         }
 
+        await refreshSocialPictures()
+
         if lastPhotoReassert.map({ now().timeIntervalSince($0) >= Self.photoReassertInterval }) ?? true {
             try await reassertPhotos(rows.filter(\.isEnabled))
             lastPhotoReassert = now()
@@ -205,6 +221,68 @@ public actor ContactsSync {
             """
         )
         return report
+    }
+
+    /// Every path a queued write of a card covers. Both ends of a move, because the server still has the
+    /// card at one and the mirror has it at the other.
+    private static func heldHrefs(_ pending: [DAVWrite]) -> Set<String> {
+        Set(
+            pending.filter { $0.kind == .contactPut || $0.kind == .contactDelete || $0.kind == .contactMove }
+                .flatMap(\.hrefs))
+    }
+
+    /// The listing as it will be once the queue has been sent: without the books that are being deleted
+    /// or left, with those that are being created, and with the names that were just given.
+    private func books(
+        _ listing: [AddressBookListing], keeping pending: [DAVWrite]
+    ) async throws
+        -> [AddressBookRecord]
+    {
+        func urls(_ kind: OperationKind) -> Set<String> {
+            Set(
+                pending.filter { $0.kind == kind }.compactMap(\.payload.href)
+                    .map { collectionURLString(client.resolve(href: $0)) })
+        }
+        var names: [String: String] = [:]
+        for write in pending where write.kind == .addressBookUpdate {
+            guard let href = write.payload.href, let name = write.payload.displayName else { continue }
+            names[collectionURLString(client.resolve(href: href))] = name
+        }
+        let deleted = urls(.addressBookDelete)
+        let created = urls(.addressBookCreate).subtracting(listing.map(\.url)).subtracting(deleted)
+        let local =
+            created.isEmpty ? [] : try await store.addressBooks(loginId: loginId).filter { created.contains($0.url) }
+        return listing.filter { !deleted.contains($0.url) }.enumerated().map { position, listed in
+            var record = listed.record(loginId: loginId, position: position)
+            record.displayName = names[listed.url] ?? record.displayName
+            return record
+        } + local
+    }
+
+    /// The sharees of a book that queued writes are about, as this Mac and as the server spells them.
+    private func heldSharees(in bookId: Int64, among pending: [DAVWrite], listed: [CalendarShare]) -> Set<String> {
+        let held = pending.filter { $0.kind.isShare && $0.payload.addressBookId == bookId }.compactMap(\.payload.sharee)
+        return Set(held + listed.filter { share in held.contains { share.isWith($0) } }.map(\.principal))
+    }
+
+    /// The Contacts app's weekly picture job, on or off (ADR-0158). It is a small thing beside the
+    /// contacts, so a failure costs nothing but its own answer.
+    private func refreshSocialPictures() async {
+        guard let known = await snapshot(), ServerFeature.socialPictureSetting.isAvailable(on: known) else { return }
+        do {
+            let before = try await pendingWrites()
+            let isOn = try await client.updatesPicturesFromSocialNetworks()
+            let pending = before + (try await pendingWrites())
+            guard !pending.contains(where: { $0.kind == .contactSocialSetting }) else { return }
+            let value = isOn ? "yes" : "no"
+            let key = ContactWriter.socialPicturesKey
+            guard try await store.preferenceValue(key: key, loginId: loginId) != value else { return }
+            try await store.setPreference(
+                key: key, value: value, loginId: loginId, fetchedAt: Int64(now().timeIntervalSince1970))
+        } catch {
+            ContactsLog.contacts.error(
+                "login \(self.loginId, privacy: .public) social setting: \(describeDAV(error), privacy: .public)")
+        }
     }
 
     private func discoveredHomes() async throws -> (principal: URL, addressbookHome: URL?) {
@@ -276,8 +354,10 @@ public actor ContactsSync {
         }
 
         if isInitial {
-            // A first round lists every member; anything else here is a leftover.
-            for (href, previous) in local where !seen.contains(href) && !heldHrefs.contains(href) {
+            // A first round lists every member; anything else here is a leftover, or was put here since
+            // the round began.
+            let held = heldHrefs.union(Self.heldHrefs(try await pendingWrites()))
+            for (href, previous) in local where !seen.contains(href) && !held.contains(href) {
                 try await delete(previous, bookId: bookId, isEnabled: book.isEnabled)
                 report.cardsDeleted += 1
             }
@@ -360,8 +440,10 @@ public actor ContactsSync {
             let requested = Set(batch)
             let fetched = try await client.addressbookMultiget(url, hrefs: batch)
             report.multigetRequests += 1
+            // The user may have changed or moved one of them while the answer was on its way.
+            let held = Self.heldHrefs(try await pendingWrites())
             for resource in fetched where requested.contains(resource.href) && (resource.status ?? 200) == 200 {
-                guard let text = resource.addressData else { continue }
+                guard let text = resource.addressData, !held.contains(resource.href) else { continue }
                 let previous = local[resource.href]
                 // The multiget asks for `nc:favorite`; a queued toggle keeps the local flag.
                 let isFavorite =
@@ -382,7 +464,8 @@ public actor ContactsSync {
                     continue
                 }
                 let written = try await store.upsert(
-                    contact: row.record, emails: row.emails, phones: row.phones, memberUids: row.memberUids)
+                    contact: row.record, emails: row.emails, phones: row.phones, memberUids: row.memberUids,
+                    search: row.search)
                 local[resource.href] = written
                 report.cardsWritten += 1
                 if book.isEnabled {

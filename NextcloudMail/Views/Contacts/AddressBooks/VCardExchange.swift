@@ -34,7 +34,7 @@ nonisolated enum VCardExport {
     }
 }
 
-/// A `.vcf` file read into the writes it becomes: one `contactPut` per card (ADR-0096).
+/// The cards of a file as the writes they become: one `contactPut` per card (ADR-0096).
 ///
 /// A card whose UID the target book already holds overwrites that contact (so importing an
 /// export back is idempotent rather than a second copy); a card without a UID gets one, as
@@ -49,26 +49,20 @@ nonisolated struct VCardImportPlan: Sendable, Equatable {
 
     let items: [Item]
 
-    var newCount: Int { items.count { $0.existing == nil } }
-    var updateCount: Int { items.count { $0.existing != nil } }
-
     enum Failure: Error, Equatable {
-        case noCards
-        case unreadable
         case badBook
     }
 
+    /// Writable books, Recently contacted aside (the server fills that one itself). Disabled
+    /// books are offered: importing into a hidden book is a reasonable thing to want.
+    static func targets(_ books: [AddressBookRecord]) -> [AddressBookRecord] {
+        books.filter { !$0.isReadOnly && !ContactsListing.isRecentlyContacted($0) }
+    }
+
     static func make(
-        data: Data, bookURL: String, existing: [ContactRecord],
+        cards: [VCard], bookURL: String, existing: [ContactRecord],
         newUID: () -> String = { UUID().uuidString.lowercased() }
     ) throws(Failure) -> VCardImportPlan {
-        let cards: [VCard]
-        do {
-            cards = try VCardParser.parse(data)
-        } catch {
-            throw .unreadable
-        }
-        guard !cards.isEmpty else { throw .noCards }
         let byUID = Dictionary(
             existing.compactMap { record in record.uid.map { ($0, record) } }, uniquingKeysWith: { a, _ in a })
         let takenHrefs = Set(existing.map(\.href))
@@ -76,7 +70,7 @@ nonisolated struct VCardImportPlan: Sendable, Equatable {
         var items: [Item] = []
         items.reserveCapacity(cards.count)
         for var card in cards {
-            var uid = card.uid?.trimmingCharacters(in: .whitespaces) ?? ""
+            var uid = uid(of: card) ?? ""
             if uid.isEmpty || seenUIDs.contains(uid) {
                 uid = newUID()
                 card.setProperty("UID", to: uid)
@@ -96,6 +90,12 @@ nonisolated struct VCardImportPlan: Sendable, Equatable {
             items.append(Item(card: card, existing: nil, href: href))
         }
         return VCardImportPlan(items: items)
+    }
+
+    /// The card's own UID, or nil when it has none worth keeping.
+    static func uid(of card: VCard) -> String? {
+        let uid = card.uid?.trimmingCharacters(in: .whitespaces) ?? ""
+        return uid.isEmpty ? nil : uid
     }
 
     /// The payload for one item, as the queue takes it.

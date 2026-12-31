@@ -88,8 +88,8 @@ struct MailNotifierTests {
     private func eventually(
         _ what: String, within seconds: Double = 10, _ condition: () async throws -> Bool
     ) async throws {
-        let deadline = ContinuousClock.now.advanced(by: .seconds(seconds))
-        while ContinuousClock.now < deadline {
+        let deadline = SuspendingClock.now.advanced(by: .seconds(seconds))
+        while SuspendingClock.now < deadline {
             if try await condition() { return }
             try await Task.sleep(for: .milliseconds(20))
         }

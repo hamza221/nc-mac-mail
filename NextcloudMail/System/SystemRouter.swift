@@ -33,6 +33,8 @@ final class SystemRouter {
     var openCalendarWindow: @MainActor (CalendarWindowRequest) -> Void = { _ in }
     /// The window that reviews a calendar file or a subscription.
     var openIntake: @MainActor (CalendarIntake) -> Void = { _ in }
+    /// The window that reviews files with contacts.
+    var openContactFiles: @MainActor (ContactFiles) -> Void = { _ in }
     var openURL: @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
     var activate: @MainActor () -> Void = { NSApp?.activate() }
     var now: @MainActor () -> Date = { .now }
@@ -63,6 +65,7 @@ final class SystemRouter {
         case event(objectId: Int64, recurrenceID: String)
         case editor(EventEditorRequest)
         case intake(CalendarIntake)
+        case contactFiles(ContactFiles)
         case browser(URL)
         case notFound
     }
@@ -107,6 +110,11 @@ final class SystemRouter {
             return await show(object, link.recurrence.map(EventLocator.Wanted.start) ?? .next)
         case .calendarFile(let url):
             return intake(.file(url, isTemporary: false))
+        case .contactFiles(let urls):
+            let files = ContactFiles(urls: urls)
+            activate()
+            openContactFiles(files)
+            return .contactFiles(files)
         case .subscribe(let url):
             return intake(.subscription(url))
         case .newEvent(let text):

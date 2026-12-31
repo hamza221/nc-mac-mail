@@ -25,6 +25,8 @@ public actor ServerResultFetcher {
     let now: @Sendable () -> Int64
 
     private var loginId: Int64?
+    /// The user id behind the login name, asked once.
+    var userId: String?
     // Internal, not private: the Smart Picker extension shares the door and the joins.
     var conditions = MirrorConditions()
     var inFlight: [String: Task<Void, Never>] = [:]
@@ -181,12 +183,31 @@ public actor ServerResultFetcher {
         case .sharedItems:
             return try await sharedItems(with: key)
 
+        case .teamCandidates:
+            return try await teamCandidates(key, loginId: loginId)
+        case .teamResources:
+            return try await teamResources(key)
+        case .teamPicture:
+            return try await teamPicture(key)
+        case .userGroups:
+            return try await userGroups()
+        case .groupMembers:
+            return try await groupMembers(key)
+        case .relatedItems:
+            return try await relatedItems(with: key, loginId: loginId)
+
         case .absence:
             do {
                 return try readyOrEmpty(try await client.get(.absence(userId: key)).data)
             } catch MailError.notFound {
                 return .empty
             }
+
+        case .invitations:
+            return try await openInvitations(loginId: loginId)
+
+        case .ownDetails:
+            return ownDetailsPayload(try await client.get(.ownDetails).data)
         }
     }
 

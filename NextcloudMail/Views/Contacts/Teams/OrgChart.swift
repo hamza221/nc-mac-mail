@@ -3,6 +3,7 @@
 
 import Foundation
 import NCMailCore
+import Observation
 
 /// One card as the organisation chart sees it: who it is and whom it reports to.
 ///
@@ -35,11 +36,13 @@ nonisolated struct OrgPerson: Sendable, Equatable, Identifiable {
         self.managerName = managerName
     }
 
+    static let managerProperty = "X-MANAGERSNAME"
+
     /// The card's chart facts, parsed from its vCard. Nil for a group card.
     init?(entry: ContactEntry) {
         guard !entry.record.isGroup else { return nil }
         let card = (try? VCardParser.parse(entry.record.vcard))?.first
-        let manager = card?.property("X-MANAGERSNAME")
+        let manager = card?.property(Self.managerProperty)
         self.init(
             id: entry.id,
             bookId: entry.record.addressBookId,
@@ -86,12 +89,24 @@ nonisolated struct OrgChart: Sendable, Equatable {
         }
     }
 
+    /// One top and everybody under it.
+    struct Chart: Sendable, Equatable, Identifiable {
+        /// The person at the top.
+        let id: Int64
+        /// "Dragonfly Inn (Lorelai Gilmore)", as the web client names it.
+        let title: String
+    }
+
     private(set) var people: [Int64: OrgPerson] = [:]
     private(set) var managerOf: [Int64: Int64] = [:]
     private(set) var reportsOf: [Int64: [Int64]] = [:]
     private(set) var roots: [Int64] = []
     private(set) var missingManager: Set<Int64> = []
     private(set) var brokenCycles: Set<Int64> = []
+    /// Everybody below a manager, direct or not.
+    private(set) var totalReports: [Int64: Int] = [:]
+    /// By title.
+    private(set) var charts: [Chart] = []
 
     init(_ people: [OrgPerson]) {
         let byId = Dictionary(people.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -155,22 +170,31 @@ nonisolated struct OrgChart: Sendable, Equatable {
         missingManager = missing
         brokenCycles = broken
         roots = onChart.filter { manager[$0] == nil }.sorted { Self.precedes(byId[$0], byId[$1]) }
+
+        var totals: [Int64: Int] = [:]
+        func count(_ id: Int64) -> Int {
+            let direct = reports[id] ?? []
+            let total = direct.reduce(direct.count) { $0 + count($1) }
+            if total > 0 { totals[id] = total }
+            return total
+        }
+        for root in roots { _ = count(root) }
+        totalReports = totals
+        charts = roots.compactMap { id in
+            guard let person = byId[id] else { return nil }
+            return Chart(id: id, title: person.organization.map { "\($0) (\(person.name))" } ?? person.name)
+        }.sorted {
+            let order = $0.title.localizedStandardCompare($1.title)
+            return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
+        }
+    }
+
+    /// Reports to somebody, has a manager who is missing, or has reports.
+    func contains(_ id: Int64) -> Bool {
+        managerOf[id] != nil || reportsOf[id] != nil || missingManager.contains(id) || brokenCycles.contains(id)
     }
 
     var isEmpty: Bool { roots.isEmpty }
-
-    /// Every chart, top first, reports indented under their manager in name order.
-    var rows: [Row] {
-        var rows: [Row] = []
-        var visited: Set<Int64> = []
-        func walk(_ id: Int64, depth: Int) {
-            guard let person = people[id], visited.insert(id).inserted else { return }
-            rows.append(Row(person: person, depth: depth, managerName: managerName(of: id)))
-            for report in reportsOf[id] ?? [] { walk(report, depth: depth + 1) }
-        }
-        for root in roots { walk(root, depth: 0) }
-        return rows
-    }
 
     private func managerName(of id: Int64) -> String? {
         managerOf[id].flatMap { people[$0]?.name }
@@ -196,7 +220,8 @@ nonisolated struct OrgChart: Sendable, Equatable {
 
     func isCycleBroken(_ id: Int64) -> Bool { brokenCycles.contains(id) }
 
-    /// The rows of the one chart a card sits in: its top and everyone under it.
+    /// The rows of the one chart a card sits in: its top and everyone under it, reports indented under
+    /// their manager in name order.
     func rows(containing id: Int64) -> [Row] {
         var top = id
         var seen: Set<Int64> = [id]
@@ -215,5 +240,65 @@ nonisolated struct OrgChart: Sendable, Equatable {
         let order = (lhs?.name ?? "").localizedStandardCompare(rhs?.name ?? "")
         if order != .orderedSame { return order == .orderedAscending }
         return (lhs?.id ?? 0) < (rhs?.id ?? 0)
+    }
+}
+
+/// One login's chart, rebuilt when its cards change. The sidebar row, the full chart and the contact card
+/// share it.
+@MainActor
+@Observable
+final class OrgChartModel {
+    private(set) var chart = OrgChart([])
+    @ObservationIgnored private weak var login: ContactsLoginModel?
+    @ObservationIgnored private var built: Int?
+    @ObservationIgnored private var building: Task<Void, Never>?
+
+    /// By the login's model, and gone with it. Not a view's state: the sidebar row draws nothing until there
+    /// is a chart, and a view that draws nothing never runs its task.
+    private static let models = NSMapTable<ContactsLoginModel, OrgChartModel>.weakToStrongObjects()
+
+    static func model(_ login: ContactsLoginModel) -> OrgChartModel {
+        if let model = models.object(forKey: login) { return model }
+        let model = OrgChartModel(login)
+        models.setObject(model, forKey: login)
+        return model
+    }
+
+    private init(_ login: ContactsLoginModel) {
+        self.login = login
+        follow()
+    }
+
+    private func follow() {
+        let entries = withObservationTracking {
+            login?.entries ?? []
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.follow() }
+        }
+        let version = Self.version(entries)
+        guard version != built else { return }
+        built = version
+        building?.cancel()
+        building = Task { [weak self] in
+            let chart = await Task.detached(priority: .userInitiated) {
+                // Reading every card only pays where somebody has a manager.
+                guard entries.contains(where: { $0.record.vcard.contains(OrgPerson.managerProperty) }) else {
+                    return OrgChart([])
+                }
+                return OrgChart(entries.compactMap(OrgPerson.init(entry:)))
+            }.value
+            if !Task.isCancelled { self?.chart = chart }
+        }
+    }
+
+    /// Changes whenever a card does, so a star does not rebuild the chart.
+    private static func version(_ entries: [ContactEntry]) -> Int {
+        var hasher = Hasher()
+        for entry in entries {
+            hasher.combine(entry.id)
+            hasher.combine(entry.record.etag)
+            hasher.combine(entry.record.vcard.utf8.count)
+        }
+        return hasher.finalize()
     }
 }

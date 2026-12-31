@@ -10,6 +10,9 @@ public import NCMailCore
 /// clients — so "the user changed the second address" cannot be matched against a server
 /// copy that reordered them. Replacing every line of an edited name with the local ones is
 /// the finest rule that is never wrong about what the user meant.
+///
+/// `CATEGORIES` is the exception (ADR-0268): its values are the contact groups, a value *is* its
+/// identity, and two people changing two groups of one card is ordinary. It merges per value.
 public enum ContactMerge {
     /// Names whose changes are bookkeeping, not user intent. Every editor bumps `REV` and
     /// many rewrite `PRODID`; counting them would turn every concurrent edit into a
@@ -27,6 +30,14 @@ public enum ContactMerge {
             guard let old else { return true }
             return lines(old, name) != lines(new, name)
         }
+    }
+
+    /// Whether two texts are the same card, apart from the bookkeeping and the order of its lines.
+    static func isSameContent(_ one: String, _ other: String) -> Bool {
+        guard let one = try? VCardParser.parse(one).first, let other = try? VCardParser.parse(other).first else {
+            return false
+        }
+        return editedProperties(from: one, to: other).isEmpty
     }
 
     /// The server's card with the local lines of every edited name put back.
@@ -49,6 +60,11 @@ public enum ContactMerge {
         for rawName in editedProperties {
             let name = rawName.uppercased()
             guard seen.insert(name).inserted, !bookkeeping.contains(name) else { continue }
+            if name == "CATEGORIES" {
+                merged.categories = categories(
+                    local: local.categories, server: server.categories, base: base?.categories)
+                continue
+            }
             let localProperties = local.properties.filter { $0.isNamed(name) }
             let serverLines = lines(server, name)
             if let base, serverLines != lines(base, name), serverLines != lines(local, name) {
@@ -60,6 +76,18 @@ public enum ContactMerge {
             merged.properties.insert(contentsOf: localProperties, at: insertAt)
         }
         return (merged, conflicts)
+    }
+
+    /// The server's groups, without the ones the user took away and with the ones they added.
+    ///
+    /// Both sides get what they did, so there is no conflict to log. A group renamed on both sides
+    /// ends up under both new names. Upper and lower case differ, as they do in web Contacts.
+    /// Without a base nothing is known to be taken away, so nothing is.
+    static func categories(local: [String], server: [String], base: [String]?) -> [String] {
+        let base = base ?? []
+        let removed = Set(base).subtracting(local)
+        let added = local.filter { !base.contains($0) && !server.contains($0) }
+        return server.filter { !removed.contains($0) } + added
     }
 
     private static func orderedNames(_ card: VCard) -> [String] {

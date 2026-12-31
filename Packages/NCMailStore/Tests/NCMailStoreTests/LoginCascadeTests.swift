@@ -136,7 +136,7 @@ struct LoginCascadeTests {
                 addressBookId: bookId,
                 href: "/dav/books/personal/ada.vcf",
                 uid: "uid-ada",
-                vcard: "BEGIN:VCARD\nEND:VCARD",
+                vcard: "BEGIN:VCARD\nCATEGORIES:Friends\nEND:VCARD",
                 displayName: "Ada",
                 syncedAt: 1
             ),
@@ -182,7 +182,7 @@ struct LoginCascadeTests {
             "trustedSender", "internalAddress", "delegation", "smimeCertificate", "sieveState",
             "serverResult", "recipientSuggestion", "filesListing", "smartPickerResult",
             "addressBook", "contact", "contactEmail", "contactPhone", "contactGroupMember",
-            "contactSearch", "calendar", "calendarObject", "calendarAttendee", "calendarSearch",
+            "contactSearch", "contactCategory", "calendar", "calendarObject", "calendarAttendee", "calendarSearch",
             "serverSnapshot", "team", "teamMember", "snooze",
         ]
 

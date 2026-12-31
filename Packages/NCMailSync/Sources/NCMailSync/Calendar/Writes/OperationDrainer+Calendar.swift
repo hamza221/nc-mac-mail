@@ -10,19 +10,24 @@ extension OperationDrainer {
     /// Whether `item` cannot go yet: something about the same object, or the calendar it is in,
     /// is still waiting before it, or it deletes an event whose copy has not arrived elsewhere.
     func isHeld(_ item: CollapsedOperation, behind earlier: ArraySlice<CollapsedOperation>) -> Bool {
-        guard item.kind.isCalendar else { return false }
+        guard item.kind.isCalendar else { return item.kind.isDAV && isContactHeld(item, behind: earlier) }
         if let transfer = item.payload.dav?.transfer, item.kind == .calendarDelete, !transfer.isCopied { return true }
         return earlier.contains { item.mustFollow($0) }
     }
 
-    /// An event was on its way to a login that has been removed since, and its copy with it. The
-    /// original stays where it is.
+    /// An event or a contact was on its way to a login that has been removed since, and its copy with
+    /// it. The original stays where it is.
     func releaseAbandonedCopies(_ work: [CollapsedOperation]) async -> Bool {
         var released = false
-        for item in work where item.kind == .calendarDelete {
+        for item in work where item.kind == .calendarDelete || item.kind == .contactDelete {
             guard let transfer = item.payload.dav?.transfer, !transfer.isCopied,
                 let logins = try? await store.logins(), !logins.contains(where: { $0.id == transfer.partnerLoginId })
             else { continue }
+            guard item.kind.isCalendar else {
+                let rows = (try? await store.pendingOperations(loginId: loginId ?? 0)) ?? []
+                released = (try? await discardContact(item, rows: rows)) == true || released
+                continue
+            }
             released =
                 (try? await CalendarDiscard(store: store, now: configuration.now())
                     .run(item, among: work, isSender: true)) != nil
@@ -118,7 +123,7 @@ extension OperationDrainer {
     }
 
     /// The copy arrived, so the original may be deleted.
-    private func releaseOriginal(of item: CollapsedOperation) async -> [CalendarEffect] {
+    func releaseOriginal(of item: CollapsedOperation) async -> [CalendarEffect] {
         guard item.kind != .calendarDelete || item.sendsNothing, let transfer = item.payload.dav?.transfer,
             let rows = try? await store.pendingOperations(loginId: transfer.partnerLoginId)
         else { return [] }

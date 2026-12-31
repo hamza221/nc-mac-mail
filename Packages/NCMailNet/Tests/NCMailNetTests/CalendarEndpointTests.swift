@@ -35,8 +35,8 @@ struct CalendarEndpointTests {
         #expect(snapshot.version >= ServerVersion(36))
         #expect(snapshot.apps.contains("calendar"))
         #expect(snapshot.refused.isEmpty)
-        // The recorded server: Nextcloud 36 with Calendar and Teams, without Talk, Tasks and Deck.
-        let missing: Set<ServerFeature> = [.talk, .talkRoomCreation, .openInTasks, .openInDeck]
+        // The recorded server: Nextcloud 36 with Calendar and Teams, without Talk, Tasks and Deck, and on its own.
+        let missing: Set<ServerFeature> = [.talk, .talkRoomCreation, .openInTasks, .openInDeck, .localTeam]
         for feature in ServerFeature.allCases {
             #expect(feature.isAvailable(on: snapshot) == !missing.contains(feature))
         }

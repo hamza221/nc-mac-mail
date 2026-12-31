@@ -124,8 +124,7 @@ public actor CalendarManager {
     private static func mailError(_ error: any Error) -> MailError {
         switch error {
         case let error as MailError: error
-        case let error as DAVError:
-            OperationDrainer.mailError(for: error) as? MailError ?? .server(status: 412, message: nil)
+        case let error as DAVError: OperationDrainer.mailError(for: error)
         case is CommandError: .notFound
         default: .transport(error)
         }
@@ -349,8 +348,11 @@ public actor CalendarManager {
 }
 
 extension CalendarShare {
-    /// The server may escape a name that was sent as it is.
-    fileprivate func isWith(_ other: String) -> Bool {
-        principal == other || principal.removingPercentEncoding == other.removingPercentEncoding
+    /// The server may escape a name that was sent as it is, and a space in a group's as a plus.
+    func isWith(_ other: String) -> Bool {
+        func plain(_ text: String) -> String? {
+            text.replacingOccurrences(of: "+", with: "%20").removingPercentEncoding
+        }
+        return principal == other || plain(principal) == plain(other)
     }
 }

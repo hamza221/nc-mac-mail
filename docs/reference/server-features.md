@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Server features
 
-*What the calendar asks of a server, and since when a server has it. The rule is
+*What calendar and contacts ask of a server, and since when a server has it. The rule is
 [ADR-0151](../decisions/0151-server-features-come-from-the-version-and-the-app-list.md). The
 mail flags are in [server-flags.md](server-flags.md).*
 
@@ -62,6 +62,51 @@ Read the two rows for 36 again when 36.0.0 is published.
 The table in code is `ServerFeature` in `NCMailCore/Models/Calendar`. Its raw values are stored,
 so a case is never renamed. The app list is `GET /ocs/v2.php/core/navigation/apps`, which holds
 only apps with a page of their own: Teams and Talk are recognised by their capability.
+
+## Contacts
+
+Read on 2026-12-24 from the same server tags (25.0.0, 28.0.0, 31.0.0 to 35.0.4), the tags of
+[nextcloud/circles](https://github.com/nextcloud/circles/releases) from 33.0.0 and of
+[nextcloud/contacts](https://github.com/nextcloud/contacts/releases). Contacts themselves are
+plain CardDAV and need no app.
+
+| Feature | Since or check | Read in | Without it |
+| --- | --- | --- | --- |
+| Moving a contact between address books | In 28.0.0, not in 25.0.0; older than any server we support | `AddressBook::moveInto` | — |
+| Excluding a contact from the birthday calendar | In 28.0.0, not in 25.0.0; same | `BirthdayService` | — |
+| Listing and ending address book shares, and leaving one | In 25.0.0, and in every tag read since | `DAV/Sharing/Plugin`, `AddressBook::delete` | — |
+| Refusing a second card with the same UID when one is moved | 32.0.13, 33.0.7, 34.0.2, 35.0.0. Not in 31.0.14. Before, the book ends up with both | `CardDavBackend::moveCard` | The app does not queue a move the mirror knows to be one |
+| Team resources | 29.0.0, and capability `circles` | `TeamsApiController` | No resources section |
+| Team picture | 34.0.0, and capability `circles` | Circles `uploadAvatar` | The team icon, as today |
+| Social picture setting | `contacts` in the app list | `social_api#get_user_config`, in every tag read from 5.0.0 | No switch |
+| External invitations | `contacts` in the app list, from 8.9.0 (not in 8.8.0), and switched on: the list answers 403 `ocm_invites_disabled` otherwise, and before 8.9.0 the app's web page with 200 | `FederatedInvitesController` | Nothing shows |
+| Talk conversations, calendars and Deck boards shared with a user | The `related_resources` app, which is in no list: its route answers 404 without it ([ADR-0280](../decisions/0280-an-app-without-an-entry-is-found-by-its-route.md)). In 31.0.14 and 35.0.4 it is there and answers with nothing ([server finding 60](../feedback/server-findings.md)) | Web Contacts' panels | Files only |
+| Collective for a team | `collectives` in the app list | `apps/collectives` | "Collective…" is not offered |
+| Calendar for a team | `calendar` in the app list, as on the web | `principals/circles` | "Calendar…" is not offered |
+| Local team | Capability `circles.status.globalScale` | Circles `ConfigService` | No "Local team" switch |
+| Server-side import | 33.0.12 and 34.0.5, not in 34.0.4. **Not used** ([ADR-0156](../decisions/0156-every-import-format-becomes-vcards-on-this-mac.md)) | `ContactsImportController` | — |
+
+### What the server does to a card
+
+Measured on 2026-12-28 on 36 (sabre/vobject 4.6.1). A card is stored as it was sent. It is given
+out in 3.0 unless the request says otherwise, and a 4.0 card is converted for that, on every read.
+A 3.0 card comes back byte for byte.
+
+| In the 4.0 card | In the 3.0 answer |
+| --- | --- |
+| `BDAY:--0214`, `DEATHDATE:--0301` | `BDAY;X-APPLE-OMIT-YEAR=1604:1604-02-14`, `DEATHDATE` the same way |
+| `ANNIVERSARY:20100621` | `X-ANNIVERSARY;VALUE=DATE-AND-OR-TIME:…` and `ITEM1.X-ABDATE` with `ITEM1.X-ABLABEL:_$!<Anniversary>!$_`; no `ANNIVERSARY` |
+| `PREF=1` | `TYPE=PREF`; any other number is dropped |
+| `nextcloud1.X-ABLABEL:…` | `NEXTCLOUD1.X-ABLABEL:…`, and moved up in the card |
+| `PHOTO:data:image/gif;base64,…` | `PHOTO;ENCODING=b;TYPE=GIF:…` |
+| `KIND:individual`; `KIND:group`; `MEMBER` | Gone; `X-ADDRESSBOOKSERVER-KIND`; `X-ADDRESSBOOKSERVER-MEMBER` (read in source) |
+| `URL:https://…?b=c,d` | `URL;VALUE=URI:https://…?b=c\,d` |
+| `N:Forty;Ada;Mary,Jane;;` | `N:Forty;Ada;Mary\,Jane;;`: two names become one |
+| `GEO:geo:52.52,13.405` | The same, so a 3.0 card can hold a 4.0 location |
+| The other properties of web Contacts | The same |
+
+`PRODID` is added. `GET` with `Accept: text/vcard; version=4.0` or `application/vcard+json` gives
+4.0 or jCard; there, `GEO` is one property with two values. The server has no xCard route.
 
 ## Adding a row
 

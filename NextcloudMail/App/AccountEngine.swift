@@ -311,6 +311,11 @@ final class AccountEngine {
         logins[sessionId]?.engines.calendars
     }
 
+    /// The login's contacts mirror, for a contact the server has just made.
+    func contacts(sessionId: String) -> ContactsSync? {
+        logins[sessionId]?.engines.contacts
+    }
+
     /// What needs the server's answer at once: sharing, publishing, the trash bin, delegates.
     func calendarManager(sessionId: String) -> CalendarManager? {
         logins[sessionId]?.engines.management
@@ -356,6 +361,11 @@ final class AccountEngine {
     /// and not a second over the same rows: two would send a row twice.
     func loginDrainer(sessionId: String) -> OperationDrainer? {
         logins[sessionId]?.engines.drainer
+    }
+
+    /// The same by the login's row, which is what a queued row names.
+    func loginDrainer(loginId: Int64) -> OperationDrainer? {
+        logins.values.first { $0.loginId == loginId }?.engines.drainer
     }
 
     /// Settings' validated commands for one login, built fresh for each use and not kept:

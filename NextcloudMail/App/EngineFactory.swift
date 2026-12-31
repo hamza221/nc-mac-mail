@@ -151,6 +151,7 @@ nonisolated struct LoginEngines: Sendable {
     var results: ServerResultFetcher?
     var files: FilesListingSync?
     var calendars: CalendarSync?
+    var contacts: ContactsSync?
     var features: ServerFeatureCheck?
     var booking: BookingSync?
     /// Sharing, publishing, the trash bin and delegates (ADR-0068).
@@ -210,13 +211,14 @@ struct EngineFactory {
         },
         login: { store, session, loginId, hooks in
             let pendingWrites = MutationQueue(store: store)
+            let features = ServerFeatureCheck(store: store, client: session.client, loginId: loginId)
             let contacts = ContactsSync(
                 store: store,
                 client: session.dav,
                 loginId: loginId,
-                pendingWrites: { try await pendingWrites.pendingDAVWrites(loginId: loginId) }
+                pendingWrites: { try await pendingWrites.pendingDAVWrites(loginId: loginId) },
+                snapshot: { await features.snapshot() }
             )
-            let features = ServerFeatureCheck(store: store, client: session.client, loginId: loginId)
             let calendars = CalendarSync(
                 store: store,
                 client: session.dav,
@@ -271,6 +273,7 @@ struct EngineFactory {
                 results: results,
                 files: files,
                 calendars: calendars,
+                contacts: contacts,
                 features: features,
                 booking: booking,
                 management: management,

@@ -106,11 +106,9 @@ extension DAVClient {
         calendar.isTransparent = resource.property(.scheduleTransparency).map {
             $0.elements.contains { $0.name == DAVQualifiedName(DAVQualifiedName.caldav, "transparent") }
         }
-        calendar.shares = resource.property(.invite).map { invite in
-            invite.elements.compactMap(Self.share).filter { share in
-                // Publishing lists the owner as someone with write access (measured).
-                ownerPrincipal.map { share.principal != "principal:" + $0 } ?? true
-            }
+        calendar.shares = resource.shares?.filter { share in
+            // Publishing lists the owner as someone with write access (measured).
+            ownerPrincipal.map { share.principal != "principal:" + $0 } ?? true
         }
         let modes = resource.property(.allowedSharingModes)?.elements.map(\.name.name)
         calendar.canBeShared = modes?.contains("can-be-shared")
@@ -125,18 +123,24 @@ extension DAVClient {
         calendar.refreshRate = subscription?.value(.refreshRate)
         return calendar
     }
+}
 
-    private static func share(_ user: DAVElement) -> CalendarShare? {
-        guard let principal = user.child(DAVQualifiedName(DAVQualifiedName.dav, "href"))?.trimmedText else {
-            return nil
+extension DAVResource {
+    /// `oc:invite`: who an address book or a calendar is shared with. Nil when the server did not
+    /// answer the property, which is so for a collection that cannot be shared.
+    public var shares: [CalendarShare]? {
+        property(.invite)?.elements.compactMap { user in
+            guard let principal = user.child(DAVQualifiedName(DAVQualifiedName.dav, "href"))?.trimmedText else {
+                return nil
+            }
+            let access = user.child(DAVQualifiedName(DAVQualifiedName.owncloud, "access"))
+            let name = user.child(DAVQualifiedName(DAVQualifiedName.owncloud, "common-name"))?.trimmedText
+            return CalendarShare(
+                principal: principal,
+                displayName: name,
+                canWrite: access?.child(DAVQualifiedName(DAVQualifiedName.owncloud, "read-write")) != nil
+            )
         }
-        let access = user.child(DAVQualifiedName(DAVQualifiedName.owncloud, "access"))
-        let name = user.child(DAVQualifiedName(DAVQualifiedName.owncloud, "common-name"))?.trimmedText
-        return CalendarShare(
-            principal: principal,
-            displayName: name,
-            canWrite: access?.child(DAVQualifiedName(DAVQualifiedName.owncloud, "read-write")) != nil
-        )
     }
 }
 
@@ -180,12 +184,6 @@ extension DAVClient {
         if let color { properties.append(.init(.calendarColor, color)) }
         if let order { properties.append(.init(.calendarOrder, String(order))) }
         try await mkcolExtended(url, resourceTypes: [.subscribed], properties: properties)
-    }
-
-    /// The owner takes a share back. A sharee who no longer wants the calendar deletes it
-    /// from their own home instead.
-    public func unshare(_ url: URL, from principal: String) async throws {
-        try await post(url, DAVRequestBody.unshare(principal: principal))
     }
 
     /// Publishes the calendar and returns its public DAV address. The last path component is

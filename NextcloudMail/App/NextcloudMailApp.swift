@@ -72,6 +72,7 @@ struct NextcloudMailApp: App {
         MessageWindowScene(session: session)
         CalendarWindowScene(session: session)
         CalendarIntakeScene(session: session)
+        ContactImportScene(session: session)
         #if DEBUG
         CalendarGridPlaygroundScene()
         #endif

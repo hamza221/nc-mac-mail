@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import GRDB
+internal import NCMailCore
 
 /// The ordered list of schema versions.
 ///
@@ -15,7 +16,7 @@ import GRDB
 /// once, by the identity fix in ADR-0033, and only because nothing had shipped: there was
 /// no installed mirror anywhere for a `v2` to migrate.
 enum MailStoreMigrations {
-    static let currentVersion = "calendarRemoval"
+    static let currentVersion = "addressBookDescription"
 
     static var migrator: DatabaseMigrator {
         var migrator = DatabaseMigrator()
@@ -60,6 +61,17 @@ enum MailStoreMigrations {
         migrator.registerMigration("calendarRemoval", foreignKeyChecks: .immediate) { db in
             try db.execute(sql: "ALTER TABLE calendar ADD COLUMN isRemoved INTEGER NOT NULL DEFAULT 0")
         }
+        // An FTS5 table cannot gain a column, so the search is made anew (ADR-0262).
+        migrator.registerMigration("contactsParity", foreignKeyChecks: .immediate) { db in
+            try db.execute(sql: contactSearchTables)
+            try fillContactSearch(db)
+        }
+        migrator.registerMigration("addressBookShares", foreignKeyChecks: .immediate) { db in
+            try db.execute(sql: addressBookShares)
+        }
+        migrator.registerMigration("addressBookDescription", foreignKeyChecks: .immediate) { db in
+            try db.execute(sql: "ALTER TABLE addressBook ADD COLUMN bookDescription TEXT")
+        }
         return migrator
     }
 
@@ -82,6 +94,30 @@ enum MailStoreMigrations {
         try db.execute(sql: "INSERT INTO messageSearch(messageSearch) VALUES ('rebuild')")
         try db.execute(sql: "INSERT INTO contactSearch(contactSearch) VALUES ('rebuild')")
         try db.execute(sql: "PRAGMA secure_delete = \(pageSecureDelete)")
+    }
+
+    /// Fills the contact search and `contactCategory` from the cards already mirrored.
+    ///
+    /// By the function a card from the server goes through, so old and new rows cannot disagree.
+    /// A card that does not parse keeps its name, addresses and organisation.
+    private static func fillContactSearch(_ db: Database) throws {
+        let rows = try Row.fetchCursor(
+            db,
+            sql: """
+                SELECT c.id, c.vcard, c.displayName, c.givenName, c.familyName, c.nickname, c.organization,
+                       (SELECT group_concat(email, ' ' ORDER BY position) FROM contactEmail WHERE contactId = c.id)
+                           AS emails
+                  FROM contact c
+                """
+        )
+        while let row = try rows.next() {
+            try ContactSearchRow(
+                name: ContactSearchRow.name([row["displayName"], row["givenName"], row["familyName"], row["nickname"]]),
+                emails: row["emails"] ?? "",
+                organization: row["organization"] ?? "",
+                text: ContactSearchText(vcard: row["vcard"])
+            ).insert(db, contactId: row["id"])
+        }
     }
 
     /// Fills `message.invitationUID` from the bodies already mirrored (ADR-0180).
@@ -780,6 +816,25 @@ enum MailStoreMigrations {
         ALTER TABLE calendar ADD COLUMN isDefaultSchedule INTEGER NOT NULL DEFAULT 0;
         """
 
+    /// Who an address book is shared with, and whether its cards may leave it (ADR-0155, ADR-0153).
+    ///
+    /// Until the next pass has read the privileges, a book that can be written counts as one whose
+    /// cards can be taken out, which is true of every book but Recently contacted.
+    private static let addressBookShares = """
+        ALTER TABLE addressBook ADD COLUMN canRemoveCards INTEGER NOT NULL DEFAULT 0;
+        UPDATE addressBook SET canRemoveCards = NOT isReadOnly;
+
+        CREATE TABLE addressBookShare (
+            id            INTEGER PRIMARY KEY AUTOINCREMENT,
+            addressBookId INTEGER NOT NULL REFERENCES addressBook(id) ON DELETE CASCADE,
+            principal     TEXT    NOT NULL,
+            displayName   TEXT,
+            canWrite      INTEGER NOT NULL DEFAULT 0,
+            pendingChange TEXT,
+            UNIQUE (addressBookId, principal)
+        );
+        """
+
     /// `calendarObjects`, part one: what a calendar needs once it has objects under it, and the
     /// message side of the thread-to-event join.
     ///
@@ -930,6 +985,33 @@ enum MailStoreMigrations {
 
         CREATE INDEX idxPendingReady   ON pendingOperation(state, nextAttemptAt);
         CREATE INDEX idxPendingMessage ON pendingOperation(messageId);
+        """
+
+    /// `contactsParity`: `contactSearch` with everything a person would search a contact by, and
+    /// the contact groups as rows, for the sidebar's counts. The delete trigger names
+    /// `contactSearch` and works on the new table as it did on the old one.
+    private static let contactSearchTables = """
+        DROP TABLE contactSearch;
+
+        CREATE VIRTUAL TABLE contactSearch USING fts5(
+            name,
+            emails,
+            organization,
+            phones,
+            categories,
+            title,
+            notes,
+            related,
+            phonetic,
+            tokenize = 'unicode61 remove_diacritics 2'
+        );
+
+        CREATE TABLE contactCategory (
+            id        INTEGER PRIMARY KEY AUTOINCREMENT,
+            contactId INTEGER NOT NULL REFERENCES contact(id) ON DELETE CASCADE,
+            name      TEXT    NOT NULL,
+            UNIQUE (contactId, name)
+        );
         """
 
     /// Every CardDAV and CalDAV kind that could be waiting when this migration was written.

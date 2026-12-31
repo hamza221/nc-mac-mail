@@ -144,14 +144,18 @@ struct TeamsFetcherTests {
         await f.transport.stub(
             .method("PUT") && .pathSuffix("/t1/description"), with: try .fixture("circle-description-ws37.json"))
         await f.transport.stub(
-            .method("POST") && .pathSuffix("/t1/members"), with: try .fixture("circle-member-added-ws37.json"))
+            .method("POST") && .pathSuffix("/t1/members/multi"), with: try .fixture("team-members-added-ws67.json"))
         try await Self.stubCircles(f.transport)
 
         #expect(await f.fetcher.run(.setLevel(teamId: "t1", memberId: "m1", level: .moderator)).isSuccess)
         #expect(await f.fetcher.run(.removeMember(teamId: "t1", memberId: "m1")).isSuccess)
         #expect(await f.fetcher.run(.setConfig(teamId: "t1", config: TeamConfig.visible.rawValue)).isSuccess)
         #expect(await f.fetcher.run(.setDescription(teamId: "t1", description: "Hello")).isSuccess)
-        #expect(await f.fetcher.run(.addMember(teamId: "t1", userId: "a@example.net", type: .mail)).isSuccess)
+        let people = [
+            TeamCandidate(id: "a@example.net", type: .mail, name: "A"),
+            TeamCandidate(id: "crew", type: .group, name: "Crew"),
+        ]
+        #expect(await f.fetcher.run(.addMembers(teamId: "t1", people)).isSuccess)
         await f.transport.stub(
             .method("PUT") && .pathSuffix("/t1/members/m2"), with: try .fixture("circle-member-level-ws37.json"))
         #expect(await f.fetcher.run(.acceptMember(teamId: "t1", memberId: "m2")).isSuccess)
@@ -165,7 +169,14 @@ struct TeamsFetcherTests {
         #expect(writes[1].httpMethod == "DELETE")
         #expect(try body(2) == .object(["value": .int(8)]))
         #expect(try body(3) == .object(["value": .string("Hello")]))
-        #expect(try body(4) == .object(["userId": .string("a@example.net"), "type": .int(4)]))
+        #expect(
+            try body(4)
+                == .object([
+                    "members": .array([
+                        .object(["id": .string("a@example.net"), "type": .int(4)]),
+                        .object(["id": .string("crew"), "type": .int(2)]),
+                    ])
+                ]))
         #expect(writes[5].httpMethod == "PUT" && writes[5].httpBody == nil)
     }
 

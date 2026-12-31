@@ -50,7 +50,7 @@ One selection drives the content and detail columns. It is a `SidebarSelection`:
 | `.priorityInbox` | Important, follow-ups, then the rest | the message | WS-28 / WS-29 |
 | `.favorites(inboxId:)` | the starred messages of that Inbox | the message | WS-28 / WS-29 |
 | `.outbox` | the server outbox: scheduled and failed sends | the outbox message | WS-27 |
-| `.contacts(sessionId:, scope:)` | the contact list of one login, `scope` = All, Favorites, one address book, one group, one team, Recently contacted ([ADR-0070](../decisions/0070-contacts-sidebar-section.md)) | the contact card | WS-35 |
+| `.contacts(sessionId:, scope:)` | the contact list of one login, `scope` = All, Favorites, one address book, one group, Not grouped, one team, Recently contacted, External invitations ([ADR-0070](../decisions/0070-contacts-sidebar-section.md)) | the contact card | WS-35 |
 
 Every selection now has its view — Contacts last, with WS-35 ([Contacts](#contacts-ws-35)); the
 placeholder the shell showed until then is gone. The sync engine keeps running underneath
@@ -524,10 +524,13 @@ opens the contact card as a popover.
        Dragonfly Inn · Contacts                organisation · address book, when a contact
        [Reply]  [Copy address]
   [Add to contact…]  [New contact…]            only when no contact carries the address
+  ▸ Show details                               only when one does
 ```
 
 - Contact match: the enabled-book contacts carrying the address. Matched: name,
   organisation and book shown; Add/New hidden.
+- **Show details** opens what the contact says, read-only: see
+  [The contact card and its editor](#the-contact-card-and-its-editor-ws-63).
 - **Reply** opens a new composer to the address (`ComposeRequest.new` with a `mailto:`).
 - **Copy address** puts the bare address on the pasteboard.
 - **Add to contact…** — a search field over writable-book contacts (people, not groups),
@@ -1678,51 +1681,30 @@ accounts and the Outbox. Rows, each with its count: **All contacts**, **Favorite
 enabled address book except Recently contacted, the **contact groups** (every `CATEGORIES`
 value of the login's cards, natural case-insensitive order), and **Recently contacted** while
 the server's `contactsinteraction` book exists and is enabled. The Teams rows follow the
-groups ([Teams, shared items and the organisation chart](#teams-shared-items-and-the-organisation-chart-ws-37)). Web Contacts' "Not grouped" entry has no
-`ContactsScope` case and is not offered
-([ADR-0102](../decisions/0102-no-not-grouped-contacts-entry.md)).
+groups ([Teams, shared items and the organisation chart](#teams-shared-items-and-the-organisation-chart-ws-37)). The groups' menu, "Not grouped" and
+"New group…" are in [Contact groups](#contact-groups-ws-64).
 
 **List** (content column). People only — `KIND:group` cards are not listed, as in web
 Contacts. Favourites first, then by the **sort setting**: web Contacts' `orderKey` (First name,
 Last name, Phonetic first name, Phonetic last name, Display name — the default —, Last
 modified), kept per Mac like the browser keeps it, in the toolbar's sort menu and under the
 same key WS-36's Contacts settings row writes. The row's name follows the order as the web's
-`Contact.displayName` does ("Kim, Lane" by last name), with the first address (else the
-organisation) under it, the address's avatar, and a star on favourites. Ties keep a stable
-order; empty sort values go last; Last modified is newest first. **Search** filters the
-scope through `contactSearch` (every word a prefix of a name, nickname, organisation or
-address). **Multi-select** with ⌘/⇧-click; two or more selected show "*N* contacts selected"
+`Contact.displayName` does ("Kim, Lane" by last name), with the organisation under it, else the
+first address, else the first number, as on the web; the address's avatar, and a star on
+favourites. Ties keep a stable order; empty sort values go last; Last modified is newest first.
+**Search** filters the scope by everything on the card ([ADR-0262](../decisions/0262-one-contact-search-table.md)):
+names, addresses, organisation, numbers in any spelling, groups, title, notes, related people.
+Rows can be dragged onto a group. **Multi-select** with ⌘/⇧-click; two or more selected show "*N* contacts selected"
 in the detail column, where WS-36's batch actions go. Context menu: New message, Add to /
 Remove from favorites, Delete. ⌫ deletes a single selected contact after a confirmation.
 **New contact** (toolbar) opens an empty editor in the detail column; nothing is written until
 Save.
 
-**Detail** (detail column). An `NCProfileCard` — the card's own PHOTO, else the address's
-avatar; name; title · organisation, nicknames, address book — with **New message** (to the
-preferred, else first, address, from the login's first account), the **favourite star**,
-**Edit**, and a ⋯ menu: Upload picture…, Show full size, Download picture…, Remove picture,
-Get picture from › *network*, Delete contact. Then every typed property as a labelled row
-(Name, Nickname, Organization, Title, Email, Phone, Address, Website, Instant messaging,
-Social network, Related, Birthday, Anniversary), with mailto/tel/http links; **Groups** as
-chips; **Notes**; **Other properties (*n*)** — every line this app does not model, shown as
-written, never edited; and **Recent mail** with the preferred address (WS-26's
-`RecentMailList`, ten messages, click opens the mailbox).
+**Detail and editor** (detail column): see
+[The contact card and its editor](#the-contact-card-and-its-editor-ws-63).
 
-**Edit mode** replaces the card in place: Name (display name — its placeholder is what will
-be saved if left empty —, prefix, first, additional, last, suffix, nickname), Work
-(organisation, department, title), one section per multi-valued property with a type menu
-per row (web Contacts' type choices, plus whatever type the card already had), Add/Remove
-rows, Dates (`YYYY-MM-DD`, kept as typed), Groups (chips with remove, "New group", "Existing
-group" menu), Notes, and the read-only other properties. Cancel discards; Save queues one
-`contactPut` (If-Match on the base ETag, the 412 re-apply of ADR-0069). Save rewrites only
-what changed: an untouched property keeps its original line byte for byte, a changed row
-keeps its group (`item1.`) and every parameter but `TYPE`, and `REV` is stamped like web
-Contacts does on every save. A new contact goes to `<book>/<UID>.vcf` in the shown book when
-writable, else the login's own "Contacts"; from a group list it starts in that group, from
-Favorites it is starred too.
-
-**Photo.** Upload opens a picture, then a square crop sheet (drag to move, or the arrow keys and the
-position sliders; Zoom slider; Reset —
+**Photo.** Upload and From Nextcloud Files take a picture, then a square crop sheet (drag to move, or the
+arrow keys and the position sliders; Zoom slider; Reset —
 web Contacts' cropper is `aspectRatio: 1, dragMode: move`); the crop is scaled to at most
 512 px like the web's, and saved as JPEG (`PHOTO;ENCODING=b;TYPE=JPEG` in 3.0, a `data:` URI in
 4.0). Remove deletes PHOTO. Full size shows it in a sheet with Download…; Download writes the
@@ -1749,24 +1731,136 @@ contacts to."
 writes wait in the queue (a write refused because the login is signed out says "Sign in to
 this account to edit contacts.").
 
+## The contact card and its editor (WS-63)
+
+Everything web Contacts shows and edits on one contact
+([ADR-0152](../decisions/0152-contacts-parity-completion-scope.md)), read from the mirror and
+saved through the queue, so all of it works offline but a picture from Nextcloud Files.
+
+**Head.** An `NCProfileCard`: the card's own PHOTO, else the address's avatar; name; title ·
+organisation; nicknames; address book. Under it:
+
+```
+   [New message][▾]  [Call][▾]  [☆]  [Edit]  [⋯]
+   [View profile]  [Talk]  [Edit profile]          only those that apply
+```
+
+- **New message** writes to the preferred, else the first, address. With several addresses the
+  menu beside it lists them all. **Call** is the same for numbers and hidden without one.
+- **View profile** opens the card's Nextcloud profile (a social network of the type Nextcloud).
+- **Talk** opens a conversation in the browser: only for an account of the server, that is a
+  contact of the system address book, and only when the server has Talk
+  ([ADR-0151](../decisions/0151-server-features-come-from-the-version-and-the-app-list.md)).
+- **Edit profile**, on the user's own card in the system address book, opens the server's
+  personal settings. That card has no "read-only" line: this button is where it is edited.
+
+**What the card says**, one line each, the title and the type beside the value: Title,
+Organization, then the fields in web Contacts' order (Phone, Email, Federated Cloud ID, Address,
+Birthday, Website, Social network, Line manager, Place of birth, Anniversary, Date of death, Place
+of death, Detailed name when it says more than the name, Nickname, phonetic names, Gender,
+Pronouns, Instant messaging, Location, Spoken languages, Related contacts, Relationship to you,
+Time zone), then **Groups**, **Notes** and **Other properties (*n*)**, the lines this app has no
+place for, as written. Copy is in each value's context menu. VoiceOver hears title, type and value
+as one. Below that come the meetings, the recent mail, the organisation and the shared items, and
+last **Last modified**, from `REV`.
+
+**Links.** A website opens when it is `http` or `https`; one without a scheme gets `https://`. A
+social profile opens only with one of the two written out. Every other scheme is text: a shared
+address book holds other people's input. Addresses open the composer and numbers `tel:`.
+
+**⋯ menu.** Picture › (Upload picture…, From Nextcloud Files…, Show full size, Download picture…,
+Remove picture, Get picture from › *network*), Export… (one `.vcf`), QR code…, Exclude from
+birthday calendar / Add to birthday calendar (not in the system address book), Delete contact.
+
+**QR code.** The card without its picture. One that is too large for a code says so and names the
+export instead ([ADR-0264](../decisions/0264-a-qr-code-holds-the-whole-card-or-none.md)).
+
+**Repairs.** A card with no name, a type twice on one line, or a gender in the place of a type
+gets one line above its properties saying what a repair would change, and **Save**. Nothing is
+repaired until then, not by an edit of something else either.
+
+**Editor.** It replaces the card in place. Name, title and organisation are always there
+(Department once there is an organisation), then only the fields the contact has. A new contact
+starts with the web's: Phone, Email, Address, Notes.
+
+- **Add more info** has the common fields (Phone, Email, Federated Cloud ID, Address, Birthday,
+  Website, Social network, Line manager, Notes) and **More Fields** with the rest. The new field
+  gets the keyboard. A field that may exist once and does is gone to, not added again.
+- **Types** are the web's, by name and each name once, then **Custom label…**, which opens a text
+  field for it above the value. A label the card has is in that field, and can be edited.
+- **Dates** have a picker and **No year**. Without a year there is a menu for the day and one for
+  the month. A date no picker can show ("about 1850") stays as text with Choose a date.
+- **Menus** for gender, relationship, time zone (by continent) and language (the user's own, then
+  by letter). Something the menu does not have is shown as the card has it.
+- **Location** is latitude and longitude in one field, in the form maps copy it.
+- **Line manager** is a search over the people of the same address book; Return takes the first.
+- **Checks:** a new or changed address that is none, a website that is none and coordinates that
+  are none are marked under the field, and Save waits. A value the user did not touch never is.
+- **Save** (Return) queues one `contactPut` over the card as it was when Edit was pressed, so a
+  change that arrived meanwhile is joined, not overwritten. A line that was not changed keeps every
+  byte, a changed one its group and parameters, and `REV` is stamped. **Cancel** (Esc) discards.
+- A new contact goes to `<book>/<UID>.vcf` in the shown book when writable, else the login's own
+  "Contacts"; from a group list it starts in that group, from Favorites it is starred too.
+
+**In mail.** The [contact card](#people-suggestions-bubbles-and-the-contact-card-ws-26) of a person
+who is a contact has **Show details**, which opens the same lines, groups and notes, read-only.
+
+## Contact groups (WS-64)
+
+A group is a `CATEGORIES` value on the cards of its members and nothing else
+([ADR-0154](../decisions/0154-a-contact-group-lives-on-its-cards.md)), so every action here is one
+queued write for each contact. All of it works offline.
+
+**In the sidebar**, after the address books: each group with its count and a ⋯ menu, which is also
+the row's context menu; **Not grouped**, below them, while somebody has no group; **New group…**.
+
+The menu of a group:
+- **Add contacts…** opens a searchable list with a checkbox for each person. Members are not in it,
+  nor are read-only contacts, whose number is under the list.
+- **Rename…** asks for the name. When another group has it, the sheet says how many are in that one
+  and that the two become one, and the button reads **Join groups**. Members that are read-only keep
+  the old name, and the sheet says how many. A group that was open stays open under its new name.
+- **Export…** saves the members as one `.vcf`.
+- **Send email** and **Send email as BCC** open the composer with one address for each member, the
+  preferred one, else the first. People without an address are named first, with **Write to the
+  others** and Cancel. When nobody has one, that is all it says.
+- **Delete…** asks first: "The contacts stay. Only the group is removed from them.", and how many
+  read-only members keep it. While one does, the group stays in the sidebar.
+
+Rename and Delete are disabled when every member is read-only.
+
+**New group…** asks for a name and for people, in one sheet. **Create group** waits for both; the
+sheet says that a group exists only through the people in it. A name that exists adds to that group.
+
+**Dropping** contacts on a group adds them: the dragged row, or the whole selection when it is part
+of it. The group lights up. There is no question, so what was left out as read-only is said afterwards
+in a line under the groups. A group of another login takes nothing. Without a mouse, Add contacts… and
+Add to groups… do the same.
+
+**While it runs**, a bar under the groups says "Renaming “Band”" and "*k* of *n*", from a third of a
+second on. The next group action waits until it is over. A contact that could not be changed does not
+stop the others; the line says how many there were.
+
+**Upper and lower case** make two groups, as on the web.
+
 ## Address books, import, merge (WS-36)
 
-Everything here is a queued write ([ADR-0096](../decisions/0096-address-book-import-and-merge-are-queued-card-writes.md)).
+*Rewritten by WS-66.* Everything here is a queued write ([ADR-0096](../decisions/0096-address-book-import-and-merge-are-queued-card-writes.md)).
 It shows up in the mirror at once and reaches the server when the drainer runs, so it all works
-offline. Refusals are shown as a line under the sheet's controls ("Sign in to this account to
-edit contacts.", "This address book is read-only.", "Only the owner of a shared address book
-can change it.").
+offline. What cannot be queued is said in a line under the sheet's controls ("Sign in to this
+account to edit contacts.", "This address book is read-only."). What the server refuses later is
+in [Refused changes](#refused-contact-changes).
 
 **Entry point.** The Contacts section's caption in the sidebar has a ⋯ menu with **Manage
-address books…**, **Import vCard…** (disabled when no book is writable) and **Contacts
-settings…**. Each one opens a sheet.
+address books…**, **Import contacts…** and **Contacts settings…**. Each one opens a sheet.
 
 **Manage address books** lists every book of the login, including disabled ones, in the
 server's order. Each row has:
 - a switch for on/off: web Contacts' `oc:enabled`, so turning a book off hides it in the
   browser too;
-- the name;
-- a caption: "Shared by *owner*", "Read-only", "*n* contacts", or "Hidden".
+- the name, and the description under it when the book has one;
+- a caption: "Shared by *owner*", "Read-only", "*n* contacts", "*n* groups", "Shared with *n*",
+  or "Hidden".
 
 The ⋯ menu on each row:
 - **Rename** edits the name in place; Return saves it and Escape cancels.
@@ -1776,54 +1870,115 @@ The ⋯ menu on each row:
 - **Copy CardDAV URL** puts the collection URL on the clipboard.
 - **Delete…** asks first: "Every contact in it is deleted from the server too, as soon as this
   Mac is online."
+- **Unshare from me…** takes the place of Delete for a book somebody shared: "“*Name*” goes from
+  your address books. *Owner* keeps it, with every contact." The button says **Unshare from me**.
 
 Rename, Share and Delete are available only on the login's own books, and never on Recently
-contacted. A field and **Create** at the bottom make a new book at
-`<home>/<slug of the name>/`; a slug that is already taken gets a number (`family-2`).
+contacted. A field and **Create** make a new book at `<home>/<slug of the name>/`; a slug that is
+already taken gets a number (`family-2`). Below it, **Other apps and devices** has the CardDAV
+address and the server address for iOS and macOS, each with Copy.
 
-**Share** has a user/group search (the sharee search used by text blocks, debounced) and a
-**Read-only** switch, on by default. Clicking a result shares the book with that person or
-group and lists them under "Shared with". Sharing again with someone changes their access to
-whatever Read-only says now. Existing shares are not listed and cannot be removed; see the
-ADR.
+**A book to write to.** When the books are known and none can be written to, the app creates
+"Contacts", as web Contacts does.
 
-**Import vCard** opens a file picker for `.vcf` (3.0 or 4.0, any number of cards), plus an
-**Import into** picker of writable books (the default is the same book New contact uses). Once
-a file is chosen, the sheet says "*n* contacts in the file", or, when some UIDs are already in
-the book, "*n* new, *m* already in this address book (they are updated)". **Import** queues one
-write per card and shows a progress bar ("Queued *k* of *n*"). When it finishes: "*n* contacts
-imported. They reach the server as soon as this Mac is online." Cancel stops between cards;
-cards already queued stay queued.
+**Share**
+```
+Share “Family”
+[Search for users or groups      ]
+   Sookie St. James  sookie          [Share]
+Shared with
+   ◐ Luke Danes                      Can edit [ ]  [Remove]
+   ◐ Kitchen          Group          Can edit [x]  [Remove]
+   ◐ Michel Gerard    Waiting to be removed
+                                            [Done]
+```
+- A new share can only read, as on the web, until **Can edit** is on.
+- A change that waits says so on its line: "Waiting to be sent", "Waiting to be removed". Until then
+  the other person can do what they could before, so a removed share stays in the list.
+- What the server refused is on the same line, "Your server did not allow this.", with **Discard**.
+- Nobody: "Shared with nobody."
+
+**Import contacts** takes any number of files: **Choose Files…** (`.vcf`, `.json`, `.xml`),
+**From Nextcloud Files…**, or a `.vcf` opened in Finder, which opens the same view in a window of its
+own. The app offers itself for these files and never becomes their default. Nothing is imported before
+**Import** ([ADR-0156](../decisions/0156-every-import-format-becomes-vcards-on-this-mac.md)).
+
+Each file has:
+- its name, "*n* contacts", and how many cards in it cannot be read. A file that cannot be read at all
+  says why, stays in the list and does not stop the others. So does one of more than 64 MB or 50,000
+  contacts ([ADR-0290](../decisions/0290-a-contact-file-is-bounded-in-what-it-costs.md));
+- **Import into**: the writable books, hidden ones too, and **New address book**, which asks for a name
+  and suggests the file's. Files that name the same new book share it. With several logins each target
+  says whose it is;
+- when some are there already: "*n* of them are in this address book already" with **Update them** or
+  **Skip them**. Updating replaces the card with the one in the file.
+
+**Import *n*** counts what will be written. Then a bar, "Importing *k* of *n*", and "*n* contacts
+imported. They reach the server as soon as this Mac is online.", with how many were skipped. **Stop**
+stops between cards; those already queued stay.
 
 **Batch actions.** When two or more contacts are selected, the detail column shows "*N*
 contacts selected" with:
 - **Merge…**, only for exactly two people, both in writable books;
+- **Move or copy** ›, see [Moving and cloning](#moving-and-cloning-contacts);
 - **Export…**, which saves the selection as one `.vcf`;
-- **Delete**, which uses the list's own confirmation ("Delete *N* contacts?") and is disabled
-  if any selected contact is read-only.
+- **Add to groups…**, a sheet with a checkbox for each group and a field for a new one. A group
+  that has all of them already is ticked and grey;
+- **Delete**, which uses the list's own confirmation ("Delete *N* contacts?").
+
+Add to groups and Delete work on the contacts that can be changed. The pane says how many are
+read-only and left out, and the sheet and the confirmation say it again. They are disabled only when
+all of them are.
 
 **Merge** sheet:
-- **Keep**: a segmented choice of which contact survives. The default is the fuller card. The
-  other contact is deleted.
-- **Choose one**: a radio group for each single-value property the cards disagree on
-  (Display name, Name, Nickname, Organization, Title, Role, Birthday, Anniversary, Gender,
-  Notes, Picture). The kept card's value is the default; an empty field on the kept card
-  defaults to the other card's value.
-- **Keep**: a checkbox for each email, phone, address, website, IM, social profile and related
-  line. Every line is ticked by default; a line that appears on both cards (case or punctuation
-  aside) is listed once.
+- **Keep**: which contact survives. The default is the fuller card. The other is deleted once the
+  server has the merged card, never before
+  ([ADR-0276](../decisions/0276-a-merged-contact-is-deleted-after-the-result-is-saved.md)).
+- **Address book**: where the result stays. The kept card's own by default.
+- **Choose one**: a radio group for each property a card has once and the two disagree on. The kept
+  card's value is the default; one that only the other card has is chosen. Notes and nicknames can also
+  be **Both**, which is their default.
+- **Keep**: a checkbox for each email, phone, address, website, messenger, social profile, related
+  contact, cloud ID, location, pronoun and language. Every line is ticked; one that is on both cards is
+  listed once, with the label or type of whichever card has one. The line shows its label.
 - **Groups**: "Combine groups", on by default, with the resulting list.
-
-**Merge** queues one write over the kept card and one delete of the other, then selects the
-kept card. Any property the sheet does not list stays as the kept card has it.
+- **Everything else** of the other card comes along, and a line says how many properties that is
+  ([ADR-0277](../decisions/0277-a-merge-loses-only-what-the-user-unticks.md)). A favourite on either side is a
+  favourite afterwards.
 
 **Contacts settings**:
-- **Sort contacts by**: the same `contacts.orderKey` as the list's toolbar menu.
-- **Update avatars from social media**: when on, opening a contact in a writable book asks the
-  server to fetch its picture from the first social network the card lists, at most once a day
-  per contact.
+- **Sort contacts by**: the same `contacts.orderKey` as the list's toolbar menu. Per Mac.
+- **Update avatars from social media**, "Your server looks for new pictures once a week.": the server's
+  own setting for this login ([ADR-0158](../decisions/0158-the-social-picture-switch-is-the-servers.md)).
+  Hidden when the server has no Contacts app.
 
-Both settings are per Mac.
+### Moving and cloning contacts
+
+In a contact's menu, in the list's context menu and for a selection
+([ADR-0153](../decisions/0153-a-contact-moves-with-move-and-is-cloned-as-a-new-card.md)):
+- **Move to** › the writable address books, those of other logins under their login's name;
+- **Clone into** › the same, the contact's own book included. A clone of one contact is selected
+  afterwards.
+- For contacts in Recently contacted the first is **Add to address book** ›. One contact then opens in
+  the editor.
+
+There is no question first, because a move can be made back. What did not move is said afterwards, with
+the reason: "“Lane Kim” is in “Work” already.", "3 contacts stayed where they are: 2 are in “Work”
+already, 1 is in an address book that does not let contacts go."
+
+### Refused contact changes
+
+Every change of a contact, an address book or a share that is not on the server can be seen and taken back
+([ADR-0278](../decisions/0278-every-waiting-contact-change-can-be-seen-and-taken-back.md)). A line in the
+sidebar's footer says "3 contact changes were not saved" when the server refused some or they cannot be joined
+with somebody else's ([ADR-0273](../decisions/0273-a-contact-change-the-server-refuses-waits-with-a-reason.md)),
+and "200 contact changes are waiting" when others have waited for three seconds, online or not.
+
+**Review…** opens the list, grouped by reason: Not accepted by the server, Already in that address book, Changed
+on the server at the same time, Changed after they were copied, Waiting to be sent. Each group explains itself
+in a sentence. Each line has the contact or address book and what was to happen ("Move to “Work”", "Delete",
+"Share with Lane Kim"), with **Discard**. **Discard All…** takes back a whole group after a question. **Try
+Again** sends everything once more. The sheet closes when nothing is left.
 
 ## Teams, shared items and the organisation chart (WS-37)
 
@@ -1837,17 +1992,36 @@ the mirror; team edits are online-only and wait for the server's answer.
 disabled control — nothing. Until the first answer arrives nothing shows either; a team list
 from an earlier launch shows offline.
 
-**Sidebar**, after the contact groups in each login's Contacts section:
-- one row per team the login belongs to, with the team icon and its member count;
+**Sidebar**, in each login's Contacts section:
+- **Organization chart**, after All contacts, once any contact has a manager (WS-67);
+- after the contact groups, one row per team, with the team icon and its member count, members of
+  nested teams and groups included. The user's own teams come first, highest level first, then the
+  teams that are visible to everyone. The context menu has **Copy link**, and **Request to join** for
+  a team that is open;
+- the groups an administrator put the user in, with the group icon and their size (WS-67);
 - **New team…**, which opens a sheet: the web's one-line explanation, a name field, **Create
-  team**. The sheet closes when the server has created the team and the new row is in the
-  sidebar; a refusal shows the server's message under the field.
+  team**. A name needs at least 3 characters, which the sheet says once something shorter was typed.
+  On a global scale server there is also **Local team**, "This team will not be shared with the other
+  instances of the global scale". The sheet closes when the server has created the team, and the new
+  team is selected; a refusal shows the server's message under the field.
 
 **Team** (content column, in place of the contact list when a team row is selected):
-- the description, then "*N* members · Owned by *name*" (or "You own this team");
+- its picture or initials, name, description, then "*N* members · Owned by *name*" (or "You own this
+  team");
 - **Add members** (moderators and up, or anyone when the team lets members invite), **Team
-  settings** (owner and admins), and a ⋯ menu: Open in browser, Leave team (anyone but the
-  owner, after a confirmation), Delete team (owner only, after a confirmation);
+  settings** (owner and admins), and a ⋯ menu: Copy link, Open in browser, Leave team (anyone but the
+  owner, after a confirmation), Delete team (owner only, after a confirmation; the server refuses it
+  while the team has a collective, and the sentence it gives is shown);
+- **Create**, a menu, for members (WS-67): **Folder…**, **Talk conversation…**, **Collective…**,
+  **Calendar…**. Talk needs the Talk app and the right to make conversations, Collective the
+  Collectives app and an administrator or the owner, and is gone once the team has one, Calendar the Calendar app. A sheet asks for the
+  name, which starts as the team's; a collective always has the team's name, so the sheet only
+  explains. It closes when the thing is there and shared with the team. When sharing fails, what was
+  made is taken away again and the sheet says why
+  ([ADR-0281](../decisions/0281-what-is-made-for-a-team-is-shared-or-gone.md));
+- **resources** (Nextcloud 29), one section per kind as the server names it (Files, Collective, Team
+  folders…): a click opens one in the browser. **Calendars** are the user's own that are shared with
+  the team, from the mirror, because the server does not list them;
 - **Members**, owner first, then by level, then by name: avatar, name, "*kind* · *level*"
   (User/Group/Email/Contact/Team; Member/Moderator/Admin/Owner, or "Requesting to join" /
   "Invited"). Each row's ⋯ (and context) menu offers what web Contacts offers for that member:
@@ -1855,23 +2029,46 @@ from an earlier launch shows offline.
   the login's own (admins may also make admins; the owner may "Promote as sole owner"); Leave
   team on the login's own row; Remove member otherwise.
 
-**Add members** sheet: a segmented choice of **Users and groups** (a search field over the
-server's sharee search; existing members are disabled), **Email address** (a field and Add)
-or **Team** (the login's other teams). Each pick is added at once and listed under "Added:";
-**Done** closes.
+**A team the user is not in** (WS-67) shows the header without members and resources, and:
+- "You are not a member of *team*", with **Request to join** when the team is open. The server does
+  not say beforehand whether somebody has to approve: without approval the team simply opens;
+- "Your request to join this team is pending approval", with **Cancel request**;
+- "You are invited to join *team*", with **Join team**.
 
-**Team settings** sheet: Name, Description and web Contacts' options, grouped as it groups
-them — Invites (Anyone can request membership; Members need to accept invitation;
-Memberships must be confirmed/accepted by a Moderator; Members can also invite), Membership
-(Prevent teams from being a member of another team), Federation (Allow federated members),
-Privacy (Visible to everyone). **Save** sends only what changed.
+**Add members** sheet (WS-67, [ADR-0282](../decisions/0282-team-members-are-chosen-in-one-search-and-added-together.md)):
+one search field over users, groups, teams, contacts and email addresses, and federated users when the
+team allows them and their server is trusted. Before anything is typed it lists the people the server
+recommends. A click chooses or drops somebody; the chosen ones are chips above the list, whose own
+list keeps them while searching. **Add to *team*** adds all of them at once. Who is a member already
+is not listed. When the server left somebody out, the sheet stays open and names them.
+
+**Team settings** sheet:
+- the **picture** (Nextcloud 34): **Upload…**, **Choose from Files…**, **Remove**. A new one is cropped
+  to a square as a contact's picture is. It is sent with Save;
+- Name (at least 3 characters) and Description;
+- web Contacts' options, grouped as it groups them — Invites (Anyone can request membership; Members
+  need to accept invitation; Memberships must be confirmed/accepted by a Moderator; Members can also
+  invite), Membership (Prevent teams from being a member of another team), Federation (Allow federated
+  members), Privacy (Visible to everyone). Switching federation on asks first: "Enabling this will
+  prevent *team* from being a member of other teams";
+- **Shared files** (WS-67): "Enforce password protection on files shared to this team" and, with it,
+  "Use one password for all shares to this team" with a password field. A password that is set is never
+  shown; the field then says "Leave empty to keep the current password".
+
+**Save** sends only what changed.
+
+**Group** (content column, for an admin-managed group, WS-67): its name, "This is a read-only group
+managed by administrators", and its members. A member with a card in the server's address book shows
+its name.
 
 **Shared items** (contact card, after Recent mail), for a card in the system address book
 other than the login's own: the files shared between the login and that user, both
 directions, newest first — name, "Shared with you · *date*" or "You shared · *date*". A click
 opens the file in the web Files app. "No shared items with this contact" when there are none.
-Web Contacts also lists Talk, Calendar and Deck items there, through the `related_resources`
-app; that app is not part of a default server, so this list is Files only.
+On a server with the `related_resources` app (WS-67) up to five **Talk conversations**, **Calendars**
+and **Deck boards** each follow under their own heading, and open in the browser. Without the
+app there are no headings and nothing is said
+([ADR-0280](../decisions/0280-an-app-without-an-entry-is-found-by-its-route.md)).
 
 **Organization** (contact card, after Recent mail), for a card that has a manager or reports:
 "Reports to" (the chain of managers, nearest first) and "Direct reports", each name a link
@@ -1881,6 +2078,58 @@ Contacts' `X-MANAGERSNAME;UID=` (also what the server writes from a user profile
 field), looked up in the card's own address book. A manager that is not in the book is said
 so ("Manager *name* is not in this address book") and the card heads its own chart; a
 reporting loop is cut at its alphabetically first member, which says so.
+
+**Organization chart** (content column, WS-67): with more than one chart a picker, each named by the
+organisation and person at its top, "Dragonfly Inn (Lorelai Gilmore)". Below, the chosen chart as
+indented levels: avatar, name, title, and for a manager "Manages *n* · Oversees *m*" — the direct
+reports, and everybody below. A click shows the contact in the detail column.
+
+## External invitations (WS-68)
+
+Inviting somebody on another server, so that each of you gets the other as a contact with a
+Federated Cloud ID ([ADR-0157](../decisions/0157-external-invitations-are-online-commands.md)). The
+list is read from the mirror. Everything else asks the server at once and shows its answer.
+
+**The gate.** Nothing shows until the server has answered the list, which needs its Contacts app
+and an administrator who switched invitations on. If that is taken back, the row goes, and a
+window that was showing it goes to All contacts. A failed request keeps the last list.
+
+**Sidebar**, after the teams: **External invitations**, with the number that are still open.
+
+**List** (content column, in place of the contacts): **Invite…** and **Accept invitation…** on
+top, then the open invitations, newest first. A row is the address it was sent to, or "Link
+only", and "Expires *date*". With none: "No open invitations" and one line on what they are for.
+
+**Invitation** (detail column): who it is for, **Sent to**, **Created**, **Expires**, and
+
+- **Resend email** for one with an address, **Send by email…** for one without;
+- **Copy link**, **Copy code** and **Copy encoded code**, the code in Base64 for a server that asks for it
+  like that. They say "Link copied" and the like for a moment. None is ever shown on screen. A line
+  below says that anybody who has them can accept;
+- **Revoke…**, after a question: "The link and the code stop working."
+
+An error appears under the buttons, in the server's words when it sent any. An invitation that is
+no longer open says so and leaves the list.
+
+**Invite** sheet: one line on what happens, **Email address (optional)**, **Personal message
+(optional)**, which needs an address. The button says **Send invitation** with an address and
+**Create invitation** without, and then a line says to copy the link or the code and pass it on.
+Some servers insist on an address; their message appears under the fields. The new invitation is
+selected when the sheet closes. **Send by email…** opens the same sheet with the address required.
+**Email preview** folds out once there is an address: the sentences the recipient will read, with the
+sender's name and the message
+([ADR-0289](../decisions/0289-the-encoded-code-and-the-email-preview-are-made-here.md)).
+
+**Accept invitation** sheet, in two steps:
+
+1. **Invitation link or code**: paste either. Anything that is neither is refused here, before a
+   request.
+2. **The server** it comes from, then **What is sent there**: your Federated Cloud ID, name and
+   email address, with their values. **Accept** sends them; **Back** and **Cancel** send nothing.
+   An account without an email address cannot accept, and the sheet says so.
+
+After accepting, the contacts are synced and the list says "Invitation accepted. *Name* is in your
+contacts now." with **Show contact**, or that the contact arrives with the next sync.
 
 ## Calendar grid (WS-48)
 

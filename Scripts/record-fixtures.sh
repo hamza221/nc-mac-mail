@@ -69,7 +69,7 @@ scrub_identity() {
 
 scrub() {
     scrub_identity | sed -E \
-        -e 's#"(appPassword|token|hmac|requesttoken)":[[:space:]]*"[^"]*"#"\1":"REDACTED"#g' \
+        -e 's#"(appPassword|token|hmac|requesttoken|password_single|invitationCode)":[[:space:]]*"[^"]*"#"\1":"REDACTED"#g' \
         -e 's#(hmac=)[A-Za-z0-9%+/=_-]+#\1REDACTED#g' \
         -e 's#https?://[^/"]*:[^@"]*@#https://REDACTED@#g' \
         -e 's#[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}#user@example.com#g' \
@@ -754,6 +754,228 @@ if [ "${NCMAIL_FIXTURES_ONLY:-}" = attendees ]; then
     exit 0
 fi
 
+# --- Contact format (WS-62) --------------------------------------------------
+# One card with every property web Contacts edits, written as 4.0 and read back as 3.0, 4.0 and
+# jCard; one as web Contacts leaves it in 3.0. One scratch book, deleted at the end.
+#
+#   NCMAIL_FIXTURES_ONLY=contact-format \
+#   NCMAIL_FIXTURE_PHP='docker exec -i -u www-data master-nextcloud-1 php' \
+#   Scripts/record-fixtures.sh http://… user password
+#
+# NCMAIL_FIXTURE_PHP runs PHP on the server. No route answers with xCard, so that one is written by
+# the server's own vCard library (sabre), which cannot write a TYPE of several values: see the sed.
+
+record_contact_format() {
+    local dav="$SERVER/remote.php/dav" vcf='text/vcard; charset=utf-8'
+    local book="$dav/addressbooks/users/$LOGIN/ncmail-ws62" full web
+    contact_format_cleanup() { rawdav DELETE "$book/" >/dev/null; }
+    trap contact_format_cleanup EXIT
+    echo "-- Contact format"
+    rawdav MKCOL "$book/" '' '<?xml version="1.0"?><d:mkcol xmlns:d="DAV:" xmlns:card="urn:ietf:params:xml:ns:carddav"><d:set><d:prop><d:resourcetype><d:collection/><card:addressbook/></d:resourcetype><d:displayname>WS62 scratch</d:displayname></d:prop></d:set></d:mkcol>' >/dev/null
+    full="$(printf '%s\r\n' BEGIN:VCARD VERSION:4.0 UID:ws62-full 'FN:Ada Forty' 'N:Forty;Ada;Mary,Jane;Dr.;' \
+        X-PHONETIC-FIRST-NAME:Eida X-PHONETIC-LAST-NAME:Fohti BDAY:--0214 ANNIVERSARY:20100621 DEATHDATE:--0301 \
+        'BIRTHPLACE:Berlin\, Mitte' DEATHPLACE:Potsdam 'GENDER:F;Lady' PRONOUNS:she/her 'PRONOUNS;LANGUAGE=de:sie' \
+        GEO:geo:52.52,13.405 'CLOUD;TYPE=HOME:ada@cloud.example.org' TZ:Europe/Berlin 'LANG;PREF=1:en' LANG:de \
+        RELATIONSHIP:FRIEND 'X-MANAGERSNAME;UID=ws62-boss:Grace Boss' X-NC-EXCLUDE-FROM-BIRTHDAY-CALENDAR:true \
+        'TEL;TYPE=work,cell;PREF=1:+49 30 123-456' 'TEL;TYPE="voice,home";VALUE=uri:tel:+1-555-0100' \
+        'nextcloud1.EMAIL;TYPE=WORK:boat@example.org' 'nextcloud1.X-ABLABEL:Boat house' EMAIL:ada@example.org \
+        'ADR;TYPE=HOME:;;Hauptstr. 5;Potsdam;;14467;Germany' 'ORG:Globex\, Inc.;Research' 'TITLE:Navigator' \
+        'NICKNAME:Addie,Countess' 'URL:https://example.org/a?b=c,d;e' \
+        'RELATED;TYPE=friend:urn:uuid:ws62-friend' 'RELATED;TYPE=ASSISTANT;VALUE=text:Kirk Gleason' \
+        'CATEGORIES:Sailing,Book club' 'NOTE:Likes the regatta\, and tea.\nSecond line' \
+        'X-CUSTOM;X-PARAM=kept:some\;thing' \
+        'PHOTO:data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' END:VCARD)"
+    rawdav PUT "$book/full.vcf" '' "$full"$'\r\n' "$vcf" >/dev/null
+    dav contact-full-as30-ws62.vcf GET "$book/full.vcf"
+    cal_dav body contact-full-as40-ws62.vcf GET "$book/full.vcf" '' '' 'Accept: text/vcard; version=4.0'
+    cal_dav body contact-full-ws62.jcard.json GET "$book/full.vcf" '' '' 'Accept: application/vcard+json'
+
+    # How web Contacts writes "omit year" and a custom label into a 3.0 card, a location as a pair,
+    # and two of the faults it repairs. The server keeps a 3.0 card as it came.
+    web="$(printf '%s\r\n' BEGIN:VCARD VERSION:3.0 UID:ws62-web 'FN:Web Contact' 'N:Contact;Web;;;' \
+        'BDAY;X-APPLE-OMIT-YEAR=1990:1990-03-05' 'ANNIVERSARY;VALUE=DATE:2010-06-21' 'GEO:52.5200;13.4050' \
+        'NEXTCLOUD2.TEL:+49 (0)30 123-456' 'NEXTCLOUD2.X-ABLABEL:Boat house' 'TEL;TYPE=CELL,WORK,cell:0170 5551234' \
+        'GENDER;TYPE=F:' 'ITEM1.URL:https://example.org' 'ITEM1.X-ABLABEL:_$!<HomePage>!$_' \
+        'ITEM2.EMAIL;TYPE=INTERNET,HOME,pref:web@example.org' ITEM2.X-ABADR:de END:VCARD)"
+    rawdav PUT "$book/web.vcf" '' "$web"$'\r\n' "$vcf" >/dev/null
+    dav contact-web-ws62.vcf GET "$book/web.vcf"
+
+    if [ -n "${NCMAIL_FIXTURE_PHP:-}" ]; then
+        printf '%s\r\n' "$full" | sed 's/TYPE=work,cell/TYPE=cell/' | $NCMAIL_FIXTURE_PHP -d display_errors=0 -r '
+            require "/var/www/html/3rdparty/autoload.php";
+            echo Sabre\VObject\Writer::writeXml(Sabre\VObject\Reader::read(stream_get_contents(STDIN)));' \
+            > "$OUT/contact-full-ws62.xcard.xml"
+        echo "  contact-full-ws62.xcard.xml"
+    else
+        echo "  (xCard skipped, set NCMAIL_FIXTURE_PHP)"
+    fi
+    contact_format_cleanup
+    trap - EXIT
+}
+
+if [ "${NCMAIL_FIXTURES_ONLY:-}" = contact-format ]; then
+    record_contact_format
+    echo "done"
+    exit 0
+fi
+
+# --- Contact writes (WS-65) --------------------------------------------------
+# Moving a card between two scratch books, onto a UID the target has, and who a book is shared
+# with; and the Contacts app's social picture setting, which is put back. Only occ can take a
+# setting away again that was never set, hence the container.
+#
+#   NCMAIL_FIXTURES_ONLY=contact-writes NCMAIL_FIXTURE_CONTAINER=master-nextcloud-1 \
+#   Scripts/record-fixtures.sh http://… user password
+
+record_contact_writes() {
+    local dav="$SERVER/remote.php/dav" vcf='text/vcard; charset=utf-8'
+    local home="$dav/addressbooks/users/$LOGIN" a b second card
+    local setting="$SERVER/index.php/apps/contacts/api/v1/social/config/user/enableSocialSync"
+    a="$home/ncmail-ws65-a"; b="$home/ncmail-ws65-b"
+    contact_writes_cleanup() { rawdav DELETE "$a/" >/dev/null; rawdav DELETE "$b/" >/dev/null; }
+    trap contact_writes_cleanup EXIT
+    echo "-- Contact writes"
+    for book in "$a" "$b"; do
+        rawdav MKCOL "$book/" '' '<?xml version="1.0"?><d:mkcol xmlns:d="DAV:" xmlns:card="urn:ietf:params:xml:ns:carddav"><d:set><d:prop><d:resourcetype><d:collection/><card:addressbook/></d:resourcetype><d:displayname>WS65 scratch</d:displayname></d:prop></d:set></d:mkcol>' >/dev/null
+    done
+    card="$(printf 'BEGIN:VCARD\r\nVERSION:3.0\r\nUID:ws65-card\r\nFN:WS65 Card\r\nEND:VCARD\r\n')"
+    rawdav PUT "$a/ws65-card.vcf" '' "$card" "$vcf" >/dev/null
+    rawdav PUT "$b/ws65-taken.vcf" '' "$card" "$vcf" >/dev/null
+    cal_dav body dav-contact-uid-conflict-ws65.xml MOVE "$a/ws65-card.vcf" '' '' "Destination: $b/ws65-moved.vcf" 'Overwrite: F'
+    rawdav DELETE "$b/ws65-taken.vcf" >/dev/null
+    cal_dav headers dav-contact-move-ws65.txt MOVE "$a/ws65-card.vcf" '' '' "Destination: $b/ws65-moved.vcf" 'Overwrite: F'
+
+    second="$(curl -s -u "$LOGIN:$PASSWORD" -H 'OCS-APIRequest: true' -H 'Accept: application/json' "$SERVER/ocs/v2.php/cloud/users" | jq -r --arg me "$LOGIN" '[.ocs.data.users[]? | select(. != $me)][0] // empty')"
+    rawdav POST "$a/" '' '<?xml version="1.0"?><o:share xmlns:d="DAV:" xmlns:o="http://owncloud.org/ns"><o:set><d:href>principal:principals/users/'"$second"'</d:href><o:read-write/></o:set><o:set><d:href>principal:principals/groups/admin</d:href><o:read/></o:set></o:share>' >/dev/null
+    dav dav-addressbook-shares-ws65.xml PROPFIND "$a/" 0 \
+        '<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:o="http://owncloud.org/ns"><d:prop><o:invite/></d:prop></d:propfind>'
+    dav dav-addressbooks-ws65.xml PROPFIND "$home/" 1 \
+        '<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:o="http://owncloud.org/ns"><d:prop><d:resourcetype/><d:displayname/><d:sync-token/><d:current-user-privilege-set/><o:enabled/><o:read-only/><o:owner-principal/><o:invite/></d:prop></d:propfind>'
+    contact_writes_cleanup
+    trap - EXIT
+
+    if [ "$(rawget "$setting")" = '"null"' ] && [ -n "${NCMAIL_FIXTURE_CONTAINER:-}" ]; then
+        fetch contacts-social-setting-unset-ws65.json "$setting"
+        quiet PUT "$setting" '{"allow":"yes"}'
+        fetch contacts-social-setting-ws65.json "$setting"
+        docker exec -u www-data "$NCMAIL_FIXTURE_CONTAINER" php occ user:setting "$LOGIN" contacts enableSocialSync --delete
+    else
+        echo "  (social picture setting skipped: it is set, or NCMAIL_FIXTURE_CONTAINER is not)"
+    fi
+}
+
+if [ "${NCMAIL_FIXTURES_ONLY:-}" = contact-writes ]; then
+    record_contact_writes
+    echo "done"
+    exit 0
+fi
+
+# --- An address book with a description (WS-66) ------------------------------
+# One scratch book, deleted again.
+#
+#   NCMAIL_FIXTURES_ONLY=address-book-description Scripts/record-fixtures.sh http://… user password
+
+if [ "${NCMAIL_FIXTURES_ONLY:-}" = address-book-description ]; then
+    book="$SERVER/remote.php/dav/addressbooks/users/$LOGIN/ncmail-ws66-described"
+    trap 'rawdav DELETE "$book/" >/dev/null' EXIT
+    echo "-- An address book with a description"
+    rawdav MKCOL "$book/" '' '<?xml version="1.0"?><d:mkcol xmlns:d="DAV:" xmlns:card="urn:ietf:params:xml:ns:carddav"><d:set><d:prop><d:resourcetype><d:collection/><card:addressbook/></d:resourcetype><d:displayname>WS66 scratch</d:displayname><card:addressbook-description>Suppliers &amp; guests</card:addressbook-description></d:prop></d:set></d:mkcol>' >/dev/null
+    dav dav-addressbook-description-ws66.xml PROPFIND "$book/" 0 \
+        '<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:o="http://owncloud.org/ns" xmlns:card="urn:ietf:params:xml:ns:carddav"><d:prop><d:resourcetype/><d:displayname/><d:sync-token/><d:current-user-privilege-set/><o:enabled/><o:read-only/><o:owner-principal/><o:invite/><card:addressbook-description/></d:prop></d:propfind>'
+    echo "done"
+    exit 0
+fi
+
+# --- Teams (WS-67) -----------------------------------------------------------
+# Joining, passwords, the picture, what belongs to a team, groups and the member search. Needs an
+# administrator: a second person and a group are made for it, and everything is deleted at the end.
+#
+#   NCMAIL_FIXTURES_ONLY=teams Scripts/record-fixtures.sh http://… user password
+
+record_teams() {
+    local api="$SERVER/ocs/v2.php" teams="$SERVER/ocs/v2.php/apps/circles/circles" me="$LOGIN" mine="$PASSWORD"
+    local guest="ncmail-ws67-guest" secret group='ncmail ws67 A+B %/x' team folder collective name
+    local types='shareType%5B%5D=0&shareType%5B%5D=1&shareType%5B%5D=4&shareType%5B%5D=6&shareType%5B%5D=7'
+    secret="$(uuidgen)"
+    echo "-- Teams"
+    # Lists hold the account's own teams as well: only the scratch one is kept.
+    only_scratch() {
+        jq '.ocs.data |= map(select(.name | startswith("ncmail-ws67")))' "$OUT/$1" > "$OUT/$1.tmp" && mv "$OUT/$1.tmp" "$OUT/$1"
+    }
+    as_guest() { LOGIN="$guest" PASSWORD="$secret" "$@"; }
+
+    quiet POST "$api/cloud/users" "{\"userid\":\"$guest\",\"password\":\"$secret\"}"
+    quiet POST "$api/cloud/groups" "{\"groupid\":\"$group\",\"displayname\":\"Crew\"}"
+    quiet POST "$api/cloud/users/$guest/groups" "{\"groupid\":\"$group\"}"
+
+    req POST team-name-short-ws67.json "$teams" '{"name":"ab","personal":false,"local":false}'
+    req POST team-local-refused-ws67.json "$teams" '{"name":"ncmail-ws67 local","personal":false,"local":true}'
+    req POST team-created-ws67.json "$teams" '{"name":"ncmail-ws67 crew","personal":false,"local":false}'
+    team="$(jq -r '.ocs.data.id' < "$LAST_RAW")"
+
+    quiet PUT "$teams/$team/config" '{"value":88}'
+    as_guest fetch teams-visible-ws67.json "$teams"; only_scratch teams-visible-ws67.json
+    as_guest fetch team-members-refused-ws67.json "$teams/$team/members"
+    as_guest req PUT team-join-ws67.json "$teams/$team/join"
+    as_guest fetch teams-pending-ws67.json "$teams"; only_scratch teams-pending-ws67.json
+    as_guest req PUT team-join-again-ws67.json "$teams/$team/join"
+    as_guest req PUT team-request-withdrawn-ws67.json "$teams/$team/leave"
+
+    req POST team-members-added-ws67.json "$teams/$team/members/multi" \
+        "{\"members\":[{\"id\":\"$guest\",\"type\":1},{\"id\":\"nobody-ws67\",\"type\":1},{\"id\":\"$group\",\"type\":2},{\"id\":\"sookie@dragonfly.example.org\",\"type\":4}]}"
+    fetch team-members-ws67.json "$teams/$team/members"
+    req PUT team-setting-ws67.json "$teams/$team/setting" '{"setting":"enforce_password","value":"true"}'
+    quiet PUT "$teams/$team/setting" "{\"setting\":\"password_single\",\"value\":\"$(uuidgen)\"}"
+    quiet PUT "$teams/$team/setting" '{"setting":"password_single_enabled","value":"true"}'
+    fetch teams-own-ws67.json "$teams"; only_scratch teams-own-ws67.json
+
+    fetch team-picture-none-ws67.json "$teams/$team/avatar"
+    post_multipart team-picture-invalid-ws67.json "$teams/$team/avatar" -F 'file=no picture;filename=picture.jpg'
+    # One pixel.
+    base64 -d <<< 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==' > "$LAST_RAW.png"
+    post_multipart team-picture-set-ws67.json "$teams/$team/avatar" -F "file=@$LAST_RAW.png;type=image/png;filename=picture.png"
+    fetch team-picture-ws67.png "$teams/$team/avatar" bin
+    req DELETE team-picture-removed-ws67.json "$teams/$team/avatar"
+    rm -f "$LAST_RAW.png"
+
+    folder="$SERVER/remote.php/dav/files/$LOGIN/ncmail-ws67%20plans"
+    dav_headers dav-folder-created-ws67.txt MKCOL "$folder"
+    dav dav-folder-exists-ws67.xml MKCOL "$folder"
+    req POST team-share-ws67.json "$api/apps/files_sharing/api/v1/shares" \
+        "{\"path\":\"/ncmail-ws67 plans\",\"shareType\":7,\"shareWith\":\"$team\",\"permissions\":31}"
+    req POST team-share-refused-ws67.json "$api/apps/files_sharing/api/v1/shares" \
+        '{"path":"/ncmail-ws67 plans","shareType":7,"shareWith":"nobody","permissions":31}'
+    req POST team-collective-ws67.json "$api/apps/collectives/api/v1.0/collectives" '{"name":"ncmail-ws67 crew"}'
+    collective="$(jq -r '.ocs.data.collective.id // empty' < "$LAST_RAW")"
+    req POST team-collective-again-ws67.json "$api/apps/collectives/api/v1.0/collectives" '{"name":"ncmail-ws67 crew"}'
+    fetch team-resources-ws67.json "$api/teams/$team/resources"
+    fetch team-resources-none-ws67.json "$api/teams/nobody/resources"
+
+    as_guest fetch current-user-ws67.json "$api/cloud/user"
+    as_guest fetch user-groups-ws67.json "$api/cloud/users/$guest/groups/details"
+    name="$(urlencode "$(urlencode "$group")")"
+    fetch group-members-ws67.json "$api/cloud/groups/$name/users"
+    as_guest fetch group-members-refused-ws67.json "$api/cloud/groups/admin/users"
+
+    fetch team-candidates-ws67.json "$api/apps/files_sharing/api/v1/sharees?format=json&itemType=teams&search=ncmail-ws67&perPage=25&lookup=false&$types"
+    fetch team-candidates-remote-ws67.json "$api/apps/files_sharing/api/v1/sharees?format=json&itemType=teams&search=sookie%40dragonfly.example.org&perPage=25&lookup=false&$types"
+    fetch team-candidates-recommended-ws67.json "$api/apps/files_sharing/api/v1/sharees_recommended?format=json&itemType=contacts&$types"
+    fetch related-missing-ws67.json "$api/apps/related_resources/related/account?itemId=$guest&resourceType=talk&limit=5"
+
+    [ -z "$collective" ] || quiet DELETE "$api/apps/collectives/api/v1.0/collectives/$collective"
+    [ -z "$collective" ] || quiet DELETE "$api/apps/collectives/api/v1.0/collectives/trash/$collective"
+    rawdav DELETE "$folder" >/dev/null
+    quiet DELETE "$teams/$team"
+    LOGIN="$me" PASSWORD="$mine" quiet DELETE "$api/cloud/users/$guest"
+    quiet DELETE "$api/cloud/groups/$name"
+}
+
+if [ "${NCMAIL_FIXTURES_ONLY:-}" = teams ]; then
+    record_teams
+    echo "done"
+    exit 0
+fi
+
 # --- Personal settings (WS-60) -----------------------------------------------
 # The days somebody is away, and the hours they work, both from the personal settings page. Needs an
 # administrator: the person is made for it and deleted again. The hours are the text that page writes.
@@ -798,6 +1020,102 @@ record_personal_settings() {
 if [ "${NCMAIL_FIXTURES_ONLY:-}" = personal-settings ]; then
     record_personal_settings
     echo "done"
+    exit 0
+fi
+
+# --- External invitations (WS-68) ----------------------------------------------
+# Off on every server until an administrator switches it on, so this switches it on through occ and
+# puts every setting back. Needs an administrator: the two people are made for it and deleted again
+# with their contacts. Mail goes to addresses in example.com. The last invitation is accepted for
+# real, when the server has a second host name among its trusted domains to be asked under.
+#
+#   NCMAIL_FIXTURES_ONLY=invitations NCMAIL_FIXTURE_CONTAINER=master-nextcloud-1 \
+#     NCMAIL_FIXTURE_OTHER_HOST=nextcloud Scripts/record-fixtures.sh http://… admin password
+
+ws68_occ() { docker exec -u www-data "$NCMAIL_FIXTURE_CONTAINER" php occ "$@" 2>/dev/null; }
+
+ws68_flag() {
+    # $1 the setting, $2 true, false, or nothing to take it away
+    if [ -n "$2" ]; then
+        ws68_occ config:app:set contacts "$1" --type=boolean --value="$2" >/dev/null
+    else
+        ws68_occ config:app:delete contacts "$1" >/dev/null
+    fi
+}
+
+# Each token becomes a made-up one, the same everywhere, so that a list still has different ones.
+ws68_keep() {
+    # $1 output file, $2 method, $3 path under ocm/invitations, $4 optional json body
+    local status raw
+    raw="$(mktemp)"
+    status="$(curl -sS -o "$raw" -w '%{http_code}' -X "$2" -u "$LOGIN:$PASSWORD" -H 'OCS-APIRequest: true' \
+        -H 'Accept: application/json' -H 'Content-Type: application/json' ${4:+-d "$4"} "$WS68/invitations$3" || true)"
+    cp "$raw" "$LAST_RAW"
+    if [ "$1" = invitation-created-ws68.json ]; then WS68_FIRST="$(jq -r .invite < "$raw" | sed 's#.*/##')"; fi
+    jq . < "$raw" | scrub_identity | sed -e "s#${WS68_FIRST:-none}#$WS68_TOKEN-000000000001#g" \
+        -e "s#${WS68_SECOND:-none}#$WS68_TOKEN-000000000002#g" > "$OUT/$1"
+    printf '  %-38s HTTP %s\n' "$1" "$status"
+    rm -f "$raw"
+}
+
+ws68_end() {
+    local token key
+    for token in "${WS68_FIRST:-}" "${WS68_SECOND:-}"; do
+        [ -z "$token" ] || LOGIN=ws68-inviter PASSWORD="$WS68_SECRET" quiet DELETE "$WS68/invitations/$token"
+    done
+    for key in ws68-inviter ws68-guest; do quiet DELETE "$SERVER/ocs/v2.php/cloud/users/$key"; done
+    for key in ocm_invites_enabled ocm_invites_optional_mail; do
+        ws68_flag "$key" "$(jq -r --arg key "$key" 'if has($key) then .[$key] else "" end' <<< "$WS68_BEFORE")"
+    done
+}
+
+record_invitations() {
+    local person accept
+    WS68="$SERVER/index.php/apps/contacts/ocm"
+    WS68_TOKEN=00000000-0000-4000-8000
+    WS68_SECRET="$(uuidgen)"
+    WS68_BEFORE="$(ws68_occ config:list contacts | jq -c '.apps.contacts')"
+    trap ws68_end EXIT
+    echo "-- External invitations"
+    for person in inviter guest; do
+        quiet POST "$SERVER/ocs/v2.php/cloud/users" \
+            "{\"userid\":\"ws68-$person\",\"password\":\"$WS68_SECRET\",\"displayName\":\"Fixture $person\",\"email\":\"ws68-$person@example.com\"}"
+    done
+    # The clean-up needs the administrator again.
+    local admin="$LOGIN" admin_password="$PASSWORD"
+    LOGIN=ws68-inviter PASSWORD="$WS68_SECRET"
+    ws68_flag ocm_invites_enabled false
+    ws68_keep invitations-disabled-ws68.json GET ''
+    ws68_flag ocm_invites_enabled true
+    ws68_flag ocm_invites_optional_mail false
+    ws68_keep invitation-address-required-ws68.json POST '' '{"email":"","message":""}'
+    ws68_flag ocm_invites_optional_mail true
+    ws68_keep invitations-none-ws68.json GET ''
+    ws68_keep invitation-created-ws68.json POST '' '{"email":"","message":""}'
+    quiet POST "$WS68/invitations" '{"email":"lane@example.com","message":"Hello from the recorder"}'
+    WS68_SECOND="$(rawget "$WS68/invitations" | jq -r '.[] | select(.recipientEmail == "lane@example.com") | .token')"
+    ws68_keep invitations-ws68.json GET ''
+    ws68_keep invitation-duplicate-ws68.json POST '' '{"email":"lane@example.com","message":""}'
+    ws68_keep invitation-resent-ws68.json PATCH "/$WS68_SECOND/resend"
+    ws68_keep invitation-no-address-ws68.json PATCH "/$WS68_FIRST/resend"
+    ws68_keep invitation-address-invalid-ws68.json PATCH "/$WS68_FIRST/email" '{"email":"not an address","message":""}'
+    ws68_keep invitation-attached-ws68.json PATCH "/$WS68_FIRST/email" '{"email":"michel@example.com","message":""}'
+    ws68_keep invitation-revoked-ws68.json DELETE "/$WS68_SECOND"
+    ws68_keep invitation-gone-ws68.json DELETE "/$WS68_SECOND"
+    ws68_keep invitation-own-ws68.json PATCH "/$WS68_FIRST/accept" "{\"provider\":\"$SERVER\"}"
+    fetch own-details-ws68.json "$SERVER/ocs/v2.php/cloud/user"
+    if [ -n "${NCMAIL_FIXTURE_OTHER_HOST:-}" ]; then
+        LOGIN=ws68-guest
+        accept="{\"provider\":\"http://$NCMAIL_FIXTURE_OTHER_HOST\"}"
+        ws68_keep invitation-unknown-ws68.json PATCH "/ws68-no-such-token/accept" "$accept"
+        ws68_keep invitation-accepted-ws68.json PATCH "/$WS68_FIRST/accept" "$accept"
+        ws68_keep invitation-used-ws68.json PATCH "/$WS68_FIRST/accept" "$accept"
+    fi
+    LOGIN="$admin" PASSWORD="$admin_password"
+}
+
+if [ "${NCMAIL_FIXTURES_ONLY:-}" = invitations ]; then
+    record_invitations
     exit 0
 fi
 
@@ -1674,6 +1992,9 @@ record_calendar
 record_calendar_mirror
 record_calendar_management
 record_calendar_sharees
+record_contact_format
+record_contact_writes
+record_teams
 
 # WS-61: somebody who is away and somebody who is not. Needs an administrator, because the person who
 # is away is made for it and deleted again. Their id in the fixture is "fixture-away".

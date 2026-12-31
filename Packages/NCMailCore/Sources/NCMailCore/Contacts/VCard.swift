@@ -75,10 +75,6 @@ public struct VCard: Sendable, Equatable {
         property("ORG")?.decodedComponents(separator: ";").filter { !$0.isEmpty } ?? []
     }
 
-    public var categories: [String] {
-        properties("CATEGORIES").flatMap { $0.decodedComponents(separator: ",") }.filter { !$0.isEmpty }
-    }
-
     public var emails: [VCardTypedValue] { typedValues("EMAIL") }
     public var phones: [VCardTypedValue] { typedValues("TEL") }
     public var urls: [VCardTypedValue] { typedValues("URL") }
@@ -90,14 +86,11 @@ public struct VCard: Sendable, Equatable {
         properties("ADR").map { property in
             VCardAddress(
                 components: property.decodedComponents(separator: ";"),
-                types: VCard.types(of: property),
+                types: property.typeValues,
                 label: property.parameter("LABEL")?.values.first.map(ContentLine.unescape)
             )
         }
     }
-
-    public var birthday: VCardDate? { property("BDAY").map { VCardDate(raw: $0.rawValue) } }
-    public var anniversary: VCardDate? { property("ANNIVERSARY").map { VCardDate(raw: $0.rawValue) } }
 
     public var photo: VCardPhoto? { property("PHOTO").map(VCardPhoto.init) }
 
@@ -105,32 +98,11 @@ public struct VCard: Sendable, Equatable {
         properties(name).map { property in
             VCardTypedValue(
                 value: property.decodedValue(),
-                types: VCard.types(of: property),
-                isPreferred: VCard.isPreferred(property)
+                types: property.typeValues,
+                isPreferred: property.isPreferred
             )
         }
     }
-
-    /// TYPE values plus vCard 2.1 bare tokens (`EMAIL;INTERNET:` carries its
-    /// type as a parameter with no value).
-    static func types(of property: DirectoryProperty) -> [String] {
-        var types = property.parameterValues("TYPE")
-        for parameter in property.parameters
-        where parameter.values.isEmpty && !Self.nonTypeBareParameters.contains(parameter.name.uppercased()) {
-            types.append(parameter.name)
-        }
-        return types
-    }
-
-    /// Both spellings of "preferred": vCard 3.0 `TYPE=PREF` and 4.0 `PREF=n`.
-    static func isPreferred(_ property: DirectoryProperty) -> Bool {
-        if property.parameterValues("TYPE").contains(where: { $0.caseInsensitiveCompare("PREF") == .orderedSame }) {
-            return true
-        }
-        return property.parameter("PREF") != nil
-    }
-
-    private static let nonTypeBareParameters: Set<String> = ["ENCODING", "CHARSET", "VALUE", "LANGUAGE", "PREF"]
 }
 
 /// N, split: family, given, additional, prefixes, suffixes.
@@ -179,42 +151,6 @@ public struct VCardAddress: Sendable, Equatable {
         country = components.count > 6 ? components[6] : ""
         self.types = types
         self.label = label
-    }
-}
-
-/// BDAY and ANNIVERSARY, which arrive in several shapes: `1984-03-14`,
-/// `19840314`, `--0214` (no year, vCard 4.0), `--02-14`, with or without a
-/// time part. The raw text is kept; the components are best-effort.
-public struct VCardDate: Sendable, Equatable {
-    public var raw: String
-    public var year: Int?
-    public var month: Int?
-    public var day: Int?
-
-    init(raw: String) {
-        self.raw = raw
-        // Drop any time part; BDAY with a time is rare and the date is what the UI shows.
-        let datePart = raw.split(separator: "T", maxSplits: 1)[0]
-        if datePart.hasPrefix("--") {
-            // --MMDD or --MM-DD
-            let rest = datePart.dropFirst(2).replacingOccurrences(of: "-", with: "")
-            if rest.count == 4 {
-                month = Int(rest.prefix(2))
-                day = Int(rest.suffix(2))
-            }
-            return
-        }
-        let digits = datePart.replacingOccurrences(of: "-", with: "")
-        if digits.count == 8 {
-            year = Int(digits.prefix(4))
-            month = Int(digits.dropFirst(4).prefix(2))
-            day = Int(digits.suffix(2))
-        } else if digits.count == 6 {
-            year = Int(digits.prefix(4))
-            month = Int(digits.suffix(2))
-        } else if digits.count == 4 {
-            year = Int(digits)
-        }
     }
 }
 

@@ -11,11 +11,12 @@ nonisolated enum SidebarCount: Equatable {
     case contacts(Int)
     case members(Int)
     case outgoingMessages(Int)
+    case openInvitations(Int)
 
     /// The count with its noun; nil at zero, where the row draws no number either.
     var spoken: String? {
         switch self {
-        case .contacts(let count), .members(let count), .outgoingMessages(let count):
+        case .contacts(let count), .members(let count), .outgoingMessages(let count), .openInvitations(let count):
             guard count > 0 else { return nil }
         }
         return switch self {
@@ -25,6 +26,8 @@ nonisolated enum SidebarCount: Equatable {
         case .members(let count): String(localized: "\(count) members")
         case .outgoingMessages(1): String(localized: "1 outgoing message")
         case .outgoingMessages(let count): String(localized: "\(count) outgoing messages")
+        case .openInvitations(1): String(localized: "1 open invitation")
+        case .openInvitations(let count): String(localized: "\(count) open invitations")
         }
     }
 }

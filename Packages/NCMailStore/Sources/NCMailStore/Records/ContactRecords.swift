@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 public import GRDB
+public import NCMailCore
 
 /// A row of `addressBook`: one CardDAV collection of one login (ADR-0069).
 ///
@@ -17,6 +18,9 @@ public struct AddressBookRecord: Codable, FetchableRecord, MutablePersistableRec
     public var url: String
     public var displayName: String?
     public var isReadOnly: Bool
+    /// Whether cards may be taken out of this book: the DAV `unbind` privilege. Not the opposite of
+    /// ``isReadOnly``: Recently contacted cannot be written to, and its cards can be moved away.
+    public var canRemoveCards: Bool
     /// Include this book in lists and autocomplete. The user's toggle, mirrored from the
     /// server's `oc:enabled` (the web Contacts app PROPPATCHes it); a listing refresh keeps the
     /// local value.
@@ -25,19 +29,25 @@ public struct AddressBookRecord: Codable, FetchableRecord, MutablePersistableRec
     /// `principals/users/alice`); nil for the login's own book.
     public var sharedBy: String?
     public var position: Int
+    /// `card:addressbook-description`. Written by other clients; the web and this app only show it.
+    public var bookDescription: String?
     /// RFC 6578 sync token. nil means never synced; `syncAddressBooks` preserves it.
     public var syncToken: String?
     public var lastSyncAt: Int64?
 
+    /// - Parameter canRemoveCards: nil when the server has not said, and then it follows from
+    ///   `isReadOnly`.
     public init(
         id: Int64? = nil,
         loginId: Int64,
         url: String,
         displayName: String? = nil,
         isReadOnly: Bool = false,
+        canRemoveCards: Bool? = nil,
         isEnabled: Bool = true,
         sharedBy: String? = nil,
         position: Int = 0,
+        bookDescription: String? = nil,
         syncToken: String? = nil,
         lastSyncAt: Int64? = nil
     ) {
@@ -46,11 +56,61 @@ public struct AddressBookRecord: Codable, FetchableRecord, MutablePersistableRec
         self.url = url
         self.displayName = displayName
         self.isReadOnly = isReadOnly
+        self.canRemoveCards = canRemoveCards ?? !isReadOnly
         self.isEnabled = isEnabled
         self.sharedBy = sharedBy
         self.position = position
+        self.bookDescription = bookDescription
         self.syncToken = syncToken
         self.lastSyncAt = lastSyncAt
+    }
+
+    public mutating func didInsert(_ inserted: InsertionSuccess) {
+        id = inserted.rowID
+    }
+}
+
+/// A row of `addressBookShare`: somebody one of the login's own books is shared with (ADR-0155).
+public struct AddressBookShareRecord: Codable, FetchableRecord, MutablePersistableRecord, Sendable, Equatable,
+    Identifiable
+{
+    public static let databaseTableName = "addressBookShare"
+
+    /// A change of this share that waits to be sent. The other person's access is still what it was.
+    public enum PendingChange: String, Codable, Sendable {
+        /// Shared, or its access changed.
+        case saving
+        /// Taken back. The row stays until the server has done it, because until then it is not true.
+        case removing
+    }
+
+    public var id: Int64?
+    public var addressBookId: Int64
+    /// `principal:principals/users/alice`, the form the server wants back.
+    public var principal: String
+    public var displayName: String?
+    public var canWrite: Bool
+    public var pendingChange: PendingChange?
+
+    public init(
+        id: Int64? = nil,
+        addressBookId: Int64,
+        principal: String,
+        displayName: String? = nil,
+        canWrite: Bool = false,
+        pendingChange: PendingChange? = nil
+    ) {
+        self.id = id
+        self.addressBookId = addressBookId
+        self.principal = principal
+        self.displayName = displayName
+        self.canWrite = canWrite
+        self.pendingChange = pendingChange
+    }
+
+    /// A person, a group or a team. Nil for a kind this version does not know.
+    public var kind: CalendarShare.Kind? {
+        CalendarShare(principal: principal, displayName: nil, canWrite: canWrite).kind
     }
 
     public mutating func didInsert(_ inserted: InsertionSuccess) {

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 public import Foundation
+public import NCMailCore
 internal import OSLog
 
 /// The CardDAV/CalDAV/WebDAV client, behind the same transport seam as
@@ -158,15 +159,16 @@ public struct DAVClient: Sendable {
         _ = try await send(method: "DELETE", url: url, headers: headers, body: nil)
     }
 
-    /// RFC 4918 MOVE. Never overwrites: an object already at `destination` answers 412
-    /// (``DAVError/preconditionFailed``) instead of silently disappearing.
-    public func move(_ url: URL, to destination: URL) async throws {
-        _ = try await send(
-            method: "MOVE",
-            url: url,
-            headers: ["Destination": destination.absoluteString, "Overwrite": "F"],
-            body: nil
-        )
+    /// RFC 4918 MOVE of an event or a contact. The ETag survives it.
+    ///
+    /// Never overwrites. ``DAVError/preconditionFailed`` therefore means one of three things:
+    /// something is at `destination` already, `ifMatch` no longer holds, or `url` is gone
+    /// (measured). A `destination` in a collection that already has the UID is
+    /// ``DAVError/uidConflict(href:)``.
+    public func move(_ url: URL, to destination: URL, ifMatch: String? = nil) async throws {
+        var headers = ["Destination": destination.absoluteString, "Overwrite": "F"]
+        if let ifMatch { headers["If-Match"] = ifMatch }
+        _ = try await send(method: "MOVE", url: url, headers: headers, body: nil)
     }
 
     /// RFC 5689 extended MKCOL — how an addressbook or calendar is created.
@@ -218,6 +220,18 @@ public struct DAVClient: Sendable {
         )
     }
 
+    /// The owner of an address book or a calendar takes a share back. A sharee who no longer
+    /// wants it deletes it from their own home instead.
+    public func unshare(_ url: URL, from principal: String) async throws {
+        _ = try await send(method: "POST", url: url, body: DAVRequestBody.unshare(principal: principal))
+    }
+
+    /// Who a collection is shared with now. Worth asking after a share, because the server skips
+    /// one it does not allow and still answers 200 (measured).
+    public func shares(of url: URL) async throws -> [CalendarShare] {
+        try await propfind(url, depth: .zero, properties: [.invite]).first?.shares ?? []
+    }
+
     // MARK: - Contacts app extras (WS-35)
 
     /// Web Contacts' favourite toggle on one card: PROPPATCH `nc:favorite` to `"1"`, or
@@ -241,8 +255,33 @@ public struct DAVClient: Sendable {
             .appending(path: addressBookURI)
             .appending(path: contactUID)
         _ = try await send(
-            method: "PUT", url: url, headers: ["OCS-APIRequest": "true", "Accept": "application/json"], body: nil)
+            method: "PUT", url: url, headers: Self.appHeaders, body: nil)
     }
+
+    /// Whether the server's weekly job updates pictures from social networks for this login.
+    /// `"null"` is what the Contacts app answers before the first choice, and means off.
+    public func updatesPicturesFromSocialNetworks() async throws -> Bool {
+        let (data, _) = try await send(method: "GET", url: socialSettingURL, headers: Self.appHeaders, body: nil)
+        guard let value = try? JSONDecoder().decode(String?.self, from: data) else {
+            throw DAVError.invalidResponse("the social picture setting is not a string")
+        }
+        return value == "yes"
+    }
+
+    public func setUpdatesPicturesFromSocialNetworks(_ enabled: Bool) async throws {
+        var headers = Self.appHeaders
+        headers["Content-Type"] = "application/json"
+        _ = try await send(
+            method: "PUT", url: socialSettingURL, headers: headers,
+            body: try JSONEncoder().encode(["allow": enabled ? "yes" : "no"]))
+    }
+
+    private var socialSettingURL: URL {
+        server.appending(path: "index.php/apps/contacts/api/v1/social/config/user/enableSocialSync")
+    }
+
+    /// `OCS-APIRequest` is what passes the CSRF check of an app's route.
+    private static let appHeaders = ["OCS-APIRequest": "true", "Accept": "application/json"]
 
     // MARK: - Principal discovery
 

@@ -116,7 +116,9 @@ extension MailStore {
     ) async throws
         -> [ContactSuggestionRow]
     {
-        guard let match = Self.prefixMatchExpression(text) else { return [] }
+        guard let words = Self.prefixMatchExpression(text) else { return [] }
+        // Only what names a recipient: a word in somebody's notes must not suggest them.
+        let match = "{name emails organization} : (\(words))"
         return try await dbQueue.read { db in
             try Row.fetchAll(
                 db,

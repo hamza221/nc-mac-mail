@@ -25,7 +25,7 @@ struct MigrationTests {
     /// to the empty string would pass the test above without noticing.
     @Test func referenceSchemaIsNotEmpty() throws {
         let reference = SchemaDump.ofSQL(try ReferenceSchema.load())
-        #expect(reference.count == 75)
+        #expect(reference.count == 77)
         #expect(reference["message"]?.contains("bodyState TEXT NOT NULL DEFAULT 'missing'") == true)
         #expect(reference["login"]?.contains("UNIQUE (serverURL, loginName)") == true)
         #expect(reference["draft"]?.contains("sendRequestedAt INTEGER") == true)
@@ -102,11 +102,12 @@ struct MigrationTests {
 
         let applied = try await queue.read { db in try MailStoreMigrations.migrator.appliedMigrations(db) }
         #expect(applied == ["v1", "v2", "v3", "v4"])
-        let book = try await queue.read { db in try AddressBookRecord.fetchOne(db) }
-        #expect(book?.displayName == "Book")
-        #expect(book?.isEnabled == false)
-        #expect(book?.sharedBy == nil)
-        // Not through `CalendarRecord`: it has columns a later migration adds.
+        // Not through the records: they have columns a later migration adds.
+        let book = try await queue.read { db in
+            try String.fetchOne(
+                db, sql: "SELECT displayName || isEnabled || coalesce(sharedBy, 'own') FROM addressBook")
+        }
+        #expect(book == "Book0own")
         let calendar = try await queue.read { db in
             try String.fetchOne(
                 db, sql: "SELECT displayName || fetchedAt || isDefaultSchedule FROM calendar")
@@ -138,7 +139,11 @@ struct MigrationTests {
         try MailStoreMigrations.migrator.migrate(queue)
 
         let applied = try await queue.read { db in try MailStoreMigrations.migrator.appliedMigrations(db) }
-        #expect(applied.suffix(5) == ["v5", "v6", "draftSignatureAndQuote", "calendarObjects", "calendarRemoval"])
+        #expect(
+            applied.suffix(8) == [
+                "v5", "v6", "draftSignatureAndQuote", "calendarObjects", "calendarRemoval", "contactsParity",
+                "addressBookShares", "addressBookDescription",
+            ])
         #expect(applied.last == MailStoreMigrations.currentVersion)
         let account = try await queue.read { db in try AccountRecord.fetchOne(db) }
         #expect(account?.saveSentCopy == true)

@@ -122,6 +122,11 @@ enum MailSymbol: CaseIterable {
     case team
     case orgChart
     case leaveTeam
+    // WS-68 external invitations
+    case externalInvitation
+    // WS-67 what belongs to a team
+    case conversation
+    case collective
     // WS-48 calendar grid
     case eventAttendees
     case eventTentative
@@ -287,6 +292,12 @@ enum MailSymbol: CaseIterable {
         case .team: .accountMultiple
         case .orgChart: NCSymbol(asset: "sitemap-outline", systemFallback: "point.3.connected.trianglepath.dotted")
         case .leaveTeam: NCSymbol(asset: "logout", systemFallback: "rectangle.portrait.and.arrow.right")
+        // MDI `account-switch-outline` — not in the catalogue.
+        case .externalInvitation:
+            NCSymbol(asset: "account-switch-outline", systemFallback: "person.badge.plus")
+        // MDI `forum-outline` and `book-open-page-variant-outline` — not in the catalogue.
+        case .conversation: NCSymbol(asset: "forum-outline", systemFallback: "bubble.left.and.bubble.right")
+        case .collective: NCSymbol(asset: "book-open-page-variant-outline", systemFallback: "book")
         case .eventAttendees: NCSymbol(asset: "account-multiple", systemFallback: "person.2.fill")
         // MDI `help`, `checkbox-blank-outline` and `checkbox-marked` — not in the catalogue.
         case .eventTentative: NCSymbol(asset: "help", systemFallback: "questionmark")
@@ -436,6 +447,9 @@ enum MailSymbol: CaseIterable {
         case .team: .text("Team")
         case .orgChart: .text("Organization chart")
         case .leaveTeam: .text("Leave team")
+        case .externalInvitation: .text("External invitation")
+        case .conversation: .text("Conversation")
+        case .collective: .text("Collective")
         case .eventAttendees: .text("With attendees")
         case .eventTentative: .text("Tentative")
         case .taskOpen: .text("Task")

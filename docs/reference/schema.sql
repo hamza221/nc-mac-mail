@@ -1,11 +1,14 @@
 -- SPDX-FileCopyrightText: Hamza Mahjoubi
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 --
--- Canonical schema for the local mirror, through `calendarRemoval`. Migration
+-- Canonical schema for the local mirror, after migration `addressBookDescription`. Migration
 -- `purgeRemovedSearchPostings` changes no object here; it rebuilds `messageSearch` and
 -- `contactSearch` once (ADR-0105). Migration `draftSignatureAndQuote` adds the last six
 -- columns of `draft` (ADR-0131). `calendarObjects` adds the event mirror and login-owned
 -- operations; `calendarRemoval` lets a calendar be hidden until its deletion settles.
+-- `contactsParity` widens `contactSearch` and adds `contactCategory`; `addressBookShares` adds
+-- the table of that name and `addressBook.canRemoveCards`; `addressBookDescription` adds
+-- `addressBook.bookDescription`.
 --
 -- This file is the contract. `Packages/NCMailStore/Sources/NCMailStore/Migrations.swift`
 -- must produce exactly this schema, and `MigrationTests.testSchemaMatchesReference`
@@ -749,7 +752,24 @@ CREATE TABLE addressBook (
     -- v4 (ALTER TABLE, so rendered last): oc:owner-principal of a book shared to this
     -- login, e.g. principals/users/alice; NULL = the login's own book.
     sharedBy TEXT,
+    -- addressBookShares: the DAV `unbind` privilege. Not the opposite of isReadOnly: cards may
+    -- leave "Recently contacted", which nobody can write to (ADR-0153).
+    canRemoveCards INTEGER NOT NULL DEFAULT 0,
+    -- addressBookDescription: card:addressbook-description, which only other clients write.
+    bookDescription TEXT,
     UNIQUE (loginId, url)
+);
+
+-- Who one of the login's own books is shared with: oc:invite, read with every listing, and what
+-- the user has changed about it since (ADR-0155).
+CREATE TABLE addressBookShare (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    addressBookId INTEGER NOT NULL REFERENCES addressBook(id) ON DELETE CASCADE,
+    principal     TEXT    NOT NULL,        -- principal:principals/users/alice, or /groups/…
+    displayName   TEXT,
+    canWrite      INTEGER NOT NULL DEFAULT 0,
+    pendingChange TEXT,                    -- saving|removing; NULL = the server has it like this
+    UNIQUE (addressBookId, principal)
 );
 
 -- The raw vCard is authoritative and lossless (ADR-0069); the display columns
@@ -813,13 +833,30 @@ CREATE TABLE contactGroupMember (
 
 CREATE INDEX idxContactGroupMemberUid ON contactGroupMember(memberUid);
 
+-- The contact groups of web Contacts, which are words on a card (CATEGORIES), not
+-- cards (ADR-0154). Derived from `vcard` like the addresses, for the sidebar's
+-- counts and "Not grouped".
+CREATE TABLE contactCategory (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    contactId INTEGER NOT NULL REFERENCES contact(id) ON DELETE CASCADE,
+    name      TEXT    NOT NULL,
+    UNIQUE (contactId, name)
+);
+
 -- Contact search, same construction as messageSearch: a plain FTS5 table keyed
 -- by rowid = contact.id, written by the contact DAO in the same transaction as
 -- the row, deleted by trigger because cascades are invisible to Swift (ADR-0024).
+-- The composer's autocomplete reads the first three columns only (ADR-0262).
 CREATE VIRTUAL TABLE contactSearch USING fts5(
     name,                       -- display, given, family, nickname, space joined
     emails,                     -- every address, space joined
     organization,
+    phones,                     -- each number's digits, once from every digit on
+    categories,
+    title,
+    notes,
+    related,                    -- names of related people and of the line manager
+    phonetic,
     tokenize = 'unicode61 remove_diacritics 2'
 );
 

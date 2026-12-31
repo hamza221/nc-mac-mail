@@ -1,0 +1,23 @@
+{
+  "ocs": {
+    "meta": {
+      "status": "ok",
+      "statuscode": 200,
+      "message": "OK"
+    },
+    "data": [
+      {
+        "providerId": "calendar",
+        "itemId": "principals/users/user:personal",
+        "title": "Personal",
+        "subtitle": "Calendar",
+        "tooltip": "Calendar \"Personal\"",
+        "icon": "https://cloud.example.com/custom_apps/calendar/img/calendar.svg",
+        "preview": "",
+        "url": "https://cloud.example.com/apps/calendar/dayGridMonth/2026-12-29",
+        "score": 1,
+        "improvements": []
+      }
+    ]
+  }
+}

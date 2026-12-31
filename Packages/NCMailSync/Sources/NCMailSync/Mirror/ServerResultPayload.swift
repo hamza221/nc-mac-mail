@@ -48,6 +48,28 @@ public enum ServerResultKind: String, Sendable, CaseIterable {
     /// Whether one user of the server is away right now: `GET …/outOfOffice/{userId}/now`. Key: the user
     /// id; data a `CurrentAbsence`. `empty` means that they are not away.
     case absence
+    /// The login's open invitations to people on other servers: `GET …/contacts/ocm/invitations`. Key:
+    /// ``invitationsKey``; data `[{"key", "email", "name", "createdAt", "expiresAt"}]`, newest first.
+    /// `empty` means that the server does not offer them, `[]` that none is open. The token is not in
+    /// it: `key` is its fingerprint (ADR-0285).
+    case invitations
+    /// What accepting an invitation sends to the other server: `GET /ocs/v2.php/cloud/user`. Key:
+    /// ``ownDetailsKey``; data `{"id", "name", "email"}`.
+    case ownDetails
+    /// Who could be added to a team. Key: the search term, or nothing for the people the server
+    /// recommends; data `[TeamCandidate]`.
+    case teamCandidates
+    /// The files, conversations and collectives of a team. Key: the team id; data `[TeamResourceItem]`.
+    case teamResources
+    /// Key: the team id; data a ``TeamPicture``. `empty` means that the team has none.
+    case teamPicture
+    /// The groups an administrator put the login in. Key: ``teamsKey``; data `[UserGroup]`.
+    case userGroups
+    /// Key: the group id; data the user ids, `[String]`.
+    case groupMembers
+    /// Talk conversations, calendar events and Deck cards shared between the login and one user. Key: the
+    /// user id; data ``RelatedItems``. `empty` means that the server does not have the app.
+    case relatedItems
 
     /// How long a `ready` row answers a request without asking again, in seconds. Each
     /// kind's owner set it from how often the answer can change. An `empty` row is capped
@@ -58,10 +80,12 @@ public enum ServerResultKind: String, Sendable, CaseIterable {
         case .smartReply: 86_400
         // A body never changes once delivered, so neither does what it says.
         case .translation, .itinerary, .messageSource: 30 * 86_400
-        case .autoComplete, .quota, .sharees, .absence: 3_600
+        case .autoComplete, .quota, .sharees, .absence, .teamCandidates, .teamPicture: 3_600
         // A team or a share changed in the web client should show up the next time the
         // section is opened, not an hour later.
-        case .teams, .sharedItems: 300
+        case .teams, .sharedItems, .teamResources, .userGroups, .groupMembers, .relatedItems, .invitations: 300
+        // Read by somebody about to send it.
+        case .ownDetails: 0
         // Asked only while the follow-up section is on screen, and the whole point is to
         // notice a reply as soon as it lands.
         case .followUp: 0
@@ -96,6 +120,12 @@ public enum ServerResultKind: String, Sendable, CaseIterable {
 
     /// The one `teams` row of a login.
     public static let teamsKey = "all"
+
+    /// The one `invitations` row of a login.
+    public static let invitationsKey = "all"
+
+    /// The one `ownDetails` row of a login.
+    public static let ownDetailsKey = "me"
 
     /// `<local message id>:<target language>`, plus the source language in the middle when
     /// the user picked one rather than letting the server detect it.

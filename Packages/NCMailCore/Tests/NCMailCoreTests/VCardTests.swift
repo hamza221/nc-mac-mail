@@ -35,6 +35,20 @@ struct VCardTests {
         return ContentLine.unfold(text)
     }
 
+    /// Only CR and LF end a line. The rest is text, which a paste from a web page brings along.
+    @Test(arguments: ["\u{2028}", "\u{2029}", "\u{85}", "\u{0B}", "\u{0C}"])
+    func aLineSeparatorInsideAValueIsText(_ separator: String) throws {
+        let note = "hello\(separator)EMAIL:other@example.invalid"
+        var card = VCard()
+        card.setText(note, for: "NOTE")
+        let read = try #require(try VCardParser.parse(VCardSerializer.serialize(card)).first)
+        #expect(read.note == note)
+        #expect(read.emails.isEmpty)
+
+        let received = "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Ada\r\nNOTE:one\(separator)two\r\nEND:VCARD\r\n"
+        #expect(try VCardParser.parse(received).first?.note == "one\(separator)two")
+    }
+
     // MARK: - Typed accessors against the recorded cards
 
     @Test func readsAliceTheVCard30Way() throws {
@@ -119,8 +133,8 @@ struct VCardTests {
         #expect(address.locality == "Springfield")
         #expect(address.label == "1 Globex Plaza\nSpringfield")
 
-        // A quoted parameter value keeps its comma.
-        #expect(bob.phones.first?.types == ["voice,cell"])
+        // sabre quotes a whole TYPE list; it is still two types.
+        #expect(bob.phones.first?.types == ["voice", "cell"])
 
         // Escaped separators in an X- property decode…
         let flag = try #require(bob.property("X-CUSTOM-FLAG"))
@@ -129,11 +143,30 @@ struct VCardTests {
         #expect(flag.parameter("X-PARAM")?.values == ["weird value"])
 
         // BDAY as sabre rewrote it: X-APPLE-OMIT-YEAR plus a placeholder year.
+        #expect(bob.birthday?.year == nil)
         #expect(bob.birthday?.month == 2)
         #expect(bob.birthday?.day == 14)
     }
 
     // MARK: - vCard 2.1 import habits
+
+    /// A picture is one line folded into thousands. Each piece used to copy all before it: a megabyte of
+    /// quoted-printable text took 19 seconds in a release build.
+    @Test(
+        .timeLimit(.minutes(1)),
+        arguments: [
+            ("PHOTO;ENCODING=b:", " ", ""), ("NOTE;ENCODING=QUOTED-PRINTABLE:", "", "="),
+        ])
+    func aLineOfManyPiecesIsReadInOneGo(_ start: String, _ lead: String, _ trail: String) throws {
+        let piece = String(repeating: "QUJD", count: 18)
+        let count = 40_000
+        let text =
+            "BEGIN:VCARD\r\nVERSION:3.0\r\n\(start)\(piece)\(trail)\r\n"
+            + String(repeating: "\(lead)\(piece)\(trail)\r\n", count: count) + "\(lead)end\r\nEND:VCARD\r\n"
+        let card = try #require(try VCardParser.parse(text).first)
+        #expect(card.properties[1].rawValue.utf8.count == (count + 1) * piece.utf8.count + 3)
+        #expect(card.properties[1].rawValue.hasSuffix("QUJDend"))
+    }
 
     @Test func decodesQuotedPrintableWithSoftLineBreaks() throws {
         // A 2.1-era export: QP value continued over a soft line break (the

@@ -105,7 +105,7 @@ extension ICalendar {
 /// `waitUntil` for a condition that reads the mirror.
 @MainActor
 func eventually(_ condition: @MainActor () async throws -> Bool, limit: Duration = .seconds(10)) async -> Bool {
-    let clock = ContinuousClock()
+    let clock = SuspendingClock()
     let deadline = clock.now.advanced(by: limit)
     while clock.now < deadline {
         if (try? await condition()) == true { return true }

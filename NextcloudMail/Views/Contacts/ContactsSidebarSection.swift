@@ -6,7 +6,7 @@ import NextcloudUI
 import SwiftUI
 
 /// The sidebar's Contacts section, one per signed-in login (ADR-0070): All contacts,
-/// Favorites, each enabled address book, the contact groups, Recently contacted
+/// Favorites, each enabled address book, the contact groups, Not grouped, Recently contacted
 /// ([ux-spec.md](../../../docs/product/ux-spec.md#contacts-ws-35)).
 ///
 /// Lives inside `SidebarView`'s `List(selection:)`; every row is a
@@ -33,30 +33,28 @@ private struct ContactsLoginSection: View {
 
     var body: some View {
         Section {
-            row(String(localized: "All contacts"), .allContacts, .all, count: people.count)
-            row(String(localized: "Favorites"), .star, .favorites, count: people.filter(\.isFavorite).count)
+            row(String(localized: "All contacts"), .allContacts, .all, count: model.counts.all)
+            OrgChartSidebarRow(login: model)
+            row(String(localized: "Favorites"), .star, .favorites, count: model.counts.favorites)
             ForEach(ownBooks, id: \.id) { book in
                 if let id = book.id {
                     row(
                         book.displayName ?? String(localized: "Address book"), .contacts, .addressBook(id),
-                        count: people.filter { $0.record.addressBookId == id }.count)
+                        count: model.counts.byBook[id] ?? 0)
                 }
             }
-            ForEach(model.groups) { group in
-                row(group.name, .group, .group(group.name), count: group.count)
-            }
+            ContactGroupRows(model: model)
             TeamsSidebarRows(model: model)
+            InvitationsSidebarRow(sessionId: model.sessionId)
             if model.books.contains(where: { $0.isEnabled && ContactsListing.isRecentlyContacted($0) }) {
                 row(
                     String(localized: "Recently contacted"), .recentlyContacted, .recent,
-                    count: people.filter { model.recentBookIds.contains($0.record.addressBookId) }.count)
+                    count: model.recentBookIds.reduce(0) { $0 + (model.counts.byBook[$1] ?? 0) })
             }
         } header: {
             AddressBooksSectionHeader(title: title, model: model)
         }
     }
-
-    private var people: [ContactEntry] { model.entries.filter { !$0.record.isGroup } }
 
     /// Enabled books, Recently contacted aside: it has its own row, as in web Contacts.
     private var ownBooks: [AddressBookRecord] {

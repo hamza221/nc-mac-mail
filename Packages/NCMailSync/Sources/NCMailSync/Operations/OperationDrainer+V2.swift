@@ -6,10 +6,6 @@ internal import NCMailCore
 internal import NCMailNet
 internal import NCMailStore
 
-/// A DAV write the handler could not reconcile after a 412. Parked rather than dropped: the
-/// row is the conflict the user resolves with **Retry now** or **Discard**.
-struct DAVConflict: Error {}
-
 /// A row names something a queued create has not brought a server id for.
 enum PlaceholderError: Error {
     /// The create is still queued: the row waits for it, unsent and uncounted.
@@ -334,30 +330,13 @@ extension OperationDrainer {
         return []
     }
 
-    /// Hands a contact row to the contacts sync's handler and maps what it throws.
-    func sendDAV(_ item: CollapsedOperation) async throws {
-        guard let payload = item.payload.dav else { throw MailError.notFound }
-        guard let handler = configuration.dav else {
-            // Queued while a handler existed, drained without one: a wiring fault, not the
-            // operation's. It retries with backoff and surfaces after five attempts.
-            throw MailError.server(status: 503, message: nil)
-        }
-        do {
-            try await handler.send(
-                DAVWrite(operationId: item.id, kind: item.kind, payload: payload))
-        } catch let error as DAVError {
-            throw Self.mailError(for: error)
-        }
-    }
-
-    static func mailError(for error: DAVError) -> any Error {
+    static func mailError(for error: DAVError) -> MailError {
         switch error {
         case .unauthorized: MailError.unauthorized
         case .forbidden: MailError.forbidden
         case .notFound: MailError.notFound
-        case .preconditionFailed: DAVConflict()
+        case .preconditionFailed, .uidConflict: MailError.server(status: 412, message: nil)
         case .collectionConflict(let status, let message): MailError.server(status: status, message: message)
-        case .uidConflict: DAVConflict()
         case .propertyUpdateFailed(let status, _): MailError.server(status: status, message: nil)
         case .server(let status, _, let message): MailError.server(status: status, message: message)
         case .transport(let underlying): MailError.transport(underlying)
@@ -367,26 +346,6 @@ extension OperationDrainer {
 
     /// Ten years: "until the user says so", in a column that has to hold a time.
     var parkedUntil: Int64 { configuration.now() + 10 * 365 * 24 * 3600 }
-
-    /// Keeps a conflicted DAV row: visible at once, never retried on its own. `retryAll`
-    /// clears the wait and the marker; `discard` reverts through the handler.
-    func park(_ item: CollapsedOperation) async {
-        try? await store.reschedule(
-            ids: item.absorbedIds,
-            attempts: max(item.attempts, configuration.visibleAfterAttempts),
-            nextAttemptAt: parkedUntil,
-            lastError: DAVWrite.conflictMarker
-        )
-        OperationLog.queue.error(
-            "operation \(item.id, privacy: .public) \(item.kind.rawValue, privacy: .public) parked: conflict")
-    }
-
-    /// **Discard** for a DAV row: the handler owns the contact rows, so it puts them back.
-    func revertDAV(_ item: CollapsedOperation) async {
-        guard item.kind.isDAV, let handler = configuration.dav, let payload = item.payload.dav else { return }
-        await handler.revert(
-            DAVWrite(operationId: item.id, kind: item.kind, payload: payload))
-    }
 
     // MARK: - Account and alias columns (ADR-0130)
 

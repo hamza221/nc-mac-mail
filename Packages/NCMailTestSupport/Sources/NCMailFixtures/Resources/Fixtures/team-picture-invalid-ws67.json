@@ -1,0 +1,10 @@
+{
+  "ocs": {
+    "meta": {
+      "status": "failure",
+      "statuscode": 999,
+      "message": "Invalid image"
+    },
+    "data": []
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "ocs": {
+    "meta": {
+      "status": "ok",
+      "statuscode": 200,
+      "message": "OK"
+    },
+    "data": [
+      {
+        "providerId": "talk",
+        "itemId": "93me3idz",
+        "title": "ws69 group talk",
+        "subtitle": "Talk",
+        "tooltip": "Talk conversation \"ws69 group talk\"",
+        "icon": "https://cloud.example.com/custom_apps/spreed/img/app.svg",
+        "preview": "https://cloud.example.com/ocs/v2.php/apps/spreed/api/v1/room/93me3idz/avatar",
+        "url": "https://cloud.example.com/call/93me3idz",
+        "score": 1,
+        "improvements": []
+      }
+    ]
+  }
+}

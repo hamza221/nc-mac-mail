@@ -112,22 +112,28 @@ public struct DirectoryProperty: Sendable, Equatable {
 /// The lexer both formats share: RFC 6350 and RFC 5545 use the same
 /// line/fold/parameter grammar, so it is written once and owned here.
 enum ContentLine {
+    /// Not `isNewline`: U+2028, U+0085 and the like are text here, and would cut a value in two.
+    static func physicalLines(_ text: String) -> [Substring] {
+        text.split(omittingEmptySubsequences: false) { $0 == "\r\n" || $0 == "\n" || $0 == "\r" }
+    }
+
     /// Splits physical lines and rejoins folded ones. A continuation line
     /// starts with a space or tab; the fold (CRLF + one blank) disappears.
     /// Bare LF is tolerated because files that crossed a Unix pipe are a fact
     /// of life in imports.
     static func unfold(_ text: String) -> [String] {
         var logical: [String] = []
-        var current: String?
-        for physical in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
+        // Grown in place, because an attachment is one line folded into thousands.
+        var current = ""
+        for physical in physicalLines(text) {
             if let first = physical.first, first == " " || first == "\t" {
-                current = (current ?? "") + physical.dropFirst()
+                current.append(contentsOf: physical.dropFirst())
             } else {
-                if let line = current, !line.isEmpty { logical.append(line) }
+                if !current.isEmpty { logical.append(current) }
                 current = String(physical)
             }
         }
-        if let line = current, !line.isEmpty { logical.append(line) }
+        if !current.isEmpty { logical.append(current) }
         return logical
     }
 
@@ -277,7 +283,8 @@ enum ContentLine {
             case "\\": result.append("\\\\")
             case ",": result.append("\\,")
             case ";": result.append("\\;")
-            case "\n": result.append("\\n")
+            // A pasted CRLF is one Character, and neither of its halves.
+            case "\n", "\r\n": result.append("\\n")
             case "\r": continue
             default: result.append(character)
             }
@@ -308,11 +315,27 @@ enum ContentLine {
         return components
     }
 
+    /// A value that takes no text escapes, such as a URI. It still cannot hold a
+    /// line break: what follows one would be a property of its own.
+    static func oneLine(_ text: String) -> String {
+        text.contains(where: \.isNewline) ? String(text.filter { !$0.isNewline }) : text
+    }
+
+    /// Whether a value starts like a URI: `tel:+1`, not `Note: call back`.
+    static func hasScheme(_ text: String) -> Bool {
+        guard let colon = text.firstIndex(of: ":"), text.first?.isLetter == true else { return false }
+        let rest = text[text.index(after: colon)...]
+        return text[..<colon].allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "+-.".contains($0)) }
+            && rest.first.map { !$0.isWhitespace } ?? false
+    }
+
     /// A parameter value that needs quoting gets it; a DQUOTE inside one cannot
     /// be represented in this grammar and is dropped (RFC 6868 caret encoding
-    /// is deliberately out of scope — see the WS-17 report).
+    /// is deliberately out of scope — see the WS-17 report). A line break is
+    /// written as `\n`, the way LABEL is read.
     static func quoteParameterValue(_ value: String) -> String {
         let cleaned = value.replacingOccurrences(of: "\"", with: "")
+            .split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).joined(separator: "\\n")
         if cleaned.contains(where: { $0 == ";" || $0 == "," || $0 == ":" }) {
             return "\"\(cleaned)\""
         }

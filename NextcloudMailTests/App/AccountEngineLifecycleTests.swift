@@ -255,7 +255,7 @@ actor EventLog {
     /// Polls until `condition` holds. The engine is fire-and-forget by design, so there is
     /// nothing to await directly; a condition that never holds fails rather than hangs.
     ///
-    /// The bound is a clock, and a generous one: the engine's hops all land on the main
+    /// The bound is a clock that stops while the Mac sleeps, and a generous one: the engine's hops all land on the main
     /// actor, which a full parallel `make test-app` shares with every other `@MainActor`
     /// suite, and five seconds was measured not to be enough there. A passing run returns
     /// the moment the condition holds, so the deadline only ever costs a failing one.
@@ -263,8 +263,8 @@ actor EventLog {
         within limit: Duration = .seconds(10),
         _ condition: @Sendable ([String]) -> Bool
     ) async throws {
-        let deadline = ContinuousClock.now.advanced(by: limit)
-        while ContinuousClock.now < deadline {
+        let deadline = SuspendingClock.now.advanced(by: limit)
+        while SuspendingClock.now < deadline {
             if condition(await events) { return }
             try await Task.sleep(for: .milliseconds(5))
         }

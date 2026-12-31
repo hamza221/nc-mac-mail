@@ -332,18 +332,28 @@ however many mail accounts hang off it. WS-25 starts it. It speaks CardDAV throu
 the actor; a 404 on a home throws them away and the next pass rediscovers.
 
 **Address book list.** One `PROPFIND Depth: 1` on the home for `resourcetype`, `displayname`,
-`sync-token`, `current-user-privilege-set`, `oc:enabled`, `oc:read-only` and
-`oc:owner-principal` (fixture `dav-addressbooks-ws24.xml`). Measured semantics:
+`carddav:addressbook-description`, `sync-token`, `current-user-privilege-set`, `oc:enabled`, `oc:read-only`,
+`oc:owner-principal` and `oc:invite` (fixtures `dav-addressbooks-ws24.xml`, `dav-addressbooks-ws65.xml`,
+`dav-addressbook-description-ws66.xml`). Measured semantics:
 
 | Column | From | Note |
 | --- | --- | --- |
 | `isEnabled` | `oc:enabled` | `0` disables; absent (404) means enabled. Web Contacts stores the toggle **on the server**, so the listing overwrites the mirror, except for a book with a queued `addressBookUpdate` |
+| `bookDescription` | `carddav:addressbook-description` | Shown, never written |
 | `isReadOnly` | `oc:read-only` = `1`, or no `write-content` in the privilege set | The system "Accounts" book and "Recently contacted" are read-only |
+| `canRemoveCards` | `unbind`, or `write` or `all`, in the privilege set | Whether a contact may leave the book ([ADR-0153](../decisions/0153-a-contact-moves-with-move-and-is-cloned-as-a-new-card.md)). "Recently contacted" is read-only and grants it |
+| `addressBookShare` rows | `oc:invite` | Own books only: the server does not tell a sharee who else there is ([ADR-0155](../decisions/0155-address-book-shares-are-mirrored-and-can-be-ended.md)) |
 | `sharedBy` | `oc:owner-principal` when it is not our own principal | Absent on own books; `principals/users/<owner>` on a book shared with us (its URL ends `_shared_by_<owner>`); `principals/system/system` on "Accounts" |
 | `syncToken` | ours, from the last completed `sync-collection` | The listed token is only compared: equal means nothing changed and the book is skipped without a REPORT |
 
 Every book is mirrored, enabled or not, so flipping the toggle is instant and offline; the
-queries hide disabled books.
+queries hide disabled books. The list is written as it will be once the queue has been sent: books being
+deleted or left stay away, books being created stay, and a new name or share that waits is kept
+([ADR-0274](../decisions/0274-a-contacts-pass-shows-the-books-as-the-queue-will-leave-them.md)).
+
+**The social picture setting** is one `GET` per pass, on a server with the Contacts app, kept as the
+`preference` `contacts.enableSocialSync`
+([ADR-0158](../decisions/0158-the-social-picture-switch-is-the-servers.md)).
 
 **The loop.** A pass every **10 minutes**, plus `wake()` — the app calls it when the Mac
 wakes or the network comes back — which starts a pass now (a wake during a pass joins it).
@@ -379,8 +389,9 @@ the stored one:
    `isFavorite` flags; the multiget and the token-less listing ask for it too
    ([ADR-0092](../decisions/0092-contact-favourites-are-a-dav-dead-property-refreshed-each-pass.md)).
 
-A card with a queued `contactPut`/`contactDelete` is never overwritten or deleted by a
-sync: the local edit is in flight, and its drain resolves the difference (below).
+A card with a queued `contactPut`, `contactDelete` or `contactMove` is never overwritten or deleted by a
+sync, at either end of a move: its drain resolves the difference (below). When such a write is discarded,
+the book is read from the start, because the pass skipped changes of that card.
 
 **Contact photos → `avatar`.** Every card written with an inline `PHOTO` writes that image
 into `avatar` for each of its email addresses, `source = 'contact'`, which `AvatarFetcher`
@@ -391,7 +402,7 @@ fetched (ADR-0061's rule: no request to a host the server did not vouch for).
 
 **Writes.** Calendar edits are in
 [offline-queue.md](offline-queue.md#calendar-writes-ws-50). Contact edits go through WS-22's queue
-kinds (`contactPut`, `contactDelete`, the `addressBook*` kinds); `ContactWriteHandler` is the queue's `DAVWriteHandling`.
+kinds (`contactPut`, `contactDelete`, `contactMove`, the `addressBook*` kinds); `ContactWriteHandler` is the queue's `DAVWriteHandling`.
 `apply` writes the local effect the moment the user edits (the card row, the avatar);
 `revert` puts the `before` snapshot back on Discard; `send` talks to the server:
 
@@ -404,11 +415,14 @@ kinds (`contactPut`, `contactDelete`, the `addressBook*` kinds); `ContactWriteHa
   (its lines differ from the `before` snapshot) is a same-field conflict: **local wins** and
   the conflict is logged (`ContactConflictLog`, OSLog with the property name only). The merged
   card is PUT once with the fresh ETag.
+  `CATEGORIES` is merged value by value instead: the server's groups, less those the edit took
+  away, plus those it added. ADR-0268.
 - A second 412 gives up: `send` throws `preconditionFailed` and the queue parks the row as a
   **conflict row** (`lastError = "conflict"`, shown with Retry and Discard). Retry runs the
   reapply again. ADR-0082.
 - `DELETE` with `If-Match`; a 412 refetches the ETag and deletes once more (the user's delete
   wins over an edit elsewhere, and is logged as a conflict); 404 is already done.
+- `MOVE`, shares and what a refusal does: [offline-queue.md](offline-queue.md#contact-writes-ws-65).
 
 **Social avatars** are not fetched here. The Contacts app's
 `PUT /index.php/apps/contacts/api/v1/social/avatar/{network}/{addressBookUri}/{contactUid}`

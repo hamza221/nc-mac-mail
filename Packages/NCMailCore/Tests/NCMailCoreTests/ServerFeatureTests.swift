@@ -15,12 +15,13 @@ private func snapshot(
     var capabilities: [String: AnyJSON] = [
         "dav": .object(["absence-supported": .bool(true)]),
         "spreed": .object(["config": .object(["conversations": .object(["can-create": .bool(true)])])]),
-        "circles": .object(["version": .string("36.0.0")]),
+        "circles": .object(["status": .object(["globalScale": .bool(true)])]),
     ]
     if let app { capabilities[app] = nil }
     return ServerSnapshot(
         version: version,
-        apps: Set(["calendar", "tasks", "deck", "spreed", "circles"]).subtracting(app.map { [$0] } ?? []),
+        apps: Set(["calendar", "contacts", "tasks", "deck", "spreed", "circles", "collectives"]).subtracting(
+            app.map { [$0] } ?? []),
         capabilities: .object(capabilities),
         refused: refused,
         checkedAt: Date(timeIntervalSince1970: 0)
@@ -57,6 +58,14 @@ private struct Row: Sendable, CustomTestStringConvertible {
         Row(feature: .teams, app: "circles"),
         Row(feature: .openInTasks, app: "tasks"),
         Row(feature: .openInDeck, app: "deck"),
+        Row(feature: .teamResources, before: ServerVersion(28, 0, 14), since: ServerVersion(29), app: "circles"),
+        Row(feature: .teamPicture, before: ServerVersion(33, 0, 12), since: ServerVersion(34), app: "circles"),
+        Row(feature: .socialPictureSetting, app: "contacts"),
+        Row(feature: .externalInvitations, app: "contacts"),
+        Row(feature: .collectives, app: "collectives"),
+        Row(feature: .teamCalendar, app: "calendar"),
+        Row(feature: .localTeam, app: "circles"),
+        Row(feature: .relatedItems, app: "circles"),
     ]
 }
 
@@ -81,7 +90,7 @@ struct ServerFeatureTests {
 
     @Test("needs its app, and only its own app", arguments: Row.all)
     fileprivate func app(_ row: Row) {
-        for app in ["calendar", "tasks", "deck", "spreed", "circles"] {
+        for app in ["calendar", "contacts", "tasks", "deck", "spreed", "circles", "collectives"] {
             let available = row.feature.isAvailable(on: snapshot(ServerVersion(36), without: app))
             #expect(available == (app != row.app))
         }
@@ -115,6 +124,13 @@ struct ServerFeatureTests {
         ])
         #expect(ServerFeature.talk.isAvailable(on: server))
         #expect(!ServerFeature.talkRoomCreation.isAvailable(on: server))
+    }
+
+    @Test func aTeamCanBeLocalOnlyOnAGlobalScaleServer() {
+        var server = snapshot(ServerVersion(36))
+        server.capabilities = .object(["circles": .object(["status": .object(["globalScale": .bool(false)])])])
+        #expect(ServerFeature.teams.isAvailable(on: server))
+        #expect(!ServerFeature.localTeam.isAvailable(on: server))
     }
 
     @Test func versionsCompareByNumber() {
@@ -153,7 +169,8 @@ struct ServerFeatureTests {
                 "defaultInvitationCalendar", "invitationForwarding", "delegation",
                 "mutedCalendars", "extendedDateRange", "appointments", "proposals", "savedSettings",
                 "eventLinks", "publicCalendarPages", "publicLinkEmail", "talk", "talkRoomCreation", "teams",
-                "openInTasks", "openInDeck",
+                "openInTasks", "openInDeck", "teamResources", "teamPicture", "socialPictureSetting",
+                "externalInvitations", "collectives", "teamCalendar", "localTeam", "relatedItems",
             ])
     }
 }
